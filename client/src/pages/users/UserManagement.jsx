@@ -1,0 +1,617 @@
+import { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '../../contexts/AuthContext.jsx';
+import api from '../../api/axios.js';
+import FlashMessage from '../../components/ui/FlashMessage.jsx';
+import Modal from '../../components/ui/Modal.jsx';
+
+/* ── helpers ── */
+const AVATAR_COLORS = [
+  '#8B1218','#1E3A8A','#D97706','#059669','#7C3AED',
+  '#DB2777','#0891B2','#65A30D','#DC2626','#0D9488',
+];
+function avatarColor(str = '') {
+  const idx = [...str].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length;
+  return AVATAR_COLORS[idx];
+}
+function getInitials(first, last) {
+  return ((first?.[0] || '') + (last?.[0] || '')).toUpperCase() || '??';
+}
+function displayName(u) {
+  if (u.first_name || u.last_name)
+    return [u.first_name, u.last_name].filter(Boolean).join(' ');
+  return u.email.split('@')[0];
+}
+function timeAgo(dateStr) {
+  if (!dateStr) return '—';
+  const diff = (Date.now() - new Date(dateStr)) / 1000;
+  if (diff < 60)    return 'just now';
+  if (diff < 3600)  return `${Math.floor(diff / 60)} min ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} hours ago`;
+  const d = Math.floor(diff / 86400);
+  return d === 1 ? 'yesterday' : `${d} days ago`;
+}
+const emptyUserForm = {
+  email: '',
+  password: '',
+  password_confirm: '',
+  role: 'instructor',
+  first_name: '',
+  last_name: '',
+  department_id: '',
+};
+function fmtDate(ds) {
+  if (!ds) return '—';
+  return new Date(ds).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+}
+
+/* Role badge */
+const ROLE_STYLE = {
+  admin:       { bg: '#FEE2E2', color: '#B91C1C', label: 'Administrator' },
+  coordinator: { bg: '#D1FAE5', color: '#065F46', label: 'Research Coordinator' },
+  instructor:  { bg: '#FEF9C3', color: '#92400E', label: 'Instructor' },
+};
+function RoleBadge({ role }) {
+  const s = ROLE_STYLE[role] || { bg: '#F3F4F6', color: '#374151', label: role };
+  return (
+    <span style={{
+      background: s.bg, color: s.color,
+      padding: '3px 10px', borderRadius: 999,
+      fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap',
+    }}>{s.label}</span>
+  );
+}
+
+/* Status badge */
+function StatusBadge({ active }) {
+  return (
+    <span style={{
+      background: active ? '#D1FAE5' : '#FEE2E2',
+      color: active ? '#065F46' : '#B91C1C',
+      padding: '3px 12px', borderRadius: 999,
+      fontSize: '0.75rem', fontWeight: 600,
+    }}>
+      {active ? 'Active' : 'Inactive'}
+    </span>
+  );
+}
+
+/* Stat card */
+function StatCard({ label, value, icon, iconBg, iconColor, border, loading }) {
+  return (
+    <div style={{
+      background: '#fff', border: '1px solid #E5E7EB',
+      borderTop: `3px solid ${border}`,
+      borderRadius: 12, padding: '18px 20px',
+      display: 'flex', alignItems: 'center', gap: 14,
+      boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
+      flex: 1,
+    }}>
+      <div style={{
+        width: 44, height: 44, borderRadius: 10,
+        background: iconBg, color: iconColor,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        fontSize: '1.125rem', flexShrink: 0,
+      }}>
+        <i className={icon} />
+      </div>
+      <div>
+        <div style={{ fontSize: '0.7rem', color: '#6B7280', fontWeight: 500, marginBottom: 2 }}>{label}</div>
+        <div style={{ fontSize: '1.625rem', fontWeight: 800, color: '#111827', lineHeight: 1.1, fontFamily: 'Outfit,sans-serif' }}>
+          {loading ? '—' : value}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Main Component ── */
+export default function UserManagement() {
+  const { user: me } = useAuth();
+
+  const [search,   setSearch]   = useState('');
+  const [role,     setRole]     = useState('');
+  const [status,   setStatus]   = useState('');
+  const [page,     setPage]     = useState(1);
+
+  const [data,     setData]     = useState(null);
+  const [loading,  setLoading]  = useState(true);
+  const [error,    setError]    = useState('');
+
+  const [form,         setForm]         = useState(emptyUserForm);
+  const [modalOpen,    setModalOpen]    = useState(false);
+  const [modalMode,    setModalMode]    = useState('create');
+  const [selectedUser, setSelectedUser] = useState(null);
+  const [departments,  setDepartments]  = useState([]);
+  const [formError,    setFormError]    = useState('');
+  const [formSuccess,  setFormSuccess]  = useState('');
+  const [saving,       setSaving]       = useState(false);
+
+  // Debounced search
+  const [debSearch, setDebSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebSearch(search), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  useEffect(() => {
+    api.get('/auth/departments')
+      .then(r => setDepartments(r.data))
+      .catch(() => {});
+  }, []);
+
+  const resetForm = () => {
+    setForm(emptyUserForm);
+    setFormError('');
+    setFormSuccess('');
+    setSelectedUser(null);
+  };
+
+  const openCreateModal = () => {
+    resetForm();
+    setModalMode('create');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (u) => {
+    setSelectedUser(u);
+    setForm({
+      email: u.email || '',
+      password: '',
+      password_confirm: '',
+      role: u.role || 'instructor',
+      first_name: u.first_name || '',
+      last_name: u.last_name || '',
+      department_id: u.department_id || '',
+    });
+    setFormError('');
+    setFormSuccess('');
+    setModalMode('edit');
+    setModalOpen(true);
+  };
+
+  const closeModal = () => {
+    setModalOpen(false);
+    setFormError('');
+    setFormSuccess('');
+    setSelectedUser(null);
+  };
+
+  const handleFormChange = (key) => (e) => {
+    setForm(f => ({ ...f, [key]: e.target.value }));
+  };
+
+  const handleSubmitForm = async (e) => {
+    e.preventDefault();
+    setFormError('');
+    setFormSuccess('');
+    setSaving(true);
+
+    try {
+      const payload = {
+        email: form.email,
+        role: form.role,
+        first_name: form.first_name,
+        last_name: form.last_name,
+        department_id: form.role === 'instructor' ? form.department_id : undefined,
+      };
+
+      if (form.password) {
+        payload.password = form.password;
+        payload.password_confirm = form.password_confirm;
+      }
+
+      if (modalMode === 'create') {
+        if (!form.password || !form.password_confirm) {
+          throw new Error('Password and confirmation are required.');
+        }
+        await api.post('/users', payload);
+        setFormSuccess('User added successfully.');
+      } else if (selectedUser) {
+        await api.patch(`/users/${selectedUser.id}`, payload);
+        setFormSuccess('User updated successfully.');
+      }
+
+      fetchUsers();
+      setTimeout(closeModal, 600);
+    } catch (err) {
+      setFormError(err.response?.data?.error || err.message || 'Failed to save user.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const fetchUsers = useCallback(() => {
+    setLoading(true); setError('');
+    const q = new URLSearchParams({ page });
+    if (debSearch) q.set('search', debSearch);
+    if (role)      q.set('role',   role);
+    if (status)    q.set('status', status);
+
+    api.get(`/users?${q}`)
+      .then(r => setData(r.data))
+      .catch(e => setError(e.response?.data?.error || 'Failed to load users.'))
+      .finally(() => setLoading(false));
+  }, [page, debSearch, role, status]);
+
+  useEffect(() => { fetchUsers(); }, [fetchUsers]);
+  useEffect(() => { document.title = 'User Management — EVSU Research'; }, []);
+
+  const users = data?.data  || [];
+  const meta  = data?.meta  || {};
+  const stats = data?.stats || { total: 0, active: 0, inactive: 0 };
+
+  const handleToggle = async (u) => {
+    if (!confirm(`${u.is_active ? 'Deactivate' : 'Activate'} ${displayName(u)}?`)) return;
+    try {
+      await api.patch(`/users/${u.id}/toggle`);
+      fetchUsers();
+    } catch (e) { alert(e.response?.data?.error || 'Failed.'); }
+  };
+
+  const handleDelete = async (u) => {
+    if (!confirm(`Permanently delete ${displayName(u)}? This cannot be undone.`)) return;
+    try {
+      await api.delete(`/users/${u.id}`);
+      fetchUsers();
+    } catch (e) { alert(e.response?.data?.error || 'Failed.'); }
+  };
+
+  return (
+    <div style={{ padding: '32px' }}>
+
+      {/* ── Header ── */}
+      <div className="content__header">
+        <div>
+          <h1 className="content__title">User Management</h1>
+          <p className="content__subtitle">Manage system users, roles, and access permissions.</p>
+        </div>
+        <button className="btn btn--primary" onClick={openCreateModal}>
+          <i className="fas fa-user-plus" /> Add User
+        </button>
+      </div>
+
+      {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
+
+      {/* ── Stat Cards ── */}
+      <div style={{ display: 'flex', gap: 16, marginBottom: 24 }}>
+        <StatCard label="Total Users" value={stats.total}    icon="fas fa-users"       iconBg="#FFF0F0" iconColor="#DC2626" border="#DC2626" loading={loading} />
+        <StatCard label="Active"      value={stats.active}   icon="fas fa-user-check"  iconBg="#F0FFF4" iconColor="#059669" border="#059669" loading={loading} />
+        <StatCard label="Inactive"    value={stats.inactive} icon="fas fa-user-slash"  iconBg="#FFF7ED" iconColor="#EA580C" border="#EA580C" loading={loading} />
+      </div>
+
+      {/* ── Search + Filters ── */}
+      <div style={{ display: 'flex', gap: 12, marginBottom: 20, alignItems: 'center' }}>
+        {/* Search */}
+        <div style={{ flex: 1, position: 'relative' }}>
+          <i className="fas fa-search" style={{
+            position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)',
+            color: '#9CA3AF', fontSize: '0.85rem', pointerEvents: 'none',
+          }} />
+          <input
+            type="text"
+            className="form-input"
+            placeholder="Search users..."
+            value={search}
+            onChange={e => { setSearch(e.target.value); setPage(1); }}
+            style={{ paddingLeft: 38 }}
+          />
+        </div>
+
+        {/* Role dropdown */}
+        <div style={{ position: 'relative' }}>
+          <select
+            className="form-input"
+            value={role}
+            onChange={e => { setRole(e.target.value); setPage(1); }}
+            style={{ appearance: 'none', paddingRight: 32, minWidth: 130 }}
+          >
+            <option value="">All Roles</option>
+            <option value="admin">Administrator</option>
+            <option value="coordinator">Coordinator</option>
+            <option value="instructor">Instructor</option>
+          </select>
+          <i className="fas fa-chevron-down" style={{
+            position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
+            color: '#9CA3AF', fontSize: '0.7rem', pointerEvents: 'none',
+          }} />
+        </div>
+
+        {/* Status dropdown */}
+        <div style={{ position: 'relative' }}>
+          <select
+            className="form-input"
+            value={status}
+            onChange={e => { setStatus(e.target.value); setPage(1); }}
+            style={{ appearance: 'none', paddingRight: 32, minWidth: 120 }}
+          >
+            <option value="">All Status</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+          <i className="fas fa-chevron-down" style={{
+            position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
+            color: '#9CA3AF', fontSize: '0.7rem', pointerEvents: 'none',
+          }} />
+        </div>
+      </div>
+
+      {/* ── Table ── */}
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="table" style={{ minWidth: 860 }}>
+            <thead>
+              <tr>
+                {['User', 'Email', 'Role', 'Status', 'Last Login', 'Created', 'Actions'].map(h => (
+                  <th key={h} style={{ paddingLeft: h === 'User' ? 24 : 16, paddingRight: 16 }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={7} style={{ padding: 40, textAlign: 'center' }}>
+                    <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
+                  </td>
+                </tr>
+              ) : users.length === 0 ? (
+                <tr>
+                  <td colSpan={7} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
+                    <i className="fas fa-users" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
+                    No users found
+                  </td>
+                </tr>
+              ) : users.map(u => {
+                const name     = displayName(u);
+                const initials = getInitials(u.first_name, u.last_name || u.email);
+                const color    = avatarColor(name);
+                const isMe     = u.id === me?.id;
+
+                return (
+                  <tr key={u.id}>
+                    {/* User */}
+                    <td style={{ paddingLeft: 24, paddingRight: 16 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <div style={{
+                          width: 36, height: 36, borderRadius: '50%',
+                          background: color, color: '#fff',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          fontWeight: 700, fontSize: '0.6875rem', flexShrink: 0, userSelect: 'none',
+                        }}>
+                          {initials}
+                        </div>
+                        <div>
+                          <span style={{ fontWeight: 600, color: '#111827', fontSize: '0.875rem' }}>{name}</span>
+                          {isMe && (
+                            <span style={{
+                              marginLeft: 6, background: '#FEE2E2', color: '#B91C1C',
+                              fontSize: '0.6875rem', fontWeight: 600,
+                              padding: '1px 7px', borderRadius: 999,
+                            }}>you</span>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Email */}
+                    <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>{u.email}</td>
+
+                    {/* Role */}
+                    <td><RoleBadge role={u.role} /></td>
+
+                    {/* Status */}
+                    <td><StatusBadge active={u.is_active} /></td>
+
+                    {/* Last Login */}
+                    <td style={{ color: '#6B7280', fontSize: '0.875rem', whiteSpace: 'nowrap' }}>
+                      {timeAgo(u.last_login)}
+                    </td>
+
+                    {/* Created */}
+                    <td style={{ color: '#6B7280', fontSize: '0.875rem', whiteSpace: 'nowrap' }}>
+                      {fmtDate(u.created_at)}
+                    </td>
+
+                    {/* Actions */}
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        {/* Edit */}
+                        <button
+                          className="btn btn--ghost btn--icon btn--sm"
+                          title="Edit user"
+                          style={{ border: 'none', color: '#374151' }}
+                          onClick={() => openEditModal(u)}
+                        >
+                          <i className="fas fa-pencil" />
+                        </button>
+
+                        {isMe ? (
+                          <span style={{ color: '#D1D5DB', fontSize: '0.875rem', paddingLeft: 4 }}>—</span>
+                        ) : (
+                          <>
+                            {/* Toggle active */}
+                            <button
+                              onClick={() => handleToggle(u)}
+                              title={u.is_active ? 'Deactivate' : 'Activate'}
+                              style={{
+                                width: 28, height: 28, borderRadius: 6,
+                                border: '1px solid #FCA5A5', background: 'transparent',
+                                color: '#EF4444', cursor: 'pointer',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                fontSize: '0.8rem', transition: 'all 0.15s',
+                              }}
+                              onMouseEnter={e => { e.currentTarget.style.background = '#FEE2E2'; }}
+                              onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
+                            >
+                              <i className="fas fa-ban" />
+                            </button>
+
+                            {/* Delete */}
+                            <button
+                              onClick={() => handleDelete(u)}
+                              title="Delete user"
+                              style={{
+                                width: 28, height: 28, borderRadius: 6,
+                                border: '1px solid #FCA5A5', background: 'transparent',
+                                color: '#EF4444', cursor: 'pointer',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                fontSize: '0.8rem', transition: 'all 0.15s',
+                              }}
+                              onMouseEnter={e => { e.currentTarget.style.background = '#FEE2E2'; }}
+                              onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
+                            >
+                              <i className="fas fa-trash" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination */}
+        {!loading && meta.last_page > 1 && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 24px', borderTop: '1px solid #F3F4F6' }}>
+            <span style={{ fontSize: '0.8125rem', color: '#6B7280' }}>
+              Showing {((meta.page - 1) * meta.per_page) + 1}–{Math.min(meta.page * meta.per_page, meta.total)} of {meta.total}
+            </span>
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button className="btn btn--ghost btn--sm" disabled={meta.page <= 1} onClick={() => setPage(p => p - 1)}>
+                <i className="fas fa-chevron-left" />
+              </button>
+              {Array.from({ length: meta.last_page }, (_, i) => i + 1)
+                .filter(n => n === 1 || n === meta.last_page || Math.abs(n - meta.page) <= 1)
+                .reduce((acc, n, i, arr) => { if (i > 0 && n - arr[i-1] > 1) acc.push('…'); acc.push(n); return acc; }, [])
+                .map((n, i) =>
+                  n === '…'
+                    ? <span key={`e${i}`} style={{ padding: '4px 6px', color: '#9CA3AF' }}>…</span>
+                    : <button key={n} className={`btn btn--sm ${n === meta.page ? 'btn--primary' : 'btn--ghost'}`} onClick={() => setPage(n)}>{n}</button>
+                )}
+              <button className="btn btn--ghost btn--sm" disabled={meta.page >= meta.last_page} onClick={() => setPage(p => p + 1)}>
+                <i className="fas fa-chevron-right" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <Modal
+        open={modalOpen}
+        onClose={closeModal}
+        title={modalMode === 'create' ? 'Add User' : 'Edit User'}
+        size="md"
+        footer={(
+          <>
+            <button type="button" className="btn btn--ghost" onClick={closeModal}>Cancel</button>
+            <button type="submit" form="user-form" className="btn btn--primary" disabled={saving}>
+              {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : (modalMode === 'create' ? 'Create User' : 'Save Changes')}
+            </button>
+          </>
+        )}
+      >
+        <form id="user-form" onSubmit={handleSubmitForm}>
+          <FlashMessage type="danger" message={formError} onClose={() => setFormError('')} />
+          <FlashMessage type="success" message={formSuccess} onClose={() => setFormSuccess('')} />
+
+          <div className="form-group">
+            <label className="form-label">Email Address *</label>
+            <input
+              type="email"
+              className="form-input"
+              value={form.email}
+              onChange={handleFormChange('email')}
+              required
+              placeholder="user@evsu.edu.ph"
+            />
+          </div>
+
+          <div className="form-row">
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Role *</label>
+              <select
+                className="form-input"
+                value={form.role}
+                onChange={handleFormChange('role')}
+                required
+              >
+                <option value="admin">Administrator</option>
+                <option value="coordinator">Coordinator</option>
+                <option value="instructor">Instructor</option>
+              </select>
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Password {modalMode === 'edit' ? '(leave blank to keep current password)' : '*'}</label>
+              <input
+                type="password"
+                className="form-input"
+                value={form.password}
+                onChange={handleFormChange('password')}
+                placeholder={modalMode === 'edit' ? '••••••••' : 'Min. 8 characters'}
+                minLength={modalMode === 'create' ? 8 : undefined}
+                aria-label="Password"
+              />
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Confirm Password {modalMode === 'edit' ? '(only if changing password)' : '*'}</label>
+            <input
+              type="password"
+              className="form-input"
+              value={form.password_confirm}
+              onChange={handleFormChange('password_confirm')}
+              placeholder={modalMode === 'edit' ? 'Repeat password if changing' : 'Repeat password'}
+              minLength={modalMode === 'create' ? 8 : undefined}
+              aria-label="Confirm password"
+            />
+          </div>
+
+          {form.role === 'instructor' && (
+            <>
+              <div className="form-row">
+                <div className="form-group">
+                  <label className="form-label">First Name *</label>
+                  <input
+                    className="form-input"
+                    value={form.first_name}
+                    onChange={handleFormChange('first_name')}
+                    required
+                    placeholder="First name"
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Last Name *</label>
+                  <input
+                    className="form-input"
+                    value={form.last_name}
+                    onChange={handleFormChange('last_name')}
+                    required
+                    placeholder="Last name"
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Department *</label>
+                <select
+                  className="form-input"
+                  value={form.department_id}
+                  onChange={handleFormChange('department_id')}
+                  required
+                >
+                  <option value="">Select department…</option>
+                  {departments.map(d => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
+        </form>
+      </Modal>
+    </div>
+  );
+}

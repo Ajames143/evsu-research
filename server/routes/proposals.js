@@ -1,0 +1,296 @@
+const router = require('express').Router();
+const fs     = require('fs');
+const db     = require('../config/db');
+const upload = require('../middleware/upload');
+const { validateMagicBytes } = require('../middleware/upload');
+const { verifyToken } = require('../middleware/auth');
+const { requireRole }  = require('../middleware/roles');
+const { auditLog } = require('../middleware/auditLog');
+const { logger } = require('../utils/logger');
+const EmailService = require('../services/emailService');
+
+router.use(verifyToken);
+
+// GET /api/proposals — paginated + filtered list
+router.get('/', async (req, res, next) => {
+  try {
+    const { role, instructor_id } = req.user;
+    const page       = Math.max(1, parseInt(req.query.page) || 1);
+    const perPage    = parseInt(req.query.per_page) || 15;
+    const offset     = (page - 1) * perPage;
+    const status     = req.query.status     || null;
+    const search     = req.query.search     || null;
+    const department = req.query.department || null;
+
+    let conditions = ['rp.deleted_at IS NULL'];
+    const params   = [];
+
+    if (role === 'instructor' && instructor_id) {
+      conditions.push('rp.instructor_id = ?');
+      params.push(instructor_id);
+    }
+    if (status)     { conditions.push('rp.status = ?');   params.push(status); }
+    if (search)     { conditions.push('rp.title LIKE ?'); params.push(`%${search}%`); }
+    if (department) { conditions.push('d.name = ?');      params.push(department); }
+
+    const where = 'WHERE ' + conditions.join(' AND ');
+    const [[{ total }]] = await db.query(
+      `SELECT COUNT(*) AS total FROM research_proposals rp
+       JOIN instructors i ON rp.instructor_id = i.id
+       JOIN departments d ON i.department_id  = d.id
+       ${where}`, params
+    );
+    const [rows] = await db.query(
+      `SELECT rp.id, rp.title, rp.status, rp.progress_percent, rp.budget,
+              rp.submitted_at, rp.created_at,
+              i.first_name, i.last_name, i.photo,
+              d.name AS department
+       FROM research_proposals rp
+       JOIN instructors i ON rp.instructor_id = i.id
+       JOIN departments d ON i.department_id  = d.id
+       ${where} ORDER BY rp.created_at DESC LIMIT ? OFFSET ?`,
+      [...params, perPage, offset]
+    );
+
+    // Status counts for filter chips (unfiltered — scoped by role)
+    const chipParams = [];
+    let chipWhere = 'WHERE rp.deleted_at IS NULL';
+    if (role === 'instructor' && instructor_id) {
+      chipWhere += ' AND rp.instructor_id = ?';
+      chipParams.push(instructor_id);
+    }
+    const [statusCounts] = await db.query(
+      `SELECT rp.status, COUNT(*) AS cnt FROM research_proposals rp ${chipWhere} GROUP BY rp.status`,
+      chipParams
+    );
+    const [deptRows] = await db.query(
+      'SELECT DISTINCT d.name FROM departments d JOIN instructors i ON i.department_id = d.id ORDER BY d.name'
+    );
+
+    res.json({
+      data: rows,
+      meta: { total, page, per_page: perPage, last_page: Math.ceil(total / perPage) },
+      status_counts: statusCounts,
+      departments: deptRows.map(r => r.name),
+    });
+  } catch (err) { next(err); }
+});
+
+// GET /api/proposals/:id
+router.get('/:id', async (req, res, next) => {
+  try {
+    const [rows] = await db.query(
+      `SELECT rp.*, i.first_name, i.last_name, i.academic_rank AS rank, d.name AS department, u.email
+       FROM research_proposals rp
+       JOIN instructors i ON rp.instructor_id = i.id
+       JOIN departments d ON i.department_id  = d.id
+       LEFT JOIN users u ON u.id = i.user_id
+       WHERE rp.id = ? AND rp.deleted_at IS NULL`, [req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Proposal not found.' });
+
+    const [docs]     = await db.query('SELECT * FROM proposal_documents WHERE proposal_id = ? ORDER BY created_at DESC', [req.params.id]);
+    const [progress] = await db.query('SELECT * FROM progress_updates WHERE proposal_id = ? ORDER BY created_at DESC',   [req.params.id]);
+    const [reviews]  = await db.query(
+      `SELECT r.*, CONCAT(COALESCE(i.first_name,''), ' ', COALESCE(i.last_name,'')) AS reviewer_name
+       FROM reviews r JOIN users u ON r.reviewer_id = u.id
+       LEFT JOIN instructors i ON u.id = i.user_id
+       WHERE r.proposal_id = ? ORDER BY r.created_at DESC`, [req.params.id]
+    );
+
+    res.json({ proposal: rows[0], documents: docs, progress_updates: progress, reviews });
+  } catch (err) { next(err); }
+});
+
+// POST /api/proposals — create with file upload
+router.post('/', requireRole('instructor'), upload.array('documents', 5), auditLog('create', 'proposal'), async (req, res, next) => {
+  try {
+    const { instructor_id } = req.user;
+    if (!instructor_id) return res.status(403).json({ error: 'Instructor profile required.' });
+
+    const {
+      title, abstract, objectives, methodology,
+      expected_output, budget, funding_source,
+      start_date, end_date, action: submitAction,
+    } = req.body;
+
+    if (!title || !abstract || !objectives || !methodology)
+      return res.status(400).json({ error: 'Required fields: title, abstract, objectives, methodology.' });
+
+    // Validate file magic bytes (reject spoofed MIME types)
+    for (const file of (req.files || [])) {
+      if (!validateMagicBytes(file.path, file.mimetype)) {
+        // Remove the invalid file
+        try { fs.unlinkSync(file.path); } catch { /* ignore */ }
+        logger.warn('File upload rejected — magic byte mismatch', { filename: file.originalname, mimetype: file.mimetype });
+        return res.status(400).json({ error: `File "${file.originalname}" has invalid content. Upload rejected.` });
+      }
+    }
+
+    const status      = submitAction === 'submit' ? 'submitted' : 'draft';
+    const submittedAt = status === 'submitted' ? new Date() : null;
+
+    const conn = await db.getConnection();
+    await conn.beginTransaction();
+    try {
+      const [pr] = await conn.query(
+        `INSERT INTO research_proposals
+         (instructor_id,title,abstract,objectives,methodology,expected_output,
+          budget,funding_source,start_date,end_date,status,submitted_at,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())`,
+        [instructor_id, title, abstract, objectives, methodology,
+         expected_output||null, budget||0, funding_source||null,
+         start_date||null, end_date||null, status, submittedAt]
+      );
+      const proposalId = pr.insertId;
+
+      for (const file of (req.files || [])) {
+        await conn.query(
+          'INSERT INTO proposal_documents(proposal_id,file_name,file_path,file_size,file_type,created_at) VALUES(?,?,?,?,?,NOW())',
+          [proposalId, file.originalname, `uploads/proposals/${file.filename}`, file.size, file.mimetype]
+        );
+      }
+
+      await conn.commit(); conn.release();
+
+      res.locals.auditEntityId = proposalId;
+      res.locals.auditNewValues = { title, status, budget };
+
+      // Email all admins/coordinators when a proposal is submitted
+      if (status === 'submitted') {
+        try {
+          const [managers] = await db.query(
+            `SELECT u.email, u.first_name, u.last_name
+               FROM users u
+              WHERE u.role IN ('admin','coordinator') AND u.is_active = 1`
+          );
+          const [prop]     = await db.query(
+            'SELECT title FROM research_proposals WHERE id = ?', [proposalId]
+          );
+          const [instrUser] = await db.query(
+            `SELECT CONCAT(u.first_name,' ',u.last_name) AS full_name
+               FROM users u
+               JOIN instructors i ON i.user_id = u.id
+              WHERE i.id = ?`, [req.user.instructor_id]
+          );
+          const proposerName = instrUser[0]?.full_name || 'An instructor';
+          for (const mgr of managers) {
+            EmailService.newProposalSubmitted({
+              toEmail: mgr.email,
+              toName:  [mgr.first_name, mgr.last_name].join(' '),
+              proposerName,
+              proposalTitle: prop[0]?.title || 'Untitled',
+              proposalId,
+            }).catch(() => {});
+          }
+        } catch (_) { /* non-fatal */ }
+      }
+
+      res.status(201).json({ message: status === 'submitted' ? 'Proposal submitted!' : 'Draft saved.', id: proposalId });
+    } catch (e) { await conn.rollback(); conn.release(); throw e; }
+  } catch (err) { next(err); }
+});
+
+// PUT /api/proposals/:id — update (with ownership verification)
+router.put('/:id', async (req, res, next) => {
+  try {
+    // Ownership check: instructors can only edit their own proposals
+    if (req.user.role === 'instructor') {
+      const [own] = await db.query(
+        'SELECT id FROM research_proposals WHERE id = ? AND instructor_id = ? AND deleted_at IS NULL',
+        [req.params.id, req.user.instructor_id]
+      );
+      if (!own.length) return res.status(403).json({ error: 'You can only edit your own proposals.' });
+    }
+
+    const { title, abstract, objectives, methodology, expected_output, budget, funding_source, start_date, end_date } = req.body;
+    await db.query(
+      `UPDATE research_proposals SET title=?,abstract=?,objectives=?,methodology=?,
+       expected_output=?,budget=?,funding_source=?,start_date=?,end_date=?,updated_at=NOW()
+       WHERE id=? AND deleted_at IS NULL`,
+      [title, abstract, objectives, methodology, expected_output||null,
+       budget||0, funding_source||null, start_date||null, end_date||null, req.params.id]
+    );
+    res.json({ message: 'Proposal updated.' });
+  } catch (err) { next(err); }
+});
+
+// PATCH /api/proposals/:id/status — update status (admin/coordinator)
+router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('status_change', 'proposal'), async (req, res, next) => {
+  try {
+    const { action, comments } = req.body;
+    const statusMap = { approve:'approved', revise:'revision', reject:'rejected', ongoing:'ongoing', completed:'completed' };
+    if (!statusMap[action]) return res.status(400).json({ error: 'Invalid action.' });
+
+    const newStatus  = statusMap[action];
+    const approvedAt = action === 'approve' ? new Date() : null;
+    const conn = await db.getConnection();
+    await conn.beginTransaction();
+    try {
+      if (['approve','revise','reject'].includes(action)) {
+        await conn.query(
+          'INSERT INTO reviews(proposal_id,reviewer_id,decision,comments,created_at) VALUES(?,?,?,?,NOW())',
+          [req.params.id, req.user.id, action, comments || `${action} by coordinator`]
+        );
+      }
+      await conn.query(
+        `UPDATE research_proposals SET status=?,
+         approved_at=CASE WHEN ? IS NOT NULL THEN ? ELSE approved_at END,
+         updated_at=NOW() WHERE id=? AND deleted_at IS NULL`,
+        [newStatus, approvedAt, approvedAt, req.params.id]
+      );
+      await conn.commit(); conn.release();
+
+      res.locals.auditNewValues = { status: newStatus, action };
+
+      // In-app notification + email to the instructor
+      const [pRows] = await db.query(
+        `SELECT rp.title, i.user_id, u.email,
+                CONCAT(u.first_name,' ',u.last_name) AS full_name
+           FROM research_proposals rp
+           JOIN instructors i ON rp.instructor_id = i.id
+           JOIN users u ON i.user_id = u.id
+          WHERE rp.id = ?`,
+        [req.params.id]
+      );
+      if (pRows.length) {
+        const p = pRows[0];
+        const notifMsg = {
+          approve: 'has been approved', revise: 'requires revision',
+          reject:  'has been rejected', ongoing: 'marked as ongoing',
+          completed: 'marked as completed',
+        };
+        // In-app notification
+        await db.query(
+          'INSERT INTO notifications(user_id,title,message,icon,link,created_at) VALUES(?,?,?,?,?,NOW())',
+          [
+            p.user_id,
+            `Proposal ${notifMsg[action]}`,
+            `Your proposal "${p.title.substring(0, 60)}" ${notifMsg[action]}.`,
+            action==='approve' ? 'fa-check-circle' : action==='reject' ? 'fa-times-circle' : 'fa-exclamation-triangle',
+            `/proposals/${req.params.id}`,
+          ]
+        );
+        // Email notification (non-blocking)
+        EmailService.proposalStatusChanged({
+          toEmail: p.email,
+          toName:  p.full_name,
+          proposalTitle: p.title,
+          proposalId: req.params.id,
+          status: newStatus,
+        }).catch(() => {});
+      }
+      res.json({ message: 'Status updated.' });
+    } catch (e) { await conn.rollback(); conn.release(); throw e; }
+  } catch (err) { next(err); }
+});
+
+// DELETE /api/proposals/:id — soft delete
+router.delete('/:id', requireRole('admin', 'coordinator'), auditLog('delete', 'proposal'), async (req, res, next) => {
+  try {
+    await db.query('UPDATE research_proposals SET deleted_at=NOW() WHERE id=?', [req.params.id]);
+    res.json({ message: 'Proposal deleted.' });
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

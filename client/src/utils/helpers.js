@@ -1,0 +1,68 @@
+/* ============================================================
+   Shared Helpers — RMEIMS
+   Consolidated utility functions used across multiple components.
+   ============================================================ */
+
+import { AVATAR_COLORS } from './constants';
+
+/**
+ * Returns a human-readable time-ago string from a date string.
+ * e.g., "just now", "5 min ago", "3 days ago"
+ */
+export function timeAgo(dateStr) {
+  if (!dateStr) return '—';
+  const diff = (Date.now() - new Date(dateStr)) / 1000;
+  if (diff < 60)    return 'just now';
+  if (diff < 3600)  return `${Math.floor(diff / 60)} min ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} hours ago`;
+  const d = Math.floor(diff / 86400);
+  if (d < 30)  return `${d} day${d > 1 ? 's' : ''} ago`;
+  const m = Math.floor(d / 30);
+  if (m < 12)  return `${m} month${m > 1 ? 's' : ''} ago`;
+  const y = Math.floor(m / 12);
+  return `${y} year${y > 1 ? 's' : ''} ago`;
+}
+
+/**
+ * Returns initials from first + last name.
+ * e.g., ("John", "Doe") => "JD"
+ */
+export function getInitials(first, last) {
+  return ((first?.[0] || '') + (last?.[0] || '')).toUpperCase() || '?';
+}
+
+/**
+ * Deterministic avatar background color from a name string.
+ */
+export function avatarColor(name = '') {
+  const idx = [...name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length;
+  return AVATAR_COLORS[idx];
+}
+
+/**
+ * Format a budget value as Philippine Peso.
+ * e.g., 150000 => "₱150,000"
+ */
+export function formatBudget(v) {
+  if (!v || v === '0' || Number(v) === 0) return '—';
+  return '₱' + Number(v).toLocaleString();
+}
+
+/**
+ * Format a date string to a localized short date.
+ * e.g., "2026-08-07" => "Aug 7, 2026"
+ */
+export function formatDate(dateStr) {
+  if (!dateStr) return '—';
+  return new Date(dateStr).toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric',
+  });
+}
+
+/**
+ * Truncate a string to a max length with ellipsis.
+ */
+export function truncate(str, maxLen = 60) {
+  if (!str) return '';
+  return str.length > maxLen ? str.substring(0, maxLen) + '…' : str;
+}

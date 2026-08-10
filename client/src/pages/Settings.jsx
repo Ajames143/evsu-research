@@ -1,0 +1,466 @@
+import { useState, useEffect, useRef } from 'react';
+import { useFetch }       from '../hooks/useFetch.js';
+import { useToast }       from '../components/ui/Toast.jsx';
+import { getInitials, avatarColor } from '../utils/helpers.js';
+import api from '../api/axios.js';
+
+/* ── Design-system-aware input ── */
+const Input = ({ value, onChange, disabled, readOnly, type = 'text', placeholder }) => (
+  <input
+    type={type}
+    value={value}
+    onChange={onChange}
+    disabled={disabled}
+    readOnly={readOnly}
+    placeholder={placeholder}
+    className="form-input"
+    style={{ width: '100%', opacity: disabled || readOnly ? 0.6 : 1 }}
+  />
+);
+
+/* ── Password strength meter ── */
+function PasswordStrength({ password }) {
+  if (!password) return null;
+  const score = [
+    password.length >= 8,
+    /[A-Z]/.test(password),
+    /[a-z]/.test(password),
+    /\d/.test(password),
+    /[^A-Za-z0-9]/.test(password),
+  ].filter(Boolean).length;
+
+  const labels = ['', 'Very Weak', 'Weak', 'Fair', 'Strong', 'Very Strong'];
+  const colors = ['', '#EF4444', '#F97316', '#F59E0B', '#10B981', '#059669'];
+
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={{ display: 'flex', gap: 4 }}>
+        {[1,2,3,4,5].map(i => (
+          <div key={i} style={{
+            height: 4, flex: 1, borderRadius: 9999,
+            background: i <= score ? colors[score] : 'var(--border-color)',
+            transition: 'background 0.2s',
+          }} />
+        ))}
+      </div>
+      <p style={{ fontSize: '0.72rem', color: colors[score] || 'var(--text-muted)', marginTop: 4, fontWeight: 500 }}>
+        {labels[score]}
+      </p>
+    </div>
+  );
+}
+
+/* ── Section card ── */
+function Section({ title, icon, iconBg, iconColor, children }) {
+  return (
+    <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-4)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--space-5)' }}>
+        <div style={{
+          width: 34, height: 34, borderRadius: 'var(--radius-md)',
+          background: iconBg, color: iconColor,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.9rem',
+        }}>
+          <i className={`fas ${icon}`} />
+        </div>
+        <h2 className="card__title" style={{ margin: 0 }}>{title}</h2>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/* ── Sidebar nav item ── */
+function NavItem({ icon, label, active, onClick }) {
+  return (
+    <button onClick={onClick} style={{
+      width: '100%', display: 'flex', alignItems: 'center', gap: 10,
+      padding: '10px 14px', borderRadius: 'var(--radius-md)', border: 'none', cursor: 'pointer',
+      background: active ? 'var(--color-primary-light)' : 'transparent',
+      color: active ? 'var(--color-primary)' : 'var(--text-secondary)',
+      fontWeight: active ? 600 : 500, fontSize: 'var(--text-sm)',
+      transition: 'all 0.15s', textAlign: 'left',
+    }}>
+      <i className={`fas ${icon}`} style={{ width: 16, textAlign: 'center' }} />
+      {label}
+    </button>
+  );
+}
+
+/* ── Toggle switch ── */
+function Toggle({ checked, onChange, disabled }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => !disabled && onChange(!checked)}
+      style={{
+        width: 44, height: 24, borderRadius: 12, border: 'none', cursor: disabled ? 'not-allowed' : 'pointer',
+        background: checked ? 'var(--color-primary)' : 'var(--border-color)',
+        position: 'relative', flexShrink: 0, transition: 'background 0.2s',
+        opacity: disabled ? 0.5 : 1,
+      }}
+    >
+      <span style={{
+        position: 'absolute', top: 3, left: checked ? 22 : 3,
+        width: 18, height: 18, borderRadius: '50%', background: '#fff',
+        transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
+      }} />
+    </button>
+  );
+}
+
+/* ── Main Component ── */
+export default function Settings() {
+  const { data, loading, refetch } = useFetch('/settings');
+  const toast = useToast();
+  const photoRef = useRef();
+
+  const [activeTab, setActiveTab] = useState('profile');
+  const [savingP,   setSavingP]   = useState(false);
+  const [savingPw,  setSavingPw]  = useState(false);
+  const [savingPh,  setSavingPh]  = useState(false);
+  const [photoPreview, setPhotoPreview] = useState(null);
+  const [photoFile,    setPhotoFile]    = useState(null);
+
+  const [profile, setProfile] = useState({
+    first_name: '', last_name: '', bio: '',
+  });
+  const [pwForm, setPwForm] = useState({
+    current_password: '', new_password: '', new_password_confirm: '',
+  });
+  const [notifPrefs, setNotifPrefs] = useState({
+    proposal_updates:   true,
+    progress_reminders: true,
+    announcements:      true,
+  });
+
+  // Pre-fill once data loads
+  const [prefilled, setPrefilled] = useState(false);
+  useEffect(() => {
+    if (data && !prefilled) {
+      const instr = data.instructor;
+      if (instr) {
+        setProfile({
+          first_name: instr.first_name || '',
+          last_name:  instr.last_name  || '',
+          bio:        instr.bio        || '',
+        });
+      }
+      setPrefilled(true);
+    }
+  }, [data, prefilled]);
+
+  useEffect(() => { document.title = 'Settings — EVSU Research'; }, []);
+
+  const user  = data?.user;
+  const instr = data?.instructor;
+
+  /* Profile save */
+  const handleProfileSave = async (e) => {
+    e.preventDefault();
+    setSavingP(true);
+    try {
+      await api.patch('/settings/profile', profile);
+      toast.success('Profile updated successfully.');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to update profile.');
+    } finally { setSavingP(false); }
+  };
+
+  /* Photo upload */
+  const handlePhotoChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Photo must be under 2MB.');
+      return;
+    }
+    setPhotoFile(file);
+    setPhotoPreview(URL.createObjectURL(file));
+  };
+
+  const handlePhotoUpload = async () => {
+    if (!photoFile) return;
+    setSavingPh(true);
+    try {
+      const fd = new FormData();
+      fd.append('photo', photoFile);
+      await api.post('/settings/photo', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      toast.success('Profile photo updated.');
+      setPhotoFile(null);
+      refetch();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Photo upload failed.');
+    } finally { setSavingPh(false); }
+  };
+
+  /* Password save */
+  const handlePasswordSave = async (e) => {
+    e.preventDefault();
+    if (pwForm.new_password !== pwForm.new_password_confirm) {
+      toast.error('New passwords do not match.');
+      return;
+    }
+    if (pwForm.new_password.length < 8) {
+      toast.error('Password must be at least 8 characters.');
+      return;
+    }
+    setSavingPw(true);
+    try {
+      await api.patch('/settings/password', pwForm);
+      toast.success('Password changed successfully.');
+      setPwForm({ current_password: '', new_password: '', new_password_confirm: '' });
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to change password.');
+    } finally { setSavingPw(false); }
+  };
+
+  const updPw = (k) => (e) => setPwForm(f => ({ ...f, [k]: e.target.value }));
+
+  /* Avatar display */
+  const displaySrc = photoPreview
+    || (user?.photo ? `/uploads/photos/${user.photo}` : null);
+  const initials = getInitials(user?.first_name, user?.last_name);
+  const bgColor  = avatarColor((user?.first_name || '') + (user?.last_name || ''));
+
+  return (
+    <div className="content animate-in">
+      {/* Header */}
+      <div className="content__header">
+        <div>
+          <h1 className="content__title">Settings</h1>
+          <p className="content__subtitle">Manage your account and preferences.</p>
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '210px 1fr', gap: 'var(--space-5)', alignItems: 'start' }}>
+
+        {/* ── Left nav ── */}
+        <div className="card" style={{ padding: 'var(--space-3)' }}>
+          <div style={{
+            fontSize: '0.6875rem', fontWeight: 700, color: 'var(--text-muted)',
+            textTransform: 'uppercase', letterSpacing: '0.07em',
+            padding: '4px 10px 8px',
+          }}>Settings</div>
+          <NavItem icon="fa-user"          label="Profile"       active={activeTab === 'profile'}       onClick={() => setActiveTab('profile')} />
+          <NavItem icon="fa-lock"          label="Security"      active={activeTab === 'security'}      onClick={() => setActiveTab('security')} />
+          <NavItem icon="fa-bell"          label="Notifications" active={activeTab === 'notifications'} onClick={() => setActiveTab('notifications')} />
+        </div>
+
+        {/* ── Right content ── */}
+        <div>
+
+          {/* ── PROFILE TAB ── */}
+          {activeTab === 'profile' && (<>
+
+            {/* Avatar card */}
+            <Section title="Profile Photo" icon="fa-camera" iconBg="var(--color-primary-light)" iconColor="var(--color-primary)">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
+                {/* Avatar preview */}
+                <div style={{ position: 'relative', flexShrink: 0 }}>
+                  {displaySrc ? (
+                    <img src={displaySrc} alt="Profile" style={{
+                      width: 88, height: 88, borderRadius: '50%', objectFit: 'cover',
+                      border: '3px solid var(--border-color)',
+                    }} />
+                  ) : (
+                    <div style={{
+                      width: 88, height: 88, borderRadius: '50%',
+                      background: bgColor, color: '#fff',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      fontSize: '1.75rem', fontWeight: 700,
+                      border: '3px solid var(--border-color)',
+                    }}>
+                      {initials}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => photoRef.current?.click()}
+                    style={{
+                      position: 'absolute', bottom: 0, right: 0,
+                      width: 26, height: 26, borderRadius: '50%',
+                      background: 'var(--color-primary)', color: '#fff',
+                      border: '2px solid var(--bg-card)', cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      fontSize: '0.65rem',
+                    }}
+                  >
+                    <i className="fas fa-pen" />
+                  </button>
+                  <input ref={photoRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handlePhotoChange} />
+                </div>
+
+                <div>
+                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginBottom: 'var(--space-3)' }}>
+                    JPG, PNG or GIF · Max 2MB
+                  </p>
+                  <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => photoRef.current?.click()}>
+                      <i className="fas fa-folder-open" /> Browse
+                    </button>
+                    {photoFile && (
+                      <button type="button" className="btn btn--primary btn--sm" disabled={savingPh} onClick={handlePhotoUpload}>
+                        {savingPh ? <><i className="fas fa-spinner fa-spin" /> Uploading…</> : <><i className="fas fa-upload" /> Upload</>}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </Section>
+
+            {/* Profile info card */}
+            <Section title="Profile Information" icon="fa-user" iconBg="var(--color-primary-light)" iconColor="var(--color-primary)">
+              {loading ? (
+                <div style={{ padding: '32px 0', textAlign: 'center' }}>
+                  <div className="spinner" style={{ margin: '0 auto' }} />
+                </div>
+              ) : (
+                <form onSubmit={handleProfileSave}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
+                    <div className="form-group">
+                      <label className="form-label">First Name <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                      <Input value={profile.first_name} onChange={e => setProfile(p => ({ ...p, first_name: e.target.value }))} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Last Name <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                      <Input value={profile.last_name} onChange={e => setProfile(p => ({ ...p, last_name: e.target.value }))} />
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Email</label>
+                    <Input value={user?.email || ''} readOnly />
+                    <p className="form-hint">Contact admin to change your email address.</p>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+                    <div className="form-group">
+                      <label className="form-label">Academic Rank</label>
+                      <Input value={instr?.academic_rank || 'N/A'} readOnly />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Department</label>
+                      <Input value={instr?.department_name || instr?.department || '—'} readOnly />
+                    </div>
+                  </div>
+                  <p className="form-hint" style={{ marginBottom: 'var(--space-5)' }}>Contact admin to update rank or department.</p>
+
+                  <div className="form-group">
+                    <label className="form-label">Bio <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                    <textarea
+                      className="form-input form-textarea"
+                      rows={3}
+                      style={{ width: '100%' }}
+                      value={profile.bio}
+                      onChange={e => setProfile(p => ({ ...p, bio: e.target.value }))}
+                      placeholder="A short bio about yourself…"
+                    />
+                    <p className="form-hint">{profile.bio.length}/300 characters</p>
+                  </div>
+
+                  <button type="submit" className="btn btn--primary" disabled={savingP}>
+                    {savingP ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : <><i className="fas fa-floppy-disk" /> Save Changes</>}
+                  </button>
+                </form>
+              )}
+            </Section>
+          </>)}
+
+          {/* ── SECURITY TAB ── */}
+          {activeTab === 'security' && (
+            <Section title="Change Password" icon="fa-lock" iconBg="rgba(234,88,12,0.1)" iconColor="#EA580C">
+              <form onSubmit={handlePasswordSave}>
+                <div className="form-group">
+                  <label className="form-label">Current Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                  <Input type="password" value={pwForm.current_password} onChange={updPw('current_password')} placeholder="Enter current password" />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+                  <div className="form-group">
+                    <label className="form-label">New Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                    <Input type="password" value={pwForm.new_password} onChange={updPw('new_password')} placeholder="Min. 8 characters" />
+                    <PasswordStrength password={pwForm.new_password} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Confirm New Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                    <Input type="password" value={pwForm.new_password_confirm} onChange={updPw('new_password_confirm')} placeholder="Repeat new password" />
+                    {pwForm.new_password_confirm && pwForm.new_password !== pwForm.new_password_confirm && (
+                      <p style={{ fontSize: '0.72rem', color: 'var(--color-danger)', marginTop: 4 }}>
+                        <i className="fas fa-times-circle" /> Passwords don't match
+                      </p>
+                    )}
+                    {pwForm.new_password_confirm && pwForm.new_password === pwForm.new_password_confirm && (
+                      <p style={{ fontSize: '0.72rem', color: 'var(--color-success)', marginTop: 4 }}>
+                        <i className="fas fa-check-circle" /> Passwords match
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="alert alert--info" style={{ marginBottom: 'var(--space-5)', fontSize: 'var(--text-sm)' }}>
+                  <i className="fas fa-shield-alt" /> Password must be at least 8 characters and include uppercase, lowercase, and a number.
+                </div>
+
+                <button type="submit" className="btn btn--primary" disabled={savingPw}
+                  style={{ background: savingPw ? undefined : '#EA580C' }}>
+                  {savingPw ? <><i className="fas fa-spinner fa-spin" /> Updating…</> : <><i className="fas fa-key" /> Update Password</>}
+                </button>
+              </form>
+            </Section>
+          )}
+
+          {/* ── NOTIFICATIONS TAB ── */}
+          {activeTab === 'notifications' && (
+            <Section title="Notification Preferences" icon="fa-bell" iconBg="rgba(217,119,6,0.1)" iconColor="var(--color-accent)">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                {[
+                  { id: 'proposal_updates',   label: 'Proposal Updates',    icon: 'fa-file-alt',    desc: 'Get notified when your proposals are reviewed, approved, or require revisions.' },
+                  { id: 'progress_reminders', label: 'Progress Reminders',  icon: 'fa-tasks',       desc: 'Receive reminders when progress reports are due for ongoing research.' },
+                  { id: 'announcements',      label: 'System Announcements', icon: 'fa-bullhorn',   desc: 'Receive system-wide news and important platform updates.' },
+                ].map(item => (
+                  <div key={item.id} style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    padding: 'var(--space-4)', background: 'var(--bg-card-hover)',
+                    borderRadius: 'var(--radius-md)', gap: 'var(--space-4)',
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-3)', flex: 1 }}>
+                      <div style={{
+                        width: 34, height: 34, borderRadius: 'var(--radius-md)', flexShrink: 0,
+                        background: 'var(--color-accent-light)', color: 'var(--color-accent)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.85rem',
+                      }}>
+                        <i className={`fas ${item.icon}`} />
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--text-primary)' }}>{item.label}</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2, lineHeight: 1.5 }}>{item.desc}</div>
+                      </div>
+                    </div>
+                    <Toggle
+                      checked={notifPrefs[item.id]}
+                      onChange={v => setNotifPrefs(p => ({ ...p, [item.id]: v }))}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ marginTop: 'var(--space-5)' }}>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={() => toast.success('Notification preferences saved.')}
+                >
+                  <i className="fas fa-floppy-disk" /> Save Preferences
+                </button>
+              </div>
+            </Section>
+          )}
+
+        </div>
+      </div>
+    </div>
+  );
+}
