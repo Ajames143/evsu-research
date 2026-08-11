@@ -17,11 +17,6 @@ A full-stack Research Proposal Profiling & Monitoring System built with the MERN
 ```
 evsu-research/
 ├── .kilo/                  # Kilo config, agents, commands, skills
-├── server/                 # Express API (port 3001)
-│   ├── config/db.js
-│   ├── middleware/
-│   ├── routes/
-│   └── index.js
 ├── client/                 # React SPA (port 5173, Vite dev server)
 │   ├── src/
 │   │   ├── api/
@@ -30,8 +25,19 @@ evsu-research/
 │   │   ├── hooks/
 │   │   └── pages/
 │   └── vite.config.js
-├── README.md
-└── fix-mysql-permissions.sql
+├── scripts/                # One-time setup / maintenance scripts
+│   ├── fix-mysql-permissions.sql
+│   └── rehash-passwords.js
+├── server/                 # Express API (port 3001)
+│   ├── config/db.js
+│   ├── migrations/
+│   ├── middleware/
+│   ├── routes/
+│   ├── services/
+│   └── index.js
+├── docker-compose.yml
+├── package.json            # Monorepo root (concurrently)
+└── README.md
 ```
 
 ## Setup
@@ -45,7 +51,7 @@ Ensure XAMPP MySQL is running. The existing `evsu_research` database from the PH
 
 ```sql
 -- Fix permissions if needed
-source fix-mysql-permissions.sql;
+source scripts/fix-mysql-permissions.sql;
 ```
 
 ### 2. Server

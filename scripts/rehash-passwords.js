@@ -1,8 +1,8 @@
 /**
- * rehash-passwords.js
+ * scripts/rehash-passwords.js
  * Replaces all $2y$ (PHP) bcrypt hashes with $2b$ (Node.js) bcrypt hashes.
  * Default password for all seed users: "password"
- * Run once: node rehash-passwords.js
+ * Run once from repo root: node scripts/rehash-passwords.js
  */
 require('dotenv').config();
 const bcrypt = require('bcrypt');
