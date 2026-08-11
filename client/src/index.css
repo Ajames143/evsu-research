@@ -4590,3 +4590,252 @@ p {
     max-width: 400px;
     line-height: 1.7;
 }
+
+/* ============================================================
+   RESPONSIVE — Mobile & Tablet
+   M-6: Add responsive CSS media queries for mobile layouts
+   ============================================================ */
+
+/* ── Tablet (≤ 1024px) ── */
+@media (max-width: 1024px) {
+    /* Sidebar becomes icon-only */
+    .sidebar {
+        width: 64px;
+        overflow: hidden;
+    }
+    .sidebar__title,
+    .sidebar__subtitle,
+    .sidebar__link-text,
+    .sidebar__section-title,
+    .sidebar__user-info,
+    .sidebar__link-badge {
+        display: none;
+    }
+    .sidebar__brand {
+        justify-content: center;
+        padding: var(--space-4) var(--space-2);
+    }
+    .sidebar__link {
+        justify-content: center;
+        padding: var(--space-3);
+    }
+    .sidebar__link-icon {
+        margin: 0;
+    }
+    .sidebar__footer {
+        padding: var(--space-3) var(--space-2);
+    }
+    .sidebar__avatar,
+    .sidebar__avatar--placeholder {
+        margin: 0 auto;
+    }
+
+    /* Main area fills the rest */
+    .main-content {
+        margin-left: 64px;
+    }
+
+    /* Dashboard grid becomes 2 columns */
+    .stat-cards {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+/* ── Mobile (≤ 768px) ── */
+@media (max-width: 768px) {
+    /* Sidebar hidden off-canvas; shown when .mobile-open */
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        height: 100vh;
+        width: var(--sidebar-width, 240px);
+        transform: translateX(-100%);
+        transition: transform 0.25s ease;
+        z-index: 200;
+        overflow: auto;
+    }
+    .sidebar.mobile-open {
+        transform: translateX(0);
+        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.18);
+    }
+    /* Restore text when sidebar is open on mobile */
+    .sidebar.mobile-open .sidebar__title,
+    .sidebar.mobile-open .sidebar__subtitle,
+    .sidebar.mobile-open .sidebar__link-text,
+    .sidebar.mobile-open .sidebar__section-title,
+    .sidebar.mobile-open .sidebar__link-badge {
+        display: block;
+    }
+    .sidebar.mobile-open .sidebar__brand {
+        justify-content: flex-start;
+        padding: var(--space-4) var(--space-5);
+    }
+    .sidebar.mobile-open .sidebar__link {
+        justify-content: flex-start;
+        padding: var(--space-3) var(--space-4);
+    }
+    .sidebar.mobile-open .sidebar__link-icon {
+        margin-right: var(--space-3);
+    }
+
+    .main-content {
+        margin-left: 0;
+    }
+
+    /* Topbar hamburger always visible */
+    .topbar__toggle {
+        display: flex;
+    }
+
+    /* Overlay behind mobile sidebar */
+    .sidebar-overlay {
+        display: block;
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.45);
+        z-index: 199;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.25s ease;
+    }
+    .sidebar-overlay.visible {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    /* Single column stat cards */
+    .stat-cards {
+        grid-template-columns: 1fr;
+        gap: var(--space-3);
+    }
+
+    /* Charts stack vertically */
+    .charts-grid,
+    [style*="grid-template-columns: 2fr 1fr"],
+    [style*="gridTemplateColumns: '2fr 1fr'"] {
+        grid-template-columns: 1fr !important;
+    }
+
+    /* Content header stacks */
+    .content__header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--space-3);
+    }
+    .content__actions {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+
+    /* Tables scroll horizontally */
+    .table-container,
+    .card .table-container {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+    table {
+        min-width: 600px;
+    }
+
+    /* Auth card full width */
+    .auth-card {
+        margin: var(--space-4);
+        padding: var(--space-6);
+        width: calc(100% - 2 * var(--space-4));
+        max-width: none;
+        border-radius: var(--radius-xl);
+    }
+
+    /* Settings: hide sidebar nav, show as horizontal tabs */
+    [style*="gridTemplateColumns: '210px 1fr'"],
+    [style*="gridTemplateColumns: \"210px 1fr\""] {
+        grid-template-columns: 1fr !important;
+    }
+
+    /* Forms: full width */
+    .form-group {
+        width: 100%;
+    }
+    [style*="gridTemplateColumns: '1fr 1fr'"],
+    [style*="gridTemplateColumns: \"1fr 1fr\""] {
+        grid-template-columns: 1fr !important;
+    }
+
+    /* Modals full width */
+    .modal__content {
+        width: calc(100vw - 2 * var(--space-4));
+        max-height: 90vh;
+        border-radius: var(--radius-xl);
+    }
+
+    /* Topbar: hide search on small screens */
+    .topbar__search {
+        display: none;
+    }
+}
+
+/* ── Small mobile (≤ 480px) ── */
+@media (max-width: 480px) {
+    .content {
+        padding: var(--space-4);
+    }
+    [style*="padding: 'var(--space-8)'"],
+    [style*="padding: var(--space-8)"] {
+        padding: var(--space-4) !important;
+    }
+
+    .auth-card {
+        padding: var(--space-5);
+    }
+
+    .auth-card__logo {
+        width: 48px;
+        height: 48px;
+        font-size: 1.25rem;
+    }
+
+    .btn--lg {
+        padding: var(--space-3) var(--space-4);
+        font-size: var(--text-sm);
+    }
+
+    /* Proposal detail: wrap header actions */
+    .content__header {
+        gap: var(--space-2);
+    }
+    .content__header .btn {
+        font-size: var(--text-xs);
+        padding: var(--space-2) var(--space-3);
+    }
+
+    /* Cards: tighter padding */
+    .card {
+        padding: var(--space-4) !important;
+    }
+
+    /* Flash / alert: compact */
+    .alert {
+        font-size: var(--text-sm);
+        padding: var(--space-3) var(--space-4);
+    }
+}
+
+/* ── Print styles ── */
+@media print {
+    .sidebar,
+    .topbar,
+    .sidebar-overlay,
+    .chat-widget,
+    .btn,
+    .content__actions {
+        display: none !important;
+    }
+    .main-content {
+        margin-left: 0 !important;
+    }
+    body {
+        background: white;
+        color: black;
+    }
+}

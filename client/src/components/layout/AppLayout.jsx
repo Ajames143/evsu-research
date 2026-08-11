@@ -20,7 +20,7 @@ export default function AppLayout() {
     <div className="app">
       {/* Mobile overlay */}
       <div
-        className={`sidebar-overlay ${mobileOpen ? 'active' : ''}`}
+        className={`sidebar-overlay ${mobileOpen ? 'visible' : ''}`}
         id="sidebarOverlay"
         onClick={() => setMobileOpen(false)}
       />

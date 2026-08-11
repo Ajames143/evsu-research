@@ -33,8 +33,13 @@ router.get('/stats', async (req, res, next) => {
       ${scopeWhere} ORDER BY rp.created_at DESC LIMIT 10
     `, scopeParams);
 
-    // Monthly trend: submitted vs completed per month for current year
-    const year = new Date().getFullYear();
+    // Monthly trend: submitted vs completed per month for requested year
+    const currentYear = new Date().getFullYear();
+    const rawYear = parseInt(req.query.year, 10);
+    const year = (!isNaN(rawYear) && rawYear >= 2000 && rawYear <= currentYear + 1)
+      ? rawYear
+      : currentYear;
+
     const monthParams = [year];
     let monthScope = '';
     if (isInstructor && instructor_id) {
@@ -52,6 +57,7 @@ router.get('/stats', async (req, res, next) => {
       GROUP BY MONTH(rp.created_at)
       ORDER BY month
     `, monthParams);
+
 
     let pendingReviews = 0, totalInstructors = 0;
     if (!isInstructor) {
@@ -89,6 +95,7 @@ router.get('/stats', async (req, res, next) => {
       status_chart:     statusRows.map(r => ({ ...r, count: Number(r.count) })),
       recent_proposals: recentRows,
       monthly_trend,
+      year,
     });
   } catch (err) { next(err); }
 });

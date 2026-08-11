@@ -67,8 +67,12 @@ export default function ProposalDetail() {
 
   const handleDelete = async () => {
     if (!window.confirm('Delete this proposal? This cannot be undone.')) return;
-    await api.delete(`/proposals/${id}`);
-    navigate('/proposals');
+    try {
+      await api.delete(`/proposals/${id}`);
+      navigate('/proposals');
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to delete proposal.' });
+    }
   };
 
   return (

@@ -18,7 +18,7 @@ router.get('/', async (req, res, next) => {
   try {
     const { role, instructor_id } = req.user;
     const page       = Math.max(1, parseInt(req.query.page) || 1);
-    const perPage    = parseInt(req.query.per_page) || 15;
+    const perPage    = Math.min(parseInt(req.query.per_page) || 15, 100);
     const offset     = (page - 1) * perPage;
     const status     = req.query.status     || null;
     const search     = req.query.search     || null;
@@ -212,22 +212,40 @@ router.post('/', requireRole('instructor'), strictLimiter, upload.array('documen
 // PUT /api/proposals/:id — update (with ownership verification)
 router.put('/:id', async (req, res, next) => {
   try {
+    const id = parseId(req, res);
+    if (id === null) return;
+
     // Ownership check: instructors can only edit their own proposals
     if (req.user.role === 'instructor') {
       const [own] = await db.query(
         'SELECT id FROM research_proposals WHERE id = ? AND instructor_id = ? AND deleted_at IS NULL',
-        [req.params.id, req.user.instructor_id]
+        [id, req.user.instructor_id]
       );
       if (!own.length) return res.status(403).json({ error: 'You can only edit your own proposals.' });
     }
 
     const { title, abstract, objectives, methodology, expected_output, budget, funding_source, start_date, end_date } = req.body;
+
+    // Input length validation
+    if (!title?.trim())      return res.status(400).json({ error: 'Title is required.' });
+    if (!abstract?.trim())   return res.status(400).json({ error: 'Abstract is required.' });
+    if (!objectives?.trim()) return res.status(400).json({ error: 'Objectives are required.' });
+    if (!methodology?.trim())return res.status(400).json({ error: 'Methodology is required.' });
+    if (title.length > 500)  return res.status(400).json({ error: 'Title must be 500 characters or less.' });
+
+    // Validate budget is a non-negative number
+    const budgetNum = parseFloat(budget);
+    if (budget !== undefined && budget !== '' && (isNaN(budgetNum) || budgetNum < 0))
+      return res.status(400).json({ error: 'Budget must be a non-negative number.' });
+
     await db.query(
       `UPDATE research_proposals SET title=?,abstract=?,objectives=?,methodology=?,
        expected_output=?,budget=?,funding_source=?,start_date=?,end_date=?,updated_at=NOW()
        WHERE id=? AND deleted_at IS NULL`,
-      [title, abstract, objectives, methodology, expected_output||null,
-       budget||0, funding_source||null, start_date||null, end_date||null, req.params.id]
+      [title.trim(), abstract.trim(), objectives.trim(), methodology.trim(),
+       expected_output?.trim() || null,
+       isNaN(budgetNum) ? 0 : budgetNum, funding_source?.trim() || null,
+       start_date || null, end_date || null, id]
     );
     res.json({ message: 'Proposal updated.' });
   } catch (err) { next(err); }
@@ -236,6 +254,8 @@ router.put('/:id', async (req, res, next) => {
 // PATCH /api/proposals/:id/status — update status (admin/coordinator)
 router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('status_change', 'proposal'), async (req, res, next) => {
   try {
+    const id = parseId(req, res);
+    if (id === null) return;
     const { action, comments } = req.body;
     const statusMap = { approve:'approved', revise:'revision', reject:'rejected', ongoing:'ongoing', completed:'completed' };
     if (!statusMap[action]) return res.status(400).json({ error: 'Invalid action.' });
@@ -248,14 +268,14 @@ router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('statu
       if (['approve','revise','reject'].includes(action)) {
         await conn.query(
           'INSERT INTO reviews(proposal_id,reviewer_id,decision,comments,created_at) VALUES(?,?,?,?,NOW())',
-          [req.params.id, req.user.id, action, comments || `${action} by coordinator`]
+          [id, req.user.id, action, comments || `${action} by coordinator`]
         );
       }
       await conn.query(
         `UPDATE research_proposals SET status=?,
          approved_at=CASE WHEN ? IS NOT NULL THEN ? ELSE approved_at END,
          updated_at=NOW() WHERE id=? AND deleted_at IS NULL`,
-        [newStatus, approvedAt, approvedAt, req.params.id]
+        [newStatus, approvedAt, approvedAt, id]
       );
       await conn.commit(); conn.release();
 
@@ -269,7 +289,7 @@ router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('statu
            JOIN instructors i ON rp.instructor_id = i.id
            JOIN users u ON i.user_id = u.id
           WHERE rp.id = ?`,
-        [req.params.id]
+        [id]
       );
       if (pRows.length) {
         const p = pRows[0];
@@ -286,7 +306,7 @@ router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('statu
             `Proposal ${notifMsg[action]}`,
             `Your proposal "${p.title.substring(0, 60)}" ${notifMsg[action]}.`,
             action==='approve' ? 'fa-check-circle' : action==='reject' ? 'fa-times-circle' : 'fa-exclamation-triangle',
-            `/proposals/${req.params.id}`,
+            `/proposals/${id}`,
           ]
         );
         // Email notification (non-blocking)
@@ -294,7 +314,7 @@ router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('statu
           toEmail: p.email,
           toName:  p.full_name,
           proposalTitle: p.title,
-          proposalId: req.params.id,
+          proposalId: id,
           status: newStatus,
         }).catch(() => {});
       }
@@ -306,7 +326,9 @@ router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('statu
 // DELETE /api/proposals/:id — soft delete
 router.delete('/:id', requireRole('admin', 'coordinator'), auditLog('delete', 'proposal'), async (req, res, next) => {
   try {
-    await db.query('UPDATE research_proposals SET deleted_at=NOW() WHERE id=?', [req.params.id]);
+    const id = parseId(req, res);
+    if (id === null) return;
+    await db.query('UPDATE research_proposals SET deleted_at=NOW() WHERE id=?', [id]);
     res.json({ message: 'Proposal deleted.' });
   } catch (err) { next(err); }
 });

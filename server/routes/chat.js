@@ -2,6 +2,7 @@ const router  = require('express').Router();
 const path    = require('path');
 const multer  = require('multer');
 const fs      = require('fs');
+const { v4: uuidv4 } = require('uuid');
 const db      = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
 const { validateMagicBytes } = require('../middleware/upload');
@@ -31,9 +32,9 @@ const chatFileFilter = (_req, file, cb) => {
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, chatUploadsDir),
   filename: (_req, file, cb) => {
-    const ext  = path.extname(file.originalname);
-    const base = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
-    cb(null, `${Date.now()}_${base}${ext}`);
+    // UUID-based filename prevents filename enumeration (H-5 fix)
+    const ext = path.extname(file.originalname).toLowerCase();
+    cb(null, `${uuidv4()}${ext}`);
   },
 });
 

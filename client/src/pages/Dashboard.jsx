@@ -57,14 +57,16 @@ export default function Dashboard() {
   const [yearMode, setYearMode] = useState('this'); // 'this' | 'last'
   const [exporting, setExporting] = useState(false);
 
-  const { data, loading, error } = useFetch('/dashboard/stats');
+  const thisYear = new Date().getFullYear();
+  const fetchYear = yearMode === 'last' ? thisYear - 1 : thisYear;
+  const { data, loading, error } = useFetch(`/dashboard/stats?year=${fetchYear}`);
 
   useEffect(() => { document.title = 'Dashboard — EVSU Research'; }, []);
 
   if (loading) return <DashboardSkeleton />;
   if (error) return <div className="alert alert--danger" style={{ margin:'var(--space-8)' }}>{error}</div>;
 
-  const { stats = {}, status_chart = [], recent_proposals = [], monthly_trend = [] } = data || {};
+  const { stats = {}, status_chart = [], recent_proposals = [], monthly_trend = [], year: displayYear = new Date().getFullYear() } = data || {};
 
   /* ── Dynamic trends (computed from monthly_trend data) ── */
   const currentMonth = new Date().getMonth();
@@ -261,7 +263,7 @@ export default function Dashboard() {
         {/* Line Chart — Proposals Over Time */}
         <div className="card" style={{ padding:'var(--space-6)' }}>
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:'var(--space-4)' }}>
-            <h3 className="card__title">Proposals Over Time</h3>
+            <h3 className="card__title">Proposals Over Time <span style={{ fontWeight:400, color:'var(--text-muted)', fontSize:'0.8rem' }}>({displayYear})</span></h3>
             <div style={{ display:'flex', gap:8 }}>
               <button
                 className={`btn btn--sm ${yearMode === 'this' ? 'btn--outline' : 'btn--ghost'}`}
@@ -390,14 +392,14 @@ export default function Dashboard() {
                         >
                           <i className="fas fa-eye" />
                         </Link>
-                        <button
+                        <Link
+                          to={`/proposals/${p.id}`}
                           className="btn btn--ghost btn--icon btn--sm"
-                          title="Download"
-                          onClick={() => navigate(`/proposals/${p.id}`)}
-                          data-tooltip="Details"
+                          title="View Details"
+                          data-tooltip="View Details"
                         >
-                          <i className="fas fa-file-arrow-down" />
-                        </button>
+                          <i className="fas fa-arrow-up-right-from-square" />
+                        </Link>
                       </div>
                     </td>
                   </tr>

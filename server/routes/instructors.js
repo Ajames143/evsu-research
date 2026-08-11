@@ -2,6 +2,7 @@ const router = require('express').Router();
 const db     = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
 const { requireRole }  = require('../middleware/roles');
+const EmailService = require('../services/emailService');
 
 router.use(verifyToken);
 
@@ -9,7 +10,7 @@ router.use(verifyToken);
 router.get('/', async (req, res, next) => {
   try {
     const page    = Math.max(1, parseInt(req.query.page) || 1);
-    const perPage = parseInt(req.query.per_page) || 50;
+    const perPage = Math.min(parseInt(req.query.per_page) || 50, 100);
     const offset  = (page - 1) * perPage;
     const search  = req.query.search     || null;
     const dept    = req.query.department || null;
@@ -117,6 +118,12 @@ router.post('/', requireRole('admin'), async (req, res, next) => {
          academic_rank||null, specialization||null, highest_degree||null, phone||null, bio||null]
       );
       await conn.commit(); conn.release();
+      // Send welcome email (non-blocking)
+      EmailService.welcomeUser({
+        toEmail: email,
+        toName:  [first_name, last_name].filter(Boolean).join(' '),
+        role: 'instructor',
+      }).catch(() => {});
       res.status(201).json({ message: 'Instructor created.', id: ir.insertId });
     } catch (e) { await conn.rollback(); conn.release(); throw e; }
   } catch (err) { next(err); }

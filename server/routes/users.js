@@ -5,6 +5,7 @@ const { verifyToken } = require('../middleware/auth');
 const { requireRole }  = require('../middleware/roles');
 const { auditLog } = require('../middleware/auditLog');
 const { parseId } = require('../utils/parseId');
+const EmailService = require('../services/emailService');
 
 router.use(verifyToken, requireRole('admin'));
 
@@ -12,7 +13,7 @@ router.use(verifyToken, requireRole('admin'));
 router.get('/', async (req, res, next) => {
   try {
     const page     = Math.max(1, parseInt(req.query.page) || 1);
-    const perPage  = parseInt(req.query.per_page) || 20;
+    const perPage  = Math.min(parseInt(req.query.per_page) || 20, 100);
     const offset   = (page - 1) * perPage;
     const search   = req.query.search || null;
     const role     = req.query.role   || null;
@@ -84,6 +85,12 @@ router.post('/', auditLog('create', 'user'), async (req, res, next) => {
     }
     res.locals.auditEntityId = ur.insertId;
     res.locals.auditNewValues = { email, role, department_id };
+    // Send welcome email (non-blocking)
+    EmailService.welcomeUser({
+      toEmail: email,
+      toName:  [first_name, last_name].filter(Boolean).join(' ') || email,
+      role,
+    }).catch(() => {});
     res.status(201).json({ message: 'User created.', id: ur.insertId });
   } catch (err) { next(err); }
 });

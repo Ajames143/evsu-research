@@ -1,0 +1,92 @@
+﻿import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import api from '../api/axios.js';
+
+export default function ForgotPassword() {
+  const [email, setEmail]     = useState('');
+  const [loading, setLoading] = useState(false);
+  const [sent, setSent]       = useState(false);
+  const [error, setError]     = useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      await api.post('/auth/forgot-password', { email });
+      setSent(true);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Something went wrong. Please try again.');
+    } finally { setLoading(false); }
+  };
+
+  return (
+    <div className="auth-layout">
+      <div className="auth-card">
+        <div className="auth-card__header">
+          <div className="auth-card__logo">E</div>
+          <h1 className="auth-card__title">Forgot Password</h1>
+          <p className="auth-card__description">
+            Enter your registered email and we'll send you a reset link.
+          </p>
+        </div>
+
+        {error && (
+          <div className="alert alert--danger" style={{ marginBottom: 'var(--space-5)' }}>
+            <span className="alert__icon"><i className="fas fa-exclamation-circle" /></span>
+            <div className="alert__content">{error}</div>
+            <button className="alert__close" onClick={() => setError('')}><i className="fas fa-times" /></button>
+          </div>
+        )}
+
+        {sent ? (
+          <div className="alert alert--success" style={{ marginBottom: 'var(--space-5)' }}>
+            <span className="alert__icon"><i className="fas fa-check-circle" /></span>
+            <div className="alert__content">
+              If that email is registered, a reset link has been sent. Check your inbox (and spam folder).
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit}>
+            <div className="form-group">
+              <label className="form-label" htmlFor="fp-email">
+                Email Address <span className="required">*</span>
+              </label>
+              <div className="form-input-wrapper">
+                <i className="fas fa-envelope form-input-icon" />
+                <input
+                  id="fp-email"
+                  type="email"
+                  className="form-input form-input--with-icon"
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  required
+                  placeholder="you@evsu.edu.ph"
+                  autoFocus
+                  autoComplete="email"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="btn btn--primary btn--full btn--lg"
+              disabled={loading}
+              style={{ marginTop: 'var(--space-2)' }}
+            >
+              {loading
+                ? <><div className="spinner" style={{ width:18, height:18, borderWidth:2, marginRight:'var(--space-2)' }} /> Sending...</>
+                : <><i className="fas fa-paper-plane" /> Send Reset Link</>
+              }
+            </button>
+          </form>
+        )}
+
+        <p style={{ textAlign:'center', marginTop:'var(--space-6)', fontSize:'var(--text-sm)', color:'var(--text-muted)' }}>
+          Remember your password?{' '}
+          <Link to="/login" style={{ color:'var(--color-primary)', fontWeight:600 }}>Sign in</Link>
+        </p>
+      </div>
+    </div>
+  );
+}

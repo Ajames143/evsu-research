@@ -121,6 +121,7 @@ export default function Settings() {
   const [savingP,   setSavingP]   = useState(false);
   const [savingPw,  setSavingPw]  = useState(false);
   const [savingPh,  setSavingPh]  = useState(false);
+  const [savingN,   setSavingN]   = useState(false);
   const [photoPreview, setPhotoPreview] = useState(null);
   const [photoFile,    setPhotoFile]    = useState(null);
 
@@ -146,6 +147,14 @@ export default function Settings() {
           first_name: instr.first_name || '',
           last_name:  instr.last_name  || '',
           bio:        instr.bio        || '',
+        });
+      }
+      // Pre-load notification preferences if returned by server
+      if (data.notification_prefs) {
+        setNotifPrefs({
+          proposal_updates:   data.notification_prefs.proposal_updates   ?? true,
+          progress_reminders: data.notification_prefs.progress_reminders ?? true,
+          announcements:      data.notification_prefs.announcements      ?? true,
         });
       }
       setPrefilled(true);
@@ -218,6 +227,17 @@ export default function Settings() {
   };
 
   const updPw = (k) => (e) => setPwForm(f => ({ ...f, [k]: e.target.value }));
+
+  /* Notifications save */
+  const handleNotifSave = async () => {
+    setSavingN(true);
+    try {
+      await api.patch('/settings/notifications', notifPrefs);
+      toast.success('Notification preferences saved.');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to save preferences.');
+    } finally { setSavingN(false); }
+  };
 
   /* Avatar display */
   const displaySrc = photoPreview
@@ -451,9 +471,12 @@ export default function Settings() {
                 <button
                   type="button"
                   className="btn btn--primary"
-                  onClick={() => toast.success('Notification preferences saved.')}
+                  disabled={savingN}
+                  onClick={handleNotifSave}
                 >
-                  <i className="fas fa-floppy-disk" /> Save Preferences
+                  {savingN
+                    ? <><i className="fas fa-spinner fa-spin" /> Saving…</>
+                    : <><i className="fas fa-floppy-disk" /> Save Preferences</>}
                 </button>
               </div>
             </Section>

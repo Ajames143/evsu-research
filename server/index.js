@@ -17,9 +17,26 @@ const { registerHandlers } = require('./services/socketHandlers');
 const app = express();
 
 // ── Security Headers (helmet) ─────────────────────────────────────────────────
+const isProd = process.env.NODE_ENV === 'production';
 app.use(helmet({
-  contentSecurityPolicy: process.env.NODE_ENV === 'production' ? undefined : false,
   crossOriginEmbedderPolicy: false,
+  contentSecurityPolicy: isProd
+    ? {
+        directives: {
+          defaultSrc:      ["'self'"],
+          scriptSrc:       ["'self'"],
+          scriptSrcAttr:   ["'none'"],
+          styleSrc:        ["'self'", 'https://cdnjs.cloudflare.com', 'https://fonts.googleapis.com'],
+          fontSrc:         ["'self'", 'https://cdnjs.cloudflare.com', 'https://fonts.gstatic.com'],
+          imgSrc:          ["'self'", 'data:', 'blob:'],
+          connectSrc:      ["'self'", 'wss:', 'ws:'],
+          mediaSrc:        ["'self'", 'blob:'],
+          objectSrc:       ["'none'"],
+          frameSrc:        ["'none'"],
+          upgradeInsecureRequests: [],
+        },
+      }
+    : false,   // Disabled in dev — Vite HMR requires unsafe-eval / unsafe-inline
 }));
 
 // ── CORS ─────────────────────────────────────────────────────────────────────

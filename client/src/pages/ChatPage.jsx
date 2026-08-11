@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useSocket } from '../contexts/SocketContext.jsx';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import api from '../api/axios.js';
@@ -29,6 +30,8 @@ function groupByDate(messages) {
 export default function ChatPage() {
   const { user } = useAuth();
   const { socketRef, isOnline } = useSocket();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
 
   // ── State ─────────────────────────────────────────────────────────────────
   const [conversations, setConversations] = useState([]);
@@ -60,10 +63,38 @@ export default function ChatPage() {
     try {
       const { data } = await api.get('/chat/conversations');
       setConversations(data.conversations || []);
-    } catch { /* silent */ }
+      return data.conversations || [];
+    } catch { return []; }
   }, []);
 
   useEffect(() => { loadConversations(); }, [loadConversations]);
+
+  // ── Deep-link: auto-open ?conversation=:id on mount ──────────────────────
+  const deepLinked = useRef(false);
+  useEffect(() => {
+    if (deepLinked.current) return;
+    const targetId = parseInt(searchParams.get('conversation'), 10);
+    if (!targetId) return;
+    deepLinked.current = true;
+    // Wait for conversations to be loaded (simple poll with timeout)
+    let tries = 0;
+    const interval = setInterval(() => {
+      tries++;
+      setConversations(prev => {
+        const conv = prev.find(c => c.id === targetId);
+        if (conv) {
+          clearInterval(interval);
+          openConversation(conv);
+        } else if (tries > 20) {
+          clearInterval(interval); // give up after 2 s
+        }
+        return prev;
+      });
+    }, 100);
+    return () => clearInterval(interval);
+  // openConversation is stable (useCallback), searchParams intentionally once
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── Load users for new chat dialog ───────────────────────────────────────
   const loadUsers = useCallback(async () => {
@@ -109,6 +140,13 @@ export default function ChatPage() {
       setLoading(false);
     }
   }, [socketRef]);
+
+  // Update URL when a conversation is opened (for bookmarking/back-nav)
+  useEffect(() => {
+    if (selectedConv) {
+      setSearchParams({ conversation: selectedConv.id }, { replace: true });
+    }
+  }, [selectedConv, setSearchParams]);
 
   // ── Load older messages (infinite scroll up) ──────────────────────────────
   const loadMore = useCallback(async () => {

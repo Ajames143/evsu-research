@@ -91,6 +91,12 @@ export default function Login() {
             </div>
           </div>
 
+          <div style={{ textAlign: 'right', marginBottom: 'var(--space-1)' }}>
+            <Link to="/forgot-password" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-primary)' }}>
+              Forgot password?
+            </Link>
+          </div>
+
           <button
             type="submit"
             id="login-submit"
@@ -107,6 +113,9 @@ export default function Login() {
 
         <p style={{ textAlign:'center', marginTop:'var(--space-6)', fontSize:'var(--text-sm)', color:'var(--text-muted)' }}>
           Don't have an account? <Link to="/register" style={{ color:'var(--color-primary)', fontWeight:600 }}>Register here</Link>
+        </p>
+        <p style={{ textAlign:'center', marginTop:'var(--space-2)', fontSize:'var(--text-sm)', color:'var(--text-muted)' }}>
+          <Link to="/forgot-password" style={{ color:'var(--text-muted)' }}>Forgot your password?</Link>
         </p>
       </div>
     </div>

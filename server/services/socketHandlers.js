@@ -1,4 +1,5 @@
-const db = require('../config/db');
+const db  = require('../config/db');
+const xss = require('xss');
 
 /**
  * Maximum allowed length for a single chat message (characters).
@@ -102,10 +103,17 @@ function registerHandlers(io, socket) {
         return;
       }
 
+      // Sanitize content to prevent stored XSS (H-4 fix)
+      const sanitized = xss(content.trim(), {
+        whiteList: {},     // strip ALL HTML tags
+        stripIgnoreTag: true,
+        stripIgnoreTagBody: ['script'],
+      });
+
       // Insert message
       const [result] = await db.query(
         'INSERT INTO messages (conversation_id, sender_id, content) VALUES (?, ?, ?)',
-        [conversationId, userId, content.trim()]
+        [conversationId, userId, sanitized]
       );
       const messageId = result.insertId;
 

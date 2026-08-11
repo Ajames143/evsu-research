@@ -5,6 +5,7 @@ const { authenticate } = require('../middleware/auth');
 const { sendSuccess, sendError } = require('../utils/response');
 const { logger }  = require('../utils/logger');
 const { body, validationResult } = require('express-validator');
+const { parseId } = require('../utils/parseId');
 
 router.use(authenticate);
 
@@ -13,6 +14,8 @@ router.use(authenticate);
    ───────────────────────────────────────────── */
 router.get('/proposal/:proposalId', async (req, res) => {
   try {
+    const proposalId = parseId(req, res, 'proposalId');
+    if (proposalId === null) return;
     const [rows] = await db.query(
       `SELECT ci.*,
               i.first_name AS instr_first, i.last_name AS instr_last,
@@ -22,12 +25,12 @@ router.get('/proposal/:proposalId', async (req, res) => {
          LEFT JOIN departments d ON i.department_id = d.id
         WHERE ci.proposal_id = ?
         ORDER BY ci.id`,
-      [req.params.proposalId]
+      [proposalId]
     );
     return sendSuccess(res, { co_investigators: rows });
   } catch (err) {
     logger.error('GET /co-investigators failed', { error: err.message });
-    return sendError(res, 'Failed to fetch co-investigators', 500);
+    return sendError(res, 500, 'Failed to fetch co-investigators');
   }
 });
 
@@ -43,9 +46,10 @@ const addValidator = [
 
 router.post('/proposal/:proposalId', addValidator, async (req, res) => {
   const errors = validationResult(req);
-  if (!errors.isEmpty()) return sendError(res, errors.array()[0].msg, 400);
+  if (!errors.isEmpty()) return sendError(res, 400, errors.array()[0].msg);
 
-  const proposalId = parseInt(req.params.proposalId, 10);
+  const proposalId = parseId(req, res, 'proposalId');
+  if (proposalId === null) return;
   const { name, email, role = 'Co-Investigator', instructor_id } = req.body;
 
   // Ownership check — proposal owner or admin/coordinator
@@ -56,14 +60,14 @@ router.post('/proposal/:proposalId', addValidator, async (req, res) => {
     [proposalId, req.user.id]
   );
   const isManager = ['admin', 'coordinator'].includes(req.user.role);
-  if (!proposal && !isManager) return sendError(res, 'Forbidden', 403);
+  if (!proposal && !isManager) return sendError(res, 403, 'Forbidden');
 
   // Max 10 co-investigators
   const [[{ cnt }]] = await db.query(
     'SELECT COUNT(*) AS cnt FROM co_investigators WHERE proposal_id = ?',
     [proposalId]
   );
-  if (cnt >= 10) return sendError(res, 'Maximum of 10 co-investigators per proposal', 400);
+  if (cnt >= 10) return sendError(res, 400, 'Maximum of 10 co-investigators per proposal');
 
   try {
     const is_external = instructor_id ? 0 : 1;
@@ -72,10 +76,10 @@ router.post('/proposal/:proposalId', addValidator, async (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?)`,
       [proposalId, instructor_id || null, name, email || null, role, is_external]
     );
-    return sendSuccess(res, { id: result.insertId, name, email, role }, 'Co-investigator added', 201);
+    return sendSuccess(res, { id: result.insertId, name, email, role }, { message: 'Co-investigator added', status: 201 });
   } catch (err) {
     logger.error('POST /co-investigators failed', { error: err.message });
-    return sendError(res, 'Failed to add co-investigator', 500);
+    return sendError(res, 500, 'Failed to add co-investigator');
   }
 });
 
@@ -84,23 +88,29 @@ router.post('/proposal/:proposalId', addValidator, async (req, res) => {
    ───────────────────────────────────────────── */
 router.delete('/:id', async (req, res) => {
   try {
+    const ciId = parseId(req, res);
+    if (ciId === null) return;
+
     const isManager = ['admin', 'coordinator'].includes(req.user.role);
 
-    // Verify ownership via proposal
+    // Two-step ownership check to avoid SQL boolean coercion issues
     const [[ci]] = await db.query(
-      `SELECT ci.id FROM co_investigators ci
+      `SELECT ci.id, i.user_id AS lead_user_id
+         FROM co_investigators ci
          JOIN research_proposals rp ON ci.proposal_id = rp.id
          JOIN instructors i ON rp.instructor_id = i.id
-        WHERE ci.id = ? AND (i.user_id = ? OR ?)`,
-      [req.params.id, req.user.id, isManager]
+        WHERE ci.id = ?`,
+      [ciId]
     );
-    if (!ci) return sendError(res, 'Not found or forbidden', 403);
+    if (!ci) return sendError(res, 404, 'Not found');
+    if (!isManager && ci.lead_user_id !== req.user.id)
+      return sendError(res, 403, 'Forbidden');
 
-    await db.query('DELETE FROM co_investigators WHERE id = ?', [req.params.id]);
-    return sendSuccess(res, {}, 'Co-investigator removed');
+    await db.query('DELETE FROM co_investigators WHERE id = ?', [ciId]);
+    return sendSuccess(res, {}, { message: 'Co-investigator removed' });
   } catch (err) {
     logger.error('DELETE /co-investigators/:id failed', { error: err.message });
-    return sendError(res, 'Failed to remove co-investigator', 500);
+    return sendError(res, 500, 'Failed to remove co-investigator');
   }
 });
 

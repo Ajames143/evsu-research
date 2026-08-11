@@ -6,13 +6,13 @@ import FlashMessage from '../components/ui/FlashMessage.jsx';
 export default function Register() {
   const navigate = useNavigate();
   const [departments, setDepts] = useState([]);
-  const [form, setF] = useState({ first_name:'', last_name:'', email:'', password:'', password_confirm:'', department_id:'' });
-  const [error,   setError]   = useState('');
+  const [form, setF] = useState({ first_name: '', last_name: '', email: '', password: '', password_confirm: '', department_id: '' });
+  const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    api.get('/auth/departments').then(r => setDepts(r.data)).catch(() => {});
+    api.get('/auth/departments').then(r => setDepts(r.data)).catch(() => { });
   }, []);
 
   const handleSubmit = async (e) => {
@@ -41,7 +41,7 @@ export default function Register() {
         </div>
 
         <div className="card" style={{ padding: 'var(--space-8)' }}>
-          <FlashMessage type="danger"  message={error}   onClose={() => setError('')} />
+          <FlashMessage type="danger" message={error} onClose={() => setError('')} />
           <FlashMessage type="success" message={success} onClose={() => setSuccess('')} />
 
           <form onSubmit={handleSubmit}>
@@ -86,7 +86,7 @@ export default function Register() {
           </form>
 
           <p style={{ textAlign: 'center', marginTop: 'var(--space-5)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
-            Already have an account? <Link to="/login">Sign in</Link>
+            Already have an account? <Link to="/login">Login</Link>
           </p>
         </div>
       </div>

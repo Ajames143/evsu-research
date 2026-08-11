@@ -1,11 +1,13 @@
 const router  = require('express').Router();
 const bcrypt  = require('bcrypt');
 const jwt     = require('jsonwebtoken');
+const crypto  = require('crypto');
 const db      = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
 const { authLimiter, strictLimiter } = require('../middleware/rateLimiter');
 const { body, validationResult } = require('express-validator');
 const { logger } = require('../utils/logger');
+const EmailService = require('../services/emailService');
 
 // ── Validation helpers ────────────────────────────────────────────────────────
 const handleValidationErrors = (req, res, next) => {
@@ -173,11 +175,109 @@ router.post('/register',
 );
 
 // ── GET /api/auth/departments ─────────────────────────────────────────────────
-router.get('/departments', async (_req, res, next) => {
+router.get('/departments', authLimiter, async (_req, res, next) => {
   try {
     const [rows] = await db.query('SELECT id,name,college FROM departments ORDER BY name');
     res.json(rows);
   } catch (err) { next(err); }
 });
+
+// ── POST /api/auth/forgot-password ──────────────────────────────────────────
+// Sends a one-time reset link to the registered email.
+// We always return 200 so as not to disclose whether an email is registered.
+router.post('/forgot-password',
+  strictLimiter,
+  [ body('email').isEmail().withMessage('A valid email is required.').normalizeEmail() ],
+  handleValidationErrors,
+  async (req, res, next) => {
+    try {
+      const { email } = req.body;
+      const appUrl    = process.env.APP_URL || 'http://localhost:5173';
+
+      const [rows] = await db.query(
+        'SELECT id, email FROM users WHERE email = ? AND is_active = 1 AND deleted_at IS NULL',
+        [email]
+      );
+
+      if (rows.length > 0) {
+        const user = rows[0];
+
+        // Invalidate any existing unused tokens for this user
+        await db.query(
+          'DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL',
+          [user.id]
+        );
+
+        // Generate a cryptographically secure random token
+        const rawToken  = crypto.randomBytes(32).toString('hex');  // 64-char hex
+        const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+        const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+
+        await db.query(
+          'INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)',
+          [user.id, tokenHash, expiresAt]
+        );
+
+        const resetUrl = `${appUrl}/reset-password?token=${rawToken}`;
+
+        // Fetch name for email greeting
+        const [instrRows] = await db.query(
+          'SELECT first_name, last_name FROM instructors WHERE user_id = ?',
+          [user.id]
+        );
+        const name = instrRows[0]
+          ? `${instrRows[0].first_name} ${instrRows[0].last_name}`.trim()
+          : email;
+
+        await EmailService.passwordReset({ toEmail: email, toName: name, resetUrl });
+        logger.info('Password reset email sent', { userId: user.id });
+      }
+
+      // Always return 200 — do not leak whether the email is registered
+      res.json({ message: 'If that email is registered, you will receive a reset link shortly.' });
+    } catch (err) { next(err); }
+  }
+);
+
+// ── POST /api/auth/reset-password ────────────────────────────────────────────
+router.post('/reset-password',
+  strictLimiter,
+  [
+    body('token').notEmpty().withMessage('Reset token is required.'),
+    body('password')
+      .isLength({ min: 8 }).withMessage('Password must be at least 8 characters.')
+      .matches(/[A-Z]/).withMessage('Password must contain an uppercase letter.')
+      .matches(/[a-z]/).withMessage('Password must contain a lowercase letter.')
+      .matches(/[0-9]/).withMessage('Password must contain a number.'),
+  ],
+  handleValidationErrors,
+  async (req, res, next) => {
+    try {
+      const { token, password } = req.body;
+      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+      const [rows] = await db.query(
+        `SELECT prt.id, prt.user_id, prt.expires_at, prt.used_at
+         FROM password_reset_tokens prt
+         WHERE prt.token_hash = ?`,
+        [tokenHash]
+      );
+
+      const record = rows[0];
+
+      if (!record || record.used_at || new Date(record.expires_at) < new Date()) {
+        return res.status(400).json({ error: 'This reset link is invalid or has expired.' });
+      }
+
+      const hashed = await bcrypt.hash(password, 12);
+
+      await db.query('UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?', [hashed, record.user_id]);
+      await db.query('UPDATE password_reset_tokens SET used_at = NOW() WHERE id = ?', [record.id]);
+
+      logger.info('Password reset successful', { userId: record.user_id });
+      res.json({ message: 'Password updated successfully. You may now log in.' });
+    } catch (err) { next(err); }
+  }
+);
 
 module.exports = router;

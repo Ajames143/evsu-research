@@ -2,6 +2,7 @@ const router = require('express').Router();
 const db     = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
 const { requireRole }  = require('../middleware/roles');
+const { parseId } = require('../utils/parseId');
 
 router.use(verifyToken, requireRole('admin', 'coordinator'));
 
@@ -92,9 +93,11 @@ router.post('/', async (req, res, next) => {
 // PATCH /api/reviews/:proposalId/mark — mark as under_review
 router.patch('/:proposalId/mark', async (req, res, next) => {
   try {
+    const proposalId = parseId(req, res, 'proposalId');
+    if (proposalId === null) return;
     await db.query(
       "UPDATE research_proposals SET status='under_review', updated_at=NOW() WHERE id=? AND status='submitted' AND deleted_at IS NULL",
-      [req.params.proposalId]
+      [proposalId]
     );
     res.json({ success: true });
   } catch (err) { next(err); }
