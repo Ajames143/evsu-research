@@ -1,5 +1,6 @@
 import { NavLink, Link } from 'react-router-dom';
 import { useAuth }        from '../../contexts/AuthContext.jsx';
+import { useSocket }      from '../../contexts/SocketContext.jsx';
 import { useFetch }       from '../../hooks/useFetch.js';
 import { ROLE_LABELS }    from '../../utils/constants.js';
 import { getInitials }    from '../../utils/helpers.js';

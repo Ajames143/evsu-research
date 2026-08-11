@@ -1,8 +1,10 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext.jsx';
+import { SocketProvider } from './contexts/SocketContext.jsx';
 import { ToastProvider } from './components/ui/Toast.jsx';
 import ErrorBoundary from './components/ui/ErrorBoundary.jsx';
 import AppLayout from './components/layout/AppLayout.jsx';
+import ChatWidget from './components/ui/ChatWidget.jsx';
 
 // Pages
 import Login             from './pages/Login.jsx';
@@ -22,6 +24,7 @@ import Notifications     from './pages/Notifications.jsx';
 import UserManagement    from './pages/users/UserManagement.jsx';
 import Settings          from './pages/Settings.jsx';
 import Forbidden         from './pages/Forbidden.jsx';
+import ChatPage          from './pages/ChatPage.jsx';
 
 // ── Protected Route wrapper ───────────────────────────────────────────────────
 function ProtectedRoute({ children, roles }) {
@@ -30,6 +33,18 @@ function ProtectedRoute({ children, roles }) {
   if (!user)   return <Navigate to="/login" replace />;
   if (roles && !roles.includes(user.role)) return <Navigate to="/403" replace />;
   return children;
+}
+
+// ── Protected layout with socket & chat widget ────────────────────────────────
+function ProtectedApp() {
+  return (
+    <ProtectedRoute>
+      <SocketProvider>
+        <AppLayout />
+        <ChatWidget />
+      </SocketProvider>
+    </ProtectedRoute>
+  );
 }
 
 // ── App ───────────────────────────────────────────────────────────────────────
@@ -44,8 +59,8 @@ export default function App() {
           <Route path="/login"    element={<Login />} />
           <Route path="/register" element={<Register />} />
 
-          {/* Protected — inside AppLayout */}
-          <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
+          {/* Protected — inside AppLayout + Socket + ChatWidget */}
+          <Route element={<ProtectedApp />}>
             <Route index              element={<Dashboard />} />
             <Route path="dashboard"  element={<Dashboard />} />
 
@@ -64,6 +79,7 @@ export default function App() {
             <Route path="notifications" element={<Notifications />} />
             <Route path="users"         element={<ProtectedRoute roles={['admin']}><UserManagement /></ProtectedRoute>} />
             <Route path="settings"      element={<Settings />} />
+            <Route path="chat"          element={<ChatPage />} />
             <Route path="403"           element={<Forbidden />} />
           </Route>
 

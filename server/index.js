@@ -1,14 +1,18 @@
 require('dotenv').config();
+const http   = require('http');
 const express = require('express');
-const cors = require('cors');
+const { Server } = require('socket.io');
+const cors   = require('cors');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
-const path = require('path');
+const path   = require('path');
 
 const { apiLimiter }    = require('./middleware/rateLimiter');
 const { sanitizeInput } = require('./middleware/sanitize');
 const { requestLogger } = require('./utils/logger');
 const { logger }        = require('./utils/logger');
+const socketAuth        = require('./middleware/socketAuth');
+const { registerHandlers } = require('./services/socketHandlers');
 
 const app = express();
 
@@ -19,10 +23,11 @@ app.use(helmet({
 }));
 
 // ── CORS ─────────────────────────────────────────────────────────────────────
-app.use(cors({
+const corsOptions = {
   origin: process.env.CLIENT_URL || 'http://localhost:5173',
   credentials: true,
-}));
+};
+app.use(cors(corsOptions));
 
 // ── Body Parsers ──────────────────────────────────────────────────────────────
 app.use(express.json({ limit: '10mb' }));
@@ -50,6 +55,7 @@ app.use('/api/users',             require('./routes/users'));
 app.use('/api/settings',          require('./routes/settings'));
 app.use('/api/categories',        require('./routes/categories'));
 app.use('/api/co-investigators',  require('./routes/coInvestigators'));
+app.use('/api/chat',              require('./routes/chat'));
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/api/health', (req, res) => res.json({ status: 'ok', ts: new Date() }));
@@ -60,8 +66,37 @@ app.use((req, res) => res.status(404).json({ error: 'Route not found.' }));
 // ── Global Error Handler ──────────────────────────────────────────────────────
 app.use(require('./middleware/errorHandler'));
 
+// ── HTTP Server (shared with Socket.IO) ──────────────────────────────────────
+const httpServer = http.createServer(app);
+
+// ── Socket.IO ────────────────────────────────────────────────────────────────
+const io = new Server(httpServer, {
+  cors: {
+    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    credentials: true,
+  },
+  // Use polling first, then upgrade to websocket for broader compatibility
+  transports: ['polling', 'websocket'],
+});
+
+// Attach io to app so routes can emit events (e.g. chat.js REST fallback)
+app.set('io', io);
+
+// JWT auth middleware for Socket.IO
+io.use(socketAuth);
+
+// Register event handlers for each connected socket
+io.on('connection', (socket) => {
+  logger.info(`🔌 Socket connected: ${socket.id} (user ${socket.user?.id})`);
+  registerHandlers(io, socket);
+  socket.on('disconnect', () => {
+    logger.info(`🔌 Socket disconnected: ${socket.id}`);
+  });
+});
+
 // ── Start ─────────────────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => {
+httpServer.listen(PORT, () => {
   logger.info(`🚀 EVSU Research API → http://localhost:${PORT}`);
+  logger.info(`🔌 Socket.IO ready on ws://localhost:${PORT}`);
 });

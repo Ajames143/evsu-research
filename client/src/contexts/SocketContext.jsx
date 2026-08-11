@@ -1,0 +1,81 @@
+import { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
+import { io } from 'socket.io-client';
+import { useAuth } from './AuthContext.jsx';
+
+const SocketContext = createContext(null);
+
+export function SocketProvider({ children }) {
+  const { user } = useAuth();
+  const socketRef = useRef(null);
+  const [onlineUsers, setOnlineUsers]   = useState([]);
+  const [connected, setConnected]       = useState(false);
+
+  useEffect(() => {
+    if (!user) {
+      // Disconnect if user logs out
+      if (socketRef.current) {
+        socketRef.current.disconnect();
+        socketRef.current = null;
+        setConnected(false);
+        setOnlineUsers([]);
+      }
+      return;
+    }
+
+    // Create socket connection (auth token sent via cookie automatically)
+    const socket = io('/', {
+      withCredentials: true,
+      transports: ['polling', 'websocket'],
+      // Also send token via auth object as backup (for environments where
+      // cookies don't cross websocket handshake)
+      auth: { token: '' }, // Cookie-based auth is primary; this is a placeholder
+    });
+
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      setConnected(true);
+    });
+
+    socket.on('disconnect', () => {
+      setConnected(false);
+    });
+
+    socket.on('online_users', (userIds) => {
+      setOnlineUsers(userIds);
+    });
+
+    socket.on('connect_error', (err) => {
+      console.warn('[Socket] Connection error:', err.message);
+    });
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+      setConnected(false);
+    };
+  }, [user]);
+
+  /** Convenience: check if a given userId is online */
+  const isOnline = useCallback((userId) => onlineUsers.includes(Number(userId)), [onlineUsers]);
+
+  const value = {
+    socket: socketRef.current,
+    socketRef,   // Use ref in event handlers to always get latest socket
+    connected,
+    onlineUsers,
+    isOnline,
+  };
+
+  return (
+    <SocketContext.Provider value={value}>
+      {children}
+    </SocketContext.Provider>
+  );
+}
+
+export const useSocket = () => {
+  const ctx = useContext(SocketContext);
+  if (!ctx) throw new Error('useSocket must be used within SocketProvider');
+  return ctx;
+};

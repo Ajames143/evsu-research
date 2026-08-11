@@ -1,0 +1,367 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useSocket } from '../../contexts/SocketContext.jsx';
+import { useAuth } from '../../contexts/AuthContext.jsx';
+import api from '../../api/axios.js';
+import { getInitials } from '../../utils/helpers.js';
+
+function formatTime(dateStr) {
+  const d = new Date(dateStr);
+  const now = new Date();
+  const diff = now - d;
+  if (diff < 60000) return 'now';
+  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+/**
+ * ChatWidget — floating chat button on the bottom-right.
+ * Shows unread badge + a mini chat panel with conversation list & quick reply.
+ */
+export default function ChatWidget() {
+  const { user } = useAuth();
+  const { socketRef, isOnline } = useSocket();
+  const navigate = useNavigate();
+
+  const [open, setOpen] = useState(false);
+  const [conversations, setConversations] = useState([]);
+  const [selected, setSelected] = useState(null);    // Selected conversation
+  const [messages, setMessages] = useState([]);
+  const [text, setText] = useState('');
+  const [totalUnread, setTotalUnread] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const messagesEndRef = useRef(null);
+  const inputRef = useRef(null);
+  const typingTimerRef = useRef(null);
+  const [typingUsers, setTypingUsers] = useState([]);
+
+  // ── Load conversations ────────────────────────────────────────────────────
+  const loadConversations = useCallback(async () => {
+    try {
+      const { data } = await api.get('/chat/conversations');
+      const convs = data.conversations || [];
+      setConversations(convs);
+      setTotalUnread(convs.reduce((sum, c) => sum + (c.unread_count || 0), 0));
+    } catch { /* silent */ }
+  }, []);
+
+  useEffect(() => {
+    if (user) loadConversations();
+  }, [user, loadConversations]);
+
+  // ── Socket events ─────────────────────────────────────────────────────────
+  useEffect(() => {
+    const socket = socketRef.current;
+    if (!socket) return;
+
+    const handleNewMessage = (msg) => {
+      // Update conversation list
+      setConversations(prev => {
+        const updated = prev.map(c => {
+          if (c.id !== msg.conversation_id) return c;
+          const isActive = selected?.id === msg.conversation_id && open;
+          return {
+            ...c,
+            last_message: msg.content,
+            last_message_at: msg.created_at,
+            unread_count: isActive ? 0 : (c.unread_count || 0) + 1,
+          };
+        });
+        return updated.sort((a, b) =>
+          new Date(b.last_message_at || b.updated_at) - new Date(a.last_message_at || a.updated_at)
+        );
+      });
+
+      // Add to messages if active conversation
+      if (selected?.id === msg.conversation_id) {
+        setMessages(prev => [...prev, msg]);
+        // Mark as read
+        socket.emit('mark_read', { conversationId: msg.conversation_id });
+      } else {
+        setTotalUnread(n => n + 1);
+      }
+    };
+
+    const handleTyping = ({ conversationId, name }) => {
+      if (selected?.id !== conversationId) return;
+      setTypingUsers(prev => prev.includes(name) ? prev : [...prev, name]);
+    };
+
+    const handleStopTyping = ({ conversationId, userId: uid }) => {
+      if (selected?.id !== conversationId) return;
+      setTypingUsers(prev => prev.filter((_, i) => i !== 0)); // simple purge
+    };
+
+    socket.on('new_message', handleNewMessage);
+    socket.on('user_typing', handleTyping);
+    socket.on('user_stop_typing', handleStopTyping);
+
+    return () => {
+      socket.off('new_message', handleNewMessage);
+      socket.off('user_typing', handleTyping);
+      socket.off('user_stop_typing', handleStopTyping);
+    };
+  }, [socketRef.current, selected, open]); // eslint-disable-line
+
+  // ── Open conversation ──────────────────────────────────────────────────────
+  const openConversation = async (conv) => {
+    setSelected(conv);
+    setMessages([]);
+    setTypingUsers([]);
+    setLoading(true);
+    try {
+      const { data } = await api.get(`/chat/conversations/${conv.id}/messages`);
+      setMessages(data.messages || []);
+      // Mark as read
+      await api.patch(`/chat/conversations/${conv.id}/read`);
+      setConversations(prev => prev.map(c =>
+        c.id === conv.id ? { ...c, unread_count: 0 } : c
+      ));
+      setTotalUnread(prev => Math.max(0, prev - (conv.unread_count || 0)));
+      socketRef.current?.emit('join_conversation', { conversationId: conv.id });
+      socketRef.current?.emit('mark_read', { conversationId: conv.id });
+    } catch { /* silent */ } finally {
+      setLoading(false);
+    }
+  };
+
+  // Auto-scroll to bottom
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  // ── Send message ──────────────────────────────────────────────────────────
+  const sendMessage = async () => {
+    if (!text.trim() || !selected || sending) return;
+    setSending(true);
+    const content = text.trim();
+    setText('');
+    try {
+      // Optimistic UI
+      const optimistic = {
+        id: `opt_${Date.now()}`,
+        conversation_id: selected.id,
+        sender_id: user.id,
+        content,
+        created_at: new Date().toISOString(),
+        first_name: user.first_name,
+        last_name: user.last_name,
+        photo: user.photo,
+        attachments: [],
+      };
+      setMessages(prev => [...prev, optimistic]);
+
+      await api.post(`/chat/conversations/${selected.id}/messages`, { content });
+    } catch { /* silent */ } finally {
+      setSending(false);
+    }
+  };
+
+  // ── Typing indicator ──────────────────────────────────────────────────────
+  const handleInput = (e) => {
+    setText(e.target.value);
+    if (selected && socketRef.current) {
+      socketRef.current.emit('typing', { conversationId: selected.id });
+      clearTimeout(typingTimerRef.current);
+      typingTimerRef.current = setTimeout(() => {
+        socketRef.current?.emit('stop_typing', { conversationId: selected.id });
+      }, 2000);
+    }
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  };
+
+  if (!user) return null;
+
+  const getConvName = (conv) => {
+    if (conv.type === 'proposal_group') return conv.name || 'Group Chat';
+    return conv.other_name || 'Unknown';
+  };
+
+  const getConvPhoto = (conv) => {
+    if (conv.type === 'direct' && conv.other_photo)
+      return `/uploads/photos/${conv.other_photo}`;
+    return null;
+  };
+
+  return (
+    <div className="chat-widget" id="chat-widget">
+      {/* ── Floating Button ── */}
+      <button
+        className="chat-widget__fab"
+        onClick={() => { setOpen(o => !o); if (!open) setSelected(null); }}
+        aria-label="Toggle chat"
+        id="chat-widget-fab"
+      >
+        <i className={`fas ${open ? 'fa-times' : 'fa-comments'}`} />
+        {totalUnread > 0 && (
+          <span className="chat-widget__badge">{totalUnread > 99 ? '99+' : totalUnread}</span>
+        )}
+      </button>
+
+      {/* ── Panel ── */}
+      {open && (
+        <div className="chat-widget__panel" id="chat-widget-panel">
+          {/* Header */}
+          <div className="chat-widget__header">
+            {selected ? (
+              <>
+                <button
+                  className="chat-widget__back"
+                  onClick={() => setSelected(null)}
+                  aria-label="Back to conversations"
+                >
+                  <i className="fas fa-arrow-left" />
+                </button>
+                <div className="chat-widget__header-info">
+                  <span className="chat-widget__header-name">{getConvName(selected)}</span>
+                  {isOnline(selected.other_user_id) && (
+                    <span className="chat-widget__online-label">● Online</span>
+                  )}
+                </div>
+                <button
+                  className="chat-widget__expand"
+                  onClick={() => navigate('/chat')}
+                  title="Open full chat"
+                >
+                  <i className="fas fa-expand-alt" />
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="chat-widget__header-name">Messages</span>
+                <button
+                  className="chat-widget__expand"
+                  onClick={() => navigate('/chat')}
+                  title="Open full chat"
+                >
+                  <i className="fas fa-expand-alt" />
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Conversation list */}
+          {!selected && (
+            <div className="chat-widget__list">
+              {conversations.length === 0 && (
+                <div className="chat-widget__empty">No conversations yet.<br />
+                  <button className="chat-widget__start-btn" onClick={() => navigate('/chat')}>
+                    Start a chat →
+                  </button>
+                </div>
+              )}
+              {conversations.map(conv => (
+                <button
+                  key={conv.id}
+                  className={`chat-widget__conv ${conv.unread_count > 0 ? 'unread' : ''}`}
+                  onClick={() => openConversation(conv)}
+                >
+                  <div className="chat-widget__conv-avatar-wrap">
+                    {getConvPhoto(conv) ? (
+                      <img src={getConvPhoto(conv)} alt="" className="chat-widget__conv-avatar" />
+                    ) : (
+                      <div className="chat-widget__conv-avatar chat-widget__conv-avatar--placeholder">
+                        {conv.type === 'proposal_group'
+                          ? <i className="fas fa-users" />
+                          : getInitials(conv.other_name?.split(' ')[0], conv.other_name?.split(' ')[1])}
+                      </div>
+                    )}
+                    {conv.type === 'direct' && isOnline(conv.other_user_id) && (
+                      <span className="chat-widget__conv-online" />
+                    )}
+                  </div>
+                  <div className="chat-widget__conv-body">
+                    <div className="chat-widget__conv-name">{getConvName(conv)}</div>
+                    <div className="chat-widget__conv-last">
+                      {conv.last_message
+                        ? conv.last_message.length > 35
+                          ? conv.last_message.substring(0, 35) + '…'
+                          : conv.last_message
+                        : 'No messages yet'}
+                    </div>
+                  </div>
+                  <div className="chat-widget__conv-meta">
+                    {conv.last_message_at && (
+                      <span className="chat-widget__conv-time">{formatTime(conv.last_message_at)}</span>
+                    )}
+                    {conv.unread_count > 0 && (
+                      <span className="chat-widget__unread-badge">{conv.unread_count}</span>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Message area */}
+          {selected && (
+            <>
+              <div className="chat-widget__messages">
+                {loading && <div className="chat-widget__loading"><i className="fas fa-circle-notch fa-spin" /></div>}
+                {messages.map((msg, i) => {
+                  const mine = msg.sender_id === user.id;
+                  const name = [msg.first_name, msg.last_name].filter(Boolean).join(' ') || 'User';
+                  const prev = messages[i - 1];
+                  const showName = !mine && (!prev || prev.sender_id !== msg.sender_id);
+                  return (
+                    <div key={msg.id} className={`chat-widget__msg ${mine ? 'mine' : 'theirs'}`}>
+                      {!mine && showName && (
+                        <div className="chat-widget__msg-sender">{name}</div>
+                      )}
+                      <div className="chat-widget__msg-bubble">
+                        {msg.content}
+                        {msg.attachments?.length > 0 && (
+                          <div className="chat-widget__msg-attachments">
+                            {msg.attachments.map((a, ai) => (
+                              <a key={ai} href={`/uploads/${a.file_path}`} download={a.file_name}
+                                className="chat-widget__msg-file" target="_blank" rel="noreferrer">
+                                <i className="fas fa-paperclip" /> {a.file_name}
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                {typingUsers.length > 0 && (
+                  <div className="chat-widget__typing">
+                    <span>{typingUsers[0]} is typing</span>
+                    <span className="chat-widget__typing-dots"><span /><span /><span /></span>
+                  </div>
+                )}
+                <div ref={messagesEndRef} />
+              </div>
+
+              {/* Input */}
+              <div className="chat-widget__input-area">
+                <textarea
+                  ref={inputRef}
+                  className="chat-widget__input"
+                  rows={1}
+                  placeholder="Type a message…"
+                  value={text}
+                  onChange={handleInput}
+                  onKeyDown={handleKeyDown}
+                />
+                <button
+                  className="chat-widget__send"
+                  onClick={sendMessage}
+                  disabled={!text.trim() || sending}
+                  aria-label="Send"
+                >
+                  <i className="fas fa-paper-plane" />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

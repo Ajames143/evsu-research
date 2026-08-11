@@ -1,0 +1,152 @@
+const db = require('../config/db');
+
+/**
+ * In-memory map of online users.
+ * Key: userId (string), Value: Set of socket IDs (a user can have multiple tabs)
+ */
+const onlineUsers = new Map();
+
+/**
+ * Mark a user as online and broadcast the update.
+ */
+function setOnline(io, userId) {
+  if (!onlineUsers.has(userId)) onlineUsers.set(userId, new Set());
+  // Broadcast updated online list to all connected clients
+  io.emit('online_users', getOnlineList());
+}
+
+/**
+ * Remove a socket from the user's online set.
+ * If no sockets remain, user is considered offline.
+ */
+function setOffline(io, userId, socketId) {
+  const sockets = onlineUsers.get(userId);
+  if (sockets) {
+    sockets.delete(socketId);
+    if (sockets.size === 0) onlineUsers.delete(userId);
+  }
+  io.emit('online_users', getOnlineList());
+}
+
+/**
+ * Get array of online user IDs.
+ */
+function getOnlineList() {
+  return [...onlineUsers.keys()].map(Number);
+}
+
+/**
+ * Register all Socket.IO event handlers for a connected socket.
+ */
+function registerHandlers(io, socket) {
+  const userId = socket.user.id;
+  const userLabel = `${socket.user.first_name || ''} ${socket.user.last_name || ''}`.trim() || 'User';
+
+  // ── Online / Offline ───────────────────────────────────────────────────────
+  setOnline(io, String(userId));
+  // Send current online list to the newly connected user
+  socket.emit('online_users', getOnlineList());
+
+  socket.on('disconnect', () => {
+    setOffline(io, String(userId), socket.id);
+  });
+
+  // ── Join a conversation room ───────────────────────────────────────────────
+  socket.on('join_conversation', async ({ conversationId }) => {
+    if (!conversationId) return;
+    try {
+      // Verify this user is actually a participant
+      const [rows] = await db.query(
+        'SELECT id FROM conversation_participants WHERE conversation_id = ? AND user_id = ?',
+        [conversationId, userId]
+      );
+      if (rows.length === 0) {
+        socket.emit('error', { message: 'You are not a participant of this conversation.' });
+        return;
+      }
+      socket.join(`conv_${conversationId}`);
+    } catch (err) {
+      socket.emit('error', { message: 'Failed to join conversation.' });
+    }
+  });
+
+  // ── Leave a conversation room ──────────────────────────────────────────────
+  socket.on('leave_conversation', ({ conversationId }) => {
+    if (conversationId) socket.leave(`conv_${conversationId}`);
+  });
+
+  // ── Send a message ─────────────────────────────────────────────────────────
+  socket.on('send_message', async ({ conversationId, content }) => {
+    if (!conversationId || !content?.trim()) return;
+
+    try {
+      // Verify participation
+      const [part] = await db.query(
+        'SELECT id FROM conversation_participants WHERE conversation_id = ? AND user_id = ?',
+        [conversationId, userId]
+      );
+      if (part.length === 0) {
+        socket.emit('error', { message: 'Not a participant.' });
+        return;
+      }
+
+      // Insert message
+      const [result] = await db.query(
+        'INSERT INTO messages (conversation_id, sender_id, content) VALUES (?, ?, ?)',
+        [conversationId, userId, content.trim()]
+      );
+      const messageId = result.insertId;
+
+      // Touch conversation updated_at so it sorts to top in list
+      await db.query('UPDATE conversations SET updated_at = NOW() WHERE id = ?', [conversationId]);
+
+      // Fetch the saved message with sender info
+      const [[message]] = await db.query(
+        `SELECT m.*, u.first_name, u.last_name, u.photo
+         FROM messages m
+         JOIN users u ON u.id = m.sender_id
+         WHERE m.id = ?`,
+        [messageId]
+      );
+
+      // Broadcast to everyone in the room (including sender)
+      io.to(`conv_${conversationId}`).emit('new_message', {
+        ...message,
+        attachments: [],
+      });
+    } catch (err) {
+      socket.emit('error', { message: 'Failed to send message.' });
+    }
+  });
+
+  // ── Typing indicators ──────────────────────────────────────────────────────
+  socket.on('typing', ({ conversationId }) => {
+    if (!conversationId) return;
+    socket.to(`conv_${conversationId}`).emit('user_typing', {
+      conversationId,
+      userId,
+      name: userLabel,
+    });
+  });
+
+  socket.on('stop_typing', ({ conversationId }) => {
+    if (!conversationId) return;
+    socket.to(`conv_${conversationId}`).emit('user_stop_typing', {
+      conversationId,
+      userId,
+    });
+  });
+
+  // ── Mark conversation as read ──────────────────────────────────────────────
+  socket.on('mark_read', async ({ conversationId }) => {
+    if (!conversationId) return;
+    try {
+      await db.query(
+        'UPDATE conversation_participants SET last_read_at = NOW() WHERE conversation_id = ? AND user_id = ?',
+        [conversationId, userId]
+      );
+    } catch { /* silent */ }
+  });
+}
+
+module.exports = { registerHandlers, getOnlineList };
