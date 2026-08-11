@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useFetch }   from '../../hooks/useFetch.js';
 import { useAuth }    from '../../contexts/AuthContext.jsx';
@@ -27,6 +27,19 @@ export default function ProposalDetail() {
   const [comments, setComments] = useState('');
   const [flash,    setFlash]   = useState(null);
   const [saving,   setSaving]  = useState(false);
+  const [chatLoading, setChatLoading] = useState(false);
+
+  const openTeamChat = useCallback(async () => {
+    setChatLoading(true);
+    try {
+      await api.post('/chat/conversations', { type: 'proposal_group', proposalId: id });
+      navigate('/chat');
+    } catch {
+      setFlash({ type: 'danger', msg: 'Could not open team chat.' });
+    } finally {
+      setChatLoading(false);
+    }
+  }, [id, navigate]);
 
   if (loading) return <LoadingSpinner fullPage />;
   if (error)   return <div className="alert alert--danger">{error}</div>;
@@ -76,6 +89,18 @@ export default function ProposalDetail() {
         </div>
 
         <div className="content__actions" style={{ flexWrap: 'wrap' }}>
+          {/* Team Chat button */}
+          <button
+            className="btn btn--ghost"
+            onClick={openTeamChat}
+            disabled={chatLoading}
+            title="Open team chat for this proposal"
+          >
+            {chatLoading
+              ? <i className="fas fa-circle-notch fa-spin" />
+              : <i className="fas fa-comments" />}
+            {' '}Team Chat
+          </button>
           {/* Edit button — visible to owner for editable statuses */}
           {user?.instructor_id === proposal.instructor_id && ['draft','revision'].includes(proposal.status) && (
             <Link to={`/proposals/${id}/edit`} className="btn btn--ghost">

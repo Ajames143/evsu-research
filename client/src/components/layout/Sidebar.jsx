@@ -17,6 +17,10 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   const { data: notifData } = useFetch('/notifications?page=1&per_page=1');
   const unreadCount = notifData?.unread_count || 0;
 
+  // Chat unread count
+  const { data: chatData } = useFetch('/chat/conversations');
+  const chatUnreadCount = (chatData?.conversations || []).reduce((sum, c) => sum + (c.unread_count || 0), 0);
+
   return (
     <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`} id="sidebar">
       {/* Brand */}
@@ -93,6 +97,25 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               )}
             </span>
             <span className="sidebar__link-text">Notifications</span>
+          </NavLink>
+
+          <NavLink to="/chat" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+            <span className="sidebar__link-icon" style={{ position: 'relative' }}>
+              <i className="fas fa-comments" />
+              {chatUnreadCount > 0 && (
+                <span style={{
+                  position: 'absolute', top: -4, right: -6,
+                  background: 'var(--color-danger)', color: '#fff',
+                  borderRadius: 'var(--radius-full)', minWidth: 16, height: 16,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontSize: '0.6rem', fontWeight: 700, padding: '0 4px',
+                  border: '2px solid var(--bg-sidebar)',
+                }}>
+                  {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
+                </span>
+              )}
+            </span>
+            <span className="sidebar__link-text">Messages</span>
           </NavLink>
 
           <NavLink to="/settings" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
