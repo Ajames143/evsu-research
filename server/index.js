@@ -39,8 +39,35 @@ app.use(requestLogger);       // Structured request logging
 app.use(sanitizeInput);       // XSS sanitization on all inputs
 app.use('/api', apiLimiter);  // Rate limit all API routes
 
-// ── Static uploads ────────────────────────────────────────────────────────────
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+// ── Authenticated file serving ────────────────────────────────────────────────
+// Files in /uploads require a valid session. This prevents unauthenticated
+// access to proposal documents and chat attachments.
+const { verifyToken: _verifyToken } = require('./middleware/auth');
+app.get('/uploads/*', (req, res, next) => {
+  // Verify JWT (cookie or Bearer header)
+  const token =
+    req.cookies?.token ||
+    (req.headers.authorization?.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7)
+      : null);
+
+  if (!token) return res.status(401).json({ error: 'Authentication required to access files.' });
+
+  try {
+    const jwt = require('jsonwebtoken');
+    jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    return res.status(401).json({ error: 'Invalid or expired session.' });
+  }
+
+  // Sanitize path to prevent directory traversal (e.g. ../../etc/passwd)
+  const requestedPath = req.params[0];
+  if (requestedPath.includes('..')) {
+    return res.status(400).json({ error: 'Invalid file path.' });
+  }
+
+  next();
+}, express.static(path.join(__dirname, 'uploads')));
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth',              require('./routes/auth'));

@@ -191,7 +191,8 @@ router.get('/export-csv', async (req, res, next) => {
     res.setHeader('Content-Disposition', 'attachment; filename="proposals-report.csv"');
 
     const headers = ['Title', 'Instructor', 'Department', 'Status', 'Budget', 'Funding Source', 'Created At', 'Submitted At', 'Approved At', 'Start Date', 'End Date'];
-    let csvStr = headers.join(',') + '\\n';
+    const NEWLINE = String.fromCharCode(10);
+    let csvStr = headers.join(',') + NEWLINE;
 
     const escapeCsv = (str) => {
       if (str === null || str === undefined) return '';
@@ -214,7 +215,7 @@ router.get('/export-csv', async (req, res, next) => {
         escapeCsv(r.start_date ? new Date(r.start_date).toISOString().split('T')[0] : ''),
         escapeCsv(r.end_date ? new Date(r.end_date).toISOString().split('T')[0] : ''),
       ];
-      csvStr += row.join(',') + '\\n';
+      csvStr += row.join(',') + NEWLINE;
     });
 
     res.send(csvStr);

@@ -10,6 +10,10 @@ const pool = mysql.createPool({
   queueLimit:        0,
   charset:           'utf8mb4',
   timezone:          '+08:00',
+  connectTimeout:    10000,   // 10s — abort if DB takes too long to connect
+  idleTimeout:       60000,   // 60s — release idle connections back to pool
+  enableKeepAlive:   true,    // Prevent silent TCP disconnects
+  keepAliveInitialDelay: 0,
 });
 
 // Verify connection on startup (skip in test environment)

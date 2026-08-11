@@ -7,6 +7,8 @@ const { verifyToken } = require('../middleware/auth');
 const { requireRole }  = require('../middleware/roles');
 const { auditLog } = require('../middleware/auditLog');
 const { logger } = require('../utils/logger');
+const { strictLimiter } = require('../middleware/rateLimiter');
+const { parseId } = require('../utils/parseId');
 const EmailService = require('../services/emailService');
 
 router.use(verifyToken);
@@ -79,23 +81,39 @@ router.get('/', async (req, res, next) => {
 // GET /api/proposals/:id
 router.get('/:id', async (req, res, next) => {
   try {
+    const id = parseId(req, res);
+    if (id === null) return;
     const [rows] = await db.query(
       `SELECT rp.*, i.first_name, i.last_name, i.academic_rank AS rank, d.name AS department, u.email
        FROM research_proposals rp
        JOIN instructors i ON rp.instructor_id = i.id
        JOIN departments d ON i.department_id  = d.id
        LEFT JOIN users u ON u.id = i.user_id
-       WHERE rp.id = ? AND rp.deleted_at IS NULL`, [req.params.id]
+       WHERE rp.id = ? AND rp.deleted_at IS NULL`, [id]
     );
     if (!rows.length) return res.status(404).json({ error: 'Proposal not found.' });
 
-    const [docs]     = await db.query('SELECT * FROM proposal_documents WHERE proposal_id = ? ORDER BY created_at DESC', [req.params.id]);
-    const [progress] = await db.query('SELECT * FROM progress_updates WHERE proposal_id = ? ORDER BY created_at DESC',   [req.params.id]);
+    // Instructors can only view their own proposals or ones they co-investigate
+    if (req.user.role === 'instructor') {
+      const isOwner = rows[0].instructor_id === req.user.instructor_id;
+      if (!isOwner) {
+        const [coInvCheck] = await db.query(
+          'SELECT id FROM co_investigators WHERE proposal_id = ? AND instructor_id = ?',
+          [id, req.user.instructor_id]
+        );
+        if (coInvCheck.length === 0) {
+          return res.status(403).json({ error: 'Access denied.' });
+        }
+      }
+    }
+
+    const [docs]     = await db.query('SELECT * FROM proposal_documents WHERE proposal_id = ? ORDER BY created_at DESC', [id]);
+    const [progress] = await db.query('SELECT * FROM progress_updates WHERE proposal_id = ? ORDER BY created_at DESC',   [id]);
     const [reviews]  = await db.query(
       `SELECT r.*, CONCAT(COALESCE(i.first_name,''), ' ', COALESCE(i.last_name,'')) AS reviewer_name
        FROM reviews r JOIN users u ON r.reviewer_id = u.id
        LEFT JOIN instructors i ON u.id = i.user_id
-       WHERE r.proposal_id = ? ORDER BY r.created_at DESC`, [req.params.id]
+       WHERE r.proposal_id = ? ORDER BY r.created_at DESC`, [id]
     );
 
     res.json({ proposal: rows[0], documents: docs, progress_updates: progress, reviews });
@@ -103,7 +121,7 @@ router.get('/:id', async (req, res, next) => {
 });
 
 // POST /api/proposals — create with file upload
-router.post('/', requireRole('instructor'), upload.array('documents', 5), auditLog('create', 'proposal'), async (req, res, next) => {
+router.post('/', requireRole('instructor'), strictLimiter, upload.array('documents', 5), auditLog('create', 'proposal'), async (req, res, next) => {
   try {
     const { instructor_id } = req.user;
     if (!instructor_id) return res.status(403).json({ error: 'Instructor profile required.' });

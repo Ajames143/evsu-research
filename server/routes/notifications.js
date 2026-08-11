@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const db     = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
+const { parseId } = require('../utils/parseId');
 
 router.use(verifyToken);
 
@@ -30,9 +31,11 @@ router.patch('/read-all', async (req, res, next) => {
 // PATCH /api/notifications/:id/read
 router.patch('/:id/read', async (req, res, next) => {
   try {
+    const id = parseId(req, res);
+    if (id === null) return;
     await db.query(
       'UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?',
-      [req.params.id, req.user.id]
+      [id, req.user.id]
     );
     res.json({ success: true });
   } catch (err) { next(err); }
@@ -41,7 +44,9 @@ router.patch('/:id/read', async (req, res, next) => {
 // DELETE /api/notifications/:id
 router.delete('/:id', async (req, res, next) => {
   try {
-    await db.query('DELETE FROM notifications WHERE id=? AND user_id=?', [req.params.id, req.user.id]);
+    const id = parseId(req, res);
+    if (id === null) return;
+    await db.query('DELETE FROM notifications WHERE id=? AND user_id=?', [id, req.user.id]);
     res.json({ success: true });
   } catch (err) { next(err); }
 });

@@ -84,13 +84,15 @@ router.post('/proposal/:proposalId', addValidator, async (req, res) => {
    ───────────────────────────────────────────── */
 router.delete('/:id', async (req, res) => {
   try {
+    const isManager = ['admin', 'coordinator'].includes(req.user.role);
+
     // Verify ownership via proposal
     const [[ci]] = await db.query(
       `SELECT ci.id FROM co_investigators ci
          JOIN research_proposals rp ON ci.proposal_id = rp.id
          JOIN instructors i ON rp.instructor_id = i.id
-        WHERE ci.id = ? AND (i.user_id = ? OR ? IN ('admin','coordinator'))`,
-      [req.params.id, req.user.id, req.user.role]
+        WHERE ci.id = ? AND (i.user_id = ? OR ?)`,
+      [req.params.id, req.user.id, isManager]
     );
     if (!ci) return sendError(res, 'Not found or forbidden', 403);
 

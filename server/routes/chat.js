@@ -4,10 +4,29 @@ const multer  = require('multer');
 const fs      = require('fs');
 const db      = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
+const { validateMagicBytes } = require('../middleware/upload');
 
 // ── Multer setup for chat file attachments ────────────────────────────────────
 const chatUploadsDir = path.join(__dirname, '..', 'uploads', 'chat');
 if (!fs.existsSync(chatUploadsDir)) fs.mkdirSync(chatUploadsDir, { recursive: true });
+
+const ALLOWED_CHAT_MIMES = [
+  'image/jpeg', 'image/png', 'image/gif', 'image/webp',
+  'application/pdf', 'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+];
+
+const chatFileFilter = (_req, file, cb) => {
+  if (ALLOWED_CHAT_MIMES.includes(file.mimetype)) {
+    cb(null, true);
+  } else {
+    cb(new Error('Invalid file type. Only images and documents are allowed.'), false);
+  }
+};
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, chatUploadsDir),
@@ -20,6 +39,7 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
+  fileFilter: chatFileFilter,
   limits: { fileSize: 20 * 1024 * 1024 }, // 20 MB max
 });
 
@@ -67,11 +87,12 @@ router.get('/conversations', async (req, res, next) => {
        LEFT JOIN (
          SELECT
            cp3.conversation_id,
-           CONCAT(u.first_name, ' ', u.last_name) AS name,
-           u.photo,
+           CONCAT(COALESCE(i.first_name, u.role), ' ', COALESCE(i.last_name, '')) AS name,
+           i.photo,
            u.id AS other_id
          FROM conversation_participants cp3
          JOIN users u ON u.id = cp3.user_id
+         LEFT JOIN instructors i ON u.id = i.user_id
        ) p2 ON p2.conversation_id = c.id AND p2.other_id != ?
        ORDER BY COALESCE(last_message_at, c.updated_at) DESC`,
       [userId, userId, userId]
@@ -137,12 +158,26 @@ router.post('/conversations', async (req, res, next) => {
     if (type === 'proposal_group') {
       if (!proposalId) return res.status(400).json({ error: 'proposalId is required for group chat.' });
 
-      // Only admins/coordinators or proposal owners can create group chat
+      // Only admins/coordinators, proposal owners, or co-investigators can create group chat
       const [proposal] = await conn.query(
         'SELECT id, lead_researcher_id, title FROM research_proposals WHERE id = ?',
         [proposalId]
       );
       if (proposal.length === 0) return res.status(404).json({ error: 'Proposal not found.' });
+
+      const isOwner = req.user.instructor_id === proposal[0].lead_researcher_id;
+      const isAdminOrCoord = ['admin', 'coordinator'].includes(req.user.role);
+
+      const [isCoInv] = await conn.query(
+        'SELECT id FROM co_investigators WHERE proposal_id = ? AND instructor_id = ?',
+        [proposalId, req.user.instructor_id || -1]
+      );
+
+      if (!isAdminOrCoord && !isOwner && isCoInv.length === 0) {
+        await conn.rollback();
+        conn.release();
+        return res.status(403).json({ error: 'You are not authorized to create a group chat for this proposal.' });
+      }
 
       // Check if group chat already exists for this proposal
       const [existing] = await conn.query(
@@ -223,9 +258,10 @@ router.get('/conversations/:id/messages', async (req, res, next) => {
     const [messages] = await db.query(
       `SELECT
          m.id, m.conversation_id, m.sender_id, m.content, m.created_at,
-         u.first_name, u.last_name, u.photo
+         COALESCE(i.first_name, u.role) AS first_name, i.last_name, i.photo
        FROM messages m
        JOIN users u ON u.id = m.sender_id
+       LEFT JOIN instructors i ON u.id = i.user_id
        ${whereClause}
        ORDER BY m.created_at DESC
        LIMIT ?`,
@@ -272,6 +308,16 @@ router.post('/conversations/:id/messages', upload.array('files', 5), async (req,
     const content = (req.body.content || '').trim();
     const files   = req.files || [];
 
+    // Validate magic bytes to prevent spoofed MIME types
+    for (const file of files) {
+      if (!validateMagicBytes(file.path, file.mimetype)) {
+        try { fs.unlinkSync(file.path); } catch { /* ignore */ }
+        await conn.rollback();
+        conn.release();
+        return res.status(400).json({ error: `File "${file.originalname}" has invalid content. Upload rejected.` });
+      }
+    }
+
     if (!content && files.length === 0) {
       await conn.rollback();
       conn.release();
@@ -316,8 +362,10 @@ router.post('/conversations/:id/messages', upload.array('files', 5), async (req,
 
     // Fetch saved message with sender info
     const [[message]] = await conn.query(
-      `SELECT m.*, u.first_name, u.last_name, u.photo
-       FROM messages m JOIN users u ON u.id = m.sender_id
+      `SELECT m.*, COALESCE(i.first_name, u.role) AS first_name, i.last_name, i.photo
+       FROM messages m
+       JOIN users u ON u.id = m.sender_id
+       LEFT JOIN instructors i ON u.id = i.user_id
        WHERE m.id = ?`,
       [messageId]
     );
@@ -369,12 +417,16 @@ router.get('/conversations/:id/participants', async (req, res, next) => {
     if (part.length === 0) return res.status(403).json({ error: 'Access denied.' });
 
     const [participants] = await db.query(
-      `SELECT u.id, u.first_name, u.last_name, u.role, u.photo, u.email,
+      `SELECT u.id, u.role,
+              COALESCE(i.first_name, u.role) AS first_name,
+              COALESCE(i.last_name, '')       AS last_name,
+              i.photo,
               cp.joined_at, cp.last_read_at
        FROM conversation_participants cp
        JOIN users u ON u.id = cp.user_id
+       LEFT JOIN instructors i ON u.id = i.user_id
        WHERE cp.conversation_id = ?
-       ORDER BY u.first_name`,
+       ORDER BY i.first_name, i.last_name`,
       [convId]
     );
     res.json({ participants });
@@ -420,13 +472,22 @@ router.post('/conversations/:id/participants', async (req, res, next) => {
 router.get('/users', async (req, res, next) => {
   try {
     const [users] = await db.query(
-      `SELECT id, first_name, last_name, role, photo
-       FROM users
-       WHERE id != ? AND is_active = 1
-       ORDER BY first_name, last_name`,
+      `SELECT u.id, i.first_name, i.last_name, u.role, i.photo
+       FROM users u
+       LEFT JOIN instructors i ON u.id = i.user_id
+       WHERE u.id != ? AND u.is_active = 1
+       ORDER BY i.first_name, i.last_name, u.email`,
       [req.user.id]
     );
-    res.json({ users });
+    // If some users (like admins) don't have an instructor record, fallback to their email or role
+    const formattedUsers = users.map(u => ({
+      id: u.id,
+      first_name: u.first_name || (u.role === 'admin' ? 'Admin' : 'User'),
+      last_name: u.last_name || '',
+      role: u.role,
+      photo: u.photo
+    }));
+    res.json({ users: formattedUsers });
   } catch (err) { next(err); }
 });
 

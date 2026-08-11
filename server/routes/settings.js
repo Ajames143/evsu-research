@@ -2,6 +2,7 @@ const router = require('express').Router();
 const bcrypt = require('bcrypt');
 const db     = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
+const { strictLimiter } = require('../middleware/rateLimiter');
 
 router.use(verifyToken);
 
@@ -36,7 +37,7 @@ router.patch('/profile', async (req, res, next) => {
 });
 
 // PATCH /api/settings/password — change password
-router.patch('/password', async (req, res, next) => {
+router.patch('/password', strictLimiter, async (req, res, next) => {
   try {
     const { current_password, new_password, new_password_confirm } = req.body;
     if (!current_password || !new_password || !new_password_confirm)

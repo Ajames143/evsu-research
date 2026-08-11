@@ -29,8 +29,9 @@ async function isAccountLocked(email) {
       [email, LOCKOUT_MINUTES]
     );
     return rows[0].attempts >= MAX_LOGIN_ATTEMPTS;
-  } catch {
-    // Table may not exist yet — fail open
+  } catch (err) {
+    // Table may not exist yet — fail open, but log so this is visible in production
+    logger.warn('Account lockout check failed — failing open', { email, error: err.message });
     return false;
   }
 }

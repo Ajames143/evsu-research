@@ -1,6 +1,12 @@
 const db = require('../config/db');
 
 /**
+ * Maximum allowed length for a single chat message (characters).
+ * Prevents DoS via oversized payloads crashing the DB or consuming memory.
+ */
+const MAX_MESSAGE_LENGTH = 4000;
+
+/**
  * In-memory map of online users.
  * Key: userId (string), Value: Set of socket IDs (a user can have multiple tabs)
  */
@@ -78,6 +84,12 @@ function registerHandlers(io, socket) {
   // ── Send a message ─────────────────────────────────────────────────────────
   socket.on('send_message', async ({ conversationId, content }) => {
     if (!conversationId || !content?.trim()) return;
+
+    // Reject oversized messages
+    if (content.trim().length > MAX_MESSAGE_LENGTH) {
+      socket.emit('error', { message: `Message too long. Maximum ${MAX_MESSAGE_LENGTH} characters allowed.` });
+      return;
+    }
 
     try {
       // Verify participation

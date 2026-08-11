@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const db     = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
+const { strictLimiter } = require('../middleware/rateLimiter');
 
 router.use(verifyToken);
 
@@ -32,7 +33,7 @@ router.get('/', async (req, res, next) => {
 });
 
 // POST /api/progress — add progress update
-router.post('/', async (req, res, next) => {
+router.post('/', strictLimiter, async (req, res, next) => {
   try {
     const { proposal_id, milestone, percentage, remarks } = req.body;
     if (!proposal_id || !milestone || percentage === undefined)

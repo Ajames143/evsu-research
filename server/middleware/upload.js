@@ -38,6 +38,11 @@ const MAGIC_BYTES = {
   zip:  Buffer.from([0x50, 0x4B, 0x03, 0x04]),
   // Legacy Office (doc, xls, ppt): D0 CF 11 E0
   ole:  Buffer.from([0xD0, 0xCF, 0x11, 0xE0]),
+  // Images
+  jpeg: Buffer.from([0xFF, 0xD8, 0xFF]),
+  png:  Buffer.from([0x89, 0x50, 0x4E, 0x47]),
+  gif:  Buffer.from([0x47, 0x49, 0x46, 0x38]),
+  webp: Buffer.from([0x52, 0x49, 0x46, 0x46])
 };
 
 /**
@@ -61,6 +66,19 @@ function validateMagicBytes(filePath, mimetype) {
     // Legacy Office formats (doc, xls, ppt)
     if (mimetype.includes('msword') || mimetype.includes('ms-excel') || mimetype.includes('ms-powerpoint')) {
       return buf.compare(MAGIC_BYTES.ole, 0, 4, 0, 4) === 0;
+    }
+    // Images
+    if (mimetype === 'image/jpeg') {
+      return buf.compare(MAGIC_BYTES.jpeg, 0, 3, 0, 3) === 0;
+    }
+    if (mimetype === 'image/png') {
+      return buf.compare(MAGIC_BYTES.png, 0, 4, 0, 4) === 0;
+    }
+    if (mimetype === 'image/gif') {
+      return buf.compare(MAGIC_BYTES.gif, 0, 4, 0, 4) === 0;
+    }
+    if (mimetype === 'image/webp') {
+      return buf.compare(MAGIC_BYTES.webp, 0, 4, 0, 4) === 0;
     }
     return false;
   } catch {

@@ -4,6 +4,7 @@ const db     = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
 const { requireRole }  = require('../middleware/roles');
 const { auditLog } = require('../middleware/auditLog');
+const { parseId } = require('../utils/parseId');
 
 router.use(verifyToken, requireRole('admin'));
 
@@ -90,7 +91,8 @@ router.post('/', auditLog('create', 'user'), async (req, res, next) => {
 // PATCH /api/users/:id — update user and optional instructor profile
 router.patch('/:id', auditLog('update', 'user'), async (req, res, next) => {
   try {
-    const userId = parseInt(req.params.id, 10);
+    const userId = parseId(req, res);
+    if (userId === null) return;
     if (userId === req.user.id)
       return res.status(400).json({ error: 'Cannot update your own account from this screen.' });
 
@@ -145,11 +147,13 @@ router.patch('/:id', auditLog('update', 'user'), async (req, res, next) => {
 // PATCH /api/users/:id/toggle — activate / deactivate
 router.patch('/:id/toggle', auditLog('toggle_active', 'user'), async (req, res, next) => {
   try {
-    if (parseInt(req.params.id) === req.user.id)
+    const userId = parseId(req, res);
+    if (userId === null) return;
+    if (userId === req.user.id)
       return res.status(400).json({ error: 'Cannot deactivate your own account.' });
     await db.query(
       'UPDATE users SET is_active = NOT is_active, updated_at=NOW() WHERE id=?',
-      [req.params.id]
+      [userId]
     );
     res.json({ message: 'User status toggled.' });
   } catch (err) { next(err); }
@@ -158,9 +162,11 @@ router.patch('/:id/toggle', auditLog('toggle_active', 'user'), async (req, res, 
 // DELETE /api/users/:id — soft delete
 router.delete('/:id', auditLog('delete', 'user'), async (req, res, next) => {
   try {
-    if (parseInt(req.params.id) === req.user.id)
+    const userId = parseId(req, res);
+    if (userId === null) return;
+    if (userId === req.user.id)
       return res.status(400).json({ error: 'Cannot delete your own account.' });
-    await db.query('UPDATE users SET deleted_at=NOW(), updated_at=NOW() WHERE id=?', [req.params.id]);
+    await db.query('UPDATE users SET deleted_at=NOW(), updated_at=NOW() WHERE id=?', [userId]);
     res.json({ message: 'User deleted.' });
   } catch (err) { next(err); }
 });
