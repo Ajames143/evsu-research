@@ -81,27 +81,27 @@ export default function Sidebar({ collapsed, mobileOpen }) {
           <div className="sidebar__section-title">Account</div>
 
           <NavLink to="/notifications" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon" style={{ position: 'relative' }}>
+            <span className="sidebar__link-icon">
               <i className="fas fa-bell" />
-              {unreadCount > 0 && (
-                <span className="sidebar__link-badge">
-                  {unreadCount > 99 ? '99+' : unreadCount}
-                </span>
-              )}
             </span>
             <span className="sidebar__link-text">Notifications</span>
+            {unreadCount > 0 && (
+              <span className="sidebar__link-badge">
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
           </NavLink>
 
           <NavLink to="/chat" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon" style={{ position: 'relative' }}>
+            <span className="sidebar__link-icon">
               <i className="fas fa-comments" />
-              {chatUnreadCount > 0 && (
-                <span className="sidebar__link-badge">
-                  {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
-                </span>
-              )}
             </span>
             <span className="sidebar__link-text">Messages</span>
+            {chatUnreadCount > 0 && (
+              <span className="sidebar__link-badge">
+                {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
+              </span>
+            )}
           </NavLink>
 
           <NavLink to="/settings" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
