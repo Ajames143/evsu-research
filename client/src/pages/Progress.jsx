@@ -1,16 +1,20 @@
 import { useState } from 'react';
 import { useFetch } from '../hooks/useFetch.js';
 import api          from '../api/axios.js';
-import FlashMessage from '../components/ui/FlashMessage.jsx';
+import { formatDate } from '../utils/helpers.js';
+import FlashMessage   from '../components/ui/FlashMessage.jsx';
 import LoadingSpinner from '../components/ui/LoadingSpinner.jsx';
 
 export default function Progress() {
-  const [flash,   setFlash]   = useState(null);
+  const [flash,    setFlash]    = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setF]  = useState({ proposal_id: '', milestone: '', percentage: '', remarks: '' });
-  const [saving, setSaving]   = useState(false);
+  const [saving, setSaving]     = useState(false);
 
   const { data: progressData, loading, error, refetch } = useFetch('/progress');
+  // Fetch proposals for the dropdown so users don't have to type a raw ID
+  const { data: proposalData } = useFetch('/proposals?per_page=200');
+  const proposals = proposalData?.proposals || [];
 
   const upd = (k) => (e) => setF(f => ({ ...f, [k]: e.target.value }));
 
@@ -39,7 +43,8 @@ export default function Progress() {
         </div>
         <div className="content__actions">
           <button className="btn btn--primary" onClick={() => setShowForm(s => !s)}>
-            <i className={`fas ${showForm ? 'fa-times' : 'fa-plus'}`} /> {showForm ? 'Cancel' : 'Add Update'}
+            <i className={`fas ${showForm ? 'fa-times' : 'fa-plus'}`} />
+            {showForm ? 'Cancel' : 'Add Update'}
           </button>
         </div>
       </div>
@@ -48,32 +53,86 @@ export default function Progress() {
 
       {/* Add form */}
       {showForm && (
-        <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-5)' }}>
-          <h3 className="card__title" style={{ marginBottom: 'var(--space-4)' }}>New Progress Update</h3>
+        <div className="card" style={{ marginBottom: 'var(--space-5)' }}>
+          <h3 className="card__title" style={{ marginBottom: 'var(--space-5)' }}>
+            <i className="fas fa-chart-line" style={{ color: 'var(--color-primary)', marginRight: 'var(--space-2)' }} />
+            New Progress Update
+          </h3>
           <form onSubmit={handleSubmit}>
+            <div className="form-group">
+              <label className="form-label" htmlFor="progress-proposal">
+                Proposal <span className="required">*</span>
+              </label>
+              <select
+                id="progress-proposal"
+                className="form-select"
+                value={form.proposal_id}
+                onChange={upd('proposal_id')}
+                required
+              >
+                <option value="">— Select a proposal —</option>
+                {proposals.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.title} {p.status ? `(${p.status.replace('_', ' ')})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="form-row">
               <div className="form-group">
-                <label className="form-label">Proposal ID *</label>
-                <input type="number" className="form-input" value={form.proposal_id} onChange={upd('proposal_id')} required placeholder="Enter proposal ID" />
+                <label className="form-label" htmlFor="progress-milestone">
+                  Milestone <span className="required">*</span>
+                </label>
+                <input
+                  id="progress-milestone"
+                  className="form-input"
+                  value={form.milestone}
+                  onChange={upd('milestone')}
+                  required
+                  placeholder="e.g. Data collection completed"
+                />
               </div>
               <div className="form-group">
-                <label className="form-label">Percentage (%) *</label>
-                <input type="number" className="form-input" value={form.percentage} onChange={upd('percentage')} min={0} max={100} required />
+                <label className="form-label" htmlFor="progress-pct">
+                  Completion (%) <span className="required">*</span>
+                </label>
+                <input
+                  id="progress-pct"
+                  type="number"
+                  className="form-input"
+                  value={form.percentage}
+                  onChange={upd('percentage')}
+                  min={0}
+                  max={100}
+                  required
+                  placeholder="0 – 100"
+                />
               </div>
             </div>
+
             <div className="form-group">
-              <label className="form-label">Milestone *</label>
-              <input className="form-input" value={form.milestone} onChange={upd('milestone')} required placeholder="e.g. Data collection completed" style={{ width: '100%' }} />
+              <label className="form-label" htmlFor="progress-remarks">Remarks</label>
+              <textarea
+                id="progress-remarks"
+                className="form-input form-textarea"
+                rows={3}
+                value={form.remarks}
+                onChange={upd('remarks')}
+                placeholder="Optional notes or observations…"
+              />
             </div>
-            <div className="form-group">
-              <label className="form-label">Remarks</label>
-              <textarea className="form-input form-textarea" rows={3} value={form.remarks} onChange={upd('remarks')} style={{ width: '100%' }} />
-            </div>
+
             <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
               <button type="submit" className="btn btn--primary" disabled={saving}>
-                {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : <><i className="fas fa-save" /> Save Update</>}
+                {saving
+                  ? <><i className="fas fa-spinner fa-spin" /> Saving…</>
+                  : <><i className="fas fa-save" /> Save Update</>
+                }
               </button>
-              <button type="button" className="btn btn--ghost" onClick={() => setShowForm(false)}>Cancel</button>
+              <button type="button" className="btn btn--ghost" onClick={() => setShowForm(false)}>
+                Cancel
+              </button>
             </div>
           </form>
         </div>
@@ -85,29 +144,50 @@ export default function Progress() {
       {!loading && !error && (
         updates.length === 0
           ? (
-            <div className="card" style={{ padding: 'var(--space-12)', textAlign: 'center' }}>
-              <i className="fas fa-chart-line" style={{ fontSize: '3rem', color: 'var(--text-disabled)', display: 'block', marginBottom: 'var(--space-4)' }} />
-              <h3>No progress updates yet</h3>
-              <p style={{ color: 'var(--text-muted)' }}>Click "Add Update" to log your first milestone.</p>
+            <div className="card">
+              <div className="empty-state">
+                <i className="fas fa-chart-line empty-state__icon" />
+                <h3 className="empty-state__title">No progress updates yet</h3>
+                <p className="empty-state__body">
+                  Click "Add Update" above to log your first milestone.
+                </p>
+              </div>
             </div>
           )
           : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
               {updates.map(u => (
-                <div key={u.id} className="card" style={{ padding: 'var(--space-5)' }}>
+                <div key={u.id} className="card">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-3)' }}>
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: 'var(--text-base)' }}>{u.milestone}</div>
+                      <div style={{ fontWeight: 600, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>
+                        {u.milestone}
+                      </div>
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
-                        {u.proposal_title} · {new Date(u.created_at).toLocaleDateString()}
+                        {u.proposal_title} · {formatDate(u.created_at)}
                       </div>
                     </div>
-                    <span style={{ fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--color-primary)', fontFamily: 'var(--font-heading)' }}>{u.percentage}%</span>
+                    <span style={{
+                      fontSize: 'var(--text-xl)', fontWeight: 800,
+                      color: u.percentage === 100 ? 'var(--color-success)' : 'var(--color-primary)',
+                      fontFamily: 'var(--font-heading)',
+                    }}>
+                      {u.percentage}%
+                    </span>
                   </div>
-                  <div style={{ height: 8, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${u.percentage}%`, background: u.percentage === 100 ? 'var(--color-success)' : 'var(--color-primary)', borderRadius: 'var(--radius-full)', transition: 'width 0.5s ease' }} />
+
+                  <div className="progress-bar">
+                    <div
+                      className={`progress-bar__fill${u.percentage === 100 ? ' progress-bar__fill--complete' : ''}`}
+                      style={{ width: `${u.percentage}%` }}
+                    />
                   </div>
-                  {u.remarks && <p style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>{u.remarks}</p>}
+
+                  {u.remarks && (
+                    <p style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+                      {u.remarks}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>

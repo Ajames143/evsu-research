@@ -1,19 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import StatusBadge from '../../components/ui/StatusBadge.jsx';
+import { getInitials, timeAgo, formatBudget, avatarColor } from '../../utils/helpers.js';
 import api from '../../api/axios.js';
-
-/* ── helpers ── */
-const STATUS_LABELS = {
-  draft: 'Draft',
-  submitted: 'Submitted',
-  under_review: 'Under Review',
-  approved: 'Approved',
-  revision: 'Revision',
-  rejected: 'Rejected',
-  ongoing: 'Ongoing',
-  completed: 'Completed',
-};
 
 const FILTER_CHIPS = [
   { key: '', label: 'All' },
@@ -23,47 +13,14 @@ const FILTER_CHIPS = [
   { key: 'completed', label: 'Completed' },
 ];
 
-const AVATAR_COLORS = [
-  '#8B1218', '#1E3A8A', '#D97706', '#059669', '#7C3AED',
-  '#DB2777', '#0891B2', '#65A30D', '#DC2626', '#0D9488',
-];
-function avatarColor(name = '') {
-  const idx = [...name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length;
-  return AVATAR_COLORS[idx];
-}
-function getInitials(first, last) {
-  return ((first?.[0] || '') + (last?.[0] || '')).toUpperCase() || '?';
-}
-function timeAgo(dateStr) {
-  if (!dateStr) return 'Not yet submitted';
-  const diff = (Date.now() - new Date(dateStr)) / 1000;
-  if (diff < 60) return 'just now';
-  if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} hours ago`;
-  const d = Math.floor(diff / 86400);
-  if (d < 30) return `Submitted ${d} day${d > 1 ? 's' : ''} ago`;
-  const m = Math.floor(d / 30);
-  if (m < 12) return `Submitted ${m} month${m > 1 ? 's' : ''} ago`;
-  return `Submitted ${Math.floor(m / 12)} year${Math.floor(m / 12) > 1 ? 's' : ''} ago`;
-}
-function formatBudget(v) {
-  if (!v || v === '0' || Number(v) === 0) return '—';
-  return '₱' + Number(v).toLocaleString();
-}
-
-/* ── Status Badge ── */
-function StatusBadge({ status }) {
-  return <span className={`badge badge--${status?.replace('_', '-')}`}>{STATUS_LABELS[status] || status}</span>;
-}
-
 /* ── Progress Bar ── */
 function ProgressBar({ value }) {
   const pct = Number(value) || 0;
   if (pct === 0) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      <div style={{ flex: 1, height: 4, background: '#e5e7eb', borderRadius: 99, overflow: 'hidden', minWidth: 60 }}>
-        <div style={{ width: `${pct}%`, height: '100%', background: 'var(--color-primary)', borderRadius: 99 }} />
+      <div className="progress-bar" style={{ flex: 1, height: 4, minWidth: 60 }}>
+        <div className="progress-bar__fill" style={{ width: `${pct}%` }} />
       </div>
       <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap' }}>{pct}%</span>
     </div>
@@ -132,7 +89,7 @@ export default function ProposalList() {
   const handleStatusFilter = (e) => { setStatus(e.target.value); setPage(1); };
 
   return (
-    <div style={{ padding: 'var(--space-8)' }}>
+    <div className="content animate-in">
 
       {/* ── Page Header ── */}
       <div className="content__header">
@@ -210,43 +167,18 @@ export default function ProposalList() {
       </div>
 
       {/* ── Filter Chips ── */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '20px' }}>
+      <div className="filter-chips">
         {FILTER_CHIPS.map(chip => {
           const count = countOf(chip.key);
           const isActive = status === chip.key;
           return (
             <button
               key={chip.key}
+              className={`filter-chip${isActive ? ' filter-chip--active' : ''}`}
               onClick={() => handleChip(chip.key)}
-              style={{
-                padding: '6px 16px',
-                borderRadius: '999px',
-                border: isActive
-                  ? '1.5px solid #8B1218'
-                  : '1.5px solid #D1D5DB',
-                background: 'transparent',
-                color: isActive ? '#8B1218' : '#6B7280',
-                fontWeight: isActive ? 600 : 500,
-                fontSize: '0.8125rem',
-                cursor: 'pointer',
-                transition: 'all 0.18s',
-                lineHeight: 1,
-                whiteSpace: 'nowrap',
-              }}
-              onMouseEnter={e => {
-                if (!isActive) {
-                  e.currentTarget.style.borderColor = '#8B1218';
-                  e.currentTarget.style.color = '#8B1218';
-                }
-              }}
-              onMouseLeave={e => {
-                if (!isActive) {
-                  e.currentTarget.style.borderColor = '#D1D5DB';
-                  e.currentTarget.style.color = '#6B7280';
-                }
-              }}
             >
-              {chip.label} ({count})
+              {chip.label}
+              <span className="filter-chip__count">{count}</span>
             </button>
           );
         })}
