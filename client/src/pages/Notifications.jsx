@@ -1,12 +1,16 @@
 import { useFetch } from '../hooks/useFetch.js';
 import api          from '../api/axios.js';
+import { formatDate } from '../utils/helpers.js';
 import LoadingSpinner from '../components/ui/LoadingSpinner.jsx';
 
-const ICON_COLOR = {
-  'fa-check-circle':         'var(--color-success)',
-  'fa-times-circle':         'var(--color-danger)',
-  'fa-exclamation-triangle': 'var(--color-warning)',
-  'fa-info-circle':          'var(--color-info)',
+const ICON_STYLE = {
+  'fa-check-circle':         { bg: 'var(--color-success-light)',  color: 'var(--color-success)'  },
+  'fa-times-circle':         { bg: 'var(--color-danger-light)',   color: 'var(--color-danger)'   },
+  'fa-exclamation-triangle': { bg: 'var(--color-warning-light)',  color: 'var(--color-warning)'  },
+  'fa-info-circle':          { bg: 'var(--color-info-light)',     color: 'var(--color-info)'     },
+  'fa-file-alt':             { bg: 'var(--color-primary-light)',  color: 'var(--color-primary)'  },
+  'fa-comment':              { bg: 'var(--color-info-light)',     color: 'var(--color-info)'     },
+  'fa-clipboard-check':      { bg: 'var(--color-accent-light)',   color: 'var(--color-accent)'   },
 };
 
 export default function Notifications() {
@@ -35,11 +39,15 @@ export default function Notifications() {
       <div className="content__header">
         <div>
           <h1 className="content__title">Notifications</h1>
-          <p className="content__subtitle">{unread > 0 ? `${unread} unread notification${unread > 1 ? 's' : ''}` : 'All caught up!'}</p>
+          <p className="content__subtitle">
+            {unread > 0 ? `${unread} unread notification${unread > 1 ? 's' : ''}` : 'All caught up!'}
+          </p>
         </div>
         {unread > 0 && (
           <div className="content__actions">
-            <button className="btn btn--ghost btn--sm" onClick={markAllRead}><i className="fas fa-check-double" /> Mark all read</button>
+            <button className="btn btn--ghost btn--sm" onClick={markAllRead}>
+              <i className="fas fa-check-double" /> Mark all read
+            </button>
           </div>
         )}
       </div>
@@ -50,47 +58,58 @@ export default function Notifications() {
       {!loading && !error && (
         notifications.length === 0
           ? (
-            <div className="card" style={{ padding: 'var(--space-12)', textAlign: 'center' }}>
-              <i className="fas fa-bell-slash" style={{ fontSize: '3rem', color: 'var(--text-disabled)', display: 'block', marginBottom: 'var(--space-4)' }} />
-              <h3>No notifications</h3>
-              <p style={{ color: 'var(--text-muted)' }}>You're all caught up!</p>
+            <div className="card">
+              <div className="empty-state">
+                <i className="fas fa-bell-slash empty-state__icon" />
+                <h3 className="empty-state__title">No notifications</h3>
+                <p className="empty-state__body">You're all caught up! We'll let you know when something needs your attention.</p>
+              </div>
             </div>
           )
           : (
             <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-              {notifications.map((n, i) => (
-                <div key={n.id} style={{
-                  display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)',
-                  padding: 'var(--space-4) var(--space-5)',
-                  borderBottom: i < notifications.length - 1 ? '1px solid var(--border-color-subtle)' : 'none',
-                  background: n.is_read ? 'transparent' : 'var(--color-primary-light)',
-                  transition: 'background var(--transition-fast)',
-                }}>
-                  {/* Icon */}
-                  <div style={{ width: 40, height: 40, borderRadius: '50%', background: `${ICON_COLOR[n.icon] || 'var(--color-info)'}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <i className={`fas ${n.icon || 'fa-bell'}`} style={{ color: ICON_COLOR[n.icon] || 'var(--color-info)' }} />
-                  </div>
+              {notifications.map((n) => {
+                const iconStyle = ICON_STYLE[n.icon] || { bg: 'var(--color-secondary-light)', color: 'var(--color-secondary-vivid)' };
+                return (
+                  <div key={n.id} className={`notif-item${n.is_read ? '' : ' notif-item--unread'}`}>
+                    {/* Icon */}
+                    <div
+                      className="notif-item__icon"
+                      style={{ background: iconStyle.bg, color: iconStyle.color }}
+                    >
+                      <i className={`fas ${n.icon || 'fa-bell'}`} />
+                    </div>
 
-                  {/* Content */}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: n.is_read ? 500 : 700, fontSize: 'var(--text-sm)', color: 'var(--text-primary)', marginBottom: 2 }}>{n.title}</div>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: 0 }}>{n.message}</p>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-disabled)', marginTop: 4, display: 'block' }}>{new Date(n.created_at).toLocaleString()}</span>
-                  </div>
+                    {/* Content */}
+                    <div className="notif-item__content">
+                      <div className="notif-item__title">{n.title}</div>
+                      <p className="notif-item__message">{n.message}</p>
+                      <span className="notif-item__time">{formatDate(n.created_at)}</span>
+                    </div>
 
-                  {/* Actions */}
-                  <div style={{ display: 'flex', gap: 'var(--space-2)', flexShrink: 0 }}>
-                    {!n.is_read && (
-                      <button className="btn btn--ghost btn--sm" onClick={() => markRead(n.id)} title="Mark as read">
-                        <i className="fas fa-check" />
+                    {/* Actions */}
+                    <div className="notif-item__actions">
+                      {!n.is_read && (
+                        <button
+                          className="btn btn--ghost btn--sm"
+                          onClick={() => markRead(n.id)}
+                          title="Mark as read"
+                        >
+                          <i className="fas fa-check" />
+                        </button>
+                      )}
+                      <button
+                        className="btn btn--ghost btn--sm"
+                        onClick={() => deleteNotif(n.id)}
+                        title="Delete"
+                        style={{ color: 'var(--color-danger)' }}
+                      >
+                        <i className="fas fa-trash" />
                       </button>
-                    )}
-                    <button className="btn btn--ghost btn--sm" onClick={() => deleteNotif(n.id)} title="Delete" style={{ color: 'var(--color-danger)' }}>
-                      <i className="fas fa-trash" />
-                    </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )
       )}

@@ -84,14 +84,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             <span className="sidebar__link-icon" style={{ position: 'relative' }}>
               <i className="fas fa-bell" />
               {unreadCount > 0 && (
-                <span style={{
-                  position: 'absolute', top: -4, right: -6,
-                  background: 'var(--color-danger)', color: '#fff',
-                  borderRadius: 'var(--radius-full)', minWidth: 16, height: 16,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: '0.6rem', fontWeight: 700, padding: '0 4px',
-                  border: '2px solid var(--bg-sidebar)',
-                }}>
+                <span className="sidebar__link-badge">
                   {unreadCount > 99 ? '99+' : unreadCount}
                 </span>
               )}
@@ -103,14 +96,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             <span className="sidebar__link-icon" style={{ position: 'relative' }}>
               <i className="fas fa-comments" />
               {chatUnreadCount > 0 && (
-                <span style={{
-                  position: 'absolute', top: -4, right: -6,
-                  background: 'var(--color-danger)', color: '#fff',
-                  borderRadius: 'var(--radius-full)', minWidth: 16, height: 16,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: '0.6rem', fontWeight: 700, padding: '0 4px',
-                  border: '2px solid var(--bg-sidebar)',
-                }}>
+                <span className="sidebar__link-badge">
                   {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
                 </span>
               )}

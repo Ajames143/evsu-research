@@ -67,15 +67,18 @@ export default function Reviews() {
       {flash && <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />}
 
       {/* Filter chips with counts */}
-      <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-5)', flexWrap: 'wrap' }}>
+      <div className="filter-chips">
         {FILTERS.map(f => {
           const count = f.key === 'all' ? counts.all_count : f.key === 'submitted' ? counts.submitted_count : counts.under_review_count;
           const active = filter === f.key;
           return (
-            <button key={f.key} onClick={() => setFilter(f.key)}
-              style={{ padding: '8px 18px', borderRadius: 'var(--radius-full)', border: `1px solid ${active ? 'var(--color-primary)' : 'var(--border-color)'}`, background: active ? 'var(--color-primary)' : 'transparent', color: active ? '#fff' : 'var(--text-secondary)', fontSize: 'var(--text-sm)', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+            <button
+              key={f.key}
+              className={`filter-chip${active ? ' filter-chip--active' : ''}`}
+              onClick={() => setFilter(f.key)}
+            >
               {f.label}
-              {count > 0 && <span style={{ background: active ? 'rgba(255,255,255,0.25)' : 'var(--color-primary)', color: active ? '#fff' : '#fff', borderRadius: 'var(--radius-full)', padding: '0 7px', fontSize: '0.65rem', fontWeight: 700 }}>{count}</span>}
+              {count > 0 && <span className="filter-chip__count">{count}</span>}
             </button>
           );
         })}
@@ -87,10 +90,12 @@ export default function Reviews() {
       {!loading && !error && (
         proposals.length === 0
           ? (
-            <div className="card" style={{ padding: 'var(--space-12)', textAlign: 'center' }}>
-              <i className="fas fa-clipboard-check" style={{ fontSize: '3rem', color: 'var(--color-success)', display: 'block', marginBottom: 'var(--space-4)' }} />
-              <h3>All caught up!</h3>
-              <p style={{ color: 'var(--text-muted)' }}>No proposals pending review at this time.</p>
+            <div className="card">
+              <div className="empty-state">
+                <i className="fas fa-clipboard-check empty-state__icon empty-state__icon--success" />
+                <h3 className="empty-state__title">All caught up!</h3>
+                <p className="empty-state__body">No proposals are pending review at this time.</p>
+              </div>
             </div>
           )
           : (

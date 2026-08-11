@@ -4237,3 +4237,356 @@ p {
     width: 100px;
     border-radius: var(--radius-md);
 }
+
+/* ============================================================
+   SHARED UI UTILITIES — consistency layer
+   ============================================================ */
+
+/* ── Empty State ─────────────────────────────────────────────
+   Usage: <div className="empty-state">
+            <i className="fas fa-bell-slash empty-state__icon" />
+            <h3 className="empty-state__title">No items</h3>
+            <p  className="empty-state__body">…</p>
+          </div>
+   ──────────────────────────────────────────────────────────── */
+.empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-16) var(--space-8);
+    text-align: center;
+}
+
+.empty-state__icon {
+    font-size: 3rem;
+    color: var(--text-disabled);
+    display: block;
+    margin-bottom: var(--space-5);
+    line-height: 1;
+}
+
+.empty-state__icon--success { color: var(--color-success); }
+.empty-state__icon--primary { color: var(--color-primary); }
+.empty-state__icon--warning { color: var(--color-warning); }
+
+.empty-state__title {
+    font-size: var(--text-lg);
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: var(--space-2);
+    font-family: var(--font-heading);
+}
+
+.empty-state__body {
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    margin: 0;
+    max-width: 360px;
+    line-height: 1.6;
+}
+
+/* ── Filter Chips ────────────────────────────────────────────
+   Usage: <div className="filter-chips">
+            <button className="filter-chip filter-chip--active">All</button>
+            <button className="filter-chip">Pending</button>
+          </div>
+   ──────────────────────────────────────────────────────────── */
+.filter-chips {
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-5);
+}
+
+.filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 7px 16px;
+    border-radius: var(--radius-full);
+    border: 1.5px solid var(--border-color);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    font-family: var(--font-primary);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    line-height: 1;
+}
+
+.filter-chip:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+    background: var(--color-primary-light);
+}
+
+.filter-chip--active {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: #fff;
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+}
+
+.filter-chip--active:hover {
+    background: var(--color-primary-hover);
+    border-color: var(--color-primary-hover);
+    color: #fff;
+}
+
+.filter-chip__count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--radius-full);
+    font-size: 0.65rem;
+    font-weight: 700;
+    background: rgba(255, 255, 255, 0.25);
+    color: inherit;
+}
+
+.filter-chip:not(.filter-chip--active) .filter-chip__count {
+    background: var(--color-primary-light);
+    color: var(--color-primary);
+}
+
+/* ── Notification List Item ──────────────────────────────────
+   Usage: <div className="notif-item notif-item--unread">
+            <div className="notif-item__icon">…</div>
+            <div className="notif-item__content">
+              <div className="notif-item__title">…</div>
+              <p   className="notif-item__message">…</p>
+              <span className="notif-item__time">…</span>
+            </div>
+            <div className="notif-item__actions">…</div>
+          </div>
+   ──────────────────────────────────────────────────────────── */
+.notif-item {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-5);
+    border-bottom: 1px solid var(--border-color-subtle);
+    background: transparent;
+    transition: background var(--transition-fast);
+}
+
+.notif-item:last-child {
+    border-bottom: none;
+}
+
+.notif-item:hover {
+    background: var(--bg-table-row-hover);
+}
+
+.notif-item--unread {
+    background: var(--color-primary-light);
+}
+
+.notif-item--unread:hover {
+    background: rgba(139, 18, 24, 0.08);
+}
+
+.notif-item__icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.notif-item__content {
+    flex: 1;
+    min-width: 0;
+}
+
+.notif-item__title {
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--text-primary);
+    margin-bottom: 2px;
+    line-height: 1.4;
+}
+
+.notif-item--unread .notif-item__title {
+    font-weight: 700;
+}
+
+.notif-item__message {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    margin: 0;
+    line-height: 1.5;
+}
+
+.notif-item__time {
+    font-size: 0.7rem;
+    color: var(--text-disabled);
+    margin-top: var(--space-1);
+    display: block;
+}
+
+.notif-item__actions {
+    display: flex;
+    gap: var(--space-2);
+    flex-shrink: 0;
+    align-items: flex-start;
+}
+
+/* ── Modal structural classes ────────────────────────────────
+   Complements existing inline-styled Modal.jsx
+   ──────────────────────────────────────────────────────────── */
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: var(--bg-modal-overlay);
+    z-index: var(--z-modal-overlay);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-4);
+    animation: fadeIn 0.15s ease;
+}
+
+.modal {
+    background: var(--bg-card);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-xl);
+    width: 100%;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: scaleIn 0.2s var(--transition-bounce);
+}
+
+.modal--sm  { max-width: 480px; }
+.modal--md  { max-width: 600px; }
+.modal--lg  { max-width: 800px; }
+.modal--xl  { max-width: 1000px; }
+
+.modal__header {
+    padding: var(--space-5) var(--space-6);
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+}
+
+.modal__title {
+    margin: 0;
+    font-size: var(--text-xl);
+    font-weight: 700;
+    font-family: var(--font-heading);
+}
+
+.modal__close {
+    background: none;
+    border: none;
+    font-size: var(--text-xl);
+    cursor: pointer;
+    color: var(--text-muted);
+    line-height: 1;
+    padding: var(--space-1);
+    border-radius: var(--radius-sm);
+    transition: color var(--transition-fast);
+}
+
+.modal__close:hover { color: var(--text-primary); }
+
+.modal__body {
+    padding: var(--space-6);
+    overflow-y: auto;
+    flex: 1;
+}
+
+.modal__footer {
+    padding: var(--space-4) var(--space-6);
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    gap: var(--space-3);
+    justify-content: flex-end;
+    flex-shrink: 0;
+}
+
+@keyframes scaleIn {
+    from { opacity: 0; transform: scale(0.95) translateY(8px); }
+    to   { opacity: 1; transform: scale(1)    translateY(0); }
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+
+/* ── Progress bar (reusable) ─────────────────────────────────*/
+.progress-bar {
+    height: 8px;
+    background: var(--border-color);
+    border-radius: var(--radius-full);
+    overflow: hidden;
+}
+
+.progress-bar__fill {
+    height: 100%;
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+    transition: width 0.5s ease;
+}
+
+.progress-bar__fill--complete {
+    background: var(--color-success);
+}
+
+/* ── Forbidden / Error page ──────────────────────────────────*/
+.error-page {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 70vh;
+    text-align: center;
+    padding: var(--space-8);
+}
+
+.error-page__code {
+    font-size: 6rem;
+    font-weight: 800;
+    font-family: var(--font-heading);
+    color: var(--color-primary);
+    line-height: 1;
+    margin-bottom: var(--space-4);
+    opacity: 0.15;
+}
+
+.error-page__icon {
+    font-size: 4rem;
+    color: var(--color-danger);
+    margin-bottom: var(--space-5);
+    display: block;
+}
+
+.error-page__title {
+    font-size: var(--text-3xl);
+    font-weight: 700;
+    font-family: var(--font-heading);
+    color: var(--text-primary);
+    margin-bottom: var(--space-3);
+}
+
+.error-page__body {
+    font-size: var(--text-base);
+    color: var(--text-muted);
+    margin-bottom: var(--space-8);
+    max-width: 400px;
+    line-height: 1.7;
+}
