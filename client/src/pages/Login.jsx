@@ -3,12 +3,12 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 
 export default function Login() {
-  const { login }   = useAuth();
-  const navigate     = useNavigate();
+  const { login } = useAuth();
+  const navigate = useNavigate();
   const [form, setF] = useState({ email: '', password: '' });
-  const [error, setError]   = useState('');
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [showPw, setShowPw]   = useState(false);
+  const [showPw, setShowPw] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -26,9 +26,13 @@ export default function Login() {
       <div className="auth-card">
         {/* Header */}
         <div className="auth-card__header">
-          <div className="auth-card__logo">E</div>
+          <img
+            src="/evsu-logo.png"
+            alt="EVSU Seal"
+            className="auth-card__logo-img"
+          />
           <h1 className="auth-card__title">Welcome Back</h1>
-          <p className="auth-card__description">Sign in to your EVSU Research Portal account</p>
+          <p className="auth-card__description">Login to your RMEIMS account</p>
         </div>
 
         {/* Error Alert */}
@@ -90,12 +94,12 @@ export default function Login() {
               </button>
             </div>
           </div>
-
+          {/* 
           <div style={{ textAlign: 'right', marginBottom: 'var(--space-1)' }}>
             <Link to="/forgot-password" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-primary)' }}>
               Forgot password?
             </Link>
-          </div>
+          </div> */}
 
           <button
             type="submit"
@@ -105,17 +109,17 @@ export default function Login() {
             style={{ marginTop: 'var(--space-2)' }}
           >
             {loading
-              ? <><div className="spinner" style={{ width:18, height:18, borderWidth:2, marginRight:'var(--space-2)' }} /> Signing in…</>
-              : <><i className="fas fa-right-to-bracket" /> Sign In</>
+              ? <><div className="spinner" style={{ width: 18, height: 18, borderWidth: 2, marginRight: 'var(--space-2)' }} /> Logging in…</>
+              : <><i className="fas fa-right-to-bracket" /> Login</>
             }
           </button>
         </form>
 
-        <p style={{ textAlign:'center', marginTop:'var(--space-6)', fontSize:'var(--text-sm)', color:'var(--text-muted)' }}>
-          Don't have an account? <Link to="/register" style={{ color:'var(--color-primary)', fontWeight:600 }}>Register here</Link>
+        <p style={{ textAlign: 'center', marginTop: 'var(--space-6)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+          Don't have an account? <Link to="/register" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>Register here</Link>
         </p>
-        <p style={{ textAlign:'center', marginTop:'var(--space-2)', fontSize:'var(--text-sm)', color:'var(--text-muted)' }}>
-          <Link to="/forgot-password" style={{ color:'var(--text-muted)' }}>Forgot your password?</Link>
+        <p style={{ textAlign: 'center', marginTop: 'var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+          <Link to="/forgot-password" style={{ color: 'var(--text-muted)' }}>Forgot your password?</Link>
         </p>
       </div>
     </div>

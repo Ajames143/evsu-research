@@ -6,8 +6,8 @@ import Modal from '../../components/ui/Modal.jsx';
 
 /* ── helpers ── */
 const AVATAR_COLORS = [
-  '#8B1218','#1E3A8A','#D97706','#059669','#7C3AED',
-  '#DB2777','#0891B2','#65A30D','#DC2626','#0D9488',
+  '#8B1218', '#1E3A8A', '#D97706', '#059669', '#7C3AED',
+  '#DB2777', '#0891B2', '#65A30D', '#DC2626', '#0D9488',
 ];
 function avatarColor(str = '') {
   const idx = [...str].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length;
@@ -24,8 +24,8 @@ function displayName(u) {
 function timeAgo(dateStr) {
   if (!dateStr) return '—';
   const diff = (Date.now() - new Date(dateStr)) / 1000;
-  if (diff < 60)    return 'just now';
-  if (diff < 3600)  return `${Math.floor(diff / 60)} min ago`;
+  if (diff < 60) return 'just now';
+  if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
   if (diff < 86400) return `${Math.floor(diff / 3600)} hours ago`;
   const d = Math.floor(diff / 86400);
   return d === 1 ? 'yesterday' : `${d} days ago`;
@@ -46,9 +46,9 @@ function fmtDate(ds) {
 
 /* Role badge */
 const ROLE_STYLE = {
-  admin:       { bg: '#FEE2E2', color: '#B91C1C', label: 'Administrator' },
+  admin: { bg: '#FEE2E2', color: '#B91C1C', label: 'Administrator' },
   coordinator: { bg: '#D1FAE5', color: '#065F46', label: 'Research Coordinator' },
-  instructor:  { bg: '#FEF9C3', color: '#92400E', label: 'Instructor' },
+  instructor: { bg: '#FEF9C3', color: '#92400E', label: 'Instructor' },
 };
 function RoleBadge({ role }) {
   const s = ROLE_STYLE[role] || { bg: '#F3F4F6', color: '#374151', label: role };
@@ -108,23 +108,23 @@ function StatCard({ label, value, icon, iconBg, iconColor, border, loading }) {
 export default function UserManagement() {
   const { user: me } = useAuth();
 
-  const [search,   setSearch]   = useState('');
-  const [role,     setRole]     = useState('');
-  const [status,   setStatus]   = useState('');
-  const [page,     setPage]     = useState(1);
+  const [search, setSearch] = useState('');
+  const [role, setRole] = useState('');
+  const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
 
-  const [data,     setData]     = useState(null);
-  const [loading,  setLoading]  = useState(true);
-  const [error,    setError]    = useState('');
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const [form,         setForm]         = useState(emptyUserForm);
-  const [modalOpen,    setModalOpen]    = useState(false);
-  const [modalMode,    setModalMode]    = useState('create');
+  const [form, setForm] = useState(emptyUserForm);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState('create');
   const [selectedUser, setSelectedUser] = useState(null);
-  const [departments,  setDepartments]  = useState([]);
-  const [formError,    setFormError]    = useState('');
-  const [formSuccess,  setFormSuccess]  = useState('');
-  const [saving,       setSaving]       = useState(false);
+  const [departments, setDepartments] = useState([]);
+  const [formError, setFormError] = useState('');
+  const [formSuccess, setFormSuccess] = useState('');
+  const [saving, setSaving] = useState(false);
 
   // Debounced search
   const [debSearch, setDebSearch] = useState('');
@@ -136,7 +136,7 @@ export default function UserManagement() {
   useEffect(() => {
     api.get('/auth/departments')
       .then(r => setDepartments(r.data))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const resetForm = () => {
@@ -224,8 +224,8 @@ export default function UserManagement() {
     setLoading(true); setError('');
     const q = new URLSearchParams({ page });
     if (debSearch) q.set('search', debSearch);
-    if (role)      q.set('role',   role);
-    if (status)    q.set('status', status);
+    if (role) q.set('role', role);
+    if (status) q.set('status', status);
 
     api.get(`/users?${q}`)
       .then(r => setData(r.data))
@@ -234,10 +234,10 @@ export default function UserManagement() {
   }, [page, debSearch, role, status]);
 
   useEffect(() => { fetchUsers(); }, [fetchUsers]);
-  useEffect(() => { document.title = 'User Management — EVSU Research'; }, []);
+  useEffect(() => { document.title = 'User Management | EVSU RMEIMS'; }, []);
 
-  const users = data?.data  || [];
-  const meta  = data?.meta  || {};
+  const users = data?.data || [];
+  const meta = data?.meta || {};
   const stats = data?.stats || { total: 0, active: 0, inactive: 0 };
 
   const handleToggle = async (u) => {
@@ -274,9 +274,9 @@ export default function UserManagement() {
 
       {/* ── Stat Cards ── */}
       <div style={{ display: 'flex', gap: 16, marginBottom: 24 }}>
-        <StatCard label="Total Users" value={stats.total}    icon="fas fa-users"       iconBg="#FFF0F0" iconColor="#DC2626" border="#DC2626" loading={loading} />
-        <StatCard label="Active"      value={stats.active}   icon="fas fa-user-check"  iconBg="#F0FFF4" iconColor="#059669" border="#059669" loading={loading} />
-        <StatCard label="Inactive"    value={stats.inactive} icon="fas fa-user-slash"  iconBg="#FFF7ED" iconColor="#EA580C" border="#EA580C" loading={loading} />
+        <StatCard label="Total Users" value={stats.total} icon="fas fa-users" iconBg="#FFF0F0" iconColor="#DC2626" border="#DC2626" loading={loading} />
+        <StatCard label="Active" value={stats.active} icon="fas fa-user-check" iconBg="#F0FFF4" iconColor="#059669" border="#059669" loading={loading} />
+        <StatCard label="Inactive" value={stats.inactive} icon="fas fa-user-slash" iconBg="#FFF7ED" iconColor="#EA580C" border="#EA580C" loading={loading} />
       </div>
 
       {/* ── Search + Filters ── */}
@@ -361,10 +361,10 @@ export default function UserManagement() {
                   </td>
                 </tr>
               ) : users.map(u => {
-                const name     = displayName(u);
+                const name = displayName(u);
                 const initials = getInitials(u.first_name, u.last_name || u.email);
-                const color    = avatarColor(name);
-                const isMe     = u.id === me?.id;
+                const color = avatarColor(name);
+                const isMe = u.id === me?.id;
 
                 return (
                   <tr key={u.id}>
@@ -484,7 +484,7 @@ export default function UserManagement() {
               </button>
               {Array.from({ length: meta.last_page }, (_, i) => i + 1)
                 .filter(n => n === 1 || n === meta.last_page || Math.abs(n - meta.page) <= 1)
-                .reduce((acc, n, i, arr) => { if (i > 0 && n - arr[i-1] > 1) acc.push('…'); acc.push(n); return acc; }, [])
+                .reduce((acc, n, i, arr) => { if (i > 0 && n - arr[i - 1] > 1) acc.push('…'); acc.push(n); return acc; }, [])
                 .map((n, i) =>
                   n === '…'
                     ? <span key={`e${i}`} style={{ padding: '4px 6px', color: '#9CA3AF' }}>…</span>

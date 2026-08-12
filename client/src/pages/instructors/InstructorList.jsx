@@ -5,8 +5,8 @@ import api from '../../api/axios.js';
 
 /* ── helpers ── */
 const AVATAR_COLORS = [
-  '#8B1218','#7B1FA2','#1565C0','#2E7D32','#D84315',
-  '#00838F','#4527A0','#6A1520','#1B5E20','#0D47A1',
+  '#8B1218', '#7B1FA2', '#1565C0', '#2E7D32', '#D84315',
+  '#00838F', '#4527A0', '#6A1520', '#1B5E20', '#0D47A1',
 ];
 function avatarColor(str = '') {
   const idx = [...str].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length;
@@ -19,11 +19,11 @@ function getInitials(first, last) {
 /* ── Instructor Card ── */
 function InstructorCard({ instructor }) {
   const { id, first_name, last_name, academic_rank, department,
-          specialization, proposals_count, completed_count } = instructor;
+    specialization, proposals_count, completed_count } = instructor;
 
-  const name     = [first_name, last_name].filter(Boolean).join(' ') || 'Unknown';
+  const name = [first_name, last_name].filter(Boolean).join(' ') || 'Unknown';
   const initials = getInitials(first_name, last_name);
-  const color    = avatarColor(name);
+  const color = avatarColor(name);
 
   return (
     <div style={{
@@ -68,8 +68,10 @@ function InstructorCard({ instructor }) {
 
       {/* ── Specialization ── */}
       <div style={{ marginBottom: 'auto', paddingBottom: 16 }}>
-        <div style={{ fontSize: '0.6875rem', color: '#9CA3AF', fontWeight: 600,
-          textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
+        <div style={{
+          fontSize: '0.6875rem', color: '#9CA3AF', fontWeight: 600,
+          textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4
+        }}>
           Specialization
         </div>
         <div style={{ fontSize: '0.8125rem', color: '#374151', lineHeight: 1.5 }}>
@@ -136,14 +138,14 @@ function InstructorCard({ instructor }) {
 export default function InstructorList() {
   const { user } = useAuth();
 
-  const [search,     setSearch]     = useState('');
+  const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
-  const [page,       setPage]       = useState(1);
+  const [page, setPage] = useState(1);
 
-  const [data,       setData]       = useState(null);
-  const [depts,      setDepts]      = useState([]);
-  const [loading,    setLoading]    = useState(true);
-  const [error,      setError]      = useState('');
+  const [data, setData] = useState(null);
+  const [depts, setDepts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   // Debounced search
   const [debSearch, setDebSearch] = useState('');
@@ -156,13 +158,13 @@ export default function InstructorList() {
   useEffect(() => {
     api.get('/instructors/meta/departments')
       .then(r => setDepts(r.data))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const fetchList = useCallback(() => {
     setLoading(true); setError('');
     const q = new URLSearchParams({ page });
-    if (debSearch)  q.set('search',     debSearch);
+    if (debSearch) q.set('search', debSearch);
     if (department) q.set('department', department);
 
     api.get(`/instructors?${q}`)
@@ -172,11 +174,11 @@ export default function InstructorList() {
   }, [page, debSearch, department]);
 
   useEffect(() => { fetchList(); }, [fetchList]);
-  useEffect(() => { document.title = 'Instructor Profiles — EVSU Research'; }, []);
+  useEffect(() => { document.title = 'Instructor Profiles | EVSU RMEIMS'; }, []);
 
   const instructors = data?.data || [];
-  const meta        = data?.meta || {};
-  const canAdd      = user?.role === 'admin';
+  const meta = data?.meta || {};
+  const canAdd = user?.role === 'admin';
 
   return (
     <div style={{ padding: '32px' }}>
@@ -271,7 +273,7 @@ export default function InstructorList() {
           {Array.from({ length: meta.last_page }, (_, i) => i + 1)
             .filter(n => n === 1 || n === meta.last_page || Math.abs(n - meta.page) <= 1)
             .reduce((acc, n, i, arr) => {
-              if (i > 0 && n - arr[i-1] > 1) acc.push('…');
+              if (i > 0 && n - arr[i - 1] > 1) acc.push('…');
               acc.push(n); return acc;
             }, [])
             .map((n, i) =>

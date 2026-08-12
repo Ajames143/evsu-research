@@ -1,17 +1,17 @@
 import { NavLink, Link } from 'react-router-dom';
-import { useAuth }        from '../../contexts/AuthContext.jsx';
-import { useSocket }      from '../../contexts/SocketContext.jsx';
-import { useFetch }       from '../../hooks/useFetch.js';
-import { ROLE_LABELS }    from '../../utils/constants.js';
-import { getInitials }    from '../../utils/helpers.js';
+import { useAuth } from '../../contexts/AuthContext.jsx';
+import { useSocket } from '../../contexts/SocketContext.jsx';
+import { useFetch } from '../../hooks/useFetch.js';
+import { ROLE_LABELS } from '../../utils/constants.js';
+import { getInitials } from '../../utils/helpers.js';
 
 export default function Sidebar({ collapsed, mobileOpen }) {
   const { user } = useAuth();
-  const role      = user?.role; // 'admin' | 'coordinator' | 'instructor'
+  const role = user?.role; // 'admin' | 'coordinator' | 'instructor'
 
-  const isAdmin      = role === 'admin';
+  const isAdmin = role === 'admin';
   const isCoordinator = role === 'coordinator';
-  const isManager    = isAdmin || isCoordinator;
+  const isManager = isAdmin || isCoordinator;
 
   // Fetch unread notification count for badge
   const { data: notifData } = useFetch('/notifications?page=1&per_page=1');
@@ -25,10 +25,13 @@ export default function Sidebar({ collapsed, mobileOpen }) {
     <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`} id="sidebar">
       {/* Brand */}
       <div className="sidebar__brand">
-        <div className="sidebar__logo">E</div>
+        <img
+          src="/evsu-logo.png"
+          alt="EVSU Seal"
+          className="sidebar__logo-img"
+        />
         <div>
-          <div className="sidebar__title">EVSU Research</div>
-          <div className="sidebar__subtitle">Research Portal</div>
+          <div className="sidebar__title">EVSU RMEIMS</div>
         </div>
       </div>
 

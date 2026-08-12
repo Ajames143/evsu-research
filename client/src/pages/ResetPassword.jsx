@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api/axios.js';
 
@@ -16,7 +16,7 @@ function PasswordStrength({ password }) {
   return (
     <div style={{ marginTop: 8 }}>
       <div style={{ display: 'flex', gap: 4 }}>
-        {[1,2,3,4,5].map(i => (
+        {[1, 2, 3, 4, 5].map(i => (
           <div key={i} style={{
             height: 4, flex: 1, borderRadius: 9999,
             background: i <= score ? colors[score] : 'var(--border-color)',
@@ -32,19 +32,19 @@ function PasswordStrength({ password }) {
 }
 
 export default function ResetPassword() {
-  const [params]    = useSearchParams();
-  const navigate    = useNavigate();
-  const token       = params.get('token') || '';
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const token = params.get('token') || '';
 
-  const [password, setPassword]   = useState('');
-  const [confirm, setConfirm]     = useState('');
-  const [showPw, setShowPw]       = useState(false);
-  const [loading, setLoading]     = useState(false);
-  const [done, setDone]           = useState(false);
-  const [error, setError]         = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    document.title = 'Reset Password - EVSU Research';
+    document.title = 'Reset Password | EVSU RMEIMS';
     if (!token) setError('Missing or invalid reset token. Please request a new link.');
   }, [token]);
 
@@ -66,7 +66,11 @@ export default function ResetPassword() {
     <div className="auth-layout">
       <div className="auth-card">
         <div className="auth-card__header">
-          <div className="auth-card__logo">E</div>
+          <img
+            src="/evsu-logo.png"
+            alt="EVSU Seal"
+            className="auth-card__logo-img"
+          />
           <h1 className="auth-card__title">Reset Password</h1>
           <p className="auth-card__description">Enter your new password below.</p>
         </div>
@@ -157,15 +161,15 @@ export default function ResetPassword() {
               style={{ marginTop: 'var(--space-2)' }}
             >
               {loading
-                ? <><div className="spinner" style={{ width:18, height:18, borderWidth:2, marginRight:'var(--space-2)' }} /> Updating...</>
+                ? <><div className="spinner" style={{ width: 18, height: 18, borderWidth: 2, marginRight: 'var(--space-2)' }} /> Updating...</>
                 : <><i className="fas fa-key" /> Set New Password</>
               }
             </button>
           </form>
         )}
 
-        <p style={{ textAlign:'center', marginTop:'var(--space-6)', fontSize:'var(--text-sm)', color:'var(--text-muted)' }}>
-          <Link to="/login" style={{ color:'var(--color-primary)', fontWeight:600 }}>
+        <p style={{ textAlign: 'center', marginTop: 'var(--space-6)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+          <Link to="/login" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
             <i className="fas fa-arrow-left" /> Back to Login
           </Link>
         </p>

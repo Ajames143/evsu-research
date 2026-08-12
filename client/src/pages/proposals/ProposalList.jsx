@@ -62,7 +62,7 @@ export default function ProposalList() {
   }, [page, status, debouncedSearch, department]);
 
   useEffect(() => { fetchProposals(); }, [fetchProposals]);
-  useEffect(() => { document.title = 'Research Proposals — EVSU Research'; }, []);
+  useEffect(() => { document.title = 'Research Proposals | EVSU RMEIMS'; }, []);
 
   const proposals = data?.data || [];
   const meta = data?.meta || {};

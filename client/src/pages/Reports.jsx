@@ -91,23 +91,23 @@ const PIE_OPTS = {
 
 /* ─────────────────── component ─────────────────── */
 export default function Reports() {
-  const [year,       setYear]       = useState('');
+  const [year, setYear] = useState('');
   const [department, setDepartment] = useState('');
-  const [status,     setStatus]     = useState('');
+  const [status, setStatus] = useState('');
 
-  const [stats,    setStats]    = useState(null);
-  const [depts,    setDepts]    = useState([]);
-  const [trend,    setTrend]    = useState([]);
-  const [budgetD,  setBudgetD]  = useState(null);
-  const [loading,  setLoading]  = useState(true);
-  const [error,    setError]    = useState('');
+  const [stats, setStats] = useState(null);
+  const [depts, setDepts] = useState([]);
+  const [trend, setTrend] = useState([]);
+  const [budgetD, setBudgetD] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const fetchAll = useCallback(() => {
     setLoading(true); setError('');
     const q = new URLSearchParams();
-    if (year)       q.set('year',       year);
+    if (year) q.set('year', year);
     if (department) q.set('department', department);
-    if (status)     q.set('status',     status);
+    if (status) q.set('status', status);
     const qs = q.toString() ? '?' + q : '';
 
     Promise.all([
@@ -127,17 +127,17 @@ export default function Reports() {
   }, [year, department, status]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
-  useEffect(() => { document.title = 'Reports & Analytics — EVSU Research'; }, []);
+  useEffect(() => { document.title = 'Reports & Analytics | EVSU RMEIMS'; }, []);
 
-  const proposals  = stats?.proposals  || {};
-  const years      = stats?.years      || [];
+  const proposals = stats?.proposals || {};
+  const years = stats?.years || [];
   const departments = stats?.departments || [];
 
   const handleExportExcel = () => {
     const q = new URLSearchParams();
-    if (year)       q.set('year',       year);
+    if (year) q.set('year', year);
     if (department) q.set('department', department);
-    if (status)     q.set('status',     status);
+    if (status) q.set('status', status);
     const qs = q.toString() ? '?' + q : '';
     window.open(`http://localhost:3001/api/reports/export-csv${qs}`, '_blank');
   };
@@ -145,11 +145,11 @@ export default function Reports() {
   const handleExportPdf = () => {
     const element = document.getElementById('reports-content');
     const opt = {
-      margin:       0.5,
-      filename:     `evsu-research-reports-${new Date().toISOString().slice(0,10)}.pdf`,
-      image:        { type: 'jpeg', quality: 0.98 },
-      html2canvas:  { scale: 2, useCORS: true },
-      jsPDF:        { unit: 'in', format: 'a4', orientation: 'landscape' }
+      margin: 0.5,
+      filename: `evsu-research-reports-${new Date().toISOString().slice(0, 10)}.pdf`,
+      image: { type: 'jpeg', quality: 0.98 },
+      html2canvas: { scale: 2, useCORS: true },
+      jsPDF: { unit: 'in', format: 'a4', orientation: 'landscape' }
     };
     html2pdf().set(opt).from(element).save();
   };
@@ -158,7 +158,7 @@ export default function Reports() {
   const barDeptData = {
     labels: depts.map(d => d.department?.length > 18 ? d.department.slice(0, 18) + '…' : d.department),
     datasets: [
-      { label: 'Total',     data: depts.map(d => Number(d.total)),     backgroundColor: '#3B82F6', borderRadius: 3 },
+      { label: 'Total', data: depts.map(d => Number(d.total)), backgroundColor: '#3B82F6', borderRadius: 3 },
       { label: 'Completed', data: depts.map(d => Number(d.completed)), backgroundColor: '#10B981', borderRadius: 3 },
     ],
   };
@@ -338,8 +338,8 @@ export default function Reports() {
           </h3>
           {loading
             ? <div style={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <div className="spinner" />
-              </div>
+              <div className="spinner" />
+            </div>
             : <Bar data={barDeptData} options={BAR_OPTS} height={220} />}
         </div>
 
@@ -350,8 +350,8 @@ export default function Reports() {
           </h3>
           {loading
             ? <div style={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <div className="spinner" />
-              </div>
+              <div className="spinner" />
+            </div>
             : <Line data={lineMonthData} options={LINE_OPTS} height={220} />}
         </div>
       </div>
@@ -366,11 +366,11 @@ export default function Reports() {
           </h3>
           {loading
             ? <div style={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <div className="spinner" />
-              </div>
+              <div className="spinner" />
+            </div>
             : <div style={{ maxWidth: 280, margin: '0 auto' }}>
-                <Pie data={pieData} options={PIE_OPTS} />
-              </div>}
+              <Pie data={pieData} options={PIE_OPTS} />
+            </div>}
         </div>
 
         {/* Department Summary Table */}

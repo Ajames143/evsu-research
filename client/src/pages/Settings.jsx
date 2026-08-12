@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { useFetch }       from '../hooks/useFetch.js';
-import { useToast }       from '../components/ui/Toast.jsx';
+import { useFetch } from '../hooks/useFetch.js';
+import { useToast } from '../components/ui/Toast.jsx';
 import { getInitials, avatarColor } from '../utils/helpers.js';
 import api from '../api/axios.js';
 
@@ -35,7 +35,7 @@ function PasswordStrength({ password }) {
   return (
     <div style={{ marginTop: 8 }}>
       <div style={{ display: 'flex', gap: 4 }}>
-        {[1,2,3,4,5].map(i => (
+        {[1, 2, 3, 4, 5].map(i => (
           <div key={i} style={{
             height: 4, flex: 1, borderRadius: 9999,
             background: i <= score ? colors[score] : 'var(--border-color)',
@@ -118,12 +118,12 @@ export default function Settings() {
   const photoRef = useRef();
 
   const [activeTab, setActiveTab] = useState('profile');
-  const [savingP,   setSavingP]   = useState(false);
-  const [savingPw,  setSavingPw]  = useState(false);
-  const [savingPh,  setSavingPh]  = useState(false);
-  const [savingN,   setSavingN]   = useState(false);
+  const [savingP, setSavingP] = useState(false);
+  const [savingPw, setSavingPw] = useState(false);
+  const [savingPh, setSavingPh] = useState(false);
+  const [savingN, setSavingN] = useState(false);
   const [photoPreview, setPhotoPreview] = useState(null);
-  const [photoFile,    setPhotoFile]    = useState(null);
+  const [photoFile, setPhotoFile] = useState(null);
 
   const [profile, setProfile] = useState({
     first_name: '', last_name: '', bio: '',
@@ -132,9 +132,9 @@ export default function Settings() {
     current_password: '', new_password: '', new_password_confirm: '',
   });
   const [notifPrefs, setNotifPrefs] = useState({
-    proposal_updates:   true,
+    proposal_updates: true,
     progress_reminders: true,
-    announcements:      true,
+    announcements: true,
   });
 
   // Pre-fill once data loads
@@ -145,25 +145,25 @@ export default function Settings() {
       if (instr) {
         setProfile({
           first_name: instr.first_name || '',
-          last_name:  instr.last_name  || '',
-          bio:        instr.bio        || '',
+          last_name: instr.last_name || '',
+          bio: instr.bio || '',
         });
       }
       // Pre-load notification preferences if returned by server
       if (data.notification_prefs) {
         setNotifPrefs({
-          proposal_updates:   data.notification_prefs.proposal_updates   ?? true,
+          proposal_updates: data.notification_prefs.proposal_updates ?? true,
           progress_reminders: data.notification_prefs.progress_reminders ?? true,
-          announcements:      data.notification_prefs.announcements      ?? true,
+          announcements: data.notification_prefs.announcements ?? true,
         });
       }
       setPrefilled(true);
     }
   }, [data, prefilled]);
 
-  useEffect(() => { document.title = 'Settings — EVSU Research'; }, []);
+  useEffect(() => { document.title = 'Settings | EVSU RMEIMS'; }, []);
 
-  const user  = data?.user;
+  const user = data?.user;
   const instr = data?.instructor;
 
   /* Profile save */
@@ -243,7 +243,7 @@ export default function Settings() {
   const displaySrc = photoPreview
     || (user?.photo ? `/uploads/photos/${user.photo}` : null);
   const initials = getInitials(user?.first_name, user?.last_name);
-  const bgColor  = avatarColor((user?.first_name || '') + (user?.last_name || ''));
+  const bgColor = avatarColor((user?.first_name || '') + (user?.last_name || ''));
 
   return (
     <div className="content animate-in">
@@ -264,9 +264,9 @@ export default function Settings() {
             textTransform: 'uppercase', letterSpacing: '0.07em',
             padding: '4px 10px 8px',
           }}>Settings</div>
-          <NavItem icon="fa-user"          label="Profile"       active={activeTab === 'profile'}       onClick={() => setActiveTab('profile')} />
-          <NavItem icon="fa-lock"          label="Security"      active={activeTab === 'security'}      onClick={() => setActiveTab('security')} />
-          <NavItem icon="fa-bell"          label="Notifications" active={activeTab === 'notifications'} onClick={() => setActiveTab('notifications')} />
+          <NavItem icon="fa-user" label="Profile" active={activeTab === 'profile'} onClick={() => setActiveTab('profile')} />
+          <NavItem icon="fa-lock" label="Security" active={activeTab === 'security'} onClick={() => setActiveTab('security')} />
+          <NavItem icon="fa-bell" label="Notifications" active={activeTab === 'notifications'} onClick={() => setActiveTab('notifications')} />
         </div>
 
         {/* ── Right content ── */}
@@ -437,9 +437,9 @@ export default function Settings() {
             <Section title="Notification Preferences" icon="fa-bell" iconBg="rgba(217,119,6,0.1)" iconColor="var(--color-accent)">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                 {[
-                  { id: 'proposal_updates',   label: 'Proposal Updates',    icon: 'fa-file-alt',    desc: 'Get notified when your proposals are reviewed, approved, or require revisions.' },
-                  { id: 'progress_reminders', label: 'Progress Reminders',  icon: 'fa-tasks',       desc: 'Receive reminders when progress reports are due for ongoing research.' },
-                  { id: 'announcements',      label: 'System Announcements', icon: 'fa-bullhorn',   desc: 'Receive system-wide news and important platform updates.' },
+                  { id: 'proposal_updates', label: 'Proposal Updates', icon: 'fa-file-alt', desc: 'Get notified when your proposals are reviewed, approved, or require revisions.' },
+                  { id: 'progress_reminders', label: 'Progress Reminders', icon: 'fa-tasks', desc: 'Receive reminders when progress reports are due for ongoing research.' },
+                  { id: 'announcements', label: 'System Announcements', icon: 'fa-bullhorn', desc: 'Receive system-wide news and important platform updates.' },
                 ].map(item => (
                   <div key={item.id} style={{
                     display: 'flex', alignItems: 'center', justifyContent: 'space-between',

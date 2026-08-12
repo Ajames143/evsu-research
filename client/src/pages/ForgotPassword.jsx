@@ -1,12 +1,12 @@
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios.js';
 
 export default function ForgotPassword() {
-  const [email, setEmail]     = useState('');
+  const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
-  const [sent, setSent]       = useState(false);
-  const [error, setError]     = useState('');
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -24,7 +24,11 @@ export default function ForgotPassword() {
     <div className="auth-layout">
       <div className="auth-card">
         <div className="auth-card__header">
-          <div className="auth-card__logo">E</div>
+          <img
+            src="/evsu-logo.png"
+            alt="EVSU Seal"
+            className="auth-card__logo-img"
+          />
           <h1 className="auth-card__title">Forgot Password</h1>
           <p className="auth-card__description">
             Enter your registered email and we'll send you a reset link.
@@ -75,16 +79,16 @@ export default function ForgotPassword() {
               style={{ marginTop: 'var(--space-2)' }}
             >
               {loading
-                ? <><div className="spinner" style={{ width:18, height:18, borderWidth:2, marginRight:'var(--space-2)' }} /> Sending...</>
+                ? <><div className="spinner" style={{ width: 18, height: 18, borderWidth: 2, marginRight: 'var(--space-2)' }} /> Sending...</>
                 : <><i className="fas fa-paper-plane" /> Send Reset Link</>
               }
             </button>
           </form>
         )}
 
-        <p style={{ textAlign:'center', marginTop:'var(--space-6)', fontSize:'var(--text-sm)', color:'var(--text-muted)' }}>
+        <p style={{ textAlign: 'center', marginTop: 'var(--space-6)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
           Remember your password?{' '}
-          <Link to="/login" style={{ color:'var(--color-primary)', fontWeight:600 }}>Sign in</Link>
+          <Link to="/login" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>Login</Link>
         </p>
       </div>
     </div>
