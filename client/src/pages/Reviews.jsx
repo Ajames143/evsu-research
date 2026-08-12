@@ -4,7 +4,7 @@ import api            from '../api/axios.js';
 import StatusBadge    from '../components/ui/StatusBadge.jsx';
 import Modal          from '../components/ui/Modal.jsx';
 import FlashMessage   from '../components/ui/FlashMessage.jsx';
-import LoadingSpinner from '../components/ui/LoadingSpinner.jsx';
+import { ReviewsSkeleton } from '../components/ui/Skeleton.jsx';
 
 const FILTERS = [
   { key: 'all',          label: 'All Pending' },
@@ -84,7 +84,7 @@ export default function Reviews() {
         })}
       </div>
 
-      {loading && <LoadingSpinner fullPage />}
+      {loading && <ReviewsSkeleton />}
       {error   && <div className="alert alert--danger">{error}</div>}
 
       {!loading && !error && (

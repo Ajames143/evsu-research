@@ -31,9 +31,15 @@ router.get('/', async (req, res, next) => {
       conditions.push('rp.instructor_id = ?');
       params.push(instructor_id);
     }
-    if (status)     { conditions.push('rp.status = ?');   params.push(status); }
+    if (status) {
+      // "pending_review" maps to submitted — proposals waiting to be picked up for review
+      const dbStatus = status === 'pending_review' ? 'submitted' : status;
+      conditions.push('rp.status = ?');
+      params.push(dbStatus);
+    }
     if (search)     { conditions.push('rp.title LIKE ?'); params.push(`%${search}%`); }
     if (department) { conditions.push('d.name = ?');      params.push(department); }
+
 
     const where = 'WHERE ' + conditions.join(' AND ');
     const [[{ total }]] = await db.query(

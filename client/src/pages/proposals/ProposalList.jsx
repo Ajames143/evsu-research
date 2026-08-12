@@ -7,11 +7,16 @@ import api from '../../api/axios.js';
 
 const FILTER_CHIPS = [
   { key: '', label: 'All' },
-  { key: 'submitted', label: 'Pending Review' },
+  { key: 'draft', label: 'Draft' },
+  { key: 'pending_review', label: 'Pending Review' },
   { key: 'under_review', label: 'Under Review' },
+  { key: 'approved', label: 'Approved' },
+  { key: 'revision', label: 'Revision' },
+  { key: 'rejected', label: 'Rejected' },
   { key: 'ongoing', label: 'Ongoing' },
   { key: 'completed', label: 'Completed' },
 ];
+
 
 /* ── Progress Bar ── */
 function ProgressBar({ value }) {
@@ -73,14 +78,11 @@ export default function ProposalList() {
   const totalCount = statusCounts.reduce((s, r) => s + Number(r.cnt), 0);
   const countOf = (key) => {
     if (!key) return totalCount;
-    if (key === 'submitted') {
-      // "Pending Review" = submitted + under_review
-      const a = statusCounts.find(r => r.status === 'submitted');
-      const b = statusCounts.find(r => r.status === 'under_review');
-      return (Number(a?.cnt) || 0) + (Number(b?.cnt) || 0);
-    }
-    return Number(statusCounts.find(r => r.status === key)?.cnt) || 0;
+    // "pending_review" chip maps to DB status "submitted"
+    const dbKey = key === 'pending_review' ? 'submitted' : key;
+    return Number(statusCounts.find(r => r.status === dbKey)?.cnt) || 0;
   };
+
 
   const canCreate = ['admin', 'coordinator', 'instructor'].includes(user?.role);
 

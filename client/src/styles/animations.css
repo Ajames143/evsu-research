@@ -1,0 +1,141 @@
+﻿/* ============================================================
+   28. TOAST NOTIFICATIONS
+   ============================================================ */
+@keyframes toastSlideIn {
+  from { transform: translateX(100%); opacity: 0; }
+  to   { transform: translateX(0); opacity: 1; }
+}
+
+/* ============================================================
+   29. ERROR PAGE
+   ============================================================ */
+.error-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 70vh;
+  text-align: center;
+  padding: var(--space-8);
+}
+.error-page__code  { font-size: 6rem; font-weight: 700; font-family: var(--font-heading); color: var(--color-primary); line-height: 1; margin-bottom: var(--space-4); opacity: 0.12; }
+.error-page__icon  { font-size: 4rem; color: var(--color-danger); margin-bottom: var(--space-5); display: block; }
+.error-page__title { font-size: var(--text-3xl); font-weight: 700; font-family: var(--font-heading); color: var(--text-primary); margin-bottom: var(--space-3); }
+.error-page__body  { font-size: var(--text-base); color: var(--text-muted); margin-bottom: var(--space-8); max-width: 420px; line-height: 1.7; }
+
+/* ============================================================
+   30. UTILITIES
+   ============================================================ */
+/* Text */
+.text-primary   { color: var(--text-primary)   !important; }
+.text-secondary { color: var(--text-secondary) !important; }
+.text-muted     { color: var(--text-muted)     !important; }
+.text-success   { color: var(--color-success)  !important; }
+.text-danger    { color: var(--color-danger)   !important; }
+.text-warning   { color: var(--color-warning)  !important; }
+.text-center    { text-align: center           !important; }
+.text-right     { text-align: right            !important; }
+
+.font-heading { font-family: var(--font-heading) !important; }
+.font-mono    { font-family: var(--font-mono)    !important; }
+.fw-400 { font-weight: 400 !important; }
+.fw-500 { font-weight: 500 !important; }
+.fw-600 { font-weight: 600 !important; }
+.fw-700 { font-weight: 700 !important; }
+
+/* Spacing */
+.mt-0  { margin-top: 0               !important; }
+.mt-2  { margin-top: var(--space-2)  !important; }
+.mt-4  { margin-top: var(--space-4)  !important; }
+.mt-6  { margin-top: var(--space-6)  !important; }
+.mt-8  { margin-top: var(--space-8)  !important; }
+.mb-0  { margin-bottom: 0               !important; }
+.mb-2  { margin-bottom: var(--space-2)  !important; }
+.mb-4  { margin-bottom: var(--space-4)  !important; }
+.mb-6  { margin-bottom: var(--space-6)  !important; }
+.mb-8  { margin-bottom: var(--space-8)  !important; }
+.p-4   { padding: var(--space-4) !important; }
+.p-6   { padding: var(--space-6) !important; }
+
+/* Flex */
+.flex           { display: flex              !important; }
+.flex-col       { flex-direction: column     !important; }
+.flex-wrap      { flex-wrap: wrap            !important; }
+.items-center   { align-items: center        !important; }
+.justify-between{ justify-content: space-between !important; }
+.justify-center { justify-content: center    !important; }
+.gap-2 { gap: var(--space-2) !important; }
+.gap-3 { gap: var(--space-3) !important; }
+.gap-4 { gap: var(--space-4) !important; }
+.gap-6 { gap: var(--space-6) !important; }
+
+/* Grid */
+.grid   { display: grid                              !important; }
+.grid-2 { grid-template-columns: repeat(2, 1fr)      !important; }
+.grid-3 { grid-template-columns: repeat(3, 1fr)      !important; }
+.grid-4 { grid-template-columns: repeat(4, 1fr)      !important; }
+
+/* Display */
+.hidden  { display: none  !important; }
+.block   { display: block !important; }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ============================================================
+   31. ANIMATIONS
+   ============================================================ */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fadeInDown {
+  from { opacity: 0; transform: translateY(-10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideInLeft {
+  from { opacity: 0; transform: translateX(-16px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes scaleIn {
+  from { opacity: 0; transform: scale(0.97) translateY(6px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.5; }
+}
+
+/* Staggered entry */
+.animate-in {
+  animation: fadeInUp 0.42s ease-out backwards;
+}
+.animate-in:nth-child(1) { animation-delay: 0ms; }
+.animate-in:nth-child(2) { animation-delay: 75ms; }
+.animate-in:nth-child(3) { animation-delay: 150ms; }
+.animate-in:nth-child(4) { animation-delay: 225ms; }
+.animate-in:nth-child(5) { animation-delay: 300ms; }
+.animate-in:nth-child(6) { animation-delay: 375ms; }
+.animate-in:nth-child(7) { animation-delay: 450ms; }
+.animate-in:nth-child(8) { animation-delay: 525ms; }
+
+/* ============================================================
+   32. SIDEBAR OVERLAY (mobile)
+   ============================================================ */
+.sidebar-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(40, 36, 32, 0.45);
+  z-index: calc(var(--z-sidebar) - 1);
+}
+.sidebar-overlay.active,
+.sidebar-overlay.visible { display: block; }
+

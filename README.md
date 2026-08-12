@@ -47,7 +47,7 @@ evsu-research/
 - Node.js 18+
 
 ### 1. Database
-Ensure XAMPP MySQL is running. The existing `evsu_research` database from the PHP project is reused.
+Ensure XAMPP MySQL is running. The database name is `evsu_research_db`.
 
 ```sql
 -- Fix permissions if needed
@@ -58,9 +58,19 @@ source scripts/fix-mysql-permissions.sql;
 ```bash
 cd server
 npm install
-cp .env.example .env    # configure DB credentials
+cp .env.example .env    # configure DB credentials and JWT_SECRET
 npm run dev             # starts on http://localhost:3001
 ```
+
+Key `.env` values to set:
+
+| Variable | Default | Notes |
+|---|---|---|
+| `DB_NAME` | `evsu_research_db` | Must match your XAMPP database |
+| `DB_USER` | `root` | XAMPP default |
+| `DB_PASSWORD` | *(empty)* | XAMPP default has no root password |
+| `JWT_SECRET` | `CHANGE_ME_…` | **Generate a strong secret before use** |
+| `EMAIL_ENABLED` | `false` | Set to `true` and fill SMTP fields to enable emails |
 
 ### 3. Client
 ```bash
@@ -71,24 +81,45 @@ npm run dev             # starts on http://localhost:5173
 
 Vite proxies `/api` and `/uploads` to `http://localhost:3001`.
 
+### 4. Rehash Passwords (first-time only)
+If the database was migrated from the legacy PHP project, run this once to convert PHP `$2y$` bcrypt hashes to Node.js compatible `$2b$` hashes:
+
+```bash
+node scripts/rehash-passwords.js
+```
+
 ## Default Credentials
 
-| Role        | Email                   | Password  |
-|-------------|-------------------------|-----------|
-| Admin       | admin@evsu.edu.ph       | admin123  |
-| Coordinator | coordinator@evsu.edu.ph | coord123  |
-| Instructor  | instructor@evsu.edu.ph  | instr123  |
+> **Default password for all seed accounts: `password`**
+
+| Role        | Email                        |
+|-------------|------------------------------|
+| Admin       | admin@evsu.edu.ph            |
+| Coordinator | roberto.lim@evsu.edu.ph      |
+| Coordinator | ana.reyes@evsu.edu.ph        |
+| Instructor  | maria.santos@evsu.edu.ph     |
+| Instructor  | juan.delacruz@evsu.edu.ph    |
+| Instructor  | pedro.garcia@evsu.edu.ph     |
+| Instructor  | lucia.tan@evsu.edu.ph        |
+| Instructor  | carlos.mendoza@evsu.edu.ph   |
+| Instructor  | elena.cruz@evsu.edu.ph       |
+| Instructor  | salapangkim@evsu.edu.ph      |
+
+> **Note:** Accounts will be temporarily locked for 15 minutes after 5 consecutive failed login attempts.
 
 ## Key Features
 
-- Research proposal CRUD with status tracking (Draft, Submitted, Under Review, Approved, Revision, Rejected, Ongoing, Completed)
+- Research proposal CRUD with full status lifecycle: Draft → Submitted → Under Review → Approved / Revision / Rejected → Ongoing → Completed
 - Role-based access control (admin, coordinator, instructor)
-- JWT authentication with cookie support
-- File uploads (multer)
-- Real-time progress tracking per proposal
-- Budget management and reporting
-- Filter chips with live counts on the proposals list page
-- Responsive table layout with pagination
+- JWT authentication with HTTP-only cookie support and account lockout
+- File uploads with magic byte validation (multer)
+- Real-time progress tracking per proposal (milestone + percentage)
+- Budget management and analytics reporting (CSV / PDF export)
+- In-app notifications + optional email notifications (SMTP)
+- Real-time chat (Socket.IO) — 1:1 and group conversations
+- Responsive UI with filter chips, live status counts, and pagination
+- Audit log for all create / update / delete / status-change actions
+- Password reset via email token (1-hour expiry)
 
 ## Debug Mode
 

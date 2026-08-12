@@ -1,0 +1,121 @@
+﻿/* ============================================================
+   33. RESPONSIVE
+   ============================================================ */
+
+/* Tablet (â‰¤ 1024px) â€” sidebar collapses to icon-only */
+@media (max-width: 1024px) {
+  .sidebar {
+    width: 64px;
+    overflow: hidden;
+  }
+  .sidebar__title,
+  .sidebar__subtitle,
+  .sidebar__link-text,
+  .sidebar__section-title,
+  .sidebar__user-info,
+  .sidebar__link-badge { display: none; }
+  .sidebar__brand { justify-content: center; padding: var(--space-4) var(--space-2); }
+  .sidebar__link  { justify-content: center; padding: var(--space-3); }
+  .sidebar__link-icon { margin: 0; }
+  .sidebar__footer { padding: var(--space-3) var(--space-2); }
+  .sidebar__avatar,
+  .sidebar__avatar--placeholder { margin: 0 auto; }
+
+  .main { margin-left: 64px; }
+
+  .stat-cards { grid-template-columns: repeat(2, 1fr); }
+  .topbar__search { display: none; }
+  .content { padding: var(--space-6); }
+}
+
+/* Mobile (â‰¤ 768px) â€” off-canvas sidebar */
+@media (max-width: 768px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    width: var(--sidebar-width);
+    transform: translateX(-100%);
+    transition: transform 0.25s ease-out;
+    z-index: var(--z-sidebar);
+    overflow: auto;
+  }
+  .sidebar.mobile-open {
+    transform: translateX(0);
+    box-shadow: 4px 0 24px rgba(40, 36, 32, 0.16);
+  }
+  /* Restore text when mobile sidebar open */
+  .sidebar.mobile-open .sidebar__title,
+  .sidebar.mobile-open .sidebar__subtitle,
+  .sidebar.mobile-open .sidebar__link-text,
+  .sidebar.mobile-open .sidebar__section-title,
+  .sidebar.mobile-open .sidebar__link-badge { display: block; }
+  .sidebar.mobile-open .sidebar__brand { justify-content: flex-start; padding: var(--space-4) var(--space-5); }
+  .sidebar.mobile-open .sidebar__link  { justify-content: flex-start; padding: var(--space-3) var(--space-4); }
+  .sidebar.mobile-open .sidebar__user-info { display: block; }
+
+  .main { margin-left: 0 !important; }
+  .sidebar-overlay { display: block; opacity: 0; pointer-events: none; transition: opacity 0.25s ease-out; }
+  .sidebar-overlay.visible { opacity: 1; pointer-events: auto; }
+
+  .stat-cards { grid-template-columns: 1fr; gap: var(--space-3); }
+  .content__header { flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+  .content__actions { width: 100%; flex-wrap: wrap; }
+
+  .form-row { grid-template-columns: 1fr; }
+  .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr !important; }
+
+  .auth-card {
+    margin: var(--space-4);
+    padding: var(--space-6);
+    width: calc(100% - 2 * var(--space-4));
+    max-width: none;
+  }
+
+  .table-container,
+  .card .table-container { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { min-width: 600px; }
+
+  .profile-hero__content { flex-direction: column; align-items: center; text-align: center; padding: 0 var(--space-5) var(--space-5); }
+  .profile-hero__meta    { justify-content: center; }
+
+  .pagination { flex-wrap: wrap; }
+
+  .chat-panel {
+    right: 12px;
+    bottom: 80px;
+    width: calc(100vw - 24px);
+    height: 70vh;
+  }
+  .chat-panel__body { grid-template-columns: 1fr; }
+  .chat-sidebar     { display: none; }
+  .chat-fab         { bottom: 16px; right: 16px; }
+}
+
+/* Small mobile (â‰¤ 480px) */
+@media (max-width: 480px) {
+  .content { padding: var(--space-4); }
+  .auth-card { padding: var(--space-5); }
+  .auth-card__logo { width: 46px; height: 46px; font-size: 1.2rem; }
+  .btn--lg  { padding: var(--space-3) var(--space-4); font-size: var(--text-sm); }
+  .card     { padding: var(--space-4) !important; }
+  .alert    { font-size: var(--text-sm); padding: var(--space-3) var(--space-4); }
+  .content__header .btn { font-size: var(--text-xs); padding: var(--space-2) var(--space-3); }
+}
+
+/* ============================================================
+   34. PRINT
+   ============================================================ */
+@media print {
+  .sidebar,
+  .topbar,
+  .sidebar-overlay,
+  .chat-fab,
+  .chat-panel,
+  .btn,
+  .content__actions { display: none !important; }
+  .main, .main-content { margin-left: 0 !important; }
+  body { background: white; color: black; }
+  .card { background: white; border: 1px solid #ddd; box-shadow: none; }
+}

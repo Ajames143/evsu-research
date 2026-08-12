@@ -3,7 +3,7 @@ import { useFetch } from '../hooks/useFetch.js';
 import api          from '../api/axios.js';
 import { formatDate } from '../utils/helpers.js';
 import FlashMessage   from '../components/ui/FlashMessage.jsx';
-import LoadingSpinner from '../components/ui/LoadingSpinner.jsx';
+import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
 
 export default function Progress() {
   const [flash,    setFlash]    = useState(null);
@@ -138,7 +138,7 @@ export default function Progress() {
         </div>
       )}
 
-      {loading && <LoadingSpinner fullPage />}
+      {loading && <ProgressSkeleton />}
       {error   && <div className="alert alert--danger">{error}</div>}
 
       {!loading && !error && (

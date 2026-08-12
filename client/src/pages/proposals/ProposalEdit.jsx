@@ -3,9 +3,9 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
 import api from '../../api/axios.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
-import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
+import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 
 export default function ProposalEdit() {
   const { id } = useParams();
@@ -56,7 +56,7 @@ export default function ProposalEdit() {
     } finally { setSaving(false); }
   };
 
-  if (loading) return <LoadingSpinner fullPage />;
+  if (loading) return <ProposalDetailSkeleton />;
   if (fetchError) return <div className="alert alert--danger">{fetchError}</div>;
 
   const proposal = data?.proposal;

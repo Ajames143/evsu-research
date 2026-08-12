@@ -1,13 +1,14 @@
 import { useParams, Link } from 'react-router-dom';
 import { useFetch }   from '../../hooks/useFetch.js';
 import StatusBadge    from '../../components/ui/StatusBadge.jsx';
-import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx';
+import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept as fallback
+import { InstructorProfileSkeleton } from '../../components/ui/Skeleton.jsx';
 
 export default function InstructorProfile() {
   const { id } = useParams();
   const { data, loading, error } = useFetch(`/instructors/${id}`);
 
-  if (loading) return <LoadingSpinner fullPage />;
+  if (loading) return <InstructorProfileSkeleton />;
   if (error)   return <div className="alert alert--danger">{error}</div>;
 
   const { instructor: instr, proposals = [] } = data || {};

@@ -6,7 +6,8 @@ import api            from '../../api/axios.js';
 import StatusBadge    from '../../components/ui/StatusBadge.jsx';
 import Modal          from '../../components/ui/Modal.jsx';
 import FlashMessage   from '../../components/ui/FlashMessage.jsx';
-import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx';
+import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept for other uses
+import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 
 const ACTIONS = [
   { key: 'approve',   label: 'Approve',     icon: 'fa-check',          className: 'btn--success' },
@@ -41,7 +42,7 @@ export default function ProposalDetail() {
     }
   }, [id, navigate]);
 
-  if (loading) return <LoadingSpinner fullPage />;
+  if (loading) return <ProposalDetailSkeleton />;
   if (error)   return <div className="alert alert--danger">{error}</div>;
 
   const { proposal, documents = [], progress_updates = [], reviews = [] } = data || {};

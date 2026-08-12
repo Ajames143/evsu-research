@@ -1,7 +1,7 @@
 import { useFetch } from '../hooks/useFetch.js';
 import api          from '../api/axios.js';
 import { formatDate } from '../utils/helpers.js';
-import LoadingSpinner from '../components/ui/LoadingSpinner.jsx';
+import { NotificationsSkeleton } from '../components/ui/Skeleton.jsx';
 
 const ICON_STYLE = {
   'fa-check-circle':         { bg: 'var(--color-success-light)',  color: 'var(--color-success)'  },
@@ -52,7 +52,7 @@ export default function Notifications() {
         )}
       </div>
 
-      {loading && <LoadingSpinner fullPage />}
+      {loading && <NotificationsSkeleton />}
       {error   && <div className="alert alert--danger">{error}</div>}
 
       {!loading && !error && (
