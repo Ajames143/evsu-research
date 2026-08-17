@@ -119,12 +119,19 @@ router.post('/conversations', async (req, res, next) => {
     const { type, targetUserId, proposalId } = req.body;
 
     if (!['direct', 'proposal_group'].includes(type)) {
+      await conn.rollback();
       return res.status(400).json({ error: 'Invalid conversation type.' });
     }
 
     if (type === 'direct') {
-      if (!targetUserId) return res.status(400).json({ error: 'targetUserId is required for direct chat.' });
-      if (Number(targetUserId) === userId) return res.status(400).json({ error: 'Cannot message yourself.' });
+      if (!targetUserId) {
+        await conn.rollback();
+        return res.status(400).json({ error: 'targetUserId is required for direct chat.' });
+      }
+      if (Number(targetUserId) === userId) {
+        await conn.rollback();
+        return res.status(400).json({ error: 'Cannot message yourself.' });
+      }
 
       // Check if direct conversation already exists between these two users
       const [existing] = await conn.query(
@@ -138,7 +145,6 @@ router.post('/conversations', async (req, res, next) => {
 
       if (existing.length > 0) {
         await conn.commit();
-        conn.release();
         return res.json({ conversation: existing[0] });
       }
 
@@ -155,12 +161,14 @@ router.post('/conversations', async (req, res, next) => {
       );
 
       await conn.commit();
-      conn.release();
       return res.status(201).json({ conversation: { id: convId, type: 'direct' } });
     }
 
     if (type === 'proposal_group') {
-      if (!proposalId) return res.status(400).json({ error: 'proposalId is required for group chat.' });
+      if (!proposalId) {
+        await conn.rollback();
+        return res.status(400).json({ error: 'proposalId is required for group chat.' });
+      }
 
       // Fetch proposal + lead researcher's user_id in one query
       const [[proposal]] = await conn.query(
@@ -170,7 +178,10 @@ router.post('/conversations', async (req, res, next) => {
          WHERE rp.id = ?`,
         [proposalId]
       );
-      if (!proposal) return res.status(404).json({ error: 'Proposal not found.' });
+      if (!proposal) {
+        await conn.rollback();
+        return res.status(404).json({ error: 'Proposal not found.' });
+      }
 
       const isOwner = req.user.instructor_id === proposal.instructor_id;
       const isAdminOrCoord = ['admin', 'coordinator'].includes(req.user.role);
@@ -182,7 +193,6 @@ router.post('/conversations', async (req, res, next) => {
 
       if (!isAdminOrCoord && !isOwner && isCoInv.length === 0) {
         await conn.rollback();
-        conn.release();
         return res.status(403).json({ error: 'You are not authorized to create a group chat for this proposal.' });
       }
 
@@ -228,7 +238,6 @@ router.post('/conversations', async (req, res, next) => {
           );
         }
         await conn.commit();
-        conn.release();
         return res.json({ conversation: existing });
       }
 
@@ -252,14 +261,14 @@ router.post('/conversations', async (req, res, next) => {
 
 
       await conn.commit();
-      conn.release();
       return res.status(201).json({ conversation: { id: convId, type: 'proposal_group', name: groupName } });
     }
 
   } catch (err) {
     await conn.rollback();
-    conn.release();
     next(err);
+  } finally {
+    conn.release();
   }
 });
 

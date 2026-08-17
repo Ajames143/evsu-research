@@ -22,6 +22,9 @@ const fmtBudget = v =>
 const fmtDuration = v =>
   !v ? '—' : `${v} days`;
 
+const fmtDays = v =>
+  v === null || v === undefined ? '—' : `${v} days`;
+
 /* Stat card configs */
 const STAT_CARDS = (p) => [
   {
@@ -55,6 +58,26 @@ const STAT_CARDS = (p) => [
     iconBg: '#FFFBEB',
     iconColor: '#D97706',
     border: '#D97706',
+  },
+];
+
+/* Turnaround stat card configs */
+const TURNAROUND_CARDS = (t) => [
+  {
+    label: 'Avg. Review Time',
+    value: fmtDays(t?.avg_review_days),
+    icon: 'fas fa-hourglass-half',
+    iconBg: '#EFF6FF',
+    iconColor: '#2563EB',
+    border: '#2563EB',
+  },
+  {
+    label: 'Avg. Completion Time',
+    value: fmtDays(t?.avg_completion_days),
+    icon: 'fas fa-flag-checkered',
+    iconBg: '#F5F3FF',
+    iconColor: '#7C3AED',
+    border: '#7C3AED',
   },
 ];
 
@@ -99,6 +122,7 @@ export default function Reports() {
   const [depts, setDepts] = useState([]);
   const [trend, setTrend] = useState([]);
   const [budgetD, setBudgetD] = useState(null);
+  const [turnaround, setTurnaround] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -115,12 +139,14 @@ export default function Reports() {
       api.get(`/reports/by-department${qs}`),
       api.get(`/reports/monthly-trend${year ? `?year=${year}` : ''}`),
       api.get('/reports/budget-distribution'),
+      api.get(`/reports/turnaround${qs}`),
     ])
-      .then(([s, d, t, b]) => {
+      .then(([s, d, t, b, ta]) => {
         setStats(s.data);
         setDepts(d.data);
         setTrend(t.data);
         setBudgetD(b.data);
+        setTurnaround(ta.data);
       })
       .catch(e => setError(e.response?.data?.error || 'Failed to load reports.'))
       .finally(() => setLoading(false));
@@ -139,7 +165,7 @@ export default function Reports() {
     if (department) q.set('department', department);
     if (status) q.set('status', status);
     const qs = q.toString() ? '?' + q : '';
-    window.open(`http://localhost:3001/api/reports/export-csv${qs}`, '_blank');
+    window.open(`/api/reports/export-excel${qs}`, '_blank');
   };
 
   const handleExportPdf = () => {
@@ -290,7 +316,7 @@ export default function Reports() {
       </div>
 
       {/* ── Stat Cards ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 16, marginBottom: 24 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 16, marginBottom: 16 }}>
         {STAT_CARDS(proposals).map(card => (
           <div key={card.label} style={{
             background: '#fff',
@@ -303,6 +329,44 @@ export default function Reports() {
             gap: 14,
             boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
             transition: 'box-shadow 0.2s',
+          }}>
+            <div style={{
+              width: 44, height: 44, borderRadius: 10,
+              background: card.iconBg, color: card.iconColor,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: '1.125rem', flexShrink: 0,
+            }}>
+              <i className={card.icon} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.7rem', color: '#6B7280', fontWeight: 500, marginBottom: 2 }}>
+                {card.label}
+              </div>
+              <div style={{
+                fontSize: '1.5rem', fontWeight: 800,
+                color: '#111827', lineHeight: 1.1,
+                fontFamily: 'Outfit, sans-serif',
+              }}>
+                {loading ? '—' : card.value}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* ── Turnaround Stat Cards ── */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,1fr)', gap: 16, marginBottom: 24 }}>
+        {TURNAROUND_CARDS(turnaround).map(card => (
+          <div key={card.label} style={{
+            background: '#fff',
+            border: '1px solid #E5E7EB',
+            borderTop: `3px solid ${card.border}`,
+            borderRadius: 12,
+            padding: '18px 20px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 14,
+            boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
           }}>
             <div style={{
               width: 44, height: 44, borderRadius: 10,
@@ -427,6 +491,50 @@ export default function Reports() {
               </tbody>
             </table>
           </div>
+        </div>
+      </div>
+
+      {/* ── Stalled Proposals ── */}
+      <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: 20 }}>
+        <div style={{ padding: '20px 24px', borderBottom: '1px solid #E5E7EB' }}>
+          <h3 style={{ fontSize: '0.9375rem', fontWeight: 700, color: '#111827', margin: 0 }}>
+            Stalled Proposals
+          </h3>
+          <p style={{ fontSize: '0.75rem', color: '#6B7280', margin: '4px 0 0' }}>
+            Pending review for more than {turnaround?.stalled_threshold_days ?? 14} days.
+          </p>
+        </div>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
+            <thead>
+              <tr>
+                {['Title', 'Instructor', 'Department', 'Status', 'Days Pending'].map(h => (
+                  <th key={h} style={{
+                    background: '#6B7280', color: '#F9FAFB',
+                    padding: '10px 16px', textAlign: 'left',
+                    fontSize: '0.6875rem', fontWeight: 600,
+                    textTransform: 'uppercase', letterSpacing: '0.06em',
+                    whiteSpace: 'nowrap',
+                  }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {loading
+                ? <tr><td colSpan={5} style={{ padding: 32, textAlign: 'center' }}><div className="spinner" style={{ margin: '0 auto' }} /></td></tr>
+                : (turnaround?.stalled?.length ?? 0) === 0
+                  ? <tr><td colSpan={5} style={{ padding: 24, textAlign: 'center', color: '#9CA3AF' }}>No stalled proposals — nice work.</td></tr>
+                  : turnaround.stalled.map(r => (
+                    <tr key={r.id} style={{ borderBottom: '1px solid #F3F4F6' }}>
+                      <td style={{ padding: '12px 16px', fontWeight: 500, color: '#111827' }}>{r.title}</td>
+                      <td style={{ padding: '12px 16px', color: '#374151' }}>{r.instructor}</td>
+                      <td style={{ padding: '12px 16px', color: '#374151' }}>{r.department}</td>
+                      <td style={{ padding: '12px 16px', color: '#374151', textTransform: 'capitalize' }}>{r.status.replace('_', ' ')}</td>
+                      <td style={{ padding: '12px 16px', color: '#DC2626', fontWeight: 600 }}>{r.days_pending} days</td>
+                    </tr>
+                  ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

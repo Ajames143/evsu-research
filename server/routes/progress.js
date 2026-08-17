@@ -10,25 +10,49 @@ router.get('/', async (req, res, next) => {
   try {
     const { role, instructor_id } = req.user;
     const proposal_id = req.query.proposal_id;
+    const page      = Math.max(1, parseInt(req.query.page) || 1);
+    const perPage   = Math.min(parseInt(req.query.per_page) || 20, 100);
+    const offset    = (page - 1) * perPage;
 
     let where  = '';
     const params = [];
-    if (proposal_id) { where = 'WHERE pu.proposal_id = ?'; params.push(proposal_id); }
-    else if (role === 'instructor' && instructor_id) {
+    if (proposal_id) {
+      if (role === 'instructor' && instructor_id) {
+        // Instructors may only view progress for a proposal they own, even
+        // when filtering by a specific proposal_id.
+        where = 'WHERE pu.proposal_id = ? AND rp.instructor_id = ?';
+        params.push(proposal_id, instructor_id);
+      } else {
+        where = 'WHERE pu.proposal_id = ?';
+        params.push(proposal_id);
+      }
+    } else if (role === 'instructor' && instructor_id) {
       where = 'WHERE rp.instructor_id = ?';
       params.push(instructor_id);
     }
 
+    const [[{ total }]] = await db.query(
+      `SELECT COUNT(*) AS total
+       FROM progress_updates pu
+       JOIN research_proposals rp ON pu.proposal_id = rp.id
+       JOIN instructors i ON rp.instructor_id = i.id
+       ${where}`,
+      params
+    );
     const [rows] = await db.query(
       `SELECT pu.*, rp.title AS proposal_title, i.first_name, i.last_name
        FROM progress_updates pu
        JOIN research_proposals rp ON pu.proposal_id = rp.id
        JOIN instructors i ON rp.instructor_id = i.id
        ${where}
-       ORDER BY pu.created_at DESC`,
-      params
+       ORDER BY pu.created_at DESC
+       LIMIT ? OFFSET ?`,
+      [...params, perPage, offset]
     );
-    res.json(rows);
+    res.json({
+      data: rows,
+      meta: { total, page, per_page: perPage, last_page: Math.ceil(total / perPage) },
+    });
   } catch (err) { next(err); }
 });
 

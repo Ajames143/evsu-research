@@ -1,7 +1,10 @@
-const router = require('express').Router();
-const db     = require('../config/db');
+const router  = require('express').Router();
+const ExcelJS = require('exceljs');
+const db      = require('../config/db');
 const { verifyToken }  = require('../middleware/auth');
 const { requireRole }  = require('../middleware/roles');
+
+const STALLED_THRESHOLD_DAYS = 14;
 
 router.use(verifyToken, requireRole('admin', 'coordinator'));
 
@@ -151,8 +154,8 @@ router.get('/by-year', async (_req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// GET /api/reports/export-csv
-router.get('/export-csv', async (req, res, next) => {
+// GET /api/reports/turnaround
+router.get('/turnaround', async (req, res, next) => {
   try {
     const year   = req.query.year       || null;
     const dept   = req.query.department || null;
@@ -165,19 +168,115 @@ router.get('/export-csv', async (req, res, next) => {
     if (status) { conds.push('rp.status = ?');           p.push(status); }
     const w = conds.join(' AND ');
 
-    const [rows] = await db.query(`
+    const [[durations]] = await db.query(`
       SELECT
-        rp.title,
-        rp.status,
-        rp.budget,
-        rp.funding_source,
-        rp.start_date,
-        rp.end_date,
-        rp.created_at,
-        rp.submitted_at,
-        rp.approved_at,
-        u.first_name,
-        u.last_name,
+        ROUND(AVG(
+          CASE WHEN rp.submitted_at IS NOT NULL AND rp.approved_at IS NOT NULL
+               THEN DATEDIFF(rp.approved_at, rp.submitted_at) END
+        )) AS avg_review_days,
+        ROUND(AVG(
+          CASE WHEN rp.approved_at IS NOT NULL AND rp.end_date IS NOT NULL
+               THEN DATEDIFF(rp.end_date, rp.approved_at) END
+        )) AS avg_completion_days
+      FROM research_proposals rp
+      JOIN instructors i ON rp.instructor_id = i.id
+      JOIN departments d ON i.department_id  = d.id
+      WHERE ${w}
+    `, p);
+
+    const stalledConds = [...conds, "rp.status IN ('submitted','under_review')", 'rp.submitted_at IS NOT NULL'];
+    const stalledWhere = stalledConds.join(' AND ');
+    const [stalled] = await db.query(`
+      SELECT
+        rp.id, rp.title, rp.status,
+        u.first_name, u.last_name,
+        d.name AS department,
+        DATEDIFF(NOW(), rp.submitted_at) AS days_pending
+      FROM research_proposals rp
+      JOIN instructors i ON rp.instructor_id = i.id
+      JOIN users u ON i.user_id = u.id
+      JOIN departments d ON i.department_id = d.id
+      WHERE ${stalledWhere} AND DATEDIFF(NOW(), rp.submitted_at) > ?
+      ORDER BY days_pending DESC
+      LIMIT 20
+    `, [...p, STALLED_THRESHOLD_DAYS]);
+
+    res.json({
+      avg_review_days: durations.avg_review_days,
+      avg_completion_days: durations.avg_completion_days,
+      stalled_threshold_days: STALLED_THRESHOLD_DAYS,
+      stalled: stalled.map(r => ({
+        id: r.id,
+        title: r.title,
+        status: r.status,
+        instructor: [r.first_name, r.last_name].filter(Boolean).join(' '),
+        department: r.department,
+        days_pending: Number(r.days_pending),
+      })),
+    });
+  } catch (err) { next(err); }
+});
+
+// GET /api/reports/export-excel
+router.get('/export-excel', async (req, res, next) => {
+  try {
+    const year   = req.query.year       || null;
+    const dept   = req.query.department || null;
+    const status = req.query.status     || null;
+
+    let conds = ['rp.deleted_at IS NULL'];
+    const p   = [];
+    if (year)   { conds.push('YEAR(rp.created_at) = ?'); p.push(year); }
+    if (dept)   { conds.push('d.name = ?');              p.push(dept); }
+    if (status) { conds.push('rp.status = ?');           p.push(status); }
+    const w = conds.join(' AND ');
+
+    const [[summary]] = await db.query(`
+      SELECT
+        COUNT(*)                        AS total,
+        ROUND(
+          100.0 * SUM(rp.status IN('approved','completed','ongoing'))
+          / NULLIF(COUNT(*),0), 1
+        ) AS approval_rate,
+        ROUND(AVG(NULLIF(rp.budget,0))) AS avg_budget,
+        ROUND(AVG(
+          CASE WHEN rp.start_date IS NOT NULL AND rp.end_date IS NOT NULL
+               THEN DATEDIFF(rp.end_date, rp.start_date) END
+        )) AS avg_duration_days,
+        ROUND(AVG(
+          CASE WHEN rp.submitted_at IS NOT NULL AND rp.approved_at IS NOT NULL
+               THEN DATEDIFF(rp.approved_at, rp.submitted_at) END
+        )) AS avg_review_days,
+        ROUND(AVG(
+          CASE WHEN rp.approved_at IS NOT NULL AND rp.end_date IS NOT NULL
+               THEN DATEDIFF(rp.end_date, rp.approved_at) END
+        )) AS avg_completion_days
+      FROM research_proposals rp
+      JOIN instructors i ON rp.instructor_id = i.id
+      JOIN departments d ON i.department_id  = d.id
+      WHERE ${w}
+    `, p);
+
+    const deptExtra = 'AND ' + conds.join(' AND ');
+    const [byDepartment] = await db.query(`
+      SELECT d.name AS department,
+             COUNT(rp.id)                                   AS total,
+             SUM(rp.status='completed')                     AS completed,
+             SUM(rp.status='approved')                       AS approved,
+             SUM(rp.status IN('submitted','under_review'))  AS pending,
+             ROUND(100.0 * SUM(rp.status='completed') / NULLIF(COUNT(rp.id),0), 1) AS rate,
+             SUM(NULLIF(rp.budget,0))                       AS total_budget
+      FROM departments d
+      LEFT JOIN instructors i  ON i.department_id = d.id
+      LEFT JOIN research_proposals rp ON rp.instructor_id = i.id ${deptExtra}
+      GROUP BY d.id ORDER BY total DESC
+    `, p);
+
+    const [proposals] = await db.query(`
+      SELECT
+        rp.title, rp.status, rp.budget, rp.funding_source,
+        rp.start_date, rp.end_date, rp.created_at, rp.submitted_at, rp.approved_at,
+        u.first_name, u.last_name,
         d.name AS department
       FROM research_proposals rp
       JOIN instructors i ON rp.instructor_id = i.id
@@ -187,38 +286,73 @@ router.get('/export-csv', async (req, res, next) => {
       ORDER BY rp.created_at DESC
     `, p);
 
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', 'attachment; filename="proposals-report.csv"');
+    const fmtDate = (v) => v ? new Date(v).toISOString().split('T')[0] : '';
 
-    const headers = ['Title', 'Instructor', 'Department', 'Status', 'Budget', 'Funding Source', 'Created At', 'Submitted At', 'Approved At', 'Start Date', 'End Date'];
-    const NEWLINE = String.fromCharCode(10);
-    let csvStr = headers.join(',') + NEWLINE;
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'EVSU RMEIMS';
+    workbook.created = new Date();
 
-    const escapeCsv = (str) => {
-      if (str === null || str === undefined) return '';
-      const s = String(str).replace(/"/g, '""');
-      return `"${s}"`;
-    };
+    const summarySheet = workbook.addWorksheet('Summary');
+    summarySheet.columns = [
+      { header: 'Metric', key: 'metric', width: 28 },
+      { header: 'Value', key: 'value', width: 18 },
+    ];
+    summarySheet.addRows([
+      { metric: 'Total Proposals', value: summary.total },
+      { metric: 'Approval Rate (%)', value: summary.approval_rate },
+      { metric: 'Avg. Budget', value: summary.avg_budget },
+      { metric: 'Avg. Duration (days)', value: summary.avg_duration_days },
+      { metric: 'Avg. Review Time (days)', value: summary.avg_review_days },
+      { metric: 'Avg. Completion Time (days)', value: summary.avg_completion_days },
+    ]);
+    summarySheet.getRow(1).font = { bold: true };
 
-    rows.forEach(r => {
-      const instructorName = [r.first_name, r.last_name].filter(Boolean).join(' ');
-      const row = [
-        escapeCsv(r.title),
-        escapeCsv(instructorName),
-        escapeCsv(r.department),
-        escapeCsv(r.status),
-        escapeCsv(r.budget),
-        escapeCsv(r.funding_source),
-        escapeCsv(r.created_at ? new Date(r.created_at).toISOString().split('T')[0] : ''),
-        escapeCsv(r.submitted_at ? new Date(r.submitted_at).toISOString().split('T')[0] : ''),
-        escapeCsv(r.approved_at ? new Date(r.approved_at).toISOString().split('T')[0] : ''),
-        escapeCsv(r.start_date ? new Date(r.start_date).toISOString().split('T')[0] : ''),
-        escapeCsv(r.end_date ? new Date(r.end_date).toISOString().split('T')[0] : ''),
-      ];
-      csvStr += row.join(',') + NEWLINE;
-    });
+    const deptSheet = workbook.addWorksheet('By Department');
+    deptSheet.columns = [
+      { header: 'Department', key: 'department', width: 28 },
+      { header: 'Total', key: 'total', width: 10 },
+      { header: 'Completed', key: 'completed', width: 12 },
+      { header: 'Approved', key: 'approved', width: 12 },
+      { header: 'Pending', key: 'pending', width: 10 },
+      { header: 'Completion Rate (%)', key: 'rate', width: 18 },
+      { header: 'Total Budget', key: 'total_budget', width: 16 },
+    ];
+    deptSheet.addRows(byDepartment);
+    deptSheet.getRow(1).font = { bold: true };
 
-    res.send(csvStr);
+    const proposalsSheet = workbook.addWorksheet('Proposals');
+    proposalsSheet.columns = [
+      { header: 'Title', key: 'title', width: 40 },
+      { header: 'Instructor', key: 'instructor', width: 22 },
+      { header: 'Department', key: 'department', width: 24 },
+      { header: 'Status', key: 'status', width: 14 },
+      { header: 'Budget', key: 'budget', width: 14 },
+      { header: 'Funding Source', key: 'funding_source', width: 18 },
+      { header: 'Created At', key: 'created_at', width: 14 },
+      { header: 'Submitted At', key: 'submitted_at', width: 14 },
+      { header: 'Approved At', key: 'approved_at', width: 14 },
+      { header: 'Start Date', key: 'start_date', width: 14 },
+      { header: 'End Date', key: 'end_date', width: 14 },
+    ];
+    proposalsSheet.addRows(proposals.map(r => ({
+      title: r.title,
+      instructor: [r.first_name, r.last_name].filter(Boolean).join(' '),
+      department: r.department,
+      status: r.status,
+      budget: r.budget,
+      funding_source: r.funding_source,
+      created_at: fmtDate(r.created_at),
+      submitted_at: fmtDate(r.submitted_at),
+      approved_at: fmtDate(r.approved_at),
+      start_date: fmtDate(r.start_date),
+      end_date: fmtDate(r.end_date),
+    })));
+    proposalsSheet.getRow(1).font = { bold: true };
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="proposals-report.xlsx"');
+    await workbook.xlsx.write(res);
+    res.end();
   } catch (err) { next(err); }
 });
 

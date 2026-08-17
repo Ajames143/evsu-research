@@ -216,18 +216,26 @@ router.post('/', requireRole('instructor'), strictLimiter, upload.array('documen
 });
 
 // PUT /api/proposals/:id — update (with ownership verification)
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', auditLog('update', 'proposal'), async (req, res, next) => {
   try {
     const id = parseId(req, res);
     if (id === null) return;
 
-    // Ownership check: instructors can only edit their own proposals
+    // Ownership + status check: instructors can only edit their own proposals,
+    // and only while they're still editable (draft or sent back for revision).
+    const [existing] = await db.query(
+      'SELECT id, instructor_id, status FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
+      [id]
+    );
+    if (!existing.length) return res.status(404).json({ error: 'Proposal not found.' });
+
     if (req.user.role === 'instructor') {
-      const [own] = await db.query(
-        'SELECT id FROM research_proposals WHERE id = ? AND instructor_id = ? AND deleted_at IS NULL',
-        [id, req.user.instructor_id]
-      );
-      if (!own.length) return res.status(403).json({ error: 'You can only edit your own proposals.' });
+      if (existing[0].instructor_id !== req.user.instructor_id)
+        return res.status(403).json({ error: 'You can only edit your own proposals.' });
+
+      const editableStatuses = ['draft', 'revision'];
+      if (!editableStatuses.includes(existing[0].status))
+        return res.status(409).json({ error: `Proposal cannot be edited while status is "${existing[0].status}".` });
     }
 
     const { title, abstract, objectives, methodology, expected_output, budget, funding_source, start_date, end_date } = req.body;
@@ -253,6 +261,15 @@ router.put('/:id', async (req, res, next) => {
        isNaN(budgetNum) ? 0 : budgetNum, funding_source?.trim() || null,
        start_date || null, end_date || null, id]
     );
+
+    res.locals.auditEntityId = id;
+    res.locals.auditNewValues = {
+      title: title.trim(), abstract: abstract.trim(), objectives: objectives.trim(),
+      methodology: methodology.trim(), expected_output: expected_output?.trim() || null,
+      budget: isNaN(budgetNum) ? 0 : budgetNum, funding_source: funding_source?.trim() || null,
+      start_date: start_date || null, end_date: end_date || null,
+    };
+
     res.json({ message: 'Proposal updated.' });
   } catch (err) { next(err); }
 });

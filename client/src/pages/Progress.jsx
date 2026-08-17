@@ -32,7 +32,7 @@ export default function Progress() {
     } finally { setSaving(false); }
   };
 
-  const updates = Array.isArray(progressData) ? progressData : [];
+  const updates = progressData?.data || [];
 
   return (
     <div className="content animate-in">

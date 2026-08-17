@@ -11,5 +11,8 @@
     "db:migrate": "cd server && npm run db:migrate",
     "db:migrate:status": "cd server && npm run db:migrate:status",
     "install:all": "cd server && npm install && cd ../client && npm install"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
   }
 }

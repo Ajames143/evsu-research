@@ -16,6 +16,19 @@ const { registerHandlers } = require('./services/socketHandlers');
 
 const app = express();
 
+// ── Trust Proxy ────────────────────────────────────────────────────────────────
+// Controls how req.ip is derived (used by the login rate limiter, account
+// lockout, and audit_log.ip_address). Only trust X-Forwarded-For when the app
+// actually sits behind a reverse proxy/load balancer — otherwise a client can
+// spoof the header and forge its logged/rate-limited IP. Set TRUST_PROXY to a
+// hop count (e.g. "1" for a single proxy like nginx) or a specific IP/CIDR.
+if (process.env.TRUST_PROXY) {
+  const trustProxy = /^\d+$/.test(process.env.TRUST_PROXY)
+    ? Number(process.env.TRUST_PROXY)
+    : process.env.TRUST_PROXY;
+  app.set('trust proxy', trustProxy);
+}
+
 // ── Security Headers (helmet) ─────────────────────────────────────────────────
 const isProd = process.env.NODE_ENV === 'production';
 app.use(helmet({

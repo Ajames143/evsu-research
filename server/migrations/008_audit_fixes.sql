@@ -14,6 +14,28 @@ CREATE TABLE IF NOT EXISTS user_notification_prefs (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Backfill/cleanup: purge orphaned rows that would violate the FK constraints
+-- being added below (tables 007 created without FKs, so bad rows may exist).
+DELETE ma FROM message_attachments ma
+  LEFT JOIN messages m ON m.id = ma.message_id
+  WHERE m.id IS NULL;
+
+DELETE m FROM messages m
+  LEFT JOIN conversations c ON c.id = m.conversation_id
+  WHERE c.id IS NULL;
+
+DELETE m FROM messages m
+  LEFT JOIN users u ON u.id = m.sender_id
+  WHERE u.id IS NULL;
+
+DELETE cp FROM conversation_participants cp
+  LEFT JOIN conversations c ON c.id = cp.conversation_id
+  WHERE c.id IS NULL;
+
+DELETE cp FROM conversation_participants cp
+  LEFT JOIN users u ON u.id = cp.user_id
+  WHERE u.id IS NULL;
+
 ALTER TABLE messages
   ADD CONSTRAINT fk_messages_conversation
     FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE;

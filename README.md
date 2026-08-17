@@ -1,39 +1,42 @@
-# EVSU Research Portal
+# EVSU Research Monitoring & Evaluation Information Management System (RMEIMS)
 
-A full-stack Research Proposal Profiling & Monitoring System built with the MERN-SQL stack (MySQL in place of MongoDB).
+A full-stack Research Monitoring and Evaluation Information Management System for EVSU.
 
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
 | **Frontend** | React 18, Vite 5, React Router v6, Axios, Chart.js, FontAwesome |
-| **Backend** | Node.js, Express 4, mysql2 |
+| **Backend** | Node.js, Express 4, mysql2, Socket.IO |
 | **Database** | MySQL (via XAMPP) |
-| **Auth** | JWT (jsonwebtoken), bcrypt, cookie-parser |
-| **Dev** | nodemon (server), Vite dev server (client) |
+| **Auth & Security** | JWT (jsonwebtoken), bcrypt, cookie-parser, helmet, express-rate-limit, express-validator, xss |
+| **Reporting** | ExcelJS (spreadsheet export) |
+| **Email** | Nodemailer (SMTP) |
+| **Logging** | Winston |
+| **Testing** | Jest, Supertest |
+| **Dev** | nodemon (server), Vite dev server (client), concurrently (monorepo) |
 
 ## Project Structure
 
 ```
-evsu-research/
-├── .kilo/                  # Kilo config, agents, commands, skills
+RMEIMS/
 ├── client/                 # React SPA (port 5173, Vite dev server)
 │   ├── src/
-│   │   ├── api/
-│   │   ├── components/
-│   │   ├── contexts/
-│   │   ├── hooks/
-│   │   └── pages/
+│   │   ├── api/            # Axios service layer
+│   │   ├── components/     # chat/, layout/, ui/
+│   │   ├── contexts/       # AuthContext, SocketContext
+│   │   ├── hooks/          # useDashboardStats, useFetch, usePermissions
+│   │   └── pages/          # Dashboard, Progress, Proposals, Reports, Reviews, Chat, Users, Instructors, Settings, ...
 │   └── vite.config.js
 ├── scripts/                # One-time setup / maintenance scripts
 │   ├── fix-mysql-permissions.sql
 │   └── rehash-passwords.js
 ├── server/                 # Express API (port 3001)
 │   ├── config/db.js
-│   ├── migrations/
-│   ├── middleware/
-│   ├── routes/
-│   ├── services/
+│   ├── migrations/         # Versioned SQL migrations + migrate.js runner
+│   ├── middleware/         # auth, roles, auditLog, rateLimiter, sanitize, upload, socketAuth, errorHandler
+│   ├── routes/             # auth, proposals, progress, reviews, reports, chat, notifications, users, instructors, coInvestigators, categories, settings, dashboard
+│   ├── services/           # auditService, emailService, notificationService, socketHandlers
 │   └── index.js
 ├── docker-compose.yml
 ├── package.json            # Monorepo root (concurrently)
@@ -47,7 +50,7 @@ evsu-research/
 - Node.js 18+
 
 ### 1. Database
-Ensure XAMPP MySQL is running. The database name is `evsu_research_db`.
+Ensure XAMPP MySQL is running. Create a database named `evsu_research_db`.
 
 ```sql
 -- Fix permissions if needed
@@ -59,6 +62,7 @@ source scripts/fix-mysql-permissions.sql;
 cd server
 npm install
 cp .env.example .env    # configure DB credentials and JWT_SECRET
+npm run db:migrate      # apply schema migrations (server/migrations/*.sql)
 npm run dev             # starts on http://localhost:3001
 ```
 
