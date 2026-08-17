@@ -62,24 +62,37 @@ router.post('/proposal/:proposalId', addValidator, async (req, res) => {
   const isManager = ['admin', 'coordinator'].includes(req.user.role);
   if (!proposal && !isManager) return sendError(res, 403, 'Forbidden');
 
-  // Max 10 co-investigators
-  const [[{ cnt }]] = await db.query(
-    'SELECT COUNT(*) AS cnt FROM co_investigators WHERE proposal_id = ?',
-    [proposalId]
-  );
-  if (cnt >= 10) return sendError(res, 400, 'Maximum of 10 co-investigators per proposal');
-
+  // Cap check + insert run inside a transaction that locks the parent
+  // proposal row, so two concurrent adds for the same proposal can't both
+  // read count=9 and both insert, pushing the total past 10.
+  const conn = await db.getConnection();
   try {
+    await conn.beginTransaction();
+    await conn.query('SELECT id FROM research_proposals WHERE id = ? FOR UPDATE', [proposalId]);
+
+    const [[{ cnt }]] = await conn.query(
+      'SELECT COUNT(*) AS cnt FROM co_investigators WHERE proposal_id = ?',
+      [proposalId]
+    );
+    if (cnt >= 10) {
+      await conn.rollback();
+      return sendError(res, 400, 'Maximum of 10 co-investigators per proposal');
+    }
+
     const is_external = instructor_id ? 0 : 1;
-    const [result] = await db.query(
+    const [result] = await conn.query(
       `INSERT INTO co_investigators (proposal_id, instructor_id, name, email, role, is_external)
        VALUES (?, ?, ?, ?, ?, ?)`,
       [proposalId, instructor_id || null, name, email || null, role, is_external]
     );
+    await conn.commit();
     return sendSuccess(res, { id: result.insertId, name, email, role }, { message: 'Co-investigator added', status: 201 });
   } catch (err) {
+    await conn.rollback();
     logger.error('POST /co-investigators failed', { error: err.message });
     return sendError(res, 500, 'Failed to add co-investigator');
+  } finally {
+    conn.release();
   }
 });
 

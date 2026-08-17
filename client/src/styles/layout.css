@@ -125,6 +125,19 @@
   font-weight: 600;
 }
 
+/* Quick-action link (e.g. "New Proposal") — styled like a subtle button
+   rather than a plain nav item, so it reads as an action, not a destination */
+.sidebar__link--accent {
+  color: var(--color-primary);
+  font-weight: 600;
+  border: 1px dashed var(--color-primary);
+  margin: 2px 0 var(--space-1);
+}
+.sidebar__link--accent:hover {
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+}
+
 /* The little left accent bar on active */
 .sidebar__link.active::before {
   content: '';

@@ -189,12 +189,11 @@ router.get('/turnaround', async (req, res, next) => {
     const [stalled] = await db.query(`
       SELECT
         rp.id, rp.title, rp.status,
-        u.first_name, u.last_name,
+        i.first_name, i.last_name,
         d.name AS department,
         DATEDIFF(NOW(), rp.submitted_at) AS days_pending
       FROM research_proposals rp
       JOIN instructors i ON rp.instructor_id = i.id
-      JOIN users u ON i.user_id = u.id
       JOIN departments d ON i.department_id = d.id
       WHERE ${stalledWhere} AND DATEDIFF(NOW(), rp.submitted_at) > ?
       ORDER BY days_pending DESC
@@ -276,11 +275,10 @@ router.get('/export-excel', async (req, res, next) => {
       SELECT
         rp.title, rp.status, rp.budget, rp.funding_source,
         rp.start_date, rp.end_date, rp.created_at, rp.submitted_at, rp.approved_at,
-        u.first_name, u.last_name,
+        i.first_name, i.last_name,
         d.name AS department
       FROM research_proposals rp
       JOIN instructors i ON rp.instructor_id = i.id
-      JOIN users u ON i.user_id = u.id
       JOIN departments d ON i.department_id = d.id
       WHERE ${w}
       ORDER BY rp.created_at DESC

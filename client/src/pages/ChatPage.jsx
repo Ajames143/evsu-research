@@ -38,7 +38,7 @@ function groupByDate(messages) {
 /* ── Main Page ── */
 export default function ChatPage() {
   const { user } = useAuth();
-  const { socketRef } = useSocket();
+  const { socketRef, connected } = useSocket();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // ── Conversations & selection
@@ -134,7 +134,6 @@ export default function ChatPage() {
         api.get(`/chat/conversations/${conv.id}/messages?limit=30`),
         api.get(`/chat/conversations/${conv.id}/participants`),
       ]);
-      console.log('[Chat] messages response:', msgRes.data);
       setMessages(msgRes.data.messages || []);
       setHasMore(msgRes.data.hasMore || false);
       setParticipants(partRes.data.participants || []);
@@ -231,14 +230,14 @@ export default function ChatPage() {
       }
     };
 
-    const onTyping = ({ conversationId, name }) => {
+    const onTyping = ({ conversationId, userId: uid, name }) => {
       if (selectedConv?.id !== conversationId) return;
-      setTypingUsers((prev) => (prev.includes(name) ? prev : [...prev, name]));
+      setTypingUsers((prev) => (prev.some((u) => u.userId === uid) ? prev : [...prev, { userId: uid, name }]));
     };
 
-    const onStopTyping = ({ conversationId }) => {
+    const onStopTyping = ({ conversationId, userId: uid }) => {
       if (selectedConv?.id !== conversationId) return;
-      setTypingUsers([]);
+      setTypingUsers((prev) => prev.filter((u) => u.userId !== uid));
     };
 
     socket.on('new_message', onNewMessage);
@@ -249,7 +248,9 @@ export default function ChatPage() {
       socket.off('user_typing', onTyping);
       socket.off('user_stop_typing', onStopTyping);
     };
-  }, [socketRef.current, selectedConv]); // eslint-disable-line
+    // `connected` (real state) drives re-binding when the socket (re)connects —
+    // socketRef.current is a ref and mutating it would NOT re-run this effect.
+  }, [connected, selectedConv]); // eslint-disable-line
 
   /* ── Send message ──────────────────────────────────────────────── */
   const sendMessage = async () => {
@@ -454,7 +455,7 @@ export default function ChatPage() {
 
               {typingUsers.length > 0 && (
                 <div className="chat-main__typing">
-                  <span>{typingUsers.join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing</span>
+                  <span>{typingUsers.map((u) => u.name).join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing</span>
                   <span className="chat-main__typing-dots"><span /><span /><span /></span>
                 </div>
               )}

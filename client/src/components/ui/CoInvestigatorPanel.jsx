@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import api from '../../api/axios.js';
 import { useToast } from './Toast.jsx';
+import ConfirmDialog from './ConfirmDialog.jsx';
 import { getInitials, avatarColor } from '../../utils/helpers.js';
 
 /**
@@ -17,6 +18,7 @@ export default function CoInvestigatorPanel({ proposalId, readOnly = false }) {
   const [loading, setLoading] = useState(true);
   const [adding,  setAdding]  = useState(false);
   const [form,    setForm]    = useState({ name: '', email: '', role: 'Co-Investigator' });
+  const [removeTarget, setRemoveTarget] = useState(null);
 
   const fetchList = () => {
     if (!proposalId) { setLoading(false); return; }
@@ -43,7 +45,6 @@ export default function CoInvestigatorPanel({ proposalId, readOnly = false }) {
   };
 
   const handleRemove = async (id) => {
-    if (!window.confirm('Remove this co-investigator?')) return;
     try {
       await api.delete(`/co-investigators/${id}`);
       toast.success('Removed.');
@@ -103,7 +104,7 @@ export default function CoInvestigatorPanel({ proposalId, readOnly = false }) {
                     className="btn btn--ghost btn--icon btn--sm"
                     style={{ color: 'var(--color-danger)' }}
                     title="Remove"
-                    onClick={() => handleRemove(ci.id)}
+                    onClick={() => setRemoveTarget(ci)}
                   >
                     <i className="fas fa-times" />
                   </button>
@@ -130,6 +131,16 @@ export default function CoInvestigatorPanel({ proposalId, readOnly = false }) {
           </button>
         </form>
       )}
+
+      <ConfirmDialog
+        open={!!removeTarget}
+        onClose={() => setRemoveTarget(null)}
+        onConfirm={() => removeTarget && handleRemove(removeTarget.id)}
+        title="Remove co-investigator?"
+        message={removeTarget ? `Remove ${removeTarget.name} from this proposal's team?` : ''}
+        confirmText="Remove"
+        danger
+      />
     </div>
   );
 }

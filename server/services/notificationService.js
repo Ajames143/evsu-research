@@ -1,11 +1,21 @@
 const db = require('../config/db');
 const { logger } = require('../utils/logger');
 
+// Columns on user_notification_prefs — whitelisted so `category` can never be
+// used to interpolate an arbitrary column name into SQL.
+const PREF_COLUMNS = new Set(['proposal_updates', 'progress_reminders', 'announcements']);
+
+// Set once from index.js via setIO(io) so notify() can push a live event to
+// the recipient's personal socket room ('user_<id>', joined in socketHandlers.js).
+let ioInstance = null;
+
 /**
  * Centralized notification service.
  * Fixes legacy PHP links and provides a clean API for creating notifications.
  */
 const NotificationService = {
+  setIO(io) { ioInstance = io; },
+
   /**
    * Create a single notification.
    * @param {object} opts
@@ -14,24 +24,44 @@ const NotificationService = {
    * @param {string} opts.message - Notification body
    * @param {string} [opts.icon]  - FontAwesome icon class (e.g. 'fa-check-circle')
    * @param {string} [opts.link]  - In-app link (e.g. '/proposals/123')
+   * @param {string} [opts.category] - One of user_notification_prefs' toggle
+   *   columns ('proposal_updates' | 'progress_reminders' | 'announcements').
+   *   When set, the user's saved preference is checked first; if they've
+   *   opted out, no notification is created.
    */
-  async notify({ userId, title, message, icon = 'fa-bell', link = '' }) {
+  async notify({ userId, title, message, icon = 'fa-bell', link = '', category = null }) {
     try {
-      await db.query(
+      if (category && PREF_COLUMNS.has(category)) {
+        const [[pref]] = await db.query(
+          `SELECT ${category} AS enabled FROM user_notification_prefs WHERE user_id = ?`,
+          [userId]
+        );
+        if (pref && pref.enabled === 0) return null; // user opted out — skip silently
+      }
+
+      const [result] = await db.query(
         'INSERT INTO notifications(user_id, title, message, icon, link, is_read, created_at) VALUES(?,?,?,?,?,0,NOW())',
         [userId, title, message, icon, link]
       );
+
+      const notification = {
+        id: result.insertId, user_id: userId, title, message, icon, link,
+        is_read: 0, created_at: new Date().toISOString(),
+      };
+      if (ioInstance) ioInstance.to(`user_${userId}`).emit('notification', notification);
+      return notification;
     } catch (err) {
       logger.error('Failed to create notification', { userId, title, error: err.message });
+      return null;
     }
   },
 
   /**
    * Send a notification to multiple users.
    */
-  async notifyBulk(userIds, { title, message, icon = 'fa-bell', link = '' }) {
+  async notifyBulk(userIds, { title, message, icon = 'fa-bell', link = '', category = null }) {
     const promises = userIds.map(userId =>
-      this.notify({ userId, title, message, icon, link })
+      this.notify({ userId, title, message, icon, link, category })
     );
     await Promise.allSettled(promises);
   },
@@ -74,6 +104,7 @@ const NotificationService = {
         message: `Your proposal "${truncTitle}" — ${cfg.title.toLowerCase()}.`,
         icon:    cfg.icon,
         link:    `/proposals/${proposalId}`,
+        category: 'proposal_updates',
       });
     } catch (err) {
       logger.error('Failed to send proposal notification', { proposalId, action, error: err.message });
@@ -109,6 +140,7 @@ const NotificationService = {
           message: `${proposal.first_name} ${proposal.last_name} submitted "${truncTitle}".`,
           icon:    'fa-file-alt',
           link:    `/proposals/${proposalId}`,
+          category: 'proposal_updates',
         }
       );
     } catch (err) {

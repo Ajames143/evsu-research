@@ -1,12 +1,14 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useFetch }   from '../../hooks/useFetch.js';
 import { useAuth }    from '../../contexts/AuthContext.jsx';
 import api            from '../../api/axios.js';
 import StatusBadge    from '../../components/ui/StatusBadge.jsx';
 import Modal          from '../../components/ui/Modal.jsx';
+import ConfirmDialog  from '../../components/ui/ConfirmDialog.jsx';
 import FlashMessage   from '../../components/ui/FlashMessage.jsx';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept for other uses
+import CoInvestigatorPanel from '../../components/ui/CoInvestigatorPanel.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 import { getInitials } from '../../utils/helpers.js';
 
@@ -31,6 +33,8 @@ export default function ProposalDetail() {
   const [saving,   setSaving]  = useState(false);
   const [chatLoading,  setChatLoading]  = useState(false);
   const [msgLoading,   setMsgLoading]   = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   // ── Team Chat participant selection modal ──────────────────────────────────
   const [showTeamModal,       setShowTeamModal]       = useState(false);
@@ -125,13 +129,23 @@ export default function ProposalDetail() {
   };
 
   const handleDelete = async () => {
-    if (!window.confirm('Delete this proposal? This cannot be undone.')) return;
     try {
       await api.delete(`/proposals/${id}`);
       navigate('/proposals');
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to delete proposal.' });
     }
+  };
+
+  const handleSubmitForReview = async () => {
+    setSubmitting(true);
+    try {
+      await api.patch(`/proposals/${id}/submit`);
+      setFlash({ type: 'success', msg: 'Proposal submitted for review.' });
+      refetch();
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to submit proposal.' });
+    } finally { setSubmitting(false); }
   };
 
   return (
@@ -178,11 +192,18 @@ export default function ProposalDetail() {
               {' '}Message
             </button>
           )}
-          {/* Edit button — visible to owner for editable statuses */}
+          {/* Edit + Submit for Review — visible to owner for editable statuses */}
           {user?.instructor_id === proposal.instructor_id && ['draft','revision'].includes(proposal.status) && (
-            <Link to={`/proposals/${id}/edit`} className="btn btn--ghost">
-              <i className="fas fa-pen" /> Edit
-            </Link>
+            <>
+              <Link to={`/proposals/${id}/edit`} className="btn btn--ghost">
+                <i className="fas fa-pen" /> Edit
+              </Link>
+              <button className="btn btn--primary" onClick={handleSubmitForReview} disabled={submitting}>
+                {submitting
+                  ? <><i className="fas fa-spinner fa-spin" /> Submitting…</>
+                  : <><i className="fas fa-paper-plane" /> Submit for Review</>}
+              </button>
+            </>
           )}
           {canReview && ACTIONS.filter(a => {
             if (a.key === 'ongoing')   return proposal.status === 'approved';
@@ -194,7 +215,7 @@ export default function ProposalDetail() {
             </button>
           ))}
           {user?.role === 'admin' && (
-            <button className="btn btn--danger" onClick={handleDelete}><i className="fas fa-trash" /></button>
+            <button className="btn btn--danger" onClick={() => setShowDeleteConfirm(true)}><i className="fas fa-trash" /></button>
           )}
         </div>
       </div>
@@ -267,6 +288,17 @@ export default function ProposalDetail() {
                 <span style={{ fontWeight: 500 }}>{item.value}</span>
               </div>
             ))}
+          </div>
+
+          {/* Co-Investigators */}
+          <div className="card" style={{ padding: 'var(--space-5)' }}>
+            <h4 style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-muted)' }}>
+              <i className="fas fa-user-friends" style={{ marginRight: 6 }} /> CO-INVESTIGATORS
+            </h4>
+            <CoInvestigatorPanel
+              proposalId={proposal.id}
+              readOnly={!(user?.instructor_id === proposal.instructor_id || user?.role === 'admin' || user?.role === 'coordinator')}
+            />
           </div>
 
           {/* Progress updates */}
@@ -400,6 +432,17 @@ export default function ProposalDetail() {
           )}
         </div>
       </Modal>
+
+      {/* Delete confirmation */}
+      <ConfirmDialog
+        open={showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(false)}
+        onConfirm={handleDelete}
+        title="Delete this proposal?"
+        message="This cannot be undone. The proposal, its documents, and its review history will be permanently removed."
+        confirmText="Delete"
+        danger
+      />
 
       {/* Review Action Modal */}
       <Modal open={modal} onClose={() => setModal(false)} title={ACTIONS.find(a => a.key === action)?.label || 'Review'}

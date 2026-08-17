@@ -14,6 +14,9 @@ export function useFetch(url, params = {}) {
   const key = url + JSON.stringify(params);
 
   const fetch = useCallback(() => {
+    // A falsy url means "don't fetch yet" (e.g. a role-gated request) —
+    // leave data as-is instead of calling the API with an invalid URL.
+    if (!url) { setLoading(false); return; }
     setLoading(true);
     setError(null);
     api.get(url, { params })

@@ -26,17 +26,10 @@ const verifyToken = (req, res, next) => {
 /** Alias used by routes that import `authenticate` */
 const authenticate = verifyToken;
 
-/**
- * Role-guard factory.
- * Usage: router.post('/', requireRole('admin'), handler)
- * Accepts a single role string or an array of allowed roles.
- */
-const requireRole = (...roles) => (req, res, next) => {
-  const allowed = roles.flat();
-  if (!req.user || !allowed.includes(req.user.role)) {
-    return res.status(403).json({ error: 'Forbidden: insufficient permissions.' });
-  }
-  next();
-};
+// requireRole lives in ./roles.js — re-exported here so routes that already
+// import it from this file don't need to change. (Previously this file had
+// its own separate implementation with a subtly different unauthenticated-
+// request status code; now there's exactly one.)
+const { requireRole } = require('./roles');
 
 module.exports = { verifyToken, authenticate, requireRole };

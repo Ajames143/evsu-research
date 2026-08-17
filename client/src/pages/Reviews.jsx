@@ -37,7 +37,9 @@ export default function Reviews() {
     try {
       await api.patch(`/reviews/${id}/mark`);
       refetch();
-    } catch { /* ignore */ }
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to mark as under review.' });
+    }
   };
 
   const handleSubmitReview = async () => {

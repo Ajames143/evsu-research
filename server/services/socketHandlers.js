@@ -54,6 +54,10 @@ function registerHandlers(io, socket) {
   // Send current online list to the newly connected user
   socket.emit('online_users', getOnlineList());
 
+  // Personal room for this user — lets any server-side code (e.g.
+  // NotificationService) push a live event to all of this user's open tabs.
+  socket.join(`user_${userId}`);
+
   socket.on('disconnect', () => {
     setOffline(io, String(userId), socket.id);
   });

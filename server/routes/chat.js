@@ -2,6 +2,7 @@ const router  = require('express').Router();
 const path    = require('path');
 const multer  = require('multer');
 const fs      = require('fs');
+const xss     = require('xss');
 const { v4: uuidv4 } = require('uuid');
 const db      = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
@@ -133,35 +134,51 @@ router.post('/conversations', async (req, res, next) => {
         return res.status(400).json({ error: 'Cannot message yourself.' });
       }
 
-      // Check if direct conversation already exists between these two users
-      const [existing] = await conn.query(
-        `SELECT c.id FROM conversations c
-         JOIN conversation_participants cp1 ON cp1.conversation_id = c.id AND cp1.user_id = ?
-         JOIN conversation_participants cp2 ON cp2.conversation_id = c.id AND cp2.user_id = ?
-         WHERE c.type = 'direct'
-         LIMIT 1`,
-        [userId, targetUserId]
-      );
-
-      if (existing.length > 0) {
-        await conn.commit();
-        return res.json({ conversation: existing[0] });
+      // Serialize concurrent "start chat" requests for this exact pair of
+      // users with a named lock, so two simultaneous clicks can't both pass
+      // the "does a direct conversation already exist" check below and each
+      // create their own duplicate conversation.
+      const pairIds = [userId, Number(targetUserId)].sort((a, b) => a - b);
+      const lockKey = `direct_conv_${pairIds[0]}_${pairIds[1]}`;
+      const [[{ got }]] = await conn.query('SELECT GET_LOCK(?, 10) AS got', [lockKey]);
+      if (!got) {
+        await conn.rollback();
+        return res.status(409).json({ error: 'Please try again.' });
       }
 
-      // Create new direct conversation
-      const [result] = await conn.query(
-        'INSERT INTO conversations (type, created_by) VALUES (?, ?)',
-        ['direct', userId]
-      );
-      const convId = result.insertId;
+      try {
+        // Check if direct conversation already exists between these two users
+        const [existing] = await conn.query(
+          `SELECT c.id FROM conversations c
+           JOIN conversation_participants cp1 ON cp1.conversation_id = c.id AND cp1.user_id = ?
+           JOIN conversation_participants cp2 ON cp2.conversation_id = c.id AND cp2.user_id = ?
+           WHERE c.type = 'direct'
+           LIMIT 1`,
+          [userId, targetUserId]
+        );
 
-      await conn.query(
-        'INSERT INTO conversation_participants (conversation_id, user_id) VALUES (?, ?), (?, ?)',
-        [convId, userId, convId, targetUserId]
-      );
+        if (existing.length > 0) {
+          await conn.commit();
+          return res.json({ conversation: existing[0] });
+        }
 
-      await conn.commit();
-      return res.status(201).json({ conversation: { id: convId, type: 'direct' } });
+        // Create new direct conversation
+        const [result] = await conn.query(
+          'INSERT INTO conversations (type, created_by) VALUES (?, ?)',
+          ['direct', userId]
+        );
+        const convId = result.insertId;
+
+        await conn.query(
+          'INSERT INTO conversation_participants (conversation_id, user_id) VALUES (?, ?), (?, ?)',
+          [convId, userId, convId, targetUserId]
+        );
+
+        await conn.commit();
+        return res.status(201).json({ conversation: { id: convId, type: 'direct' } });
+      } finally {
+        await conn.query('SELECT RELEASE_LOCK(?)', [lockKey]);
+      }
     }
 
     if (type === 'proposal_group') {
@@ -348,7 +365,13 @@ router.post('/conversations/:id/messages', upload.array('files', 5), async (req,
     await conn.beginTransaction();
     const userId  = req.user.id;
     const convId  = req.params.id;
-    const content = (req.body.content || '').trim();
+    // Sanitize content to prevent stored XSS — mirrors the sanitization the
+    // socket 'send_message' handler applies (this REST path bypasses the
+    // global sanitizeInput middleware since it parses multipart bodies).
+    const rawContent = (req.body.content || '').trim();
+    const content = rawContent
+      ? xss(rawContent, { whiteList: {}, stripIgnoreTag: true, stripIgnoreTagBody: ['script'] })
+      : '';
     const files   = req.files || [];
 
     // Validate magic bytes to prevent spoofed MIME types

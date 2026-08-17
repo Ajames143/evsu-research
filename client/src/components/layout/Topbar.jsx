@@ -27,8 +27,10 @@ const ROUTE_LABELS = {
   progress: 'Progress',
   reports: 'Reports',
   notifications: 'Notifications',
+  categories: 'Categories',
   users: 'User Management',
   settings: 'Settings',
+  chat: 'Messages',
   create: 'Create New',
   edit: 'Edit',
 };
@@ -76,10 +78,19 @@ export default function Topbar({ collapsed, onToggle }) {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
+  // Keep the dropdown live when a notification arrives over the socket
+  useEffect(() => {
+    const handler = () => refetch();
+    window.addEventListener('rmeims:notification', handler);
+    return () => window.removeEventListener('rmeims:notification', handler);
+  }, [refetch]);
+
   const markAllRead = async (e) => {
     e.preventDefault();
-    await api.patch('/notifications/read-all');
-    refetch();
+    try {
+      await api.patch('/notifications/read-all');
+      refetch();
+    } catch { /* transient failure — user can retry */ }
   };
 
   const handleLogout = async () => {

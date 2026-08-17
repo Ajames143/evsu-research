@@ -81,16 +81,6 @@
   .profile-hero__meta    { justify-content: center; }
 
   .pagination { flex-wrap: wrap; }
-
-  .chat-panel {
-    right: 12px;
-    bottom: 80px;
-    width: calc(100vw - 24px);
-    height: 70vh;
-  }
-  .chat-panel__body { grid-template-columns: 1fr; }
-  .chat-sidebar     { display: none; }
-  .chat-fab         { bottom: 16px; right: 16px; }
 }
 
 /* Small mobile (â‰¤ 480px) */

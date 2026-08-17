@@ -3,6 +3,7 @@ const db     = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
 const { requireRole }  = require('../middleware/roles');
 const { parseId } = require('../utils/parseId');
+const NotificationService = require('../services/notificationService');
 
 router.use(verifyToken, requireRole('admin', 'coordinator'));
 
@@ -70,21 +71,13 @@ router.post('/', async (req, res, next) => {
         [newStatus, approvedAt, proposal_id]
       );
 
-      // Notification
-      const notifMsgs = {
-        approve: { title:'Proposal Approved!',     icon:'fa-check-circle' },
-        revise:  { title:'Revision Requested',     icon:'fa-exclamation-triangle' },
-        reject:  { title:'Proposal Rejected',      icon:'fa-times-circle' },
-      };
-      await conn.query(
-        'INSERT INTO notifications(user_id,title,message,icon,link,created_at) VALUES(?,?,?,?,?,NOW())',
-        [prop.user_id, notifMsgs[decision].title,
-         `Your proposal "${prop.title.substring(0,60)}" — ${notifMsgs[decision].title.toLowerCase()}.`,
-         notifMsgs[decision].icon,
-         `/proposals/${proposal_id}`]
-      );
-
       await conn.commit(); conn.release();
+
+      // In-app notification (respects the instructor's notification prefs,
+      // pushes live over the socket) — shared with the proposals.js status
+      // route so both code paths send identical wording.
+      await NotificationService.notifyProposalStatusChange(proposal_id, decision);
+
       res.json({ message: { approve:'Proposal approved!', revise:'Revision requested.', reject:'Proposal rejected.' }[decision] });
     } catch (e) { await conn.rollback(); conn.release(); throw e; }
   } catch (err) { next(err); }

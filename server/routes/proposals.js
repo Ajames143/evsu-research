@@ -10,8 +10,38 @@ const { logger } = require('../utils/logger');
 const { strictLimiter } = require('../middleware/rateLimiter');
 const { parseId } = require('../utils/parseId');
 const EmailService = require('../services/emailService');
+const NotificationService = require('../services/notificationService');
 
 router.use(verifyToken);
+
+// Email admins/coordinators when a proposal is (re)submitted for review.
+// In-app notification is handled separately via NotificationService so it
+// respects each recipient's notification preferences.
+async function emailManagersOfSubmission(proposalId, instructorId) {
+  try {
+    const [managers] = await db.query(
+      `SELECT u.email, i.first_name, i.last_name
+         FROM users u
+         LEFT JOIN instructors i ON i.user_id = u.id
+        WHERE u.role IN ('admin','coordinator') AND u.is_active = 1`
+    );
+    const [prop] = await db.query('SELECT title FROM research_proposals WHERE id = ?', [proposalId]);
+    const [instrUser] = await db.query(
+      `SELECT CONCAT(i.first_name,' ',i.last_name) AS full_name FROM instructors i WHERE i.id = ?`,
+      [instructorId]
+    );
+    const proposerName = instrUser[0]?.full_name || 'An instructor';
+    for (const mgr of managers) {
+      EmailService.newProposalSubmitted({
+        toEmail: mgr.email,
+        toName:  [mgr.first_name, mgr.last_name].filter(Boolean).join(' '),
+        proposerName,
+        proposalTitle: prop[0]?.title || 'Untitled',
+        proposalId,
+      }).catch(() => {});
+    }
+  } catch (_) { /* non-fatal */ }
+}
 
 // GET /api/proposals — paginated + filtered list
 router.get('/', async (req, res, next) => {
@@ -180,34 +210,10 @@ router.post('/', requireRole('instructor'), strictLimiter, upload.array('documen
       res.locals.auditEntityId = proposalId;
       res.locals.auditNewValues = { title, status, budget };
 
-      // Email all admins/coordinators when a proposal is submitted
+      // Notify admins/coordinators (in-app + email) when a proposal is submitted
       if (status === 'submitted') {
-        try {
-          const [managers] = await db.query(
-            `SELECT u.email, u.first_name, u.last_name
-               FROM users u
-              WHERE u.role IN ('admin','coordinator') AND u.is_active = 1`
-          );
-          const [prop]     = await db.query(
-            'SELECT title FROM research_proposals WHERE id = ?', [proposalId]
-          );
-          const [instrUser] = await db.query(
-            `SELECT CONCAT(u.first_name,' ',u.last_name) AS full_name
-               FROM users u
-               JOIN instructors i ON i.user_id = u.id
-              WHERE i.id = ?`, [req.user.instructor_id]
-          );
-          const proposerName = instrUser[0]?.full_name || 'An instructor';
-          for (const mgr of managers) {
-            EmailService.newProposalSubmitted({
-              toEmail: mgr.email,
-              toName:  [mgr.first_name, mgr.last_name].join(' '),
-              proposerName,
-              proposalTitle: prop[0]?.title || 'Untitled',
-              proposalId,
-            }).catch(() => {});
-          }
-        } catch (_) { /* non-fatal */ }
+        await NotificationService.notifyReviewersNewSubmission(proposalId);
+        await emailManagersOfSubmission(proposalId, instructor_id);
       }
 
       res.status(201).json({ message: status === 'submitted' ? 'Proposal submitted!' : 'Draft saved.', id: proposalId });
@@ -274,6 +280,40 @@ router.put('/:id', auditLog('update', 'proposal'), async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// PATCH /api/proposals/:id/submit — instructor (re)submits a draft or
+// revision-requested proposal for review. This is the only way a proposal
+// moves out of 'draft'/'revision' back into the review queue.
+router.patch('/:id/submit', requireRole('instructor'), auditLog('submit', 'proposal'), async (req, res, next) => {
+  try {
+    const id = parseId(req, res);
+    if (id === null) return;
+
+    const [existing] = await db.query(
+      'SELECT id, instructor_id, status FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
+      [id]
+    );
+    if (!existing.length) return res.status(404).json({ error: 'Proposal not found.' });
+    if (existing[0].instructor_id !== req.user.instructor_id)
+      return res.status(403).json({ error: 'You can only submit your own proposals.' });
+    if (!['draft', 'revision'].includes(existing[0].status))
+      return res.status(409).json({ error: `Proposal cannot be submitted while status is "${existing[0].status}".` });
+
+    await db.query(
+      `UPDATE research_proposals SET status='submitted', submitted_at=NOW(), updated_at=NOW()
+       WHERE id=? AND deleted_at IS NULL`,
+      [id]
+    );
+
+    res.locals.auditEntityId = id;
+    res.locals.auditNewValues = { status: 'submitted' };
+
+    await NotificationService.notifyReviewersNewSubmission(id);
+    await emailManagersOfSubmission(id, req.user.instructor_id);
+
+    res.json({ message: 'Proposal submitted for review.' });
+  } catch (err) { next(err); }
+});
+
 // PATCH /api/proposals/:id/status — update status (admin/coordinator)
 router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('status_change', 'proposal'), async (req, res, next) => {
   try {
@@ -307,7 +347,7 @@ router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('statu
       // In-app notification + email to the instructor
       const [pRows] = await db.query(
         `SELECT rp.title, i.user_id, u.email,
-                CONCAT(u.first_name,' ',u.last_name) AS full_name
+                CONCAT(i.first_name,' ',i.last_name) AS full_name
            FROM research_proposals rp
            JOIN instructors i ON rp.instructor_id = i.id
            JOIN users u ON i.user_id = u.id
@@ -316,22 +356,8 @@ router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('statu
       );
       if (pRows.length) {
         const p = pRows[0];
-        const notifMsg = {
-          approve: 'has been approved', revise: 'requires revision',
-          reject:  'has been rejected', ongoing: 'marked as ongoing',
-          completed: 'marked as completed',
-        };
-        // In-app notification
-        await db.query(
-          'INSERT INTO notifications(user_id,title,message,icon,link,created_at) VALUES(?,?,?,?,?,NOW())',
-          [
-            p.user_id,
-            `Proposal ${notifMsg[action]}`,
-            `Your proposal "${p.title.substring(0, 60)}" ${notifMsg[action]}.`,
-            action==='approve' ? 'fa-check-circle' : action==='reject' ? 'fa-times-circle' : 'fa-exclamation-triangle',
-            `/proposals/${id}`,
-          ]
-        );
+        // In-app notification (respects the instructor's notification prefs)
+        await NotificationService.notifyProposalStatusChange(id, action);
         // Email notification (non-blocking)
         EmailService.proposalStatusChanged({
           toEmail: p.email,

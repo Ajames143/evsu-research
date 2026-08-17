@@ -54,8 +54,8 @@ describe('NotificationService', () => {
       await NotificationService.notifyBulk([1, 2], { title: 'Bulk', message: 'Message' });
 
       expect(notifySpy).toHaveBeenCalledTimes(2);
-      expect(notifySpy).toHaveBeenCalledWith({ userId: 1, title: 'Bulk', message: 'Message', icon: 'fa-bell', link: '' });
-      expect(notifySpy).toHaveBeenCalledWith({ userId: 2, title: 'Bulk', message: 'Message', icon: 'fa-bell', link: '' });
+      expect(notifySpy).toHaveBeenCalledWith({ userId: 1, title: 'Bulk', message: 'Message', icon: 'fa-bell', link: '', category: null });
+      expect(notifySpy).toHaveBeenCalledWith({ userId: 2, title: 'Bulk', message: 'Message', icon: 'fa-bell', link: '', category: null });
     });
   });
 });

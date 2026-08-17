@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useFetch } from '../hooks/useFetch.js';
 import api          from '../api/axios.js';
 import { formatDate } from '../utils/helpers.js';
@@ -19,19 +20,31 @@ export default function Notifications() {
   const notifications = data?.notifications || [];
   const unread        = data?.unread        || 0;
 
+  // Keep the list live when a notification arrives over the socket
+  useEffect(() => {
+    window.addEventListener('rmeims:notification', refetch);
+    return () => window.removeEventListener('rmeims:notification', refetch);
+  }, [refetch]);
+
   const markRead = async (id) => {
-    await api.patch(`/notifications/${id}/read`);
-    refetch();
+    try {
+      await api.patch(`/notifications/${id}/read`);
+      refetch();
+    } catch { /* transient failure — the item just stays marked unread */ }
   };
 
   const markAllRead = async () => {
-    await api.patch('/notifications/read-all');
-    refetch();
+    try {
+      await api.patch('/notifications/read-all');
+      refetch();
+    } catch { /* transient failure — user can retry */ }
   };
 
   const deleteNotif = async (id) => {
-    await api.delete(`/notifications/${id}`);
-    refetch();
+    try {
+      await api.delete(`/notifications/${id}`);
+      refetch();
+    } catch { /* transient failure — item stays in the list */ }
   };
 
   return (

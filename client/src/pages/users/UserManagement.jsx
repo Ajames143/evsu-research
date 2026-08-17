@@ -3,6 +3,7 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import api from '../../api/axios.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
+import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 
 /* ── helpers ── */
 const AVATAR_COLORS = [
@@ -662,51 +663,15 @@ export default function UserManagement() {
         </form>
       </Modal>
 
-      {/* ── Inline Confirm Dialog ── */}
-      {confirm && (
-        <div
-          style={{
-            position: 'fixed', inset: 0, zIndex: 1200,
-            background: 'rgba(0,0,0,0.45)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}
-          onClick={() => setConfirm(null)}
-        >
-          <div
-            style={{
-              background: 'var(--bg-card, #fff)',
-              borderRadius: 12, padding: '28px 28px 22px',
-              maxWidth: 380, width: '90%',
-              boxShadow: '0 8px 32px rgba(0,0,0,0.2)',
-            }}
-            onClick={e => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14, marginBottom: 20 }}>
-              <div style={{
-                width: 40, height: 40, borderRadius: 10, flexShrink: 0,
-                background: confirm.danger ? '#FEE2E2' : '#DBEAFE',
-                color: confirm.danger ? '#B91C1C' : '#1D4ED8',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: '1.1rem',
-              }}>
-                <i className={confirm.danger ? 'fas fa-exclamation-triangle' : 'fas fa-question-circle'} />
-              </div>
-              <p style={{ margin: 0, fontSize: '0.925rem', color: 'var(--text-primary, #111827)', lineHeight: 1.5 }}>
-                {confirm.message}
-              </p>
-            </div>
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <button className="btn btn--ghost btn--sm" onClick={() => setConfirm(null)}>Cancel</button>
-              <button
-                className={`btn btn--sm ${confirm.danger ? 'btn--danger' : 'btn--primary'}`}
-                onClick={confirm.onConfirm}
-              >
-                Confirm
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ── Confirm Dialog (shared component — consistent with the rest of the app) ── */}
+      <ConfirmDialog
+        open={!!confirm}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => confirm?.onConfirm()}
+        message={confirm?.message || ''}
+        danger={!!confirm?.danger}
+        confirmText="Confirm"
+      />
 
       {/* ── Action error toast ── */}
       {actionError && (

@@ -10,12 +10,14 @@ router.use(authenticate);
 
 /* ─────────────────────────────────────────────
    GET /categories
-   Returns all active categories
+   Returns active categories. Admins/coordinators can pass ?all=1 to also
+   see disabled ones (needed for the category management screen).
    ───────────────────────────────────────────── */
 router.get('/', async (req, res) => {
   try {
+    const includeInactive = req.query.all === '1' && ['admin', 'coordinator'].includes(req.user.role);
     const [rows] = await db.query(
-      'SELECT * FROM research_categories WHERE is_active = 1 ORDER BY sort_order, name'
+      `SELECT * FROM research_categories ${includeInactive ? '' : 'WHERE is_active = 1'} ORDER BY sort_order, name`
     );
     return sendSuccess(res, { categories: rows });
   } catch (err) {

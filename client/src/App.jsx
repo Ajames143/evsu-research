@@ -23,6 +23,7 @@ import Reviews           from './pages/Reviews.jsx';
 import Progress          from './pages/Progress.jsx';
 import Reports           from './pages/Reports.jsx';
 import Notifications     from './pages/Notifications.jsx';
+import Categories        from './pages/Categories.jsx';
 import UserManagement    from './pages/users/UserManagement.jsx';
 import Settings          from './pages/Settings.jsx';
 import Forbidden         from './pages/Forbidden.jsx';
@@ -81,6 +82,7 @@ export default function App() {
             <Route path="progress"      element={<Progress />} />
             <Route path="reports"       element={<ProtectedRoute roles={['admin','coordinator']}><Reports /></ProtectedRoute>} />
             <Route path="notifications" element={<Notifications />} />
+            <Route path="categories"    element={<ProtectedRoute roles={['admin']}><Categories /></ProtectedRoute>} />
             <Route path="users"         element={<ProtectedRoute roles={['admin']}><UserManagement /></ProtectedRoute>} />
             <Route path="settings"      element={<Settings />} />
             <Route path="chat"          element={<ChatPage />} />

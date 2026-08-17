@@ -3,10 +3,10 @@ version: '3.8'
 services:
   db:
     image: mysql:8.0
-    container_name: evsu_research_db
+    container_name: evsu_rmeims_db
     environment:
       MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: evsu_research_db
+      MYSQL_DATABASE: EVSU_RMEIMS_DB
     ports:
       - "3306:3306"
     volumes:
@@ -19,7 +19,7 @@ services:
 
   server:
     build: ./server
-    container_name: evsu_research_server
+    container_name: evsu_rmeims_server
     ports:
       - "3001:3001"
     environment:
@@ -27,7 +27,7 @@ services:
       - DB_HOST=db
       - DB_USER=root
       - DB_PASS=root
-      - DB_NAME=evsu_research_db
+      - DB_NAME=EVSU_RMEIMS_DB
       - JWT_SECRET=supersecretjwtkey_for_docker
       - EMAIL_ENABLED=false
     depends_on:
@@ -37,7 +37,7 @@ services:
 
   client:
     build: ./client
-    container_name: evsu_research_client
+    container_name: evsu_rmeims_client
     ports:
       - "5173:80"
     depends_on:

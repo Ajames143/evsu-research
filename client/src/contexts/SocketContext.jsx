@@ -45,6 +45,14 @@ export function SocketProvider({ children }) {
       setOnlineUsers(userIds);
     });
 
+    // Server pushes this whenever NotificationService creates a notification
+    // for this user. Re-broadcast as a DOM event so any mounted component
+    // (Sidebar badge, Topbar dropdown, Notifications page) can react without
+    // everyone needing to share one big context/store.
+    socket.on('notification', (notification) => {
+      window.dispatchEvent(new CustomEvent('rmeims:notification', { detail: notification }));
+    });
+
     socket.on('connect_error', (err) => {
       console.warn('[Socket] Connection error:', err.message);
     });

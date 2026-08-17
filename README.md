@@ -50,7 +50,7 @@ RMEIMS/
 - Node.js 18+
 
 ### 1. Database
-Ensure XAMPP MySQL is running. Create a database named `evsu_research_db`.
+Ensure XAMPP MySQL is running. Create a database named `EVSU_RMEIMS_DB`.
 
 ```sql
 -- Fix permissions if needed
@@ -70,7 +70,7 @@ Key `.env` values to set:
 
 | Variable | Default | Notes |
 |---|---|---|
-| `DB_NAME` | `evsu_research_db` | Must match your XAMPP database |
+| `DB_NAME` | `EVSU_RMEIMS_DB` | Must match your XAMPP database |
 | `DB_USER` | `root` | XAMPP default |
 | `DB_PASSWORD` | *(empty)* | XAMPP default has no root password |
 | `JWT_SECRET` | `CHANGE_ME_…` | **Generate a strong secret before use** |

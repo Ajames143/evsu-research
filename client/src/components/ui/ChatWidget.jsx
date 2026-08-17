@@ -21,7 +21,7 @@ function formatTime(dateStr) {
  */
 export default function ChatWidget() {
   const { user } = useAuth();
-  const { socketRef, isOnline } = useSocket();
+  const { socketRef, connected, isOnline } = useSocket();
   const navigate = useNavigate();
 
   const [open, setOpen] = useState(false);
@@ -89,14 +89,14 @@ export default function ChatWidget() {
       }
     };
 
-    const handleTyping = ({ conversationId, name }) => {
+    const handleTyping = ({ conversationId, userId: uid, name }) => {
       if (selected?.id !== conversationId) return;
-      setTypingUsers(prev => prev.includes(name) ? prev : [...prev, name]);
+      setTypingUsers(prev => prev.some(u => u.userId === uid) ? prev : [...prev, { userId: uid, name }]);
     };
 
     const handleStopTyping = ({ conversationId, userId: uid }) => {
       if (selected?.id !== conversationId) return;
-      setTypingUsers(prev => prev.filter((_, i) => i !== 0)); // simple purge
+      setTypingUsers(prev => prev.filter(u => u.userId !== uid));
     };
 
     socket.on('new_message', handleNewMessage);
@@ -108,7 +108,9 @@ export default function ChatWidget() {
       socket.off('user_typing', handleTyping);
       socket.off('user_stop_typing', handleStopTyping);
     };
-  }, [socketRef.current, selected, open]); // eslint-disable-line
+    // `connected` (real state) drives re-binding when the socket (re)connects —
+    // socketRef.current is a ref and mutating it would NOT re-run this effect.
+  }, [connected, selected, open]); // eslint-disable-line
 
   // ── Open conversation ──────────────────────────────────────────────────────
   const openConversation = async (conv) => {
@@ -336,7 +338,7 @@ export default function ChatWidget() {
                 })}
                 {typingUsers.length > 0 && (
                   <div className="chat-widget__typing">
-                    <span>{typingUsers[0]} is typing</span>
+                    <span>{typingUsers.map(u => u.name).join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing</span>
                     <span className="chat-widget__typing-dots"><span /><span /><span /></span>
                   </div>
                 )}

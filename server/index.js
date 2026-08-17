@@ -138,6 +138,7 @@ const io = new Server(httpServer, {
 
 // Attach io to app so routes can emit events (e.g. chat.js REST fallback)
 app.set('io', io);
+require('./services/notificationService').setIO(io);
 
 // JWT auth middleware for Socket.IO
 io.use(socketAuth);

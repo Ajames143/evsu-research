@@ -5,6 +5,7 @@ import api from '../../api/axios.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
+import CoInvestigatorPanel from '../../components/ui/CoInvestigatorPanel.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 
 export default function ProposalEdit() {
@@ -44,12 +45,17 @@ export default function ProposalEdit() {
 
   const upd = (k) => (e) => setF(f => ({ ...f, [k]: e.target.value }));
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e, thenSubmitForReview = false) => {
     e.preventDefault();
     setError(''); setSaving(true);
     try {
       await api.put(`/proposals/${id}`, form);
-      toast.success('Proposal updated successfully.');
+      if (thenSubmitForReview) {
+        await api.patch(`/proposals/${id}/submit`);
+        toast.success('Proposal saved and submitted for review.');
+      } else {
+        toast.success('Proposal updated successfully.');
+      }
       navigate(`/proposals/${id}`);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to update proposal.');
@@ -175,6 +181,15 @@ export default function ProposalEdit() {
               </div>
             </div>
 
+            {/* Co-Investigators */}
+            <div className="card" style={{ padding: 'var(--space-5)' }}>
+              <h3 className="card__title" style={{ marginBottom: 'var(--space-4)' }}>
+                <i className="fas fa-user-friends" style={{ marginRight: 6, color: 'var(--color-primary)' }} />
+                Co-Investigators
+              </h3>
+              <CoInvestigatorPanel proposalId={proposal.id} />
+            </div>
+
             {/* Reviewer Comments (if revision status) */}
             {proposal.status === 'revision' && data?.reviews?.length > 0 && (
               <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-warning)' }}>
@@ -198,7 +213,13 @@ export default function ProposalEdit() {
 
             {/* Action buttons */}
             <div className="card" style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-              <button type="submit" className="btn btn--primary" disabled={saving} style={{ justifyContent: 'center' }}>
+              {canEdit && (
+                <button type="button" className="btn btn--primary" disabled={saving} style={{ justifyContent: 'center' }}
+                        onClick={e => handleSubmit(e, true)}>
+                  {saving ? <><i className="fas fa-spinner fa-spin" /> Submitting…</> : <><i className="fas fa-paper-plane" /> Save &amp; Submit for Review</>}
+                </button>
+              )}
+              <button type="submit" className={`btn ${canEdit ? 'btn--ghost' : 'btn--primary'}`} disabled={saving} style={{ justifyContent: 'center' }}>
                 {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : <><i className="fas fa-save" /> Save Changes</>}
               </button>
               <button type="button" className="btn btn--ghost" onClick={() => navigate(`/proposals/${id}`)} style={{ justifyContent: 'center' }}>
