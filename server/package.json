@@ -1,7 +1,7 @@
 {
   "name": "evsu-research-api",
   "version": "1.0.0",
-  "description": "EVSU Research Proposal API — Express + MySQL",
+  "description": "EVSU RMEIMS API — Express + MySQL",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",

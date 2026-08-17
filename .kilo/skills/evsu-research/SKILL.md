@@ -1,13 +1,13 @@
 ---
 name: evsu-research
-description: EVSU Research Portal — full-stack MERN-SQL development knowledge and workflows
+description: EVSU RMEIMS — full-stack MERN-SQL development knowledge and workflows
 ---
 
-# EVSU Research Portal Skill
+# EVSU RMEIMS Skill
 
 ## Overview
 
-Full-stack Research Proposal Profiling & Monitoring System.
+Full-stack Research Monitoring and Evaluation Information Management System (RMEIMS).
 
 - **Backend**: Node.js + Express + MySQL (mysql2) on port 3001
 - **Frontend**: React 18 + Vite + React Router v6 on port 5173
