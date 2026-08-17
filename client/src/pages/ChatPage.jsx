@@ -43,36 +43,36 @@ export default function ChatPage() {
 
   // ── Conversations & selection
   const [conversations, setConversations] = useState([]);
-  const [selectedConv, setSelectedConv]   = useState(null);
-  const [convSearch, setConvSearch]       = useState('');
-  const [convLoading, setConvLoading]     = useState(true);
+  const [selectedConv, setSelectedConv] = useState(null);
+  const [convSearch, setConvSearch] = useState('');
+  const [convLoading, setConvLoading] = useState(true);
 
   // ── Messages
-  const [messages, setMessages]       = useState([]);
-  const [loading, setLoading]         = useState(false);
-  const [sending, setSending]         = useState(false);
+  const [messages, setMessages] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore]         = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [typingUsers, setTypingUsers] = useState([]);
 
   // ── Composer
-  const [text, setText]   = useState('');
+  const [text, setText] = useState('');
   const [files, setFiles] = useState([]);
   const [dragging, setDragging] = useState(false);
 
   // ── Panels
   const [participants, setParticipants] = useState([]);
-  const [showInfo, setShowInfo]         = useState(false);
-  const [showNewChat, setShowNewChat]   = useState(false);
-  const [allUsers, setAllUsers]         = useState([]);
-  const [searchUsers, setSearchUsers]   = useState('');
+  const [showInfo, setShowInfo] = useState(false);
+  const [showNewChat, setShowNewChat] = useState(false);
+  const [allUsers, setAllUsers] = useState([]);
+  const [searchUsers, setSearchUsers] = useState('');
 
   // ── Refs
-  const messagesEndRef   = useRef(null);
-  const fileInputRef     = useRef(null);
-  const typingTimerRef   = useRef(null);
-  const scrollableRef    = useRef(null);
-  const selectedConvRef  = useRef(null); // always-current ref for socket handlers
+  const messagesEndRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const typingTimerRef = useRef(null);
+  const scrollableRef = useRef(null);
+  const selectedConvRef = useRef(null); // always-current ref for socket handlers
 
   /* ── Load conversation list ────────────────────────────────────── */
   const loadConversations = useCallback(async () => {
@@ -104,7 +104,7 @@ export default function ChatPage() {
       const conv = convList.find((c) => c.id === targetId);
       if (conv) openConversation(conv);
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
 
@@ -138,7 +138,7 @@ export default function ChatPage() {
       setHasMore(msgRes.data.hasMore || false);
       setParticipants(partRes.data.participants || []);
 
-      api.patch(`/chat/conversations/${conv.id}/read`).catch(() => {});
+      api.patch(`/chat/conversations/${conv.id}/read`).catch(() => { });
       setConversations((prev) =>
         prev.map((c) => (c.id === conv.id ? { ...c, unread_count: 0 } : c))
       );

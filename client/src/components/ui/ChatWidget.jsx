@@ -15,6 +15,30 @@ function formatTime(dateStr) {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
+// ── Draggable bubble position ─────────────────────────────────────────────
+const FAB_SIZE = 56;
+const EDGE_MARGIN = 12;
+const POS_STORAGE_KEY = 'rmeims_chat_widget_pos';
+
+function clampPos({ x, y }) {
+  const maxX = window.innerWidth  - FAB_SIZE - EDGE_MARGIN;
+  const maxY = window.innerHeight - FAB_SIZE - EDGE_MARGIN;
+  return {
+    x: Math.min(Math.max(x, EDGE_MARGIN), Math.max(maxX, EDGE_MARGIN)),
+    y: Math.min(Math.max(y, EDGE_MARGIN), Math.max(maxY, EDGE_MARGIN)),
+  };
+}
+
+function loadStoredPos() {
+  try {
+    const raw = localStorage.getItem(POS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.x !== 'number' || typeof parsed?.y !== 'number') return null;
+    return clampPos(parsed);
+  } catch { return null; }
+}
+
 /**
  * ChatWidget — floating chat button on the bottom-right.
  * Shows unread badge + a mini chat panel with conversation list & quick reply.
@@ -36,6 +60,65 @@ export default function ChatWidget() {
   const inputRef = useRef(null);
   const typingTimerRef = useRef(null);
   const [typingUsers, setTypingUsers] = useState([]);
+
+  // ── Draggable bubble ────────────────────────────────────────────────────
+  // pos === null means "use the default bottom-right CSS corner" (nothing
+  // dragged yet, or the user hasn't customized a position this session).
+  const [pos, setPos] = useState(loadStoredPos);
+  const fabRef = useRef(null);
+  const drag = useRef({ active: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0 });
+
+  const handlePointerDown = (e) => {
+    if (e.button !== undefined && e.button !== 0) return; // left click / primary touch only
+    const rect = fabRef.current.getBoundingClientRect();
+    drag.current = {
+      active: true, moved: false,
+      startX: e.clientX, startY: e.clientY,
+      origX: rect.left, origY: rect.top,
+    };
+    fabRef.current.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e) => {
+    if (!drag.current.active) return;
+    const dx = e.clientX - drag.current.startX;
+    const dy = e.clientY - drag.current.startY;
+    if (!drag.current.moved && Math.hypot(dx, dy) < 4) return; // ignore tiny jitter — still a click
+    drag.current.moved = true;
+    setPos(clampPos({ x: drag.current.origX + dx, y: drag.current.origY + dy }));
+  };
+
+  const handlePointerUp = (e) => {
+    if (!drag.current.active) return;
+    drag.current.active = false;
+    fabRef.current?.releasePointerCapture?.(e.pointerId);
+    if (drag.current.moved) {
+      setPos((current) => {
+        if (current) localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(current));
+        return current;
+      });
+    }
+  };
+
+  const handleFabClick = () => {
+    // A drag that actually moved the bubble shouldn't also toggle the panel
+    if (drag.current.moved) { drag.current.moved = false; return; }
+    setOpen((o) => !o);
+    if (!open) setSelected(null);
+  };
+
+  // Keep the bubble on-screen if the window is resized/rotated after a drag
+  useEffect(() => {
+    if (!pos) return;
+    const onResize = () => setPos((p) => (p ? clampPos(p) : p));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [pos]);
+
+  // Which corner the bubble currently occupies, so the panel opens toward
+  // the free space instead of running off the edge of the screen.
+  const inRightHalf  = pos ? pos.x + FAB_SIZE / 2 > window.innerWidth  / 2 : true;
+  const inBottomHalf = pos ? pos.y + FAB_SIZE / 2 > window.innerHeight / 2 : true;
 
   // ── Load conversations ────────────────────────────────────────────────────
   const loadConversations = useCallback(async () => {
@@ -196,12 +279,21 @@ export default function ChatWidget() {
   };
 
   return (
-    <div className="chat-widget" id="chat-widget">
-      {/* ── Floating Button ── */}
+    <div
+      className="chat-widget"
+      id="chat-widget"
+      style={pos ? { left: pos.x, top: pos.y, right: 'auto', bottom: 'auto' } : undefined}
+    >
+      {/* ── Floating Button (drag to reposition, click to toggle) ── */}
       <button
+        ref={fabRef}
         className="chat-widget__fab"
-        onClick={() => { setOpen(o => !o); if (!open) setSelected(null); }}
-        aria-label="Toggle chat"
+        onClick={handleFabClick}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        aria-label="Toggle chat (drag to move)"
         id="chat-widget-fab"
       >
         <i className={`fas ${open ? 'fa-times' : 'fa-comments'}`} />
@@ -210,9 +302,12 @@ export default function ChatWidget() {
         )}
       </button>
 
-      {/* ── Panel ── */}
+      {/* ── Panel — opens toward whichever screen corner has room ── */}
       {open && (
-        <div className="chat-widget__panel" id="chat-widget-panel">
+        <div
+          className={`chat-widget__panel ${inBottomHalf ? 'chat-widget__panel--anchor-bottom' : 'chat-widget__panel--anchor-top'} ${inRightHalf ? 'chat-widget__panel--anchor-right' : 'chat-widget__panel--anchor-left'}`}
+          id="chat-widget-panel"
+        >
           {/* Header */}
           <div className="chat-widget__header">
             {selected ? (
@@ -362,7 +457,7 @@ export default function ChatWidget() {
                   disabled={!text.trim() || sending}
                   aria-label="Send"
                 >
-                  <i className="fas fa-paper-plane" />
+                  <i className="fab fa-telegram" />
                 </button>
               </div>
             </>

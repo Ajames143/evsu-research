@@ -508,12 +508,15 @@
 .chat-widget__fab {
   width: 56px; height: 56px; border-radius: 50%;
   background: var(--color-primary); color: #fff;
-  border: none; cursor: pointer; box-shadow: var(--shadow-lg);
+  border: none; cursor: grab; box-shadow: var(--shadow-lg);
   display: flex; align-items: center; justify-content: center; font-size: 1.25rem;
   transition: transform 0.22s, box-shadow var(--transition-base);
   position: relative;
+  touch-action: none; /* let JS own the gesture instead of the browser scrolling */
+  user-select: none;
 }
-.chat-widget__fab:hover { transform: scale(1.08) translateY(-2px); box-shadow: var(--shadow-xl); }
+.chat-widget__fab:hover  { transform: scale(1.08) translateY(-2px); box-shadow: var(--shadow-xl); }
+.chat-widget__fab:active { cursor: grabbing; }
 .chat-widget__badge {
   position: absolute; top: -4px; right: -4px;
   background: var(--color-danger);
@@ -523,7 +526,7 @@
   border: 2px solid var(--bg-body);
 }
 .chat-widget__panel {
-  position: absolute; bottom: 70px; right: 0;
+  position: absolute;
   width: 340px; max-height: 520px;
   background: var(--bg-card);
   border-radius: var(--radius-xl);
@@ -533,6 +536,12 @@
   animation: scaleIn 0.2s ease;
   border: 1px solid var(--border-color);
 }
+/* Anchor toward whichever corner has room, based on where the bubble
+   currently sits — set from JS since the bubble can be dragged anywhere. */
+.chat-widget__panel--anchor-bottom { bottom: 70px; }
+.chat-widget__panel--anchor-top    { top: 70px; }
+.chat-widget__panel--anchor-right  { right: 0; }
+.chat-widget__panel--anchor-left   { left: 0; }
 .chat-widget__header {
   display: flex; align-items: center; gap: 0.6rem;
   padding: 0.875rem 1rem;
