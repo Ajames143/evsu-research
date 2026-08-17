@@ -8,14 +8,22 @@ const TYPE_MAP = {
 };
 
 export default function FlashMessage({ type = 'info', message, onClose, autoDismiss = 5000 }) {
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useState(!!message);
   const cfg = TYPE_MAP[type] || TYPE_MAP.info;
 
+  // Reset visibility every time the message changes (new error/success after a previous one)
   useEffect(() => {
-    if (!autoDismiss) return;
+    if (message) {
+      setVisible(true);
+    }
+  }, [message]);
+
+  // Restart the auto-dismiss timer every time the message changes
+  useEffect(() => {
+    if (!autoDismiss || !message) return;
     const t = setTimeout(() => { setVisible(false); onClose?.(); }, autoDismiss);
     return () => clearTimeout(t);
-  }, [autoDismiss, onClose]);
+  }, [message, autoDismiss, onClose]);
 
   if (!visible || !message) return null;
 

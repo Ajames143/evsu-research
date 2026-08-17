@@ -629,9 +629,8 @@ input[type="password"]::-webkit-credentials-auto-fill-button { display: none !im
 .modal--lg  { max-width: 800px; }
 .modal--xl  { max-width: 1000px; }
 
-/* Legacy active-class pattern */
-.modal-overlay:not([class*="active"]) { display: none; }
-.modal-overlay.active { display: flex; }
+
+
 
 .modal__header {
   display: flex;

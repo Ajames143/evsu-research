@@ -65,9 +65,16 @@ router.get('/', async (req, res, next) => {
 // POST /api/users — create user
 router.post('/', auditLog('create', 'user'), async (req, res, next) => {
   try {
-    const { email, password, role, first_name, last_name, department_id } = req.body;
+    const { email, password, password_confirm, role, first_name, last_name, department_id } = req.body;
     if (!email || !password || !role)
       return res.status(400).json({ error: 'Email, password, and role are required.' });
+    if (password.length < 8)
+      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    if (password !== password_confirm)
+      return res.status(400).json({ error: 'Passwords do not match.' });
+    if (role === 'instructor' && (!first_name || !last_name || !department_id)) {
+      return res.status(400).json({ error: 'First name, last name, and department are required for instructors.' });
+    }
 
     const [dup] = await db.query('SELECT id FROM users WHERE email = ?', [email]);
     if (dup.length) return res.status(409).json({ error: 'Email already in use.' });

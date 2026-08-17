@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useFetch }   from '../../hooks/useFetch.js';
 import { useAuth }    from '../../contexts/AuthContext.jsx';
@@ -8,6 +8,7 @@ import Modal          from '../../components/ui/Modal.jsx';
 import FlashMessage   from '../../components/ui/FlashMessage.jsx';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept for other uses
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
+import { getInitials } from '../../utils/helpers.js';
 
 const ACTIONS = [
   { key: 'approve',   label: 'Approve',     icon: 'fa-check',          className: 'btn--success' },
@@ -28,19 +29,76 @@ export default function ProposalDetail() {
   const [comments, setComments] = useState('');
   const [flash,    setFlash]   = useState(null);
   const [saving,   setSaving]  = useState(false);
-  const [chatLoading, setChatLoading] = useState(false);
+  const [chatLoading,  setChatLoading]  = useState(false);
+  const [msgLoading,   setMsgLoading]   = useState(false);
 
-  const openTeamChat = useCallback(async () => {
+  // ── Team Chat participant selection modal ──────────────────────────────────
+  const [showTeamModal,       setShowTeamModal]       = useState(false);
+  const [teamUsersList,       setTeamUsersList]       = useState([]);
+  const [teamUsersLoading,    setTeamUsersLoading]    = useState(false);
+  const [selectedTeamUserIds, setSelectedTeamUserIds] = useState(new Set());
+  const [teamUserSearch,      setTeamUserSearch]      = useState('');
+
+  const handleTeamChatClick = useCallback(async () => {
+    setTeamUsersLoading(true);
+    try {
+      const { data: chatData } = await api.get('/chat/users');
+      const users = chatData.users || [];
+      setTeamUsersList(users);
+      // Pre-select the proposal author if known
+      const pre = new Set();
+      const currentData = data; // proposal data from useFetch
+      if (currentData?.proposal?.author_user_id) {
+        pre.add(currentData.proposal.author_user_id);
+      }
+      setSelectedTeamUserIds(pre);
+      setTeamUserSearch('');
+      setShowTeamModal(true);
+    } catch {
+      setFlash({ type: 'danger', msg: 'Could not load users.' });
+    } finally {
+      setTeamUsersLoading(false);
+    }
+  }, [data]);
+
+  const toggleTeamUser = (uid) => {
+    setSelectedTeamUserIds(prev => {
+      const next = new Set(prev);
+      if (next.has(uid)) next.delete(uid);
+      else next.add(uid);
+      return next;
+    });
+  };
+
+  const confirmTeamChat = async () => {
     setChatLoading(true);
     try {
-      await api.post('/chat/conversations', { type: 'proposal_group', proposalId: id });
-      navigate('/chat');
-    } catch {
-      setFlash({ type: 'danger', msg: 'Could not open team chat.' });
+      const { data: chatData } = await api.post('/chat/conversations', {
+        type: 'proposal_group',
+        proposalId: id,
+        participantIds: [...selectedTeamUserIds],
+      });
+      setShowTeamModal(false);
+      navigate(`/chat?conversation=${chatData.conversation.id}`);
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Could not open team chat.' });
     } finally {
       setChatLoading(false);
     }
-  }, [id, navigate]);
+  };
+
+  const openDirectMessage = useCallback(async (targetUserId) => {
+    if (!targetUserId) return;
+    setMsgLoading(true);
+    try {
+      const { data } = await api.post('/chat/conversations', { type: 'direct', targetUserId });
+      navigate(`/chat?conversation=${data.conversation.id}`);
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Could not open chat.' });
+    } finally {
+      setMsgLoading(false);
+    }
+  }, [navigate]);
 
   if (loading) return <ProposalDetailSkeleton />;
   if (error)   return <div className="alert alert--danger">{error}</div>;
@@ -97,15 +155,29 @@ export default function ProposalDetail() {
           {/* Team Chat button */}
           <button
             className="btn btn--ghost"
-            onClick={openTeamChat}
-            disabled={chatLoading}
+            onClick={handleTeamChatClick}
+            disabled={chatLoading || teamUsersLoading}
             title="Open team chat for this proposal"
           >
-            {chatLoading
+            {(chatLoading || teamUsersLoading)
               ? <i className="fas fa-circle-notch fa-spin" />
               : <i className="fas fa-comments" />}
             {' '}Team Chat
           </button>
+          {/* Direct message the proposal author (admin/coordinator only) */}
+          {(user?.role === 'admin' || user?.role === 'coordinator') && proposal.author_user_id && user?.id !== proposal.author_user_id && (
+            <button
+              className="btn btn--ghost"
+              onClick={() => openDirectMessage(proposal.author_user_id)}
+              disabled={msgLoading}
+              title={`Message ${proposal.first_name} ${proposal.last_name} directly`}
+            >
+              {msgLoading
+                ? <i className="fas fa-circle-notch fa-spin" />
+                : <i className="fas fa-envelope" />}
+              {' '}Message
+            </button>
+          )}
           {/* Edit button — visible to owner for editable statuses */}
           {user?.instructor_id === proposal.instructor_id && ['draft','revision'].includes(proposal.status) && (
             <Link to={`/proposals/${id}/edit`} className="btn btn--ghost">
@@ -216,6 +288,118 @@ export default function ProposalDetail() {
           )}
         </div>
       </div>
+
+      {/* Team Chat — participant selection modal */}
+      <Modal
+        open={showTeamModal}
+        onClose={() => setShowTeamModal(false)}
+        title="Select Team Chat Participants"
+        footer={<>
+          <button className="btn btn--ghost" onClick={() => setShowTeamModal(false)}>Cancel</button>
+          <button
+            className="btn btn--primary"
+            onClick={confirmTeamChat}
+            disabled={chatLoading || selectedTeamUserIds.size === 0}
+          >
+            {chatLoading ? <><i className="fas fa-circle-notch fa-spin" /> Creating…</> : <><i className="fas fa-comments" /> Open Team Chat</>}
+          </button>
+        </>}
+      >
+        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+          Select who to include in this team chat. You are always included.
+        </p>
+
+        {/* Search */}
+        <div style={{ position: 'relative', marginBottom: 'var(--space-3)' }}>
+          <i className="fas fa-search" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }} />
+          <input
+            type="text"
+            className="form-input"
+            placeholder="Search users…"
+            value={teamUserSearch}
+            onChange={e => setTeamUserSearch(e.target.value)}
+            style={{ paddingLeft: 36 }}
+          />
+        </div>
+
+        {/* Selected count */}
+        {selectedTeamUserIds.size > 0 && (
+          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-primary)', fontWeight: 600, marginBottom: 'var(--space-2)' }}>
+            {selectedTeamUserIds.size} participant{selectedTeamUserIds.size !== 1 ? 's' : ''} selected
+          </div>
+        )}
+
+        {/* User list */}
+        <div style={{ maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {teamUsersList
+            .filter(u => {
+              const name = `${u.first_name} ${u.last_name}`.toLowerCase();
+              return name.includes(teamUserSearch.toLowerCase());
+            })
+            .map(u => {
+              const isAuthor = u.id === proposal.author_user_id;
+              const isSelected = selectedTeamUserIds.has(u.id);
+              const fullName = `${u.first_name} ${u.last_name}`.trim();
+              return (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => toggleTeamUser(u.id)}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 12,
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    border: isSelected ? '2px solid var(--color-primary)' : '2px solid var(--border-color)',
+                    background: isSelected ? 'var(--color-primary-light)' : 'var(--bg-card)',
+                    cursor: 'pointer', textAlign: 'left', width: '100%',
+                    transition: 'all 0.15s',
+                  }}
+                >
+                  {/* Avatar */}
+                  <div style={{
+                    width: 38, height: 38, borderRadius: '50%', flexShrink: 0,
+                    background: isSelected ? 'var(--color-primary)' : 'var(--bg-input)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: 'var(--text-sm)', fontWeight: 700,
+                    color: isSelected ? '#fff' : 'var(--text-muted)',
+                    overflow: 'hidden',
+                  }}>
+                    {u.photo
+                      ? <img src={`/uploads/photos/${u.photo}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      : getInitials(u.first_name, u.last_name)}
+                  </div>
+
+                  {/* Info */}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--text-primary)' }}>
+                      {fullName}
+                      {isAuthor && (
+                        <span style={{ marginLeft: 6, fontSize: 'var(--text-xs)', background: 'var(--color-primary)', color: '#fff', borderRadius: 'var(--radius-full)', padding: '1px 7px' }}>
+                          Author
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textTransform: 'capitalize' }}>{u.role}</div>
+                  </div>
+
+                  {/* Checkbox indicator */}
+                  <div style={{
+                    width: 20, height: 20, borderRadius: 4, border: '2px solid',
+                    borderColor: isSelected ? 'var(--color-primary)' : 'var(--border-color)',
+                    background: isSelected ? 'var(--color-primary)' : 'transparent',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    flexShrink: 0,
+                  }}>
+                    {isSelected && <i className="fas fa-check" style={{ fontSize: 11, color: '#fff' }} />}
+                  </div>
+                </button>
+              );
+            })}
+          {teamUsersList.filter(u => `${u.first_name} ${u.last_name}`.toLowerCase().includes(teamUserSearch.toLowerCase())).length === 0 && (
+            <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 'var(--space-5)' }}>No users found.</p>
+          )}
+        </div>
+      </Modal>
 
       {/* Review Action Modal */}
       <Modal open={modal} onClose={() => setModal(false)} title={ACTIONS.find(a => a.key === action)?.label || 'Review'}

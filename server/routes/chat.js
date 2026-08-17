@@ -78,23 +78,25 @@ router.get('/conversations', async (req, res, next) => {
             AND m.is_deleted = 0
             AND (cp2.last_read_at IS NULL OR m.created_at > cp2.last_read_at)
          ) AS unread_count,
-         -- For direct: the other participant's info
-         p2.name        AS other_name,
-         p2.photo       AS other_photo,
-         p2.other_id    AS other_user_id
+         -- For direct chats: the other participant's info
+         -- GROUP BY c.id collapses multiple other-participant rows for group chats
+         MIN(p2.other_name)    AS other_name,
+         MIN(p2.other_photo)   AS other_photo,
+         MIN(p2.other_id)      AS other_user_id
        FROM conversations c
        JOIN conversation_participants cp  ON cp.conversation_id = c.id AND cp.user_id = ?
        JOIN conversation_participants cp2 ON cp2.conversation_id = c.id AND cp2.user_id = ?
        LEFT JOIN (
          SELECT
            cp3.conversation_id,
-           CONCAT(COALESCE(i.first_name, u.role), ' ', COALESCE(i.last_name, '')) AS name,
-           i.photo,
-           u.id AS other_id
+           CONCAT(COALESCE(i.first_name, u.role), ' ', COALESCE(i.last_name, '')) AS other_name,
+           i.photo AS other_photo,
+           u.id    AS other_id
          FROM conversation_participants cp3
          JOIN users u ON u.id = cp3.user_id
          LEFT JOIN instructors i ON u.id = i.user_id
        ) p2 ON p2.conversation_id = c.id AND p2.other_id != ?
+       GROUP BY c.id, c.type, c.name, c.proposal_id, c.updated_at, cp2.last_read_at
        ORDER BY COALESCE(last_message_at, c.updated_at) DESC`,
       [userId, userId, userId]
     );
@@ -102,6 +104,7 @@ router.get('/conversations', async (req, res, next) => {
     res.json({ conversations: rows });
   } catch (err) { next(err); }
 });
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // POST /api/chat/conversations
@@ -159,14 +162,17 @@ router.post('/conversations', async (req, res, next) => {
     if (type === 'proposal_group') {
       if (!proposalId) return res.status(400).json({ error: 'proposalId is required for group chat.' });
 
-      // Only admins/coordinators, proposal owners, or co-investigators can create group chat
-      const [proposal] = await conn.query(
-        'SELECT id, lead_researcher_id, title FROM research_proposals WHERE id = ?',
+      // Fetch proposal + lead researcher's user_id in one query
+      const [[proposal]] = await conn.query(
+        `SELECT rp.id, rp.instructor_id, rp.title, i.user_id AS lead_user_id
+         FROM research_proposals rp
+         JOIN instructors i ON i.id = rp.instructor_id
+         WHERE rp.id = ?`,
         [proposalId]
       );
-      if (proposal.length === 0) return res.status(404).json({ error: 'Proposal not found.' });
+      if (!proposal) return res.status(404).json({ error: 'Proposal not found.' });
 
-      const isOwner = req.user.instructor_id === proposal[0].lead_researcher_id;
+      const isOwner = req.user.instructor_id === proposal.instructor_id;
       const isAdminOrCoord = ['admin', 'coordinator'].includes(req.user.role);
 
       const [isCoInv] = await conn.query(
@@ -180,49 +186,76 @@ router.post('/conversations', async (req, res, next) => {
         return res.status(403).json({ error: 'You are not authorized to create a group chat for this proposal.' });
       }
 
+      // Build participant set: always include current user + lead researcher
+      const chosenIds = req.body.participantIds;
+      const finalParticipantIds = new Set([userId, proposal.lead_user_id].filter(Boolean));
+
+      if (Array.isArray(chosenIds) && chosenIds.length > 0) {
+        // Frontend sent explicit selections — validate they are real user IDs
+        const safeIds = chosenIds.map(Number).filter(n => !isNaN(n) && n > 0);
+        if (safeIds.length > 0) {
+          const [validUsers] = await conn.query(
+            `SELECT id FROM users WHERE id IN (?) AND is_active = 1 AND deleted_at IS NULL`,
+            [safeIds]
+          );
+          validUsers.forEach(u => finalParticipantIds.add(u.id));
+        }
+      } else {
+        // No explicit selection — auto-add co-investigators
+        const [coInvs] = await conn.query(
+          `SELECT i.user_id FROM co_investigators ci
+           JOIN instructors i ON i.id = ci.instructor_id
+           WHERE ci.proposal_id = ? AND i.user_id IS NOT NULL`,
+          [proposalId]
+        );
+        coInvs.forEach(r => finalParticipantIds.add(r.user_id));
+      }
+
+      const participantValues = [...finalParticipantIds].filter(Boolean).map(uid => [uid]);
+
       // Check if group chat already exists for this proposal
-      const [existing] = await conn.query(
+      const [[existing]] = await conn.query(
         'SELECT id FROM conversations WHERE type = ? AND proposal_id = ? LIMIT 1',
         ['proposal_group', proposalId]
       );
-      if (existing.length > 0) {
+      if (existing) {
+        // Add all selected participants (INSERT IGNORE skips duplicates)
+        if (participantValues.length > 0) {
+          const insertVals = participantValues.map(([uid]) => [existing.id, uid]);
+          await conn.query(
+            'INSERT IGNORE INTO conversation_participants (conversation_id, user_id) VALUES ?',
+            [insertVals]
+          );
+        }
         await conn.commit();
         conn.release();
-        return res.json({ conversation: existing[0] });
+        return res.json({ conversation: existing });
       }
 
       // Create group conversation
-      const groupName = `Team Chat: ${proposal[0].title}`.substring(0, 150);
+      const groupName = `Team Chat: ${proposal.title}`.substring(0, 150);
       const [result] = await conn.query(
         'INSERT INTO conversations (type, proposal_id, name, created_by) VALUES (?, ?, ?, ?)',
         ['proposal_group', proposalId, groupName, userId]
       );
       const convId = result.insertId;
 
-      // Auto-add lead researcher
-      const participantIds = new Set([userId, proposal[0].lead_researcher_id]);
-
-      // Auto-add co-investigators who have user accounts
-      const [coInvs] = await conn.query(
-        `SELECT u.id FROM co_investigators ci
-         JOIN instructors i ON i.id = ci.instructor_id
-         JOIN users u ON u.instructor_id = i.id
-         WHERE ci.proposal_id = ?`,
-        [proposalId]
-      );
-      coInvs.forEach(r => participantIds.add(r.id));
 
       // Insert all participants
-      const values = [...participantIds].map(uid => [convId, uid]);
-      await conn.query(
-        'INSERT IGNORE INTO conversation_participants (conversation_id, user_id) VALUES ?',
-        [values]
-      );
+      const convValues = participantValues.map(([uid]) => [convId, uid]);
+      if (convValues.length > 0) {
+        await conn.query(
+          'INSERT IGNORE INTO conversation_participants (conversation_id, user_id) VALUES ?',
+          [convValues]
+        );
+      }
+
 
       await conn.commit();
       conn.release();
       return res.status(201).json({ conversation: { id: convId, type: 'proposal_group', name: groupName } });
     }
+
   } catch (err) {
     await conn.rollback();
     conn.release();
@@ -446,8 +479,10 @@ router.post('/conversations/:id/participants', async (req, res, next) => {
       return res.status(403).json({ error: 'Only admins or coordinators can add participants.' });
     }
 
-    const { userId } = req.body;
-    if (!userId) return res.status(400).json({ error: 'userId is required.' });
+    // Accept single userId or array of userIds
+    const raw = req.body.userIds || (req.body.userId ? [req.body.userId] : []);
+    const userIds = [...new Set(raw.map(Number).filter(n => !isNaN(n) && n > 0))];
+    if (userIds.length === 0) return res.status(400).json({ error: 'At least one userId is required.' });
 
     // Verify it's a group chat
     const [[conv]] = await db.query(
@@ -458,13 +493,31 @@ router.post('/conversations/:id/participants', async (req, res, next) => {
       return res.status(400).json({ error: 'Can only add participants to group conversations.' });
     }
 
-    await db.query(
-      'INSERT IGNORE INTO conversation_participants (conversation_id, user_id) VALUES (?, ?)',
-      [req.params.id, userId]
+    // Validate users exist and are active
+    const [validUsers] = await db.query(
+      `SELECT u.id,
+              COALESCE(i.first_name, u.role) AS first_name,
+              COALESCE(i.last_name, '')       AS last_name,
+              u.role, i.photo
+       FROM users u
+       LEFT JOIN instructors i ON u.id = i.user_id
+       WHERE u.id IN (?) AND u.is_active = 1 AND u.deleted_at IS NULL`,
+      [userIds]
     );
-    res.json({ success: true });
+
+    if (validUsers.length === 0) return res.status(400).json({ error: 'No valid users found.' });
+
+    // Bulk insert (INSERT IGNORE skips already-participants)
+    const values = validUsers.map(u => [req.params.id, u.id]);
+    await db.query(
+      'INSERT IGNORE INTO conversation_participants (conversation_id, user_id) VALUES ?',
+      [values]
+    );
+
+    res.json({ success: true, added: validUsers });
   } catch (err) { next(err); }
 });
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/chat/users

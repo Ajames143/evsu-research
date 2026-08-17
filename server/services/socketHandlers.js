@@ -122,9 +122,10 @@ function registerHandlers(io, socket) {
 
       // Fetch the saved message with sender info
       const [[message]] = await db.query(
-        `SELECT m.*, u.first_name, u.last_name, u.photo
+        `SELECT m.*, COALESCE(i.first_name, u.role) AS first_name, i.last_name, i.photo
          FROM messages m
          JOIN users u ON u.id = m.sender_id
+         LEFT JOIN instructors i ON u.id = i.user_id
          WHERE m.id = ?`,
         [messageId]
       );

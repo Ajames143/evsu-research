@@ -107,11 +107,12 @@ export default function Dashboard() {
         />
         <StatCard
           icon="fa-clock"
-          iconBg="rgba(245,158,11,0.12)" iconColor="var(--color-accent-vivid)"
-          borderColor="var(--color-accent-vivid)"
+          iconBg="rgba(245,158,11,0.12)" iconColor="#F59E0B"
+          borderColor="#F59E0B"
           label="Pending Reviews" value={stats.pending_reviews}
           to="/reviews"
         />
+
         <StatCard
           icon="fa-check-circle"
           iconBg="rgba(16,185,129,0.12)" iconColor="var(--color-success)"

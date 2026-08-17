@@ -74,9 +74,14 @@ export default function ChatWidget() {
         );
       });
 
-      // Add to messages if active conversation
+      // Add to messages if active conversation — with deduplication
       if (selected?.id === msg.conversation_id) {
-        setMessages(prev => [...prev, msg]);
+        setMessages(prev => {
+          // Skip if this message ID already exists
+          if (prev.some(m => m.id === msg.id)) return prev;
+          // Replace all optimistic (opt_) messages with the real confirmed one
+          return [...prev.filter(m => !String(m.id).startsWith('opt_')), msg];
+        });
         // Mark as read
         socket.emit('mark_read', { conversationId: msg.conversation_id });
       } else {

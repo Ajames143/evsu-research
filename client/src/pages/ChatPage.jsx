@@ -68,10 +68,11 @@ export default function ChatPage() {
   const [searchUsers, setSearchUsers]   = useState('');
 
   // ── Refs
-  const messagesEndRef = useRef(null);
-  const fileInputRef   = useRef(null);
-  const typingTimerRef = useRef(null);
-  const scrollableRef  = useRef(null);
+  const messagesEndRef   = useRef(null);
+  const fileInputRef     = useRef(null);
+  const typingTimerRef   = useRef(null);
+  const scrollableRef    = useRef(null);
+  const selectedConvRef  = useRef(null); // always-current ref for socket handlers
 
   /* ── Load conversation list ────────────────────────────────────── */
   const loadConversations = useCallback(async () => {
@@ -85,28 +86,27 @@ export default function ChatPage() {
     }
   }, []);
 
-  useEffect(() => { loadConversations(); }, [loadConversations]);
+  useEffect(() => {
+    // If there's a deep-link target, the deep-link effect below handles loading
+    const targetId = parseInt(new URLSearchParams(window.location.search).get('conversation'), 10);
+    if (!targetId) loadConversations();
+  }, [loadConversations]);
 
   /* ── Deep-link: auto-open ?conversation=:id on mount ──────────── */
   const deepLinked = useRef(false);
   useEffect(() => {
-    if (deepLinked.current) return;
     const targetId = parseInt(searchParams.get('conversation'), 10);
-    if (!targetId) return;
+    if (!targetId || deepLinked.current) return;
     deepLinked.current = true;
-    let tries = 0;
-    const interval = setInterval(() => {
-      tries++;
-      setConversations((prev) => {
-        const conv = prev.find((c) => c.id === targetId);
-        if (conv) { clearInterval(interval); openConversation(conv); }
-        else if (tries > 20) clearInterval(interval);
-        return prev;
-      });
-    }, 100);
-    return () => clearInterval(interval);
+
+    // Fetch conversations then immediately open the target one
+    loadConversations().then((convList) => {
+      const conv = convList.find((c) => c.id === targetId);
+      if (conv) openConversation(conv);
+    });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
 
   /* ── Load users for new-chat dialog ───────────────────────────── */
   const loadUsers = useCallback(async () => {
@@ -117,6 +117,8 @@ export default function ChatPage() {
   }, []);
 
   useEffect(() => { if (showNewChat) loadUsers(); }, [showNewChat, loadUsers]);
+  // Also load users when info panel opens (needed for Add People picker)
+  useEffect(() => { if (showInfo && allUsers.length === 0) loadUsers(); }, [showInfo, allUsers.length, loadUsers]);
 
   /* ── Open conversation ─────────────────────────────────────────── */
   const openConversation = useCallback(async (conv) => {
@@ -132,11 +134,12 @@ export default function ChatPage() {
         api.get(`/chat/conversations/${conv.id}/messages?limit=30`),
         api.get(`/chat/conversations/${conv.id}/participants`),
       ]);
+      console.log('[Chat] messages response:', msgRes.data);
       setMessages(msgRes.data.messages || []);
       setHasMore(msgRes.data.hasMore || false);
       setParticipants(partRes.data.participants || []);
 
-      await api.patch(`/chat/conversations/${conv.id}/read`);
+      api.patch(`/chat/conversations/${conv.id}/read`).catch(() => {});
       setConversations((prev) =>
         prev.map((c) => (c.id === conv.id ? { ...c, unread_count: 0 } : c))
       );
@@ -146,10 +149,15 @@ export default function ChatPage() {
         socket.emit('join_conversation', { conversationId: conv.id });
         socket.emit('mark_read', { conversationId: conv.id });
       }
-    } catch { /* silent */ } finally {
+    } catch (err) {
+      console.error('[Chat] openConversation error:', err?.response?.data || err?.message || err);
+    } finally {
       setLoading(false);
     }
   }, [socketRef]);
+
+  // Keep ref in sync with state (for stale-closure-safe socket handlers)
+  useEffect(() => { selectedConvRef.current = selectedConv; }, [selectedConv]);
 
   // Sync URL with selected conversation
   useEffect(() => {
@@ -193,10 +201,13 @@ export default function ChatPage() {
     if (!socket) return;
 
     const onNewMessage = (msg) => {
+      // Use ref so we always get the current selectedConv (avoids stale closure)
+      const activeConv = selectedConvRef.current;
+
       setConversations((prev) => {
         const updated = prev.map((c) => {
           if (c.id !== msg.conversation_id) return c;
-          const isActive = selectedConv?.id === msg.conversation_id;
+          const isActive = activeConv?.id === msg.conversation_id;
           return {
             ...c,
             last_message: msg.content,
@@ -209,9 +220,11 @@ export default function ChatPage() {
         );
       });
 
-      if (selectedConv?.id === msg.conversation_id) {
+      if (activeConv?.id === msg.conversation_id) {
         setMessages((prev) => {
+          // Deduplicate: if real message already exists, skip
           if (prev.some((m) => m.id === msg.id)) return prev;
+          // Replace all optimistic messages with the confirmed one
           return [...prev.filter((m) => !String(m.id).startsWith('opt_')), msg];
         });
         socket.emit('mark_read', { conversationId: msg.conversation_id });
@@ -331,6 +344,19 @@ export default function ChatPage() {
       });
     } catch { /* silent */ }
   };
+
+  /* ── Add participants to group chat ────────────────────────────── */
+  const handleAddParticipants = useCallback(async (convId, userIds) => {
+    const { data } = await api.post(`/chat/conversations/${convId}/participants`, { userIds });
+    // Immediately update local participants list — no round-trip refetch
+    if (data.added?.length > 0) {
+      setParticipants(prev => {
+        const existingIds = new Set(prev.map(p => p.id));
+        const fresh = data.added.filter(u => !existingIds.has(u.id));
+        return [...prev, ...fresh];
+      });
+    }
+  }, []);
 
   /* ── Render ────────────────────────────────────────────────────── */
   const grouped = groupByDate(messages);
@@ -496,6 +522,8 @@ export default function ChatPage() {
           conversation={selectedConv}
           participants={participants}
           onClose={() => setShowInfo(false)}
+          onAddParticipants={handleAddParticipants}
+          allUsers={allUsers}
         />
       )}
 

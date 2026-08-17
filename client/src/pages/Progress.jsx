@@ -14,7 +14,7 @@ export default function Progress() {
   const { data: progressData, loading, error, refetch } = useFetch('/progress');
   // Fetch proposals for the dropdown so users don't have to type a raw ID
   const { data: proposalData } = useFetch('/proposals?per_page=200');
-  const proposals = proposalData?.proposals || [];
+  const proposals = proposalData?.data || [];
 
   const upd = (k) => (e) => setF(f => ({ ...f, [k]: e.target.value }));
 

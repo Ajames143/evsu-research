@@ -126,6 +126,10 @@ export default function UserManagement() {
   const [formSuccess, setFormSuccess] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // ── Confirm dialog (replaces browser confirm/alert) ──────────────────────
+  const [confirm, setConfirm] = useState(null); // { message, onConfirm }
+  const [actionError, setActionError] = useState('');
+
   // Debounced search
   const [debSearch, setDebSearch] = useState('');
   useEffect(() => {
@@ -136,9 +140,31 @@ export default function UserManagement() {
   useEffect(() => {
     api.get('/auth/departments')
       .then(r => setDepartments(r.data))
-      .catch(() => { });
+      .catch(() => {});
   }, []);
 
+  // ── fetchUsers declared FIRST so it can be called by handleSubmitForm ────
+  const fetchUsers = useCallback(() => {
+    setLoading(true); setError('');
+    const q = new URLSearchParams({ page, per_page: 20 });
+    if (debSearch) q.set('search', debSearch);
+    if (role)      q.set('role', role);
+    if (status)    q.set('status', status);
+
+    api.get(`/users?${q}`)
+      .then(r => setData(r.data))
+      .catch(e => setError(e.response?.data?.error || 'Failed to load users.'))
+      .finally(() => setLoading(false));
+  }, [page, debSearch, role, status]);
+
+  useEffect(() => { fetchUsers(); }, [fetchUsers]);
+  useEffect(() => { document.title = 'User Management | EVSU RMEIMS'; }, []);
+
+  const users = data?.data || [];
+  const meta  = data?.meta  || {};
+  const stats = data?.stats || { total: 0, active: 0, inactive: 0 };
+
+  // ── Modal helpers ────────────────────────────────────────────────────────
   const resetForm = () => {
     setForm(emptyUserForm);
     setFormError('');
@@ -155,12 +181,12 @@ export default function UserManagement() {
   const openEditModal = (u) => {
     setSelectedUser(u);
     setForm({
-      email: u.email || '',
-      password: '',
+      email:         u.email         || '',
+      password:      '',
       password_confirm: '',
-      role: u.role || 'instructor',
-      first_name: u.first_name || '',
-      last_name: u.last_name || '',
+      role:          u.role          || 'instructor',
+      first_name:    u.first_name    || '',
+      last_name:     u.last_name     || '',
       department_id: u.department_id || '',
     });
     setFormError('');
@@ -185,34 +211,55 @@ export default function UserManagement() {
     setFormError('');
     setFormSuccess('');
     setSaving(true);
-
     try {
+      // ── Validate before building payload ──────────────────────────────────
+      if (modalMode === 'create') {
+        if (!form.password)
+          throw new Error('Password is required.');
+        if (!form.password_confirm)
+          throw new Error('Please confirm your password.');
+      }
+
+      if (form.password) {
+        if (form.password.length < 8)
+          throw new Error('Password must be at least 8 characters.');
+        if (form.password !== form.password_confirm)
+          throw new Error('Passwords do not match.');
+      }
+
+      if (form.role === 'instructor') {
+        if (!form.first_name.trim())
+          throw new Error('First name is required for instructors.');
+        if (!form.last_name.trim())
+          throw new Error('Last name is required for instructors.');
+        if (!form.department_id)
+          throw new Error('Department is required for instructors.');
+      }
+
+      // ── Build payload ──────────────────────────────────────────────────────
       const payload = {
-        email: form.email,
-        role: form.role,
-        first_name: form.first_name,
-        last_name: form.last_name,
+        email:         form.email.trim(),
+        role:          form.role,
+        first_name:    form.first_name.trim(),
+        last_name:     form.last_name.trim(),
         department_id: form.role === 'instructor' ? form.department_id : undefined,
       };
 
       if (form.password) {
-        payload.password = form.password;
+        payload.password         = form.password;
         payload.password_confirm = form.password_confirm;
       }
 
+      // ── Submit ─────────────────────────────────────────────────────────────
       if (modalMode === 'create') {
-        if (!form.password || !form.password_confirm) {
-          throw new Error('Password and confirmation are required.');
-        }
         await api.post('/users', payload);
-        setFormSuccess('User added successfully.');
+        setFormSuccess('User created successfully.');
       } else if (selectedUser) {
         await api.patch(`/users/${selectedUser.id}`, payload);
         setFormSuccess('User updated successfully.');
       }
-
       fetchUsers();
-      setTimeout(closeModal, 600);
+      setTimeout(closeModal, 700);
     } catch (err) {
       setFormError(err.response?.data?.error || err.message || 'Failed to save user.');
     } finally {
@@ -220,40 +267,39 @@ export default function UserManagement() {
     }
   };
 
-  const fetchUsers = useCallback(() => {
-    setLoading(true); setError('');
-    const q = new URLSearchParams({ page });
-    if (debSearch) q.set('search', debSearch);
-    if (role) q.set('role', role);
-    if (status) q.set('status', status);
-
-    api.get(`/users?${q}`)
-      .then(r => setData(r.data))
-      .catch(e => setError(e.response?.data?.error || 'Failed to load users.'))
-      .finally(() => setLoading(false));
-  }, [page, debSearch, role, status]);
-
-  useEffect(() => { fetchUsers(); }, [fetchUsers]);
-  useEffect(() => { document.title = 'User Management | EVSU RMEIMS'; }, []);
-
-  const users = data?.data || [];
-  const meta = data?.meta || {};
-  const stats = data?.stats || { total: 0, active: 0, inactive: 0 };
-
-  const handleToggle = async (u) => {
-    if (!confirm(`${u.is_active ? 'Deactivate' : 'Activate'} ${displayName(u)}?`)) return;
-    try {
-      await api.patch(`/users/${u.id}/toggle`);
-      fetchUsers();
-    } catch (e) { alert(e.response?.data?.error || 'Failed.'); }
+  // ── Toggle / Delete with in-component confirm ────────────────────────────
+  const handleToggle = (u) => {
+    setActionError('');
+    setConfirm({
+      message: `${u.is_active ? 'Deactivate' : 'Activate'} ${displayName(u)}?`,
+      danger: u.is_active,
+      onConfirm: async () => {
+        setConfirm(null);
+        try {
+          await api.patch(`/users/${u.id}/toggle`);
+          fetchUsers();
+        } catch (e) {
+          setActionError(e.response?.data?.error || 'Failed to update user status.');
+        }
+      },
+    });
   };
 
-  const handleDelete = async (u) => {
-    if (!confirm(`Permanently delete ${displayName(u)}? This cannot be undone.`)) return;
-    try {
-      await api.delete(`/users/${u.id}`);
-      fetchUsers();
-    } catch (e) { alert(e.response?.data?.error || 'Failed.'); }
+  const handleDelete = (u) => {
+    setActionError('');
+    setConfirm({
+      message: `Permanently delete ${displayName(u)}? This cannot be undone.`,
+      danger: true,
+      onConfirm: async () => {
+        setConfirm(null);
+        try {
+          await api.delete(`/users/${u.id}`);
+          fetchUsers();
+        } catch (e) {
+          setActionError(e.response?.data?.error || 'Failed to delete user.');
+        }
+      },
+    });
   };
 
   return (
@@ -434,15 +480,17 @@ export default function UserManagement() {
                               title={u.is_active ? 'Deactivate' : 'Activate'}
                               style={{
                                 width: 28, height: 28, borderRadius: 6,
-                                border: '1px solid #FCA5A5', background: 'transparent',
-                                color: '#EF4444', cursor: 'pointer',
+                                border: `1px solid ${u.is_active ? '#FCA5A5' : '#86EFAC'}`,
+                                background: 'transparent',
+                                color: u.is_active ? '#EF4444' : '#16A34A',
+                                cursor: 'pointer',
                                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                                 fontSize: '0.8rem', transition: 'all 0.15s',
                               }}
-                              onMouseEnter={e => { e.currentTarget.style.background = '#FEE2E2'; }}
+                              onMouseEnter={e => { e.currentTarget.style.background = u.is_active ? '#FEE2E2' : '#DCFCE7'; }}
                               onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
                             >
-                              <i className="fas fa-ban" />
+                              <i className={u.is_active ? 'fas fa-ban' : 'fas fa-check'} />
                             </button>
 
                             {/* Delete */}
@@ -550,7 +598,8 @@ export default function UserManagement() {
                 value={form.password}
                 onChange={handleFormChange('password')}
                 placeholder={modalMode === 'edit' ? '••••••••' : 'Min. 8 characters'}
-                minLength={modalMode === 'create' ? 8 : undefined}
+                minLength={8}
+                required={modalMode === 'create'}
                 aria-label="Password"
               />
             </div>
@@ -612,6 +661,74 @@ export default function UserManagement() {
           )}
         </form>
       </Modal>
+
+      {/* ── Inline Confirm Dialog ── */}
+      {confirm && (
+        <div
+          style={{
+            position: 'fixed', inset: 0, zIndex: 1200,
+            background: 'rgba(0,0,0,0.45)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}
+          onClick={() => setConfirm(null)}
+        >
+          <div
+            style={{
+              background: 'var(--bg-card, #fff)',
+              borderRadius: 12, padding: '28px 28px 22px',
+              maxWidth: 380, width: '90%',
+              boxShadow: '0 8px 32px rgba(0,0,0,0.2)',
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14, marginBottom: 20 }}>
+              <div style={{
+                width: 40, height: 40, borderRadius: 10, flexShrink: 0,
+                background: confirm.danger ? '#FEE2E2' : '#DBEAFE',
+                color: confirm.danger ? '#B91C1C' : '#1D4ED8',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: '1.1rem',
+              }}>
+                <i className={confirm.danger ? 'fas fa-exclamation-triangle' : 'fas fa-question-circle'} />
+              </div>
+              <p style={{ margin: 0, fontSize: '0.925rem', color: 'var(--text-primary, #111827)', lineHeight: 1.5 }}>
+                {confirm.message}
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button className="btn btn--ghost btn--sm" onClick={() => setConfirm(null)}>Cancel</button>
+              <button
+                className={`btn btn--sm ${confirm.danger ? 'btn--danger' : 'btn--primary'}`}
+                onClick={confirm.onConfirm}
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Action error toast ── */}
+      {actionError && (
+        <div style={{
+          position: 'fixed', bottom: 24, right: 24, zIndex: 1300,
+          background: '#FEE2E2', color: '#B91C1C',
+          border: '1px solid #FCA5A5',
+          borderRadius: 10, padding: '12px 18px',
+          display: 'flex', alignItems: 'center', gap: 10,
+          boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
+          fontSize: '0.875rem', fontWeight: 500, maxWidth: 360,
+        }}>
+          <i className="fas fa-exclamation-circle" />
+          <span style={{ flex: 1 }}>{actionError}</span>
+          <button
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#B91C1C', padding: 2 }}
+            onClick={() => setActionError('')}
+          >
+            <i className="fas fa-times" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

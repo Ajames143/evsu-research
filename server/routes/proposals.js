@@ -90,7 +90,7 @@ router.get('/:id', async (req, res, next) => {
     const id = parseId(req, res);
     if (id === null) return;
     const [rows] = await db.query(
-      `SELECT rp.*, i.first_name, i.last_name, i.academic_rank AS rank, d.name AS department, u.email
+      `SELECT rp.*, i.first_name, i.last_name, i.academic_rank AS rank, d.name AS department, u.email, u.id AS author_user_id
        FROM research_proposals rp
        JOIN instructors i ON rp.instructor_id = i.id
        JOIN departments d ON i.department_id  = d.id
