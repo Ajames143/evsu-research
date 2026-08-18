@@ -6,6 +6,7 @@ const { requireRole }  = require('../middleware/roles');
 const { auditLog } = require('../middleware/auditLog');
 const { parseId } = require('../utils/parseId');
 const EmailService = require('../services/emailService');
+const { ROLES, ADMIN_POSITIONS } = require('../constants/roles');
 
 router.use(verifyToken, requireRole('admin'));
 
@@ -37,8 +38,8 @@ router.get('/', async (req, res, next) => {
        LEFT JOIN instructors i ON u.id = i.user_id ${where}`, params
     );
     const [rows] = await db.query(
-      `SELECT u.id, u.email, u.role, u.is_active, u.last_login, u.created_at,
-              i.first_name, i.last_name, i.photo, i.department_id, d.name AS department
+      `SELECT u.id, u.email, u.role, u.position, u.is_active, u.last_login, u.created_at,
+              i.first_name, i.last_name, i.photo, i.department_id, i.is_mentor, d.name AS department
        FROM users u
        LEFT JOIN instructors i ON u.id = i.user_id
        LEFT JOIN departments d ON i.department_id = d.id
@@ -65,29 +66,33 @@ router.get('/', async (req, res, next) => {
 // POST /api/users — create user
 router.post('/', auditLog('create', 'user'), async (req, res, next) => {
   try {
-    const { email, password, password_confirm, role, first_name, last_name, department_id } = req.body;
+    const { email, password, password_confirm, role, position, is_mentor, first_name, last_name, department_id } = req.body;
     if (!email || !password || !role)
       return res.status(400).json({ error: 'Email, password, and role are required.' });
+    if (!ROLES.includes(role))
+      return res.status(400).json({ error: 'Invalid role.' });
     if (password.length < 8)
       return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     if (password !== password_confirm)
       return res.status(400).json({ error: 'Passwords do not match.' });
-    if (role === 'instructor' && (!first_name || !last_name || !department_id)) {
-      return res.status(400).json({ error: 'First name, last name, and department are required for instructors.' });
+    if (role === 'faculty' && (!first_name || !last_name || !department_id)) {
+      return res.status(400).json({ error: 'First name, last name, and department are required for faculty.' });
     }
+    if (position && (role !== 'admin' || !ADMIN_POSITIONS.includes(position)))
+      return res.status(400).json({ error: 'Invalid position.' });
 
     const [dup] = await db.query('SELECT id FROM users WHERE email = ?', [email]);
     if (dup.length) return res.status(409).json({ error: 'Email already in use.' });
 
     const hashed = await bcrypt.hash(password, 12);
     const [ur]   = await db.query(
-      'INSERT INTO users(email,password,role,is_active,created_at,updated_at) VALUES(?,?,?,1,NOW(),NOW())',
-      [email, hashed, role]
+      'INSERT INTO users(email,password,role,position,is_active,created_at,updated_at) VALUES(?,?,?,?,1,NOW(),NOW())',
+      [email, hashed, role, role === 'admin' ? (position || null) : null]
     );
-    if (role === 'instructor' && first_name && last_name && department_id) {
+    if (role === 'faculty' && first_name && last_name && department_id) {
       await db.query(
-        'INSERT INTO instructors(user_id,department_id,first_name,last_name,created_at,updated_at) VALUES(?,?,?,?,NOW(),NOW())',
-        [ur.insertId, department_id, first_name, last_name]
+        'INSERT INTO instructors(user_id,department_id,first_name,last_name,is_mentor,created_at,updated_at) VALUES(?,?,?,?,?,NOW(),NOW())',
+        [ur.insertId, department_id, first_name, last_name, is_mentor ? 1 : 0]
       );
     }
     res.locals.auditEntityId = ur.insertId;
@@ -110,9 +115,13 @@ router.patch('/:id', auditLog('update', 'user'), async (req, res, next) => {
     if (userId === req.user.id)
       return res.status(400).json({ error: 'Cannot update your own account from this screen.' });
 
-    const { email, role, first_name, last_name, department_id, password, password_confirm } = req.body;
+    const { email, role, position, is_mentor, first_name, last_name, department_id, password, password_confirm } = req.body;
     if (!email || !role)
       return res.status(400).json({ error: 'Email and role are required.' });
+    if (!ROLES.includes(role))
+      return res.status(400).json({ error: 'Invalid role.' });
+    if (position && (role !== 'admin' || !ADMIN_POSITIONS.includes(position)))
+      return res.status(400).json({ error: 'Invalid position.' });
     if (password && password.length < 8)
       return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     if (password && password !== password_confirm)
@@ -122,8 +131,8 @@ router.patch('/:id', auditLog('update', 'user'), async (req, res, next) => {
     if (existing.length)
       return res.status(409).json({ error: 'Email already in use.' });
 
-    const updates = ['email = ?', 'role = ?', 'updated_at = NOW()'];
-    const params = [email, role];
+    const updates = ['email = ?', 'role = ?', 'position = ?', 'updated_at = NOW()'];
+    const params = [email, role, role === 'admin' ? (position || null) : null];
 
     if (password) {
       const hashed = await bcrypt.hash(password, 12);
@@ -134,19 +143,19 @@ router.patch('/:id', auditLog('update', 'user'), async (req, res, next) => {
     params.push(userId);
     await db.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params);
 
-    if (role === 'instructor') {
+    if (role === 'faculty') {
       const [instr] = await db.query('SELECT user_id FROM instructors WHERE user_id = ?', [userId]);
       if (instr.length) {
         await db.query(
-          `UPDATE instructors SET first_name = ?, last_name = ?, department_id = ?, updated_at = NOW()
+          `UPDATE instructors SET first_name = ?, last_name = ?, department_id = ?, is_mentor = ?, updated_at = NOW()
            WHERE user_id = ?`,
-          [first_name || null, last_name || null, department_id || null, userId]
+          [first_name || null, last_name || null, department_id || null, is_mentor ? 1 : 0, userId]
         );
       } else {
         await db.query(
-          `INSERT INTO instructors(user_id, department_id, first_name, last_name, created_at, updated_at)
-           VALUES(?,?,?,?,NOW(),NOW())`,
-          [userId, department_id || null, first_name || null, last_name || null]
+          `INSERT INTO instructors(user_id, department_id, first_name, last_name, is_mentor, created_at, updated_at)
+           VALUES(?,?,?,?,?,NOW(),NOW())`,
+          [userId, department_id || null, first_name || null, last_name || null, is_mentor ? 1 : 0]
         );
       }
     } else {

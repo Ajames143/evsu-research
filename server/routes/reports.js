@@ -6,7 +6,7 @@ const { requireRole }  = require('../middleware/roles');
 
 const STALLED_THRESHOLD_DAYS = 14;
 
-router.use(verifyToken, requireRole('admin', 'coordinator'));
+router.use(verifyToken, requireRole('admin', 'coordinator', 'staff', 'director'));
 
 // GET /api/reports/stats
 router.get('/stats', async (req, res, next) => {

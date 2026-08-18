@@ -17,7 +17,7 @@ router.get('/', async (req, res, next) => {
     let where  = '';
     const params = [];
     if (proposal_id) {
-      if (role === 'instructor' && instructor_id) {
+      if (role === 'faculty' && instructor_id) {
         // Instructors may only view progress for a proposal they own, even
         // when filtering by a specific proposal_id.
         where = 'WHERE pu.proposal_id = ? AND rp.instructor_id = ?';
@@ -26,7 +26,7 @@ router.get('/', async (req, res, next) => {
         where = 'WHERE pu.proposal_id = ?';
         params.push(proposal_id);
       }
-    } else if (role === 'instructor' && instructor_id) {
+    } else if (role === 'faculty' && instructor_id) {
       where = 'WHERE rp.instructor_id = ?';
       params.push(instructor_id);
     }
@@ -64,7 +64,7 @@ router.post('/', strictLimiter, async (req, res, next) => {
       return res.status(400).json({ error: 'proposal_id, milestone, and percentage are required.' });
 
     // Ownership check for instructors
-    if (req.user.role === 'instructor') {
+    if (req.user.role === 'faculty') {
       const [own] = await db.query(
         'SELECT id FROM research_proposals WHERE id = ? AND instructor_id = ? AND deleted_at IS NULL',
         [proposal_id, req.user.instructor_id]

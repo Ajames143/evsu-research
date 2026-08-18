@@ -3,19 +3,17 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { getInitials, timeAgo, formatBudget, avatarColor } from '../../utils/helpers.js';
+import { STAGE_FILTER_CHIPS, SUBMISSION_TYPES, QUARTERS, STAGE_LABELS } from '../../utils/constants.js';
 import api from '../../api/axios.js';
 
-const FILTER_CHIPS = [
-  { key: '', label: 'All' },
-  { key: 'draft', label: 'Draft' },
-  { key: 'pending_review', label: 'Pending Review' },
-  { key: 'under_review', label: 'Under Review' },
-  { key: 'approved', label: 'Approved' },
-  { key: 'revision', label: 'Revision' },
-  { key: 'rejected', label: 'Rejected' },
-  { key: 'ongoing', label: 'Ongoing' },
-  { key: 'completed', label: 'Completed' },
+const TYPE_TABS = [
+  { key: '',                label: 'All' },
+  { key: 'proposal',        label: 'Proposals' },
+  { key: 'complete_paper',  label: 'Complete Papers' },
 ];
+
+const currentYear = new Date().getFullYear();
+const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => currentYear - i);
 
 
 /* ── Progress Bar ── */
@@ -38,8 +36,11 @@ export default function ProposalList() {
   const navigate = useNavigate();
 
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
+  const [stage, setStage] = useState('');
   const [department, setDepartment] = useState('');
+  const [submissionType, setSubmissionType] = useState('');
+  const [cycleYear, setCycleYear] = useState('');
+  const [quarter, setQuarter] = useState('');
   const [page, setPage] = useState(1);
 
   const [data, setData] = useState(null);
@@ -56,39 +57,42 @@ export default function ProposalList() {
   const fetchProposals = useCallback(() => {
     setLoading(true); setError('');
     const params = new URLSearchParams({ page });
-    if (status) params.set('status', status);
+    if (stage) params.set('stage', stage);
     if (debouncedSearch) params.set('search', debouncedSearch);
     if (department) params.set('department', department);
+    if (submissionType) params.set('submission_type', submissionType);
+    if (cycleYear) params.set('cycle_year', cycleYear);
+    if (quarter) params.set('quarter', quarter);
 
     api.get(`/proposals?${params}`)
       .then(r => setData(r.data))
       .catch(e => setError(e.response?.data?.error || 'Failed to load proposals.'))
       .finally(() => setLoading(false));
-  }, [page, status, debouncedSearch, department]);
+  }, [page, stage, debouncedSearch, department, submissionType, cycleYear, quarter]);
 
   useEffect(() => { fetchProposals(); }, [fetchProposals]);
-  useEffect(() => { document.title = 'Research Proposals | EVSU RMEIMS'; }, []);
+  useEffect(() => { document.title = 'Proposals | EVSU RMEIMS'; }, []);
 
   const proposals = data?.data || [];
   const meta = data?.meta || {};
-  const statusCounts = data?.status_counts || [];
+  const stageCounts = data?.stage_counts || [];
   const departments = data?.departments || [];
 
   // Build chip counts
-  const totalCount = statusCounts.reduce((s, r) => s + Number(r.cnt), 0);
+  const totalCount = stageCounts.reduce((s, r) => s + Number(r.cnt), 0);
   const countOf = (key) => {
     if (!key) return totalCount;
-    // "pending_review" chip maps to DB status "submitted"
-    const dbKey = key === 'pending_review' ? 'submitted' : key;
-    return Number(statusCounts.find(r => r.status === dbKey)?.cnt) || 0;
+    return Number(stageCounts.find(r => r.stage === key)?.cnt) || 0;
   };
 
+  const canCreate = ['admin', 'coordinator', 'faculty'].includes(user?.role);
 
-  const canCreate = ['admin', 'coordinator', 'instructor'].includes(user?.role);
-
-  const handleChip = (key) => { setStatus(key); setPage(1); };
+  const handleChip = (key) => { setStage(key); setPage(1); };
   const handleDept = (e) => { setDepartment(e.target.value); setPage(1); };
-  const handleStatusFilter = (e) => { setStatus(e.target.value); setPage(1); };
+  const handleStageFilter = (e) => { setStage(e.target.value); setPage(1); };
+  const handleTypeTab = (key) => { setSubmissionType(key); setPage(1); };
+  const handleYear = (e) => { setCycleYear(e.target.value); setPage(1); };
+  const handleQuarter = (e) => { setQuarter(e.target.value); setPage(1); };
 
   return (
     <div className="content animate-in">
@@ -96,7 +100,7 @@ export default function ProposalList() {
       {/* ── Page Header ── */}
       <div className="content__header">
         <div>
-          <h1 className="content__title">Research Proposals</h1>
+          <h1 className="content__title">Research</h1>
           <p className="content__subtitle">Browse and manage all research proposals in the system.</p>
         </div>
         {canCreate && (
@@ -106,6 +110,19 @@ export default function ProposalList() {
             </Link>
           </div>
         )}
+      </div>
+
+      {/* ── Proposals / Complete Papers tabs ── */}
+      <div className="filter-chips" style={{ marginBottom: 'var(--space-3)' }}>
+        {TYPE_TABS.map(tab => (
+          <button
+            key={tab.key}
+            className={`filter-chip${submissionType === tab.key ? ' filter-chip--active' : ''}`}
+            onClick={() => handleTypeTab(tab.key)}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* ── Search + Dropdowns ── */}
@@ -126,23 +143,52 @@ export default function ProposalList() {
           />
         </div>
 
-        {/* Status dropdown */}
+        {/* Stage dropdown */}
         <div style={{ position: 'relative' }}>
           <select
             className="form-input"
-            value={status}
-            onChange={handleStatusFilter}
-            style={{ paddingRight: 36, minWidth: 160, appearance: 'none', cursor: 'pointer' }}
+            value={stage}
+            onChange={handleStageFilter}
+            style={{ paddingRight: 36, minWidth: 170, appearance: 'none', cursor: 'pointer' }}
           >
-            <option value="">All Statuses</option>
-            <option value="draft">Draft</option>
-            <option value="submitted">Submitted</option>
-            <option value="under_review">Under Review</option>
-            <option value="approved">Approved</option>
-            <option value="revision">Revision</option>
-            <option value="rejected">Rejected</option>
-            <option value="ongoing">Ongoing</option>
-            <option value="completed">Completed</option>
+            <option value="">All Stages</option>
+            {STAGE_FILTER_CHIPS.filter(c => c.key).map(c => (
+              <option key={c.key} value={c.key}>{c.label}</option>
+            ))}
+          </select>
+          <i className="fas fa-chevron-down" style={{
+            position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
+            color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none'
+          }} />
+        </div>
+
+        {/* Year dropdown */}
+        <div style={{ position: 'relative' }}>
+          <select
+            className="form-input"
+            value={cycleYear}
+            onChange={handleYear}
+            style={{ paddingRight: 36, minWidth: 110, appearance: 'none', cursor: 'pointer' }}
+          >
+            <option value="">All Years</option>
+            {YEAR_OPTIONS.map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+          <i className="fas fa-chevron-down" style={{
+            position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
+            color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none'
+          }} />
+        </div>
+
+        {/* Quarter dropdown */}
+        <div style={{ position: 'relative' }}>
+          <select
+            className="form-input"
+            value={quarter}
+            onChange={handleQuarter}
+            style={{ paddingRight: 36, minWidth: 150, appearance: 'none', cursor: 'pointer' }}
+          >
+            <option value="">All Quarters</option>
+            {Object.entries(QUARTERS).map(([q, label]) => <option key={q} value={q}>{label}</option>)}
           </select>
           <i className="fas fa-chevron-down" style={{
             position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
@@ -170,9 +216,9 @@ export default function ProposalList() {
 
       {/* ── Filter Chips ── */}
       <div className="filter-chips">
-        {FILTER_CHIPS.map(chip => {
+        {STAGE_FILTER_CHIPS.map(chip => {
           const count = countOf(chip.key);
-          const isActive = status === chip.key;
+          const isActive = stage === chip.key;
           return (
             <button
               key={chip.key}
@@ -196,10 +242,11 @@ export default function ProposalList() {
           <table className="table" style={{ minWidth: 860 }}>
             <thead>
               <tr>
-                <th style={{ paddingLeft: 'var(--space-6)', minWidth: 280 }}>Proposal Title</th>
+                <th style={{ paddingLeft: 'var(--space-6)', minWidth: 280 }}>Title</th>
                 <th style={{ minWidth: 160 }}>Researcher</th>
                 <th style={{ minWidth: 160 }}>Department</th>
-                <th style={{ minWidth: 130 }}>Status</th>
+                <th style={{ minWidth: 110 }}>Quarter</th>
+                <th style={{ minWidth: 150 }}>Stage</th>
                 <th style={{ minWidth: 130 }}>Progress</th>
                 <th style={{ minWidth: 110 }}>Budget</th>
                 <th style={{ minWidth: 90, textAlign: 'center' }}>Actions</th>
@@ -288,7 +335,7 @@ export default function ProposalList() {
                           <i className="fas fa-eye" />
                         </Link>
                         {(user?.role === 'admin' || user?.role === 'coordinator' ||
-                          (user?.role === 'instructor' && p.status === 'draft')) && (
+                          (user?.role === 'faculty' && p.status === 'draft')) && (
                             <Link
                               to={`/proposals/${p.id}`}
                               className="btn btn--ghost btn--icon btn--sm"

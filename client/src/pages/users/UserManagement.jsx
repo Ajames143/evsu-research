@@ -35,7 +35,9 @@ const emptyUserForm = {
   email: '',
   password: '',
   password_confirm: '',
-  role: 'instructor',
+  role: 'faculty',
+  position: '',
+  is_mentor: false,
   first_name: '',
   last_name: '',
   department_id: '',
@@ -49,16 +51,20 @@ function fmtDate(ds) {
 const ROLE_STYLE = {
   admin: { bg: '#FEE2E2', color: '#B91C1C', label: 'Administrator' },
   coordinator: { bg: '#D1FAE5', color: '#065F46', label: 'Research Coordinator' },
-  instructor: { bg: '#FEF9C3', color: '#92400E', label: 'Instructor' },
+  faculty: { bg: '#FEF9C3', color: '#92400E', label: 'Faculty' },
+  staff: { bg: '#E0E7FF', color: '#3730A3', label: 'Staff' },
+  director: { bg: '#DBEAFE', color: '#1D4ED8', label: 'Director' },
 };
-function RoleBadge({ role }) {
+const POSITION_LABELS = { head: 'Head', rmeo: 'RMEO' };
+function RoleBadge({ role, position }) {
   const s = ROLE_STYLE[role] || { bg: '#F3F4F6', color: '#374151', label: role };
+  const label = role === 'admin' && position ? `${s.label} (${POSITION_LABELS[position] || position})` : s.label;
   return (
     <span style={{
       background: s.bg, color: s.color,
       padding: '3px 10px', borderRadius: 999,
       fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap',
-    }}>{s.label}</span>
+    }}>{label}</span>
   );
 }
 
@@ -185,7 +191,9 @@ export default function UserManagement() {
       email:         u.email         || '',
       password:      '',
       password_confirm: '',
-      role:          u.role          || 'instructor',
+      role:          u.role          || 'faculty',
+      position:      u.position      || '',
+      is_mentor:     !!u.is_mentor,
       first_name:    u.first_name    || '',
       last_name:     u.last_name     || '',
       department_id: u.department_id || '',
@@ -205,6 +213,10 @@ export default function UserManagement() {
 
   const handleFormChange = (key) => (e) => {
     setForm(f => ({ ...f, [key]: e.target.value }));
+  };
+
+  const handleFormCheckboxChange = (key) => (e) => {
+    setForm(f => ({ ...f, [key]: e.target.checked }));
   };
 
   const handleSubmitForm = async (e) => {
@@ -228,22 +240,24 @@ export default function UserManagement() {
           throw new Error('Passwords do not match.');
       }
 
-      if (form.role === 'instructor') {
+      if (form.role === 'faculty') {
         if (!form.first_name.trim())
-          throw new Error('First name is required for instructors.');
+          throw new Error('First name is required for faculty.');
         if (!form.last_name.trim())
-          throw new Error('Last name is required for instructors.');
+          throw new Error('Last name is required for faculty.');
         if (!form.department_id)
-          throw new Error('Department is required for instructors.');
+          throw new Error('Department is required for faculty.');
       }
 
       // ── Build payload ──────────────────────────────────────────────────────
       const payload = {
         email:         form.email.trim(),
         role:          form.role,
+        position:      form.role === 'admin' ? form.position || undefined : undefined,
+        is_mentor:     form.role === 'faculty' ? form.is_mentor : undefined,
         first_name:    form.first_name.trim(),
         last_name:     form.last_name.trim(),
-        department_id: form.role === 'instructor' ? form.department_id : undefined,
+        department_id: form.role === 'faculty' ? form.department_id : undefined,
       };
 
       if (form.password) {
@@ -354,8 +368,10 @@ export default function UserManagement() {
           >
             <option value="">All Roles</option>
             <option value="admin">Administrator</option>
-            <option value="coordinator">Coordinator</option>
-            <option value="instructor">Instructor</option>
+            <option value="coordinator">Research Coordinator</option>
+            <option value="faculty">Faculty</option>
+            <option value="staff">Staff</option>
+            <option value="director">Director</option>
           </select>
           <i className="fas fa-chevron-down" style={{
             position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
@@ -443,7 +459,7 @@ export default function UserManagement() {
                     <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>{u.email}</td>
 
                     {/* Role */}
-                    <td><RoleBadge role={u.role} /></td>
+                    <td><RoleBadge role={u.role} position={u.position} /></td>
 
                     {/* Status */}
                     <td><StatusBadge active={u.is_active} /></td>
@@ -587,8 +603,10 @@ export default function UserManagement() {
                 required
               >
                 <option value="admin">Administrator</option>
-                <option value="coordinator">Coordinator</option>
-                <option value="instructor">Instructor</option>
+                <option value="coordinator">Research Coordinator</option>
+                <option value="faculty">Faculty</option>
+                <option value="staff">Staff</option>
+                <option value="director">Director</option>
               </select>
             </div>
             <div className="form-group" style={{ flex: 1 }}>
@@ -619,7 +637,22 @@ export default function UserManagement() {
             />
           </div>
 
-          {form.role === 'instructor' && (
+          {form.role === 'admin' && (
+            <div className="form-group">
+              <label className="form-label">Position</label>
+              <select
+                className="form-input"
+                value={form.position}
+                onChange={handleFormChange('position')}
+              >
+                <option value="">Select position…</option>
+                <option value="head">Head</option>
+                <option value="rmeo">RMEO</option>
+              </select>
+            </div>
+          )}
+
+          {form.role === 'faculty' && (
             <>
               <div className="form-row">
                 <div className="form-group">
@@ -657,6 +690,17 @@ export default function UserManagement() {
                     <option key={d.id} value={d.id}>{d.name}</option>
                   ))}
                 </select>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <input
+                    type="checkbox"
+                    checked={form.is_mentor}
+                    onChange={handleFormCheckboxChange('is_mentor')}
+                  />
+                  Mentor
+                </label>
               </div>
             </>
           )}

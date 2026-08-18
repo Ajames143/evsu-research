@@ -8,7 +8,7 @@ router.use(verifyToken);
 router.get('/stats', async (req, res, next) => {
   try {
     const { role, instructor_id } = req.user;
-    const isInstructor = role === 'instructor';
+    const isInstructor = role === 'faculty';
 
     // Build scoped WHERE with parameterized queries
     const scopeParams = [];

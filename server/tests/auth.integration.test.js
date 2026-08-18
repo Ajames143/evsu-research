@@ -56,7 +56,7 @@ describe('Auth API Integration', () => {
           id: 1, 
           email: 'test@evsu.edu.ph', 
           password: hashedPassword, 
-          role: 'instructor', 
+          role: 'faculty',
           is_active: 1,
           first_name: 'Test',
           last_name: 'User'

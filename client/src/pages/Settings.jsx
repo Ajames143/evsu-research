@@ -127,6 +127,7 @@ export default function Settings() {
 
   const [profile, setProfile] = useState({
     first_name: '', last_name: '', bio: '',
+    google_scholar_url: '', orcid: '', scopus_url: '',
   });
   const [pwForm, setPwForm] = useState({
     current_password: '', new_password: '', new_password_confirm: '',
@@ -147,6 +148,9 @@ export default function Settings() {
           first_name: instr.first_name || '',
           last_name: instr.last_name || '',
           bio: instr.bio || '',
+          google_scholar_url: instr.google_scholar_url || '',
+          orcid: instr.orcid || '',
+          scopus_url: instr.scopus_url || '',
         });
       }
       // Pre-load notification preferences if returned by server
@@ -379,6 +383,36 @@ export default function Settings() {
                       placeholder="A short bio about yourself…"
                     />
                     <p className="form-hint">{profile.bio.length}/300 characters</p>
+                  </div>
+
+                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)', marginTop: 'var(--space-5)' }}>
+                    <h3 style={{ fontSize: '0.875rem', fontWeight: 600, marginBottom: 'var(--space-4)' }}>Links</h3>
+                    <div className="form-group">
+                      <label className="form-label">Google Scholar URL <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                      <Input
+                        type="url"
+                        value={profile.google_scholar_url}
+                        onChange={e => setProfile(p => ({ ...p, google_scholar_url: e.target.value }))}
+                        placeholder="https://scholar.google.com/citations?user=..."
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">ORCID <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                      <Input
+                        value={profile.orcid}
+                        onChange={e => setProfile(p => ({ ...p, orcid: e.target.value }))}
+                        placeholder="e.g., 0000-0000-0000-0000"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Scopus URL <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                      <Input
+                        type="url"
+                        value={profile.scopus_url}
+                        onChange={e => setProfile(p => ({ ...p, scopus_url: e.target.value }))}
+                        placeholder="https://www.scopus.com/authid/detail.uri?authorId=..."
+                      />
+                    </div>
                   </div>
 
                   <button type="submit" className="btn btn--primary" disabled={savingP}>

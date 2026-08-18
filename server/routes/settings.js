@@ -59,18 +59,39 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// PATCH /api/settings/profile — update name + bio
+// PATCH /api/settings/profile — update name, bio, and researcher identifiers
 router.patch('/profile', async (req, res, next) => {
   try {
-    const { first_name, last_name, bio } = req.body;
+    const { first_name, last_name, bio, google_scholar_url, orcid, scopus_url } = req.body;
     if (!first_name || !last_name)
       return res.status(400).json({ error: 'First and last name are required.' });
     if (first_name.trim().length > 100 || last_name.trim().length > 100)
       return res.status(400).json({ error: 'Name fields must be 100 characters or less.' });
 
+    const updates = ['first_name=?', 'last_name=?', 'bio=?', 'updated_at=NOW()'];
+    const params = [
+      first_name.trim(),
+      last_name.trim(),
+      (bio || '').substring(0, 300)
+    ];
+
+    if (google_scholar_url !== undefined) {
+      updates.push('google_scholar_url=?');
+      params.push(google_scholar_url ? google_scholar_url.substring(0, 255) : null);
+    }
+    if (orcid !== undefined) {
+      updates.push('orcid=?');
+      params.push(orcid ? orcid.substring(0, 50) : null);
+    }
+    if (scopus_url !== undefined) {
+      updates.push('scopus_url=?');
+      params.push(scopus_url ? scopus_url.substring(0, 255) : null);
+    }
+
+    params.push(req.user.id);
     await db.query(
-      'UPDATE instructors SET first_name=?, last_name=?, bio=?, updated_at=NOW() WHERE user_id=?',
-      [first_name.trim(), last_name.trim(), (bio || '').substring(0, 300), req.user.id]
+      `UPDATE instructors SET ${updates.join(', ')} WHERE user_id=?`,
+      params
     );
     res.json({ message: 'Profile updated successfully.' });
   } catch (err) { next(err); }

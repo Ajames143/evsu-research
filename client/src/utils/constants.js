@@ -25,10 +25,31 @@ export const STATUS_COLORS = {
   completed:    '#8B5CF6',
 };
 
+export const PUBLICATION_INDEX_TYPES = {
+  web_of_science: 'Web of Science',
+  scopus: 'Scopus',
+  aci: 'ASEAN Citation Index',
+  non_indexed: 'Non-indexed',
+};
+
+export const PUBLICATION_INDEX_COLORS = {
+  web_of_science: '#3B82F6',
+  scopus: '#10B981',
+  aci: '#F59E0B',
+  non_indexed: '#6B7280',
+};
+
 export const ROLE_LABELS = {
   admin:       'Administrator',
   coordinator: 'Research Coordinator',
-  instructor:  'Instructor',
+  faculty:     'Faculty',
+  staff:       'Staff',
+  director:    'Director',
+};
+
+export const ADMIN_POSITION_LABELS = {
+  head: 'Head',
+  rmeo: 'RMEO',
 };
 
 export const AVATAR_COLORS = [
@@ -38,10 +59,78 @@ export const AVATAR_COLORS = [
 
 export const PROPOSAL_FILTER_CHIPS = [
   { key: '',             label: 'All' },
+  { key: 'draft',        label: 'Draft' },
   { key: 'submitted',    label: 'Pending Review' },
   { key: 'under_review', label: 'Under Review' },
+  { key: 'approved',     label: 'Approved' },
+  { key: 'revision',     label: 'Revision' },
+  { key: 'rejected',     label: 'Rejected' },
   { key: 'ongoing',      label: 'Ongoing' },
   { key: 'completed',    label: 'Completed' },
+];
+
+/* ── Submission workflow (Proposals vs Complete Papers) ──────────────────
+   Mirrors server/constants/workflow.js — keep both in sync. */
+
+export const SUBMISSION_TYPES = {
+  proposal:       'Proposal',
+  complete_paper: 'Complete Paper',
+};
+
+export const QUARTERS = {
+  1: '1st Quarter',
+  2: '2nd Quarter',
+  3: '3rd Quarter',
+  4: '4th Quarter',
+};
+
+// The one place the Proposal vs Complete Paper tracks diverge.
+export const REVIEW_STAGE_BY_TYPE = {
+  proposal:       'research_hearing',
+  complete_paper: 'in_house_review',
+};
+
+export const STAGE_LABELS = {
+  draft:             'Draft',
+  submitted:         'Submitted',
+  research_hearing:  'Research Hearing',
+  in_house_review:   'In-House Review',
+  revision:          'Revision',
+  approved:          'Approved',
+  ongoing:           'Ongoing',
+  completed:         'Completed',
+  rejected:          'Rejected',
+};
+
+export const STAGE_COLORS = {
+  draft:             '#6B7280',
+  submitted:         '#EF4444',
+  research_hearing:  '#F59E0B',
+  in_house_review:   '#F59E0B',
+  revision:          '#F97316',
+  approved:          '#10B981',
+  ongoing:           '#06B6D4',
+  completed:         '#8B5CF6',
+  rejected:          '#EF4444',
+};
+
+// Ordered stage stepper per submission type.
+export const PROPOSAL_TRACKS = {
+  proposal:       ['draft', 'submitted', 'research_hearing', 'approved', 'ongoing', 'completed'],
+  complete_paper: ['draft', 'submitted', 'in_house_review',  'approved', 'ongoing', 'completed'],
+};
+
+export const STAGE_FILTER_CHIPS = [
+  { key: '',                label: 'All' },
+  { key: 'draft',            label: 'Draft' },
+  { key: 'submitted',        label: 'Submitted' },
+  { key: 'research_hearing', label: 'Research Hearing' },
+  { key: 'in_house_review',  label: 'In-House Review' },
+  { key: 'revision',         label: 'Revision' },
+  { key: 'approved',         label: 'Approved' },
+  { key: 'ongoing',          label: 'Ongoing' },
+  { key: 'completed',        label: 'Completed' },
+  { key: 'rejected',         label: 'Rejected' },
 ];
 
 export const REVIEW_FILTERS = [
@@ -66,6 +155,8 @@ export const STATUS_ACTIONS = [
 
 export const PERMISSIONS = {
   admin:       ['*'],
-  coordinator: ['proposals.*', 'reviews.*', 'reports.*', 'instructors.view', 'progress.*', 'notifications.*', 'settings.*'],
-  instructor:  ['proposals.create', 'proposals.view', 'proposals.edit_own', 'progress.add_own', 'notifications.*', 'settings.*', 'instructors.view'],
+  coordinator: ['proposals.*', 'reviews.*', 'reports.*', 'instructors.view', 'progress.*', 'publications.*', 'notifications.*', 'settings.*'],
+  faculty:     ['proposals.create', 'proposals.view', 'proposals.edit_own', 'progress.add_own', 'publications.create', 'publications.view', 'publications.edit_own', 'notifications.*', 'settings.*', 'instructors.view'],
+  staff:       ['proposals.view', 'reports.view', 'instructors.view', 'progress.view', 'publications.view', 'notifications.*', 'settings.*'],
+  director:    ['proposals.view', 'reports.*', 'dashboard.view', 'instructors.view', 'publications.view', 'notifications.*', 'settings.*'],
 };

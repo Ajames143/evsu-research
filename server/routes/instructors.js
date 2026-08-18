@@ -54,16 +54,16 @@ router.get('/', async (req, res, next) => {
 // GET /api/instructors/meta/departments  ← MUST be before /:id
 router.get('/meta/departments', async (_req, res, next) => {
   try {
-    const [rows] = await db.query('SELECT id, name, college FROM departments ORDER BY name');
+    const [rows] = await db.query('SELECT id, name, college, campus FROM departments ORDER BY name');
     res.json(rows);
   } catch (err) { next(err); }
 });
 
-// GET /api/instructors/:id — profile + proposals
+// GET /api/instructors/:id — profile + proposals + publications
 router.get('/:id', async (req, res, next) => {
   try {
     const [rows] = await db.query(
-      `SELECT i.*, d.name AS department, d.college, u.email
+      `SELECT i.*, d.name AS department, d.college, d.campus, u.email
        FROM instructors i
        JOIN departments d ON i.department_id = d.id
        LEFT JOIN users u ON u.id = i.user_id
@@ -80,7 +80,15 @@ router.get('/:id', async (req, res, next) => {
       [req.params.id]
     );
 
-    res.json({ instructor: rows[0], proposals });
+    const [publications] = await db.query(
+      `SELECT id, title, index_type, status, publication_year, url, created_at
+       FROM publications
+       WHERE instructor_id = ? AND deleted_at IS NULL
+       ORDER BY publication_year DESC, created_at DESC`,
+      [req.params.id]
+    );
+
+    res.json({ instructor: rows[0], proposals, publications });
   } catch (err) { next(err); }
 });
 
@@ -107,7 +115,7 @@ router.post('/', requireRole('admin'), async (req, res, next) => {
     await conn.beginTransaction();
     try {
       const [ur] = await conn.query(
-        "INSERT INTO users(email,password,role,is_active,created_at,updated_at) VALUES(?,?,'instructor',1,NOW(),NOW())",
+        "INSERT INTO users(email,password,role,is_active,created_at,updated_at) VALUES(?,?,'faculty',1,NOW(),NOW())",
         [email, hashed]
       );
       const [ir] = await conn.query(
@@ -122,10 +130,47 @@ router.post('/', requireRole('admin'), async (req, res, next) => {
       EmailService.welcomeUser({
         toEmail: email,
         toName:  [first_name, last_name].filter(Boolean).join(' '),
-        role: 'instructor',
+        role: 'faculty',
       }).catch(() => {});
       res.status(201).json({ message: 'Instructor created.', id: ir.insertId });
     } catch (e) { await conn.rollback(); conn.release(); throw e; }
+  } catch (err) { next(err); }
+});
+
+// PATCH /api/instructors/:id — update (admin only)
+router.patch('/:id', requireRole('admin'), async (req, res, next) => {
+  try {
+    const instructorId = parseInt(req.params.id);
+    if (!instructorId)
+      return res.status(400).json({ error: 'Invalid instructor ID.' });
+
+    const {
+      department_id, employee_id, first_name, middle_name, last_name,
+      academic_rank, specialization, highest_degree, phone, bio
+    } = req.body;
+
+    const [existing] = await db.query('SELECT id FROM instructors WHERE id = ?', [instructorId]);
+    if (!existing.length)
+      return res.status(404).json({ error: 'Instructor not found.' });
+
+    const updates = ['updated_at = NOW()'];
+    const params = [];
+
+    if (first_name !== undefined) { updates.push('first_name = ?'); params.push(first_name); }
+    if (middle_name !== undefined) { updates.push('middle_name = ?'); params.push(middle_name); }
+    if (last_name !== undefined) { updates.push('last_name = ?'); params.push(last_name); }
+    if (department_id !== undefined) { updates.push('department_id = ?'); params.push(department_id); }
+    if (employee_id !== undefined) { updates.push('employee_id = ?'); params.push(employee_id); }
+    if (academic_rank !== undefined) { updates.push('academic_rank = ?'); params.push(academic_rank); }
+    if (specialization !== undefined) { updates.push('specialization = ?'); params.push(specialization); }
+    if (highest_degree !== undefined) { updates.push('highest_degree = ?'); params.push(highest_degree); }
+    if (phone !== undefined) { updates.push('phone = ?'); params.push(phone); }
+    if (bio !== undefined) { updates.push('bio = ?'); params.push(bio); }
+
+    params.push(instructorId);
+    await db.query(`UPDATE instructors SET ${updates.join(', ')} WHERE id = ?`, params);
+
+    res.json({ message: 'Instructor updated.' });
   } catch (err) { next(err); }
 });
 

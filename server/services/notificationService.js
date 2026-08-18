@@ -126,7 +126,7 @@ const NotificationService = {
       if (!proposal) return;
 
       const [reviewers] = await db.query(
-        "SELECT id FROM users WHERE role IN ('admin','coordinator') AND is_active = 1 AND deleted_at IS NULL"
+        "SELECT id FROM users WHERE role IN ('admin','coordinator','director') AND is_active = 1 AND deleted_at IS NULL"
       );
 
       const truncTitle = proposal.title.length > 50

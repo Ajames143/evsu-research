@@ -3,6 +3,32 @@ import { useFetch }   from '../../hooks/useFetch.js';
 import StatusBadge    from '../../components/ui/StatusBadge.jsx';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept as fallback
 import { InstructorProfileSkeleton } from '../../components/ui/Skeleton.jsx';
+import { PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS } from '../../utils/constants.js';
+
+function IndexBadge({ indexType }) {
+  const label = PUBLICATION_INDEX_TYPES[indexType] || indexType;
+  const color = PUBLICATION_INDEX_COLORS[indexType] || '#6B7280';
+  return (
+    <span style={{
+      background: color, color: '#fff',
+      padding: '3px 8px', borderRadius: 999,
+      fontSize: '0.7rem', fontWeight: 600, whiteSpace: 'nowrap',
+    }}>{label}</span>
+  );
+}
+
+function PublicationStatusBadge({ status }) {
+  const style = status === 'completed'
+    ? { bg: '#D1FAE5', color: '#065F46' }
+    : { bg: '#DBEAFE', color: '#1D4ED8' };
+  return (
+    <span style={{
+      background: style.bg, color: style.color,
+      padding: '3px 8px', borderRadius: 999,
+      fontSize: '0.7rem', fontWeight: 600, whiteSpace: 'nowrap',
+    }}>{status === 'completed' ? 'Completed' : 'Ongoing'}</span>
+  );
+}
 
 export default function InstructorProfile() {
   const { id } = useParams();
@@ -11,7 +37,7 @@ export default function InstructorProfile() {
   if (loading) return <InstructorProfileSkeleton />;
   if (error)   return <div className="alert alert--danger">{error}</div>;
 
-  const { instructor: instr, proposals = [] } = data || {};
+  const { instructor: instr, proposals = [], publications = [] } = data || {};
   if (!instr) return null;
 
   const initials = `${instr.first_name?.[0] || ''}${instr.last_name?.[0] || ''}`.toUpperCase();
@@ -22,58 +48,117 @@ export default function InstructorProfile() {
         <Link to="/instructors" className="btn btn--ghost btn--sm"><i className="fas fa-arrow-left" /> Back to Instructors</Link>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 'var(--space-5)', alignItems: 'start' }}>
-
-        {/* Profile Card */}
-        <div className="card" style={{ padding: 'var(--space-6)', textAlign: 'center' }}>
-          <div style={{ width: 80, height: 80, borderRadius: '50%', background: 'var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto var(--space-4)', fontSize: '2rem', fontWeight: 800, color: '#fff', boxShadow: 'var(--shadow-glow-primary)' }}>
+      {/* Profile Section */}
+      <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-6)' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-6)' }}>
+          <div style={{ width: 100, height: 100, borderRadius: '50%', background: 'var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '2.5rem', fontWeight: 800, color: '#fff', flexShrink: 0, boxShadow: 'var(--shadow-glow-primary)' }}>
             {initials}
           </div>
-          <h2 style={{ fontSize: 'var(--text-xl)', marginBottom: 4 }}>{instr.first_name} {instr.last_name}</h2>
-          <p style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: 'var(--text-sm)', marginBottom: 'var(--space-4)' }}>{instr.academic_rank || 'Instructor'}</p>
+          <div style={{ flex: 1 }}>
+            <h1 style={{ fontSize: 'var(--text-2xl)', marginBottom: 8, fontWeight: 700 }}>{instr.first_name} {instr.last_name}</h1>
+            <p style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: 'var(--text-sm)', marginBottom: 'var(--space-4)' }}>{instr.academic_rank || 'Faculty'}</p>
 
-          <div style={{ display: 'flex', gap: 'var(--space-4)', justifyContent: 'center', marginBottom: 'var(--space-5)' }}>
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, color: 'var(--color-primary)' }}>{proposals.length}</div>
-              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Proposals</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
+              {[
+                { label: 'Email', value: instr.email || '—', icon: 'fa-envelope' },
+                { label: 'Department', value: instr.department || '—', icon: 'fa-building' },
+                { label: 'School/Campus', value: instr.campus || '—', icon: 'fa-map-marker-alt' },
+                { label: 'Highest Degree', value: instr.highest_degree || '—', icon: 'fa-graduation-cap' },
+              ].map(item => (
+                <div key={item.label}>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', marginBottom: 4 }}>{item.label}</div>
+                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)', fontWeight: 500 }}>{item.value}</div>
+                </div>
+              ))}
             </div>
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, color: 'var(--color-success)' }}>{proposals.filter(p => p.status === 'completed').length}</div>
-              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Completed</div>
-            </div>
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, color: 'var(--color-info)' }}>{proposals.filter(p => p.status === 'approved').length}</div>
-              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Approved</div>
-            </div>
+
+            {instr.specialization && (
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                <strong>Specialization:</strong> {instr.specialization}
+              </div>
+            )}
+
+            {instr.bio && (
+              <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', lineHeight: 1.6 }}>{instr.bio}</p>
+            )}
           </div>
+        </div>
+      </div>
 
-          {[
-            { icon: 'fa-envelope',   label: instr.email || '—' },
-            { icon: 'fa-building',   label: instr.department },
-            { icon: 'fa-university', label: instr.college || '—' },
-            { icon: 'fa-graduation-cap', label: instr.highest_degree || '—' },
-            { icon: 'fa-flask',      label: instr.specialization || '—' },
-          ].map(item => (
-            <div key={item.icon} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-2) 0', borderBottom: '1px solid var(--border-color-subtle)', fontSize: 'var(--text-sm)', textAlign: 'left' }}>
-              <i className={`fas ${item.icon}`} style={{ color: 'var(--text-muted)', width: 16 }} />
-              <span style={{ color: 'var(--text-secondary)' }}>{item.label}</span>
-            </div>
-          ))}
+      {/* Researcher Identifiers */}
+      {(instr.google_scholar_url || instr.orcid || instr.scopus_url) && (
+        <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-6)' }}>
+          <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 600, marginBottom: 'var(--space-4)' }}>Researcher Identifiers</h2>
+          <div style={{ display: 'flex', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
+            {instr.google_scholar_url && (
+              <a href={instr.google_scholar_url} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 16px', borderRadius: 6, border: '1px solid var(--border-color)', color: 'var(--color-primary)', textDecoration: 'none', fontSize: 'var(--text-sm)' }}>
+                <i className="fas fa-graduation-cap" /> Google Scholar
+              </a>
+            )}
+            {instr.orcid && (
+              <a href={`https://orcid.org/${instr.orcid}`} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 16px', borderRadius: 6, border: '1px solid var(--border-color)', color: 'var(--color-primary)', textDecoration: 'none', fontSize: 'var(--text-sm)' }}>
+                <i className="fas fa-user-tie" /> {instr.orcid}
+              </a>
+            )}
+            {instr.scopus_url && (
+              <a href={instr.scopus_url} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 16px', borderRadius: 6, border: '1px solid var(--border-color)', color: 'var(--color-primary)', textDecoration: 'none', fontSize: 'var(--text-sm)' }}>
+                <i className="fas fa-chart-line" /> Scopus
+              </a>
+            )}
+          </div>
+        </div>
+      )}
 
-          {instr.bio && <p style={{ marginTop: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)', textAlign: 'left', lineHeight: 1.7 }}>{instr.bio}</p>}
+      {/* Research Section */}
+      <div className="card" style={{ padding: 'var(--space-6)' }}>
+        <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 600, marginBottom: 'var(--space-2)' }}>Research</h2>
+        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 'var(--space-5)', padding: '8px 12px', background: '#EFF6FF', border: '1px solid #DBEAFE', borderRadius: 6 }}>
+          <i className="fas fa-info-circle" style={{ marginRight: 8 }} />
+          Publications are verified against Web of Science, Scopus, ASEAN Citation Index (ACI), or listed as non-indexed.
+        </p>
+
+        {/* Publications Subsection */}
+        <div style={{ marginBottom: 'var(--space-6)' }}>
+          <h3 style={{ fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: 'var(--space-3)', color: 'var(--text-secondary)' }}>Publications</h3>
+          {publications.length === 0
+            ? <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', paddingLeft: 'var(--space-4)' }}>No publications recorded.</p>
+            : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                {publications.map(pub => (
+                  <div key={pub.id} style={{ padding: 'var(--space-3)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)' }}>
+                    <div style={{ flex: 1 }}>
+                      {pub.url ? (
+                        <a href={pub.url} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600, color: 'var(--color-primary)', textDecoration: 'none', display: 'inline', fontSize: 'var(--text-sm)' }}>
+                          {pub.title}
+                        </a>
+                      ) : (
+                        <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{pub.title}</div>
+                      )}
+                      <div style={{ display: 'flex', gap: 'var(--space-2)', marginTop: 6, flexWrap: 'wrap' }}>
+                        <IndexBadge indexType={pub.index_type} />
+                        <PublicationStatusBadge status={pub.status} />
+                        {pub.publication_year && (
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{pub.publication_year}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          }
         </div>
 
-        {/* Proposals */}
-        <div className="card" style={{ padding: 'var(--space-6)' }}>
-          <h3 className="card__title" style={{ marginBottom: 'var(--space-5)' }}>Research Proposals</h3>
-
+        {/* Proposals Subsection */}
+        <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+          <h3 style={{ fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: 'var(--space-3)', color: 'var(--text-secondary)' }}>Proposals</h3>
           {proposals.length === 0
-            ? <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 'var(--space-8)' }}>No proposals submitted yet.</p>
+            ? <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', paddingLeft: 'var(--space-4)' }}>No proposals submitted yet.</p>
             : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                 {proposals.map(p => (
                   <Link key={p.id} to={`/proposals/${p.id}`} style={{ textDecoration: 'none' }}>
-                    <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', transition: 'background var(--transition-fast)' }}
+                    <div style={{ padding: 'var(--space-3)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', transition: 'background var(--transition-fast)' }}
                          onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-card-hover)'}
                          onMouseLeave={e => e.currentTarget.style.background = ''}>
                       <div style={{ flex: 1, minWidth: 0 }}>

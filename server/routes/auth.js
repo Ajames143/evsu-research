@@ -93,6 +93,7 @@ router.post('/login',
         id:            user.id,
         email:         user.email,
         role:          user.role,
+        position:      user.position || null,
         first_name:    user.first_name || email,
         last_name:     user.last_name  || '',
         photo:         user.photo      || null,
@@ -158,7 +159,7 @@ router.post('/register',
       await conn.beginTransaction();
       try {
         const [ur] = await conn.query(
-          "INSERT INTO users (email,password,role,is_active,created_at,updated_at) VALUES(?,?,'instructor',1,NOW(),NOW())",
+          "INSERT INTO users (email,password,role,is_active,created_at,updated_at) VALUES(?,?,'faculty',1,NOW(),NOW())",
           [email, hashed]
         );
         await conn.query(
@@ -167,7 +168,7 @@ router.post('/register',
         );
         await conn.commit();
         conn.release();
-        logger.info('New user registered', { email, role: 'instructor' });
+        logger.info('New user registered', { email, role: 'faculty' });
         res.status(201).json({ message: 'Account created! Please log in.' });
       } catch (e) { await conn.rollback(); conn.release(); throw e; }
     } catch (err) { next(err); }

@@ -41,7 +41,7 @@ describe('EmailService', () => {
       const result = await EmailService.welcomeUser({
         toEmail: 'test@evsu.edu.ph',
         toName: 'Test',
-        role: 'instructor'
+        role: 'faculty'
       });
       
       expect(result).toBe(false);
@@ -65,7 +65,7 @@ describe('EmailService', () => {
       const result = await EmailService.welcomeUser({
         toEmail: 'test@evsu.edu.ph',
         toName: 'Test',
-        role: 'instructor'
+        role: 'faculty'
       });
 
       expect(result).toBe(true);

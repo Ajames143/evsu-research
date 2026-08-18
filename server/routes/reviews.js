@@ -4,16 +4,18 @@ const { verifyToken } = require('../middleware/auth');
 const { requireRole }  = require('../middleware/roles');
 const { parseId } = require('../utils/parseId');
 const NotificationService = require('../services/notificationService');
+const { STAGE_STATUS, resolveTarget, canTransition } = require('../constants/workflow');
 
 router.use(verifyToken, requireRole('admin', 'coordinator'));
 
-// GET /api/reviews — pending proposals panel
+// GET /api/reviews — pending proposals panel (both Research Hearing and
+// In-House Review queues, since both surface here for admins/coordinators)
 router.get('/', async (req, res, next) => {
   try {
     const filter = req.query.filter || 'all';
-    let statusWhere = "rp.status IN ('submitted','under_review')";
-    if (filter === 'submitted')    statusWhere = "rp.status = 'submitted'";
-    if (filter === 'under_review') statusWhere = "rp.status = 'under_review'";
+    let statusWhere = "rp.stage IN ('submitted','research_hearing','in_house_review')";
+    if (filter === 'submitted')    statusWhere = "rp.stage = 'submitted'";
+    if (filter === 'under_review') statusWhere = "rp.stage IN ('research_hearing','in_house_review')";
 
     const [proposals] = await db.query(
       `SELECT rp.*, i.first_name, i.last_name, d.name AS department
@@ -26,9 +28,9 @@ router.get('/', async (req, res, next) => {
 
     const [[counts]] = await db.query(
       `SELECT
-         SUM(status IN ('submitted','under_review')) AS all_count,
-         SUM(status = 'submitted')                  AS submitted_count,
-         SUM(status = 'under_review')               AS under_review_count
+         SUM(stage IN ('submitted','research_hearing','in_house_review')) AS all_count,
+         SUM(stage = 'submitted')                                        AS submitted_count,
+         SUM(stage IN ('research_hearing','in_house_review'))             AS under_review_count
        FROM research_proposals WHERE deleted_at IS NULL`
     );
 
@@ -36,7 +38,7 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// POST /api/reviews — submit review decision
+// POST /api/reviews — submit a Research Hearing / In-House Review decision
 router.post('/', async (req, res, next) => {
   try {
     const { proposal_id, decision, comments } = req.body;
@@ -47,28 +49,31 @@ router.post('/', async (req, res, next) => {
     if (!valid.includes(decision))
       return res.status(400).json({ error: 'Invalid decision.' });
 
-    const statusMap  = { approve:'approved', revise:'revision', reject:'rejected' };
-    const newStatus  = statusMap[decision];
-    const approvedAt = decision === 'approve' ? new Date() : null;
-
     const conn = await db.getConnection();
     await conn.beginTransaction();
     try {
-      // Fetch proposal + instructor user_id
       const [[prop]] = await conn.query(
-        `SELECT rp.title, i.user_id FROM research_proposals rp
+        `SELECT rp.title, rp.submission_type, rp.stage, i.user_id FROM research_proposals rp
          JOIN instructors i ON rp.instructor_id=i.id WHERE rp.id=?`, [proposal_id]
       );
       if (!prop) { await conn.rollback(); conn.release(); return res.status(404).json({ error: 'Proposal not found.' }); }
 
+      const targetStage = resolveTarget(decision, prop.submission_type);
+      if (!canTransition(prop.submission_type, prop.stage, targetStage)) {
+        await conn.rollback(); conn.release();
+        return res.status(409).json({ error: `Cannot move from "${prop.stage}" to "${targetStage}".` });
+      }
+      const newStatus   = STAGE_STATUS[targetStage];
+      const approvedAt  = decision === 'approve' ? new Date() : null;
+
       await conn.query(
-        'INSERT INTO reviews(proposal_id,reviewer_id,decision,comments,created_at) VALUES(?,?,?,?,NOW())',
-        [proposal_id, req.user.id, decision, comments]
+        'INSERT INTO reviews(proposal_id,reviewer_id,decision,stage,comments,created_at) VALUES(?,?,?,?,?,NOW())',
+        [proposal_id, req.user.id, decision, prop.stage, comments]
       );
       await conn.query(
-        `UPDATE research_proposals SET status=?,
+        `UPDATE research_proposals SET status=?, stage=?,
          approved_at=COALESCE(?,approved_at), updated_at=NOW() WHERE id=?`,
-        [newStatus, approvedAt, proposal_id]
+        [newStatus, targetStage, approvedAt, proposal_id]
       );
 
       await conn.commit(); conn.release();
@@ -83,16 +88,28 @@ router.post('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// PATCH /api/reviews/:proposalId/mark — mark as under_review
+// PATCH /api/reviews/:proposalId/mark — start the type-specific review track
+// (Research Hearing for proposals, In-House Review for complete papers).
 router.patch('/:proposalId/mark', async (req, res, next) => {
   try {
     const proposalId = parseId(req, res, 'proposalId');
     if (proposalId === null) return;
-    await db.query(
-      "UPDATE research_proposals SET status='under_review', updated_at=NOW() WHERE id=? AND status='submitted' AND deleted_at IS NULL",
+
+    const [[prop]] = await db.query(
+      'SELECT submission_type, stage FROM research_proposals WHERE id=? AND deleted_at IS NULL',
       [proposalId]
     );
-    res.json({ success: true });
+    if (!prop) return res.status(404).json({ error: 'Proposal not found.' });
+
+    const targetStage = resolveTarget('start_review', prop.submission_type);
+    if (!canTransition(prop.submission_type, prop.stage, targetStage))
+      return res.status(409).json({ error: `Cannot move from "${prop.stage}" to "${targetStage}".` });
+
+    await db.query(
+      "UPDATE research_proposals SET status='under_review', stage=?, updated_at=NOW() WHERE id=? AND deleted_at IS NULL",
+      [targetStage, proposalId]
+    );
+    res.json({ success: true, stage: targetStage });
   } catch (err) { next(err); }
 });
 

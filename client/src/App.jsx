@@ -21,6 +21,7 @@ import InstructorProfile from './pages/instructors/InstructorProfile.jsx';
 import InstructorCreate  from './pages/instructors/InstructorCreate.jsx';
 import Reviews           from './pages/Reviews.jsx';
 import Progress          from './pages/Progress.jsx';
+import PublicationList   from './pages/publications/PublicationList.jsx';
 import Reports           from './pages/Reports.jsx';
 import Notifications     from './pages/Notifications.jsx';
 import Categories        from './pages/Categories.jsx';
@@ -70,9 +71,9 @@ export default function App() {
             <Route path="dashboard"  element={<Dashboard />} />
 
             <Route path="proposals"            element={<ProposalList />} />
-            <Route path="proposals/create"     element={<ProtectedRoute roles={['instructor']}><ProposalCreate /></ProtectedRoute>} />
+            <Route path="proposals/create"     element={<ProtectedRoute roles={['faculty']}><ProposalCreate /></ProtectedRoute>} />
             <Route path="proposals/:id"        element={<ProposalDetail />} />
-            <Route path="proposals/:id/edit"   element={<ProtectedRoute roles={['instructor', 'admin', 'coordinator']}><ProposalEdit /></ProtectedRoute>} />
+            <Route path="proposals/:id/edit"   element={<ProtectedRoute roles={['faculty', 'admin', 'coordinator']}><ProposalEdit /></ProtectedRoute>} />
 
             <Route path="instructors"        element={<InstructorList />} />
             <Route path="instructors/create" element={<ProtectedRoute roles={['admin']}><InstructorCreate /></ProtectedRoute>} />
@@ -80,7 +81,8 @@ export default function App() {
 
             <Route path="reviews"       element={<ProtectedRoute roles={['admin','coordinator']}><Reviews /></ProtectedRoute>} />
             <Route path="progress"      element={<Progress />} />
-            <Route path="reports"       element={<ProtectedRoute roles={['admin','coordinator']}><Reports /></ProtectedRoute>} />
+            <Route path="publications"  element={<PublicationList />} />
+            <Route path="reports"       element={<ProtectedRoute roles={['admin','coordinator','staff','director']}><Reports /></ProtectedRoute>} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="categories"    element={<ProtectedRoute roles={['admin']}><Categories /></ProtectedRoute>} />
             <Route path="users"         element={<ProtectedRoute roles={['admin']}><UserManagement /></ProtectedRoute>} />

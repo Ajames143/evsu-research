@@ -3,17 +3,18 @@ import { NavLink, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useSocket } from '../../contexts/SocketContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
-import { ROLE_LABELS } from '../../utils/constants.js';
+import { ROLE_LABELS, ADMIN_POSITION_LABELS } from '../../utils/constants.js';
 import { getInitials } from '../../utils/helpers.js';
 
 export default function Sidebar({ collapsed, mobileOpen }) {
   const { user } = useAuth();
-  const role = user?.role; // 'admin' | 'coordinator' | 'instructor'
+  const role = user?.role; // 'admin' | 'coordinator' | 'faculty' | 'staff' | 'director'
 
   const isAdmin = role === 'admin';
   const isCoordinator = role === 'coordinator';
   const isManager = isAdmin || isCoordinator;
-  const isInstructor = role === 'instructor';
+  const isFaculty = role === 'faculty';
+  const canViewReports = isManager || role === 'staff' || role === 'director';
 
   // Fetch unread notification count for badge
   const { data: notifData, refetch: refetchNotifs } = useFetch('/notifications?page=1&per_page=1');
@@ -67,9 +68,9 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             <span className="sidebar__link-text">Proposals</span>
           </NavLink>
 
-          {/* Quick action — skips the list page for the instructor's most
+          {/* Quick action — skips the list page for the faculty member's most
               common task instead of "Proposals" then hunting for the button */}
-          {isInstructor && (
+          {isFaculty && (
             <NavLink to="/proposals/create" className={({ isActive }) => `sidebar__link sidebar__link--accent ${isActive ? 'active' : ''}`}>
               <span className="sidebar__link-icon"><i className="fas fa-plus-circle" /></span>
               <span className="sidebar__link-text">New Proposal</span>
@@ -85,22 +86,29 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             <span className="sidebar__link-icon"><i className="fas fa-tasks" /></span>
             <span className="sidebar__link-text">Progress</span>
           </NavLink>
+
+          <NavLink to="/publications" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><i className="fas fa-book" /></span>
+            <span className="sidebar__link-text">Publications</span>
+          </NavLink>
         </div>
 
-        {/* ── Management (Admin + Coordinator) ── */}
-        {isManager && (
+        {/* ── Management (Admin + Coordinator, plus read-only for Staff/Director) ── */}
+        {canViewReports && (
           <div className="sidebar__section">
             <div className="sidebar__section-title">Management</div>
 
-            <NavLink to="/reviews" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-              <span className="sidebar__link-icon"><i className="fas fa-clipboard-check" /></span>
-              <span className="sidebar__link-text">Reviews</span>
-              {pendingReviewCount > 0 && (
-                <span className="sidebar__link-badge" title={`${pendingReviewCount} proposal${pendingReviewCount === 1 ? '' : 's'} awaiting review`}>
-                  {pendingReviewCount > 99 ? '99+' : pendingReviewCount}
-                </span>
-              )}
-            </NavLink>
+            {isManager && (
+              <NavLink to="/reviews" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><i className="fas fa-clipboard-check" /></span>
+                <span className="sidebar__link-text">Reviews</span>
+                {pendingReviewCount > 0 && (
+                  <span className="sidebar__link-badge" title={`${pendingReviewCount} proposal${pendingReviewCount === 1 ? '' : 's'} awaiting review`}>
+                    {pendingReviewCount > 99 ? '99+' : pendingReviewCount}
+                  </span>
+                )}
+              </NavLink>
+            )}
 
             <NavLink to="/reports" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
               <span className="sidebar__link-icon"><i className="fas fa-chart-bar" /></span>
@@ -182,6 +190,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             </div>
             <div className="sidebar__user-role">
               {ROLE_LABELS[role] || 'User'}
+              {isAdmin && user?.position && ` (${ADMIN_POSITION_LABELS[user.position] || user.position})`}
             </div>
           </div>
         </Link>

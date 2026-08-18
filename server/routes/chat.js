@@ -203,12 +203,12 @@ router.post('/conversations', async (req, res, next) => {
       const isOwner = req.user.instructor_id === proposal.instructor_id;
       const isAdminOrCoord = ['admin', 'coordinator'].includes(req.user.role);
 
-      const [isCoInv] = await conn.query(
-        'SELECT id FROM co_investigators WHERE proposal_id = ? AND instructor_id = ?',
+      const [isCoAuthor] = await conn.query(
+        'SELECT id FROM submission_authors WHERE proposal_id = ? AND instructor_id = ?',
         [proposalId, req.user.instructor_id || -1]
       );
 
-      if (!isAdminOrCoord && !isOwner && isCoInv.length === 0) {
+      if (!isAdminOrCoord && !isOwner && isCoAuthor.length === 0) {
         await conn.rollback();
         return res.status(403).json({ error: 'You are not authorized to create a group chat for this proposal.' });
       }
@@ -228,14 +228,14 @@ router.post('/conversations', async (req, res, next) => {
           validUsers.forEach(u => finalParticipantIds.add(u.id));
         }
       } else {
-        // No explicit selection — auto-add co-investigators
-        const [coInvs] = await conn.query(
-          `SELECT i.user_id FROM co_investigators ci
-           JOIN instructors i ON i.id = ci.instructor_id
-           WHERE ci.proposal_id = ? AND i.user_id IS NOT NULL`,
+        // No explicit selection — auto-add co-authors
+        const [coAuthors] = await conn.query(
+          `SELECT i.user_id FROM submission_authors sa
+           JOIN instructors i ON i.id = sa.instructor_id
+           WHERE sa.proposal_id = ? AND i.user_id IS NOT NULL`,
           [proposalId]
         );
-        coInvs.forEach(r => finalParticipantIds.add(r.user_id));
+        coAuthors.forEach(r => finalParticipantIds.add(r.user_id));
       }
 
       const participantValues = [...finalParticipantIds].filter(Boolean).map(uid => [uid]);

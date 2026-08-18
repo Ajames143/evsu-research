@@ -111,8 +111,9 @@ app.use('/api/notifications',     require('./routes/notifications'));
 app.use('/api/users',             require('./routes/users'));
 app.use('/api/settings',          require('./routes/settings'));
 app.use('/api/categories',        require('./routes/categories'));
-app.use('/api/co-investigators',  require('./routes/coInvestigators'));
+app.use('/api/authors',           require('./routes/authors'));
 app.use('/api/chat',              require('./routes/chat'));
+app.use('/api/publications',      require('./routes/publications'));
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/api/health', (req, res) => res.json({ status: 'ok', ts: new Date() }));
