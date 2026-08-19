@@ -1,10 +1,8 @@
 import { useEffect } from 'react';
-import { NavLink, Link } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useSocket } from '../../contexts/SocketContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
-import { ROLE_LABELS, ADMIN_POSITION_LABELS } from '../../utils/constants.js';
-import { getInitials } from '../../utils/helpers.js';
 
 export default function Sidebar({ collapsed, mobileOpen }) {
   const { user } = useAuth();
@@ -166,35 +164,6 @@ export default function Sidebar({ collapsed, mobileOpen }) {
           )}
         </div>
       </nav>
-
-      {/* User Footer */}
-      <div className="sidebar__footer">
-        <Link
-          to={user?.instructor_id ? `/faculty/${user.instructor_id}` : '/settings'}
-          className="sidebar__user"
-        >
-          {user?.photo ? (
-            <img
-              src={`/uploads/photos/${user.photo}`}
-              alt="Avatar"
-              className="sidebar__avatar"
-            />
-          ) : (
-            <div className="sidebar__avatar sidebar__avatar--placeholder">
-              {getInitials(user?.first_name, user?.last_name)}
-            </div>
-          )}
-          <div className="sidebar__user-info">
-            <div className="sidebar__user-name">
-              {[user?.first_name, user?.last_name].filter(Boolean).join(' ') || 'User'}
-            </div>
-            <div className="sidebar__user-role">
-              {ROLE_LABELS[role] || 'User'}
-              {isAdmin && user?.position && ` (${ADMIN_POSITION_LABELS[user.position] || user.position})`}
-            </div>
-          </div>
-        </Link>
-      </div>
     </aside>
   );
 }

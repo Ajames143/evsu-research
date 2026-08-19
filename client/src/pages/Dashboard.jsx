@@ -94,7 +94,7 @@ export default function Dashboard() {
           icon="fa-chalkboard-teacher"
           iconBg="rgba(139,18,24,0.12)" iconColor="var(--color-primary)"
           borderColor="var(--color-primary)"
-          label="Total Instructors" value={stats.total_instructors}
+          label="Total Faculty" value={stats.total_instructors}
           to="/faculty"
         />
         <StatCard
@@ -109,7 +109,7 @@ export default function Dashboard() {
           icon="fa-clock"
           iconBg="rgba(245,158,11,0.12)" iconColor="#F59E0B"
           borderColor="#F59E0B"
-          label="Pending Reviews" value={stats.pending_reviews}
+          label="Ongoing" value={stats.ongoing}
           to="/reviews"
         />
 
@@ -117,7 +117,7 @@ export default function Dashboard() {
           icon="fa-check-circle"
           iconBg="rgba(16,185,129,0.12)" iconColor="var(--color-success)"
           borderColor="var(--color-success)"
-          label="Completed Projects" value={stats.completed}
+          label="Total Completed Papers" value={stats.completed}
           trend={String(thisMonthData.completed)} trendLabel="this month"
           trendUp={thisMonthData.completed >= prevMonthData.completed}
         />
