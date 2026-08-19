@@ -374,8 +374,12 @@ router.post('/', requireRole('faculty'), strictLimiter,
     if (quarterNum !== null && (quarterNum < 1 || quarterNum > 4))
       return res.status(400).json({ error: 'Quarter must be between 1 and 4.' });
 
-    if (!title || !abstract || !objectives || !methodology)
-      return res.status(400).json({ error: 'Required fields: title, abstract, objectives, methodology.' });
+    // Abstract/Objectives/Methodology were removed from the create form's UI
+    // (the EVSU R&D Proposal / In-House Review Google Forms don't ask for
+    // them) — they stay NOT NULL columns in the DB, so default to '' below
+    // rather than requiring the client to send them.
+    if (!title)
+      return res.status(400).json({ error: 'Title is required.' });
 
     const documentFiles  = req.files?.documents || [];
     const endorsementFile = req.files?.endorsement?.[0] || null;
@@ -405,7 +409,7 @@ router.post('/', requireRole('faculty'), strictLimiter,
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft','draft',NOW(),NOW())`,
         [instructor_id, submissionType, cycleYear, quarterNum,
          presenter_name?.trim() || null, presenter_campus?.trim() || null, presenter_college?.trim() || null, proponents?.trim() || null,
-         title, abstract, objectives, methodology,
+         title, abstract || '', objectives || '', methodology || '',
          expected_output||null, budget||0, funding_source||null,
          start_date||null, end_date||null]
       );

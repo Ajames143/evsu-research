@@ -16,7 +16,7 @@ export const STATUS_LABELS = {
 
 export const STATUS_COLORS = {
   draft:        '#6B7280',
-  submitted:    '#EF4444',
+  submitted:    '#3B82F6',
   under_review: '#F59E0B',
   approved:     '#10B981',
   revision:     '#F97316',

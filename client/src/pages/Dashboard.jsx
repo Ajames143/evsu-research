@@ -10,7 +10,7 @@ import {
 import { Doughnut, Line } from 'react-chartjs-2';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useDashboardStats } from '../hooks/useDashboardStats.js';
-import { STATUS_LABELS, ROLE_LABELS } from '../utils/constants.js';
+import { STATUS_LABELS, STATUS_COLORS, ROLE_LABELS } from '../utils/constants.js';
 import { timeAgo, getInitials, avatarColor } from '../utils/helpers.js';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
 import { DashboardSkeleton } from '../components/ui/Skeleton.jsx';
@@ -173,14 +173,9 @@ export default function Dashboard() {
 
           {/* Status legend */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 8px', marginTop: 'var(--space-4)' }}>
-            {[
-              ['draft', '#6B7280'], ['submitted', '#EF4444'],
-              ['under_review', '#F59E0B'], ['approved', '#10B981'],
-              ['rejected', '#EF4444'], ['ongoing', '#06B6D4'],
-              ['completed', '#8B5CF6'],
-            ].map(([key, color]) => (
+            {['draft', 'submitted', 'under_review', 'approved', 'rejected', 'ongoing', 'completed'].map((key) => (
               <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, flexShrink: 0 }} />
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS_COLORS[key], flexShrink: 0 }} />
                 {STATUS_LABELS[key]}
               </div>
             ))}
