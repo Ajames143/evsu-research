@@ -21,8 +21,8 @@ const NOTIF_ICON_MAP = {
 /** Intelligent breadcrumb builder from pathname. */
 const ROUTE_LABELS = {
   dashboard: 'Dashboard',
-  proposals: 'Proposals',
-  instructors: 'Instructors',
+  research: 'Research',
+  faculty: 'Faculty',
   reviews: 'Reviews',
   progress: 'Progress',
   reports: 'Reports',
@@ -142,7 +142,7 @@ export default function Topbar({ collapsed, onToggle }) {
             placeholder="Search proposals, instructors..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && search.trim()) navigate(`/proposals?search=${encodeURIComponent(search)}`); }}
+            onKeyDown={e => { if (e.key === 'Enter' && search.trim()) navigate(`/research?search=${encodeURIComponent(search)}`); }}
           />
         </div>
 
@@ -210,7 +210,7 @@ export default function Topbar({ collapsed, onToggle }) {
             }
           </button>
           <div className={`dropdown__menu ${userOpen ? 'active' : ''}`} id="userMenuDropdown">
-            <Link to={user?.instructor_id ? `/instructors/${user.instructor_id}` : '/instructors'} className="dropdown__item" onClick={() => setUserOpen(false)}>
+            <Link to={user?.instructor_id ? `/faculty/${user.instructor_id}` : '/faculty'} className="dropdown__item" onClick={() => setUserOpen(false)}>
               <i className="fas fa-user" /> My Profile
             </Link>
             <Link to="/settings" className="dropdown__item" onClick={() => setUserOpen(false)}>

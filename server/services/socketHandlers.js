@@ -58,6 +58,13 @@ function registerHandlers(io, socket) {
   // NotificationService) push a live event to all of this user's open tabs.
   socket.join(`user_${userId}`);
 
+  // Shared room for roles that monitor proposals across all faculty (not
+  // just their own) — lets proposals.js push a lightweight refetch signal to
+  // every admin/coordinator/director dashboard without a per-user room.
+  if (['admin', 'coordinator', 'director'].includes(socket.user.role)) {
+    socket.join('role:monitors');
+  }
+
   socket.on('disconnect', () => {
     setOffline(io, String(userId), socket.id);
   });

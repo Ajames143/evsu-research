@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { getInitials, timeAgo, formatBudget, avatarColor } from '../../utils/helpers.js';
-import { STAGE_FILTER_CHIPS, SUBMISSION_TYPES, QUARTERS, STAGE_LABELS } from '../../utils/constants.js';
+import { STAGE_FILTER_CHIPS, SUBMISSION_TYPES, QUARTERS } from '../../utils/constants.js';
 import api from '../../api/axios.js';
 
 const TYPE_TABS = [
@@ -14,6 +14,11 @@ const TYPE_TABS = [
 
 const currentYear = new Date().getFullYear();
 const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => currentYear - i);
+
+// "All" means "every stage that has a chip", not literally every row in the
+// table — draft/submitted/revision/approved/rejected were deliberately
+// dropped from the chip row, so they stay out of the default view too.
+const VISIBLE_STAGE_KEYS = STAGE_FILTER_CHIPS.map(c => c.key).filter(Boolean);
 
 
 /* ── Progress Bar ── */
@@ -57,7 +62,7 @@ export default function ProposalList() {
   const fetchProposals = useCallback(() => {
     setLoading(true); setError('');
     const params = new URLSearchParams({ page });
-    if (stage) params.set('stage', stage);
+    params.set('stage', stage || VISIBLE_STAGE_KEYS.join(','));
     if (debouncedSearch) params.set('search', debouncedSearch);
     if (department) params.set('department', department);
     if (submissionType) params.set('submission_type', submissionType);
@@ -71,15 +76,30 @@ export default function ProposalList() {
   }, [page, stage, debouncedSearch, department, submissionType, cycleYear, quarter]);
 
   useEffect(() => { fetchProposals(); }, [fetchProposals]);
-  useEffect(() => { document.title = 'Proposals | EVSU RMEIMS'; }, []);
+  useEffect(() => { document.title = 'Research | EVSU RMEIMS'; }, []);
+
+  // Live refresh: the server pushes 'rmeims:proposal_updated' (via
+  // SocketContext, 'role:monitors' room) whenever any proposal is submitted
+  // or changes status. Only admin/coordinator/director sockets join that
+  // room server-side, so this only ever fires for those roles — no client
+  // gating needed, but the check keeps intent explicit.
+  useEffect(() => {
+    if (!['admin', 'coordinator', 'director'].includes(user?.role)) return;
+    const onProposalUpdated = () => fetchProposals();
+    window.addEventListener('rmeims:proposal_updated', onProposalUpdated);
+    return () => window.removeEventListener('rmeims:proposal_updated', onProposalUpdated);
+  }, [user?.role, fetchProposals]);
 
   const proposals = data?.data || [];
   const meta = data?.meta || {};
   const stageCounts = data?.stage_counts || [];
   const departments = data?.departments || [];
 
-  // Build chip counts
-  const totalCount = stageCounts.reduce((s, r) => s + Number(r.cnt), 0);
+  // "All" sums only the stages that actually have a chip, matching what
+  // fetchProposals actually requests when no chip is selected.
+  const totalCount = stageCounts
+    .filter(r => VISIBLE_STAGE_KEYS.includes(r.stage))
+    .reduce((s, r) => s + Number(r.cnt), 0);
   const countOf = (key) => {
     if (!key) return totalCount;
     return Number(stageCounts.find(r => r.stage === key)?.cnt) || 0;
@@ -105,7 +125,7 @@ export default function ProposalList() {
         </div>
         {canCreate && (
           <div className="content__actions">
-            <Link to="/proposals/create" className="btn btn--primary">
+            <Link to="/research/create" className="btn btn--primary">
               <i className="fas fa-plus" /> New Proposal
             </Link>
           </div>
@@ -255,18 +275,18 @@ export default function ProposalList() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} style={{ padding: 'var(--space-12)', textAlign: 'center' }}>
+                  <td colSpan={8} style={{ padding: 'var(--space-12)', textAlign: 'center' }}>
                     <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
                   </td>
                 </tr>
               ) : proposals.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ padding: 'var(--space-12)', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan={8} style={{ padding: 'var(--space-12)', textAlign: 'center', color: 'var(--text-muted)' }}>
                     <i className="fas fa-inbox" style={{ fontSize: '2.5rem', display: 'block', marginBottom: 12, opacity: 0.3 }} />
                     <div style={{ fontWeight: 600, marginBottom: 4 }}>No proposals found</div>
                     <div style={{ fontSize: '0.875rem' }}>
                       {canCreate
-                        ? <Link to="/proposals/create" className="btn btn--primary btn--sm" style={{ marginTop: 12 }}><i className="fas fa-plus" /> Create First Proposal</Link>
+                        ? <Link to="/research/create" className="btn btn--primary btn--sm" style={{ marginTop: 12 }}><i className="fas fa-plus" /> Create First Proposal</Link>
                         : 'No proposals match the current filters.'}
                     </div>
                   </td>
@@ -284,13 +304,13 @@ export default function ProposalList() {
                     {/* Title + date */}
                     <td style={{ paddingLeft: 'var(--space-6)', paddingTop: 'var(--space-4)', paddingBottom: 'var(--space-4)' }}>
                       <Link
-                        to={`/proposals/${p.id}`}
+                        to={`/research/${p.id}`}
                         style={{ fontWeight: 600, color: 'var(--text-primary)', display: 'block', fontSize: '0.875rem', lineHeight: 1.4 }}
                       >
                         {p.title?.length > 58 ? p.title.substring(0, 58) + '…' : p.title}
                       </Link>
                       <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2, display: 'block' }}>
-                        {dateStr}
+                        {SUBMISSION_TYPES[p.submission_type] || 'Proposal'} · {dateStr}
                       </span>
                     </td>
 
@@ -313,8 +333,13 @@ export default function ProposalList() {
                     {/* Department */}
                     <td style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>{p.department}</td>
 
-                    {/* Status */}
-                    <td><StatusBadge status={p.status} /></td>
+                    {/* Quarter */}
+                    <td style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', whiteSpace: 'nowrap' }}>
+                      {p.cycle_year && p.quarter ? `${p.cycle_year} · Q${p.quarter}` : '—'}
+                    </td>
+
+                    {/* Stage */}
+                    <td><StatusBadge status={p.stage} /></td>
 
                     {/* Progress bar */}
                     <td style={{ minWidth: 120 }}><ProgressBar value={p.progress_percent} /></td>
@@ -328,16 +353,16 @@ export default function ProposalList() {
                     <td>
                       <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
                         <Link
-                          to={`/proposals/${p.id}`}
+                          to={`/research/${p.id}`}
                           className="btn btn--ghost btn--icon btn--sm"
                           title="View proposal"
                         >
                           <i className="fas fa-eye" />
                         </Link>
                         {(user?.role === 'admin' || user?.role === 'coordinator' ||
-                          (user?.role === 'faculty' && p.status === 'draft')) && (
+                          (user?.role === 'faculty' && ['draft', 'revision'].includes(p.status))) && (
                             <Link
-                              to={`/proposals/${p.id}`}
+                              to={`/research/${p.id}/edit`}
                               className="btn btn--ghost btn--icon btn--sm"
                               title="Edit proposal"
                             >

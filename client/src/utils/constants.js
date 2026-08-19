@@ -73,8 +73,8 @@ export const PROPOSAL_FILTER_CHIPS = [
    Mirrors server/constants/workflow.js — keep both in sync. */
 
 export const SUBMISSION_TYPES = {
-  proposal:       'Proposal',
-  complete_paper: 'Complete Paper',
+  proposal:       'Proposal Hearing',
+  complete_paper: 'In-House Review',
 };
 
 export const QUARTERS = {
@@ -122,15 +122,88 @@ export const PROPOSAL_TRACKS = {
 
 export const STAGE_FILTER_CHIPS = [
   { key: '',                label: 'All' },
-  { key: 'draft',            label: 'Draft' },
-  { key: 'submitted',        label: 'Submitted' },
   { key: 'research_hearing', label: 'Research Hearing' },
   { key: 'in_house_review',  label: 'In-House Review' },
-  { key: 'revision',         label: 'Revision' },
-  { key: 'approved',         label: 'Approved' },
   { key: 'ongoing',          label: 'Ongoing' },
   { key: 'completed',        label: 'Completed' },
-  { key: 'rejected',         label: 'Rejected' },
+];
+
+// The 17 UN Sustainable Development Goals, drilling down Goal -> Target ->
+// Indicator to match the real EVSU form (pick exactly one of each, not a
+// flat multi-select). Only SDG 1's targets/indicators are populated so far —
+// the rest are filled in as their form pages are provided. `number`/`label`
+// stay flat fields so existing lookups (e.g. ProposalDetail's SDG chip) keep
+// working unchanged.
+export const SDG_LIST = [
+  { number: 1,  label: 'No Poverty', targets: [
+      { code: '1.1', text: 'By 2030, eradicate extreme poverty for all people everywhere, currently measured as people living on less than $1.25 a day',
+        indicators: [{ code: '1.1.1', text: 'Proportion of the population living below the international poverty line by sex, age, employment status and geographic location (urban/rural)' }] },
+      { code: '1.2', text: 'By 2030, reduce at least by half the proportion of men, women and children of all ages living in poverty in all its dimensions according to national definitions', indicators: [] },
+      { code: '1.3', text: 'Implement nationally appropriate social protection systems and measures for all, including floors, and by 2030 achieve substantial coverage of the poor and the vulnerable', indicators: [] },
+      { code: '1.4', text: 'By 2030, ensure that all men and women, in particular the poor and the vulnerable, have equal rights to economic resources, as well as access to basic services, ownership and control over land and other forms of property, inheritance, natural resources, appropriate new technology and financial services, including microfinance', indicators: [] },
+      { code: '1.5', text: 'By 2030, build the resilience of the poor and those in vulnerable situations and reduce their exposure and vulnerability to climate-related extreme events and other economic, social and environmental shocks and disasters', indicators: [] },
+      { code: '1.a', text: 'Ensure significant mobilization of resources from a variety of sources, including through enhanced development cooperation, in order to provide adequate and predictable means for developing countries, in particular least developed countries, to implement programmes and policies to end poverty in all its dimensions', indicators: [] },
+      { code: '1.b', text: 'Create sound policy frameworks at the national, regional and international levels, based on pro-poor and gender sensitive development strategies, to support accelerated investment in poverty eradication actions', indicators: [] },
+  ]},
+  { number: 2,  label: 'Zero Hunger', targets: [] },
+  { number: 3,  label: 'Good Health and Well-being', targets: [] },
+  { number: 4,  label: 'Quality Education', targets: [] },
+  { number: 5,  label: 'Gender Equality', targets: [] },
+  { number: 6,  label: 'Clean Water and Sanitation', targets: [] },
+  { number: 7,  label: 'Affordable and Clean Energy', targets: [] },
+  { number: 8,  label: 'Decent Work and Economic Growth', targets: [] },
+  { number: 9,  label: 'Industry, Innovation and Infrastructure', targets: [] },
+  { number: 10, label: 'Reduced Inequality', targets: [] },
+  { number: 11, label: 'Sustainable Cities and Communities', targets: [] },
+  { number: 12, label: 'Responsible Consumption and Production', targets: [] },
+  { number: 13, label: 'Climate Action', targets: [] },
+  { number: 14, label: 'Life Below Water', targets: [] },
+  { number: 15, label: 'Life On Land', targets: [] },
+  { number: 16, label: 'Peace, Justice, and Strong Institutions', targets: [] },
+  { number: 17, label: 'Partnerships for the Goals', targets: [] },
+];
+
+// EVSU campuses — mirrors server/constants/workflow.js CAMPUS_OPTIONS.
+export const CAMPUS_OPTIONS = ['Main', 'Burauen', 'Carigara', 'Dulag', 'Ormoc', 'Tanauan'];
+
+export const CLUSTER_OPTIONS = [
+  'Science, Technology, Engineering, Agri-Fisheries and Mathematics',
+  'Education, Humanities and the Arts',
+  'Environmental Science, Health, and Community Development',
+  'Policy Studies, Economics, and Laws',
+  'Interior Design, Architecture, and Urban Planning',
+];
+
+export const PRIORITY_AGENDA_OPTIONS = [
+  'Poverty Reduction',
+  'Food Security',
+  'Nutrition and Health',
+  'Climate Change Adaptation and Disaster Mitigation Management',
+  'Inclusive Economic Growth',
+  'Good Governance and Public Resource Management',
+  'Human Capital Development',
+  'Gender and Development',
+  '"Waray" Culture and Arts',
+  'Education (to be proposed in URDE Council)',
+];
+
+// *Required information needed by DOST Survey on R&D Expenditure & Human
+// Resources (Public Higher Education Sector)
+export const SOCIOECONOMIC_OBJECTIVE_OPTIONS = [
+  'Exploration and Exploitation of the Earth',
+  'Environment',
+  'Exploration and Exploitation of Space',
+  'Transport, Telecommunication and the Other Infrastructure',
+  'Energy',
+  'Industrial Production and Technology',
+  'Health',
+  'Agriculture',
+  'Education',
+  'Culture, Recreation, Religion, and Mass Media',
+  'Political and Social Systems, Structures and Processes',
+  'Defense',
+  'Information and Communication and Technology',
+  'Disaster Risk Reduction and Climate Change',
 ];
 
 export const REVIEW_FILTERS = [

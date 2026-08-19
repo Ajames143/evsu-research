@@ -1,6 +1,6 @@
 import { useParams, Link } from 'react-router-dom';
-import { useFetch }   from '../../hooks/useFetch.js';
-import StatusBadge    from '../../components/ui/StatusBadge.jsx';
+import { useFetch } from '../../hooks/useFetch.js';
+import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept as fallback
 import { InstructorProfileSkeleton } from '../../components/ui/Skeleton.jsx';
 import { PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS } from '../../utils/constants.js';
@@ -35,7 +35,7 @@ export default function InstructorProfile() {
   const { data, loading, error } = useFetch(`/instructors/${id}`);
 
   if (loading) return <InstructorProfileSkeleton />;
-  if (error)   return <div className="alert alert--danger">{error}</div>;
+  if (error) return <div className="alert alert--danger">{error}</div>;
 
   const { instructor: instr, proposals = [], publications = [] } = data || {};
   if (!instr) return null;
@@ -45,7 +45,7 @@ export default function InstructorProfile() {
   return (
     <div className="content animate-in">
       <div style={{ marginBottom: 'var(--space-5)' }}>
-        <Link to="/instructors" className="btn btn--ghost btn--sm"><i className="fas fa-arrow-left" /> Back to Instructors</Link>
+        <Link to="/faculty" className="btn btn--ghost btn--sm"><i className="fas fa-arrow-left" /> Back to Faculty</Link>
       </div>
 
       {/* Profile Section */}
@@ -157,10 +157,10 @@ export default function InstructorProfile() {
             : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                 {proposals.map(p => (
-                  <Link key={p.id} to={`/proposals/${p.id}`} style={{ textDecoration: 'none' }}>
+                  <Link key={p.id} to={`/research/${p.id}`} style={{ textDecoration: 'none' }}>
                     <div style={{ padding: 'var(--space-3)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', transition: 'background var(--transition-fast)' }}
-                         onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-card-hover)'}
-                         onMouseLeave={e => e.currentTarget.style.background = ''}>
+                      onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-card-hover)'}
+                      onMouseLeave={e => e.currentTarget.style.background = ''}>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: 4, fontSize: 'var(--text-sm)' }}>{p.title}</div>
                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{new Date(p.created_at).toLocaleDateString()}</div>

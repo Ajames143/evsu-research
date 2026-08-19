@@ -5,8 +5,27 @@ import api from '../../api/axios.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
-import CoInvestigatorPanel from '../../components/ui/CoInvestigatorPanel.jsx';
+import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
+import {
+  QUARTERS, SDG_LIST, CAMPUS_OPTIONS,
+  CLUSTER_OPTIONS, PRIORITY_AGENDA_OPTIONS, SOCIOECONOMIC_OBJECTIVE_OPTIONS,
+} from '../../utils/constants.js';
+
+const MISSING_LABELS = {
+  profile:            'Complete your researcher profile (name and department).',
+  quarter:            'Select the cycle year and quarter.',
+  author:             'Add at least a lead author.',
+  title:              'Enter a research title.',
+  documents:          'Attach the required file for this submission type.',
+  presenter_name:     'Enter the presenter\'s name.',
+  presenter_campus:   'Select the presenter\'s campus.',
+  presenter_college:  'Enter the presenter\'s college.',
+  endorsement:        'Attach the endorsement PDF from the college dean / external campus director.',
+};
+
+const currentYear = new Date().getFullYear();
+const YEAR_OPTIONS = [currentYear - 1, currentYear, currentYear + 1];
 
 export default function ProposalEdit() {
   const { id } = useParams();
@@ -17,27 +36,49 @@ export default function ProposalEdit() {
   const [form, setF] = useState({
     title: '', abstract: '', objectives: '', methodology: '',
     expected_output: '', budget: '', funding_source: '',
-    start_date: '', end_date: '',
+    start_date: '', end_date: '', cycle_year: '', quarter: '',
+    presenter_name: '', presenter_campus: '', presenter_college: '', proponents: '',
   });
-  const [files,   setFiles]   = useState([]);
   const [error,   setError]   = useState('');
+  const [missing, setMissing] = useState([]);
   const [saving,  setSaving]  = useState(false);
   const [loaded,  setLoaded]  = useState(false);
+
+  // SDG drill-down + agenda fields — UI only for now, not yet submitted to
+  // the backend (only SDG 1's targets/indicators are known so far).
+  const [sdgNumber,     setSdgNumber]     = useState(null);
+  const [sdgTargetCode, setSdgTargetCode] = useState(null);
+  const [sdgIndicator,  setSdgIndicator]  = useState(null);
+  const [cluster,        setCluster]        = useState('');
+  const [priorityAgenda, setPriorityAgenda] = useState('');
+  const [socioObjective, setSocioObjective] = useState('');
+
+  const isProposal = data?.proposal?.submission_type === 'proposal';
+  const selectedSdg = SDG_LIST.find(s => s.number === sdgNumber) || null;
+  const selectedTarget = selectedSdg?.targets.find(t => t.code === sdgTargetCode) || null;
+  const selectSdg = (number) => { setSdgNumber(number); setSdgTargetCode(null); setSdgIndicator(null); };
+  const selectTarget = (code) => { setSdgTargetCode(code); setSdgIndicator(null); };
 
   // Pre-populate form from fetched proposal
   useEffect(() => {
     if (data?.proposal && !loaded) {
       const p = data.proposal;
       setF({
-        title:           p.title || '',
-        abstract:        p.abstract || '',
-        objectives:      p.objectives || '',
-        methodology:     p.methodology || '',
-        expected_output: p.expected_output || '',
-        budget:          p.budget || '',
-        funding_source:  p.funding_source || '',
-        start_date:      p.start_date ? p.start_date.substring(0, 10) : '',
-        end_date:        p.end_date   ? p.end_date.substring(0, 10) : '',
+        title:              p.title || '',
+        abstract:           p.abstract || '',
+        objectives:         p.objectives || '',
+        methodology:        p.methodology || '',
+        expected_output:    p.expected_output || '',
+        budget:             p.budget || '',
+        funding_source:     p.funding_source || '',
+        start_date:         p.start_date ? p.start_date.substring(0, 10) : '',
+        end_date:           p.end_date   ? p.end_date.substring(0, 10) : '',
+        cycle_year:         p.cycle_year || '',
+        quarter:            p.quarter || '',
+        presenter_name:     p.presenter_name || '',
+        presenter_campus:   p.presenter_campus || '',
+        presenter_college:  p.presenter_college || '',
+        proponents:         p.proponents || '',
       });
       setLoaded(true);
     }
@@ -47,7 +88,7 @@ export default function ProposalEdit() {
 
   const handleSubmit = async (e, thenSubmitForReview = false) => {
     e.preventDefault();
-    setError(''); setSaving(true);
+    setError(''); setMissing([]); setSaving(true);
     try {
       await api.put(`/proposals/${id}`, form);
       if (thenSubmitForReview) {
@@ -56,9 +97,14 @@ export default function ProposalEdit() {
       } else {
         toast.success('Proposal updated successfully.');
       }
-      navigate(`/proposals/${id}`);
+      navigate(`/research/${id}`);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to update proposal.');
+      if (err.response?.status === 422 && err.response.data?.missing) {
+        setMissing(err.response.data.missing);
+        setError(err.response.data.error || 'Proposal is not ready to submit.');
+      } else {
+        setError(err.response?.data?.error || 'Failed to update proposal.');
+      }
     } finally { setSaving(false); }
   };
 
@@ -85,7 +131,7 @@ export default function ProposalEdit() {
             </span>
           </p>
         </div>
-        <button className="btn btn--ghost" onClick={() => navigate(`/proposals/${id}`)}>
+        <button className="btn btn--ghost" onClick={() => navigate(`/research/${id}`)}>
           <i className="fas fa-arrow-left" /> Back to Proposal
         </button>
       </div>
@@ -98,6 +144,15 @@ export default function ProposalEdit() {
 
       <FlashMessage type="danger" message={error} onClose={() => setError('')} />
 
+      {missing.length > 0 && (
+        <div className="alert alert--warning" style={{ marginBottom: 'var(--space-5)' }}>
+          <strong>Not ready to submit yet:</strong>
+          <ul style={{ margin: 'var(--space-2) 0 0', paddingLeft: 'var(--space-5)' }}>
+            {missing.map(m => <li key={m}>{MISSING_LABELS[m] || m}</li>)}
+          </ul>
+        </div>
+      )}
+
       <form onSubmit={handleSubmit}>
         <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 'var(--space-5)', alignItems: 'start' }}>
 
@@ -105,6 +160,23 @@ export default function ProposalEdit() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
             <div className="card" style={{ padding: 'var(--space-6)' }}>
               <h3 className="card__title" style={{ marginBottom: 'var(--space-5)' }}>Basic Information</h3>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+                <div className="form-group">
+                  <label className="form-label">Cycle Year</label>
+                  <select className="form-input" style={inputStyle} value={form.cycle_year} onChange={upd('cycle_year')}>
+                    <option value="">Not set</option>
+                    {YEAR_OPTIONS.map(y => <option key={y} value={y}>{y}</option>)}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Quarter</label>
+                  <select className="form-input" style={inputStyle} value={form.quarter} onChange={upd('quarter')}>
+                    <option value="">Not set</option>
+                    {Object.entries(QUARTERS).map(([q, label]) => <option key={q} value={q}>{label}</option>)}
+                  </select>
+                </div>
+              </div>
 
               <div className="form-group">
                 <label className="form-label">Research Title <span style={{ color: 'var(--color-danger)' }}>*</span></label>
@@ -132,6 +204,161 @@ export default function ProposalEdit() {
                 <textarea className="form-input form-textarea" rows={3} style={inputStyle} value={form.expected_output} onChange={upd('expected_output')} placeholder="What are the expected deliverables?" />
               </div>
             </div>
+
+            {/* Presenter — proposals only */}
+            {isProposal && (
+              <div className="card" style={{ padding: 'var(--space-6)' }}>
+                <h3 className="card__title" style={{ marginBottom: 'var(--space-5)' }}>Presenter</h3>
+
+                <div className="form-group">
+                  <label className="form-label">Name of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                  <input className="form-input" style={inputStyle} value={form.presenter_name} onChange={upd('presenter_name')} placeholder="Surname, First Name, M.I." />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Campus of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
+                    {CAMPUS_OPTIONS.map(c => (
+                      <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                        <input type="radio" name="presenter_campus" value={c} checked={form.presenter_campus === c}
+                               onChange={upd('presenter_campus')} />
+                        {c}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">College of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                  <input className="form-input" style={inputStyle} value={form.presenter_college} onChange={upd('presenter_college')} placeholder="e.g. College of Arts and Sciences" />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Proponents <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                  <textarea className="form-input form-textarea" rows={2} style={inputStyle} value={form.proponents} onChange={upd('proponents')} placeholder="List all proponents involved in this research" />
+                </div>
+              </div>
+            )}
+
+            {/* Sustainable Development Goal — proposals only. Drills down
+                Goal -> Target -> Indicator, one choice at each level. */}
+            {isProposal && (
+              <div className="card" style={{ padding: 'var(--space-6)' }}>
+                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Sustainable Development Goal</h3>
+                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+                  Choose 1 that fits best your paper.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginBottom: selectedSdg ? 'var(--space-5)' : 0 }}>
+                  {SDG_LIST.map(s => (
+                    <label key={s.number} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                      <input type="radio" name="sdg" checked={sdgNumber === s.number} onChange={() => selectSdg(s.number)} />
+                      {s.label}
+                    </label>
+                  ))}
+                </div>
+
+                {selectedSdg && (
+                  selectedSdg.targets.length === 0 ? (
+                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                      Target and indicator options for SDG {selectedSdg.number} aren't available yet.
+                    </p>
+                  ) : (
+                    <>
+                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)' }}>
+                        SDG {selectedSdg.number} {selectedSdg.label} Description
+                      </h4>
+                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                        (Choose 1 that fit best your Paper)
+                      </p>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: selectedTarget ? 'var(--space-5)' : 0 }}>
+                        {selectedSdg.targets.map(t => (
+                          <label key={t.code} style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                            <input type="radio" name="sdgTarget" style={{ marginTop: 4, flexShrink: 0 }} checked={sdgTargetCode === t.code} onChange={() => selectTarget(t.code)} />
+                            <span>{t.code} {t.text}</span>
+                          </label>
+                        ))}
+                      </div>
+
+                      {selectedTarget && (
+                        selectedTarget.indicators.length === 0 ? (
+                          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                            Indicator options for target {selectedTarget.code} aren't available yet.
+                          </p>
+                        ) : (
+                          <>
+                            <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)' }}>
+                              SDG {selectedSdg.number} {selectedSdg.label} Indicator
+                            </h4>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                              {selectedTarget.indicators.map(ind => (
+                                <label key={ind.code} style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                                  <input type="radio" name="sdgIndicator" style={{ marginTop: 4, flexShrink: 0 }} checked={sdgIndicator === ind.code} onChange={() => setSdgIndicator(ind.code)} />
+                                  <span>{ind.code} {ind.text}</span>
+                                </label>
+                              ))}
+                            </div>
+                          </>
+                        )
+                      )}
+                    </>
+                  )
+                )}
+              </div>
+            )}
+
+            {/* Cluster — proposals only */}
+            {isProposal && (
+              <div className="card" style={{ padding: 'var(--space-6)' }}>
+                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Cluster</h3>
+                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+                  Indicate which cluster your paper belongs to.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                  {CLUSTER_OPTIONS.map(c => (
+                    <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                      <input type="radio" name="cluster" checked={cluster === c} onChange={() => setCluster(c)} />
+                      {c}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Priority Agenda — proposals only */}
+            {isProposal && (
+              <div className="card" style={{ padding: 'var(--space-6)' }}>
+                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Priority Agenda</h3>
+                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+                  Indicate which EVSU Priority Agenda your paper belongs to.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                  {PRIORITY_AGENDA_OPTIONS.map(a => (
+                    <label key={a} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                      <input type="radio" name="priorityAgenda" checked={priorityAgenda === a} onChange={() => setPriorityAgenda(a)} />
+                      {a}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Socioeconomic Objective — proposals only */}
+            {isProposal && (
+              <div className="card" style={{ padding: 'var(--space-6)' }}>
+                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Socioeconomic Objective</h3>
+                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+                  Socioeconomic objective that your paper contributed to. *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                  {SOCIOECONOMIC_OBJECTIVE_OPTIONS.map(o => (
+                    <label key={o} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                      <input type="radio" name="socioObjective" checked={socioObjective === o} onChange={() => setSocioObjective(o)} />
+                      {o}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Existing Documents */}
             {existingDocs.length > 0 && (
@@ -181,13 +408,13 @@ export default function ProposalEdit() {
               </div>
             </div>
 
-            {/* Co-Investigators */}
+            {/* Authors */}
             <div className="card" style={{ padding: 'var(--space-5)' }}>
               <h3 className="card__title" style={{ marginBottom: 'var(--space-4)' }}>
                 <i className="fas fa-user-friends" style={{ marginRight: 6, color: 'var(--color-primary)' }} />
-                Co-Investigators
+                Authors
               </h3>
-              <CoInvestigatorPanel proposalId={proposal.id} />
+              <AuthorPanel proposalId={proposal.id} />
             </div>
 
             {/* Reviewer Comments (if revision status) */}
@@ -222,7 +449,7 @@ export default function ProposalEdit() {
               <button type="submit" className={`btn ${canEdit ? 'btn--ghost' : 'btn--primary'}`} disabled={saving} style={{ justifyContent: 'center' }}>
                 {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : <><i className="fas fa-save" /> Save Changes</>}
               </button>
-              <button type="button" className="btn btn--ghost" onClick={() => navigate(`/proposals/${id}`)} style={{ justifyContent: 'center' }}>
+              <button type="button" className="btn btn--ghost" onClick={() => navigate(`/research/${id}`)} style={{ justifyContent: 'center' }}>
                 <i className="fas fa-times" /> Cancel
               </button>
             </div>

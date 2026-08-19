@@ -53,6 +53,14 @@ export function SocketProvider({ children }) {
       window.dispatchEvent(new CustomEvent('rmeims:notification', { detail: notification }));
     });
 
+    // Server pushes this to admin/coordinator/director sockets ('role:monitors'
+    // room) whenever a proposal is submitted or changes status — a lightweight
+    // refresh signal, not the full record. Re-broadcast as a DOM event so the
+    // proposals list can re-fetch without a manual page refresh.
+    socket.on('proposal_updated', (payload) => {
+      window.dispatchEvent(new CustomEvent('rmeims:proposal_updated', { detail: payload }));
+    });
+
     socket.on('connect_error', (err) => {
       console.warn('[Socket] Connection error:', err.message);
     });

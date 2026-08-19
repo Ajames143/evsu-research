@@ -82,7 +82,7 @@ export default function Dashboard() {
               ? <><i className="fas fa-spinner fa-spin" /> Exporting…</>
               : <><i className="fas fa-download" /> Export CSV</>}
           </button>
-          <Link to="/proposals/create" className="btn btn--primary">
+          <Link to="/research/create" className="btn btn--primary">
             <i className="fas fa-plus" /> New Proposal
           </Link>
         </div>
@@ -95,7 +95,7 @@ export default function Dashboard() {
           iconBg="rgba(139,18,24,0.12)" iconColor="var(--color-primary)"
           borderColor="var(--color-primary)"
           label="Total Instructors" value={stats.total_instructors}
-          to="/instructors"
+          to="/faculty"
         />
         <StatCard
           icon="fa-file-alt"
@@ -103,7 +103,7 @@ export default function Dashboard() {
           borderColor="#F97316"
           label="Total Proposals" value={stats.total_proposals}
           trend={proposalTrend.value} trendLabel="vs last month" trendUp={proposalTrend.up}
-          to="/proposals"
+          to="/research"
         />
         <StatCard
           icon="fa-clock"
@@ -192,7 +192,7 @@ export default function Dashboard() {
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: 'var(--space-5) var(--space-6)' }}>
           <h3 className="card__title">Recent Proposals</h3>
-          <Link to="/proposals" className="btn btn--ghost btn--sm">
+          <Link to="/research" className="btn btn--ghost btn--sm">
             View All <i className="fas fa-arrow-right" style={{ fontSize: '0.75rem' }} />
           </Link>
         </div>
@@ -227,7 +227,7 @@ export default function Dashboard() {
                 return (
                   <tr key={p.id} className="animate-in">
                     <td style={{ paddingLeft: 'var(--space-6)', maxWidth: 280 }}>
-                      <Link to={`/proposals/${p.id}`} style={{ color: 'var(--text-primary)', fontWeight: 500, fontSize: 'var(--text-sm)' }}>
+                      <Link to={`/research/${p.id}`} style={{ color: 'var(--text-primary)', fontWeight: 500, fontSize: 'var(--text-sm)' }}>
                         {titleText}
                       </Link>
                     </td>
@@ -249,10 +249,10 @@ export default function Dashboard() {
                     </td>
                     <td>
                       <div className="table__actions" style={{ justifyContent: 'center' }}>
-                        <Link to={`/proposals/${p.id}`} className="btn btn--ghost btn--icon btn--sm" title="View">
+                        <Link to={`/research/${p.id}`} className="btn btn--ghost btn--icon btn--sm" title="View">
                           <i className="fas fa-eye" />
                         </Link>
-                        <Link to={`/proposals/${p.id}`} className="btn btn--ghost btn--icon btn--sm" title="View Details">
+                        <Link to={`/research/${p.id}`} className="btn btn--ghost btn--icon btn--sm" title="View Details">
                           <i className="fas fa-arrow-up-right-from-square" />
                         </Link>
                       </div>

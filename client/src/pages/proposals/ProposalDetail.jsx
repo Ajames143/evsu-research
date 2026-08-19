@@ -1,47 +1,41 @@
 import { useState, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { useFetch }   from '../../hooks/useFetch.js';
-import { useAuth }    from '../../contexts/AuthContext.jsx';
-import api            from '../../api/axios.js';
-import StatusBadge    from '../../components/ui/StatusBadge.jsx';
-import Modal          from '../../components/ui/Modal.jsx';
-import ConfirmDialog  from '../../components/ui/ConfirmDialog.jsx';
-import FlashMessage   from '../../components/ui/FlashMessage.jsx';
+import { useFetch } from '../../hooks/useFetch.js';
+import { useAuth } from '../../contexts/AuthContext.jsx';
+import api from '../../api/axios.js';
+import StatusBadge from '../../components/ui/StatusBadge.jsx';
+import Modal from '../../components/ui/Modal.jsx';
+import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
+import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept for other uses
-import CoInvestigatorPanel from '../../components/ui/CoInvestigatorPanel.jsx';
+import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
+import StageStepper from '../../components/proposals/StageStepper.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 import { getInitials } from '../../utils/helpers.js';
-
-const ACTIONS = [
-  { key: 'approve',   label: 'Approve',     icon: 'fa-check',          className: 'btn--success' },
-  { key: 'revise',    label: 'Request Revision', icon: 'fa-rotate-left', className: 'btn--warning' },
-  { key: 'reject',    label: 'Reject',      icon: 'fa-times',          className: 'btn--danger' },
-  { key: 'ongoing',   label: 'Mark Ongoing', icon: 'fa-spinner',       className: 'btn--primary' },
-  { key: 'completed', label: 'Mark Completed', icon: 'fa-flag-checkered', className: 'btn--success' },
-];
+import { STATUS_ACTIONS, SUBMISSION_TYPES, SDG_LIST } from '../../utils/constants.js';
 
 export default function ProposalDetail() {
-  const { id }     = useParams();
-  const { user }   = useAuth();
-  const navigate    = useNavigate();
-  const { data, loading, error, refetch } = useFetch(`/proposals/${id}`);
+  const { id } = useParams();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const { data, loading, error, refetch } = useFetch(`/research/${id}`);
 
-  const [modal,    setModal]   = useState(false);
-  const [action,   setAction]  = useState('');
+  const [modal, setModal] = useState(false);
+  const [action, setAction] = useState('');
   const [comments, setComments] = useState('');
-  const [flash,    setFlash]   = useState(null);
-  const [saving,   setSaving]  = useState(false);
-  const [chatLoading,  setChatLoading]  = useState(false);
-  const [msgLoading,   setMsgLoading]   = useState(false);
+  const [flash, setFlash] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [msgLoading, setMsgLoading] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // ── Team Chat participant selection modal ──────────────────────────────────
-  const [showTeamModal,       setShowTeamModal]       = useState(false);
-  const [teamUsersList,       setTeamUsersList]       = useState([]);
-  const [teamUsersLoading,    setTeamUsersLoading]    = useState(false);
+  const [showTeamModal, setShowTeamModal] = useState(false);
+  const [teamUsersList, setTeamUsersList] = useState([]);
+  const [teamUsersLoading, setTeamUsersLoading] = useState(false);
   const [selectedTeamUserIds, setSelectedTeamUserIds] = useState(new Set());
-  const [teamUserSearch,      setTeamUserSearch]      = useState('');
+  const [teamUserSearch, setTeamUserSearch] = useState('');
 
   const handleTeamChatClick = useCallback(async () => {
     setTeamUsersLoading(true);
@@ -105,13 +99,14 @@ export default function ProposalDetail() {
   }, [navigate]);
 
   if (loading) return <ProposalDetailSkeleton />;
-  if (error)   return <div className="alert alert--danger">{error}</div>;
+  if (error) return <div className="alert alert--danger">{error}</div>;
 
-  const { proposal, documents = [], progress_updates = [], reviews = [] } = data || {};
+  const { proposal, documents = [], progress_updates = [], reviews = [], sdgs = [] } = data || {};
   if (!proposal) return null;
 
   const canReview = (user?.role === 'admin' || user?.role === 'coordinator') &&
-                    ['submitted','under_review','approved','ongoing'].includes(proposal.status);
+    ['submitted', 'under_review', 'approved', 'ongoing'].includes(proposal.status);
+  const reviewStageLabel = proposal.submission_type === 'complete_paper' ? 'In-House Review' : 'Research Hearing';
 
   const openAction = (key) => { setAction(key); setComments(''); setModal(true); };
 
@@ -128,10 +123,21 @@ export default function ProposalDetail() {
     } finally { setSaving(false); }
   };
 
+  const startReview = async () => {
+    setSaving(true);
+    try {
+      await api.patch(`/proposals/${id}/status`, { action: 'start_review' });
+      setFlash({ type: 'success', msg: `Moved to ${reviewStageLabel}.` });
+      refetch();
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to start review.' });
+    } finally { setSaving(false); }
+  };
+
   const handleDelete = async () => {
     try {
       await api.delete(`/proposals/${id}`);
-      navigate('/proposals');
+      navigate('/research');
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to delete proposal.' });
     }
@@ -156,12 +162,14 @@ export default function ProposalDetail() {
       <div className="content__header" style={{ flexWrap: 'wrap', gap: 'var(--space-3)' }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>
-            <Link to="/proposals" className="btn btn--ghost btn--sm"><i className="fas fa-arrow-left" /> Back</Link>
-            <StatusBadge status={proposal.status} />
+            <Link to="/research" className="btn btn--ghost btn--sm"><i className="fas fa-arrow-left" /> Back</Link>
+            <StatusBadge status={proposal.stage} />
           </div>
           <h1 className="content__title" style={{ fontSize: 'var(--text-xl)' }}>{proposal.title}</h1>
           <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-            By <strong>{proposal.first_name} {proposal.last_name}</strong> · {proposal.department} · Submitted {proposal.submitted_at ? new Date(proposal.submitted_at).toLocaleDateString() : 'N/A'}
+            {SUBMISSION_TYPES[proposal.submission_type] || 'Proposal'}
+            {proposal.cycle_year && proposal.quarter ? ` · ${proposal.cycle_year} Q${proposal.quarter}` : ''}
+            {' '}· By <strong>{proposal.first_name} {proposal.last_name}</strong> · {proposal.department} · Submitted {proposal.submitted_at ? new Date(proposal.submitted_at).toLocaleDateString() : 'N/A'}
           </p>
         </div>
 
@@ -193,9 +201,9 @@ export default function ProposalDetail() {
             </button>
           )}
           {/* Edit + Submit for Review — visible to owner for editable statuses */}
-          {user?.instructor_id === proposal.instructor_id && ['draft','revision'].includes(proposal.status) && (
+          {user?.instructor_id === proposal.instructor_id && ['draft', 'revision'].includes(proposal.status) && (
             <>
-              <Link to={`/proposals/${id}/edit`} className="btn btn--ghost">
+              <Link to={`/research/${id}/edit`} className="btn btn--ghost">
                 <i className="fas fa-pen" /> Edit
               </Link>
               <button className="btn btn--primary" onClick={handleSubmitForReview} disabled={submitting}>
@@ -205,10 +213,15 @@ export default function ProposalDetail() {
               </button>
             </>
           )}
-          {canReview && ACTIONS.filter(a => {
-            if (a.key === 'ongoing')   return proposal.status === 'approved';
-            if (a.key === 'completed') return proposal.status === 'ongoing';
-            return ['approve','revise','reject'].includes(a.key) && ['submitted','under_review'].includes(proposal.status);
+          {canReview && proposal.stage === 'submitted' && (
+            <button className="btn btn--primary" onClick={startReview} disabled={saving}>
+              {saving ? <><i className="fas fa-spinner fa-spin" /> Starting…</> : <><i className="fas fa-play" /> Start {reviewStageLabel}</>}
+            </button>
+          )}
+          {canReview && STATUS_ACTIONS.filter(a => {
+            if (a.key === 'ongoing') return proposal.stage === 'approved';
+            if (a.key === 'completed') return proposal.stage === 'ongoing';
+            return ['approve', 'revise', 'reject'].includes(a.key) && ['research_hearing', 'in_house_review'].includes(proposal.stage);
           }).map(a => (
             <button key={a.key} className={`btn ${a.className}`} onClick={() => openAction(a.key)}>
               <i className={`fas ${a.icon}`} /> {a.label}
@@ -218,6 +231,10 @@ export default function ProposalDetail() {
             <button className="btn btn--danger" onClick={() => setShowDeleteConfirm(true)}><i className="fas fa-trash" /></button>
           )}
         </div>
+      </div>
+
+      <div className="card" style={{ padding: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
+        <StageStepper submissionType={proposal.submission_type} stage={proposal.stage} />
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 'var(--space-5)', alignItems: 'start' }}>
@@ -243,7 +260,7 @@ export default function ProposalDetail() {
               <div style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                 {documents.map(d => (
                   <a key={d.id} href={`/${d.file_path}`} target="_blank" rel="noreferrer"
-                     style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-3)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', textDecoration: 'none', color: 'var(--text-primary)' }}>
+                    style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-3)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', textDecoration: 'none', color: 'var(--text-primary)' }}>
                     <i className="fas fa-file-pdf" style={{ color: 'var(--color-danger)' }} />
                     <span style={{ flex: 1, fontSize: 'var(--text-sm)' }}>{d.file_name}</span>
                     <i className="fas fa-download" style={{ color: 'var(--text-muted)' }} />
@@ -280,22 +297,50 @@ export default function ProposalDetail() {
               { label: 'Budget', value: proposal.budget ? `₱${Number(proposal.budget).toLocaleString()}` : '—' },
               { label: 'Funding Source', value: proposal.funding_source || '—' },
               { label: 'Start Date', value: proposal.start_date ? new Date(proposal.start_date).toLocaleDateString() : '—' },
-              { label: 'End Date',   value: proposal.end_date   ? new Date(proposal.end_date).toLocaleDateString()   : '—' },
-              { label: 'Progress',   value: `${proposal.progress_percent || 0}%` },
+              { label: 'End Date', value: proposal.end_date ? new Date(proposal.end_date).toLocaleDateString() : '—' },
+              { label: 'Progress', value: `${proposal.progress_percent || 0}%` },
+              ...(proposal.submission_type === 'proposal' ? [
+                { label: 'Presenter', value: proposal.presenter_name || '—' },
+                { label: 'Campus of Presenter', value: proposal.presenter_campus || '—' },
+                { label: 'College of Presenter', value: proposal.presenter_college || '—' },
+                { label: 'Proponents', value: proposal.proponents || '—' },
+              ] : []),
             ].map(item => (
               <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', padding: 'var(--space-2) 0', borderBottom: '1px solid var(--border-color-subtle)', fontSize: 'var(--text-sm)' }}>
                 <span style={{ color: 'var(--text-muted)' }}>{item.label}</span>
-                <span style={{ fontWeight: 500 }}>{item.value}</span>
+                <span style={{ fontWeight: 500, textAlign: 'right' }}>{item.value}</span>
               </div>
             ))}
           </div>
 
-          {/* Co-Investigators */}
+          {/* Sustainable Development Goals */}
+          {proposal.submission_type === 'proposal' && sdgs.length > 0 && (
+            <div className="card" style={{ padding: 'var(--space-5)' }}>
+              <h4 style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-muted)' }}>
+                <i className="fas fa-bullseye" style={{ marginRight: 6 }} /> SUSTAINABLE DEVELOPMENT GOALS
+              </h4>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {sdgs.map(n => {
+                  const sdg = SDG_LIST.find(s => s.number === n);
+                  return sdg ? (
+                    <span key={n} style={{
+                      fontSize: 'var(--text-xs)', fontWeight: 600, padding: '4px 10px',
+                      borderRadius: 'var(--radius-full)', background: 'var(--color-primary-light)', color: 'var(--color-primary)',
+                    }}>
+                      SDG {sdg.number} · {sdg.label}
+                    </span>
+                  ) : null;
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Authors */}
           <div className="card" style={{ padding: 'var(--space-5)' }}>
             <h4 style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-muted)' }}>
-              <i className="fas fa-user-friends" style={{ marginRight: 6 }} /> CO-INVESTIGATORS
+              <i className="fas fa-user-friends" style={{ marginRight: 6 }} /> AUTHORS
             </h4>
-            <CoInvestigatorPanel
+            <AuthorPanel
               proposalId={proposal.id}
               readOnly={!(user?.instructor_id === proposal.instructor_id || user?.role === 'admin' || user?.role === 'coordinator')}
             />
@@ -445,10 +490,10 @@ export default function ProposalDetail() {
       />
 
       {/* Review Action Modal */}
-      <Modal open={modal} onClose={() => setModal(false)} title={ACTIONS.find(a => a.key === action)?.label || 'Review'}
+      <Modal open={modal} onClose={() => setModal(false)} title={STATUS_ACTIONS.find(a => a.key === action)?.label || 'Review'}
         footer={<>
           <button className="btn btn--ghost" onClick={() => setModal(false)}>Cancel</button>
-          <button className={`btn ${ACTIONS.find(a => a.key === action)?.className}`} onClick={submitAction} disabled={saving || !comments.trim()}>
+          <button className={`btn ${STATUS_ACTIONS.find(a => a.key === action)?.className}`} onClick={submitAction} disabled={saving || !comments.trim()}>
             {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : 'Confirm'}
           </button>
         </>}>
@@ -458,7 +503,7 @@ export default function ProposalDetail() {
         <div className="form-group">
           <label className="form-label">Comments / Remarks <span style={{ color: 'var(--color-danger)' }}>*</span></label>
           <textarea className="form-input form-textarea" rows={4} value={comments} onChange={e => setComments(e.target.value)}
-                    placeholder="Enter your review comments..." style={{ resize: 'vertical' }} />
+            placeholder="Enter your review comments..." style={{ resize: 'vertical' }} />
         </div>
       </Modal>
     </div>

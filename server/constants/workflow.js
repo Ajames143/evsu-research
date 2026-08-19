@@ -63,6 +63,31 @@ function canTransition(submissionType, from, to) {
   return true;
 }
 
+// The 17 UN Sustainable Development Goals — mirrors client/src/utils/constants.js SDG_LIST.
+const SDG_LIST = [
+  { number: 1,  label: 'No Poverty' },
+  { number: 2,  label: 'Zero Hunger' },
+  { number: 3,  label: 'Good Health and Well-being' },
+  { number: 4,  label: 'Quality Education' },
+  { number: 5,  label: 'Gender Equality' },
+  { number: 6,  label: 'Clean Water and Sanitation' },
+  { number: 7,  label: 'Affordable and Clean Energy' },
+  { number: 8,  label: 'Decent Work and Economic Growth' },
+  { number: 9,  label: 'Industry, Innovation and Infrastructure' },
+  { number: 10, label: 'Reduced Inequality' },
+  { number: 11, label: 'Sustainable Cities and Communities' },
+  { number: 12, label: 'Responsible Consumption and Production' },
+  { number: 13, label: 'Climate Action' },
+  { number: 14, label: 'Life Below Water' },
+  { number: 15, label: 'Life On Land' },
+  { number: 16, label: 'Peace, Justice, and Strong Institutions' },
+  { number: 17, label: 'Partnerships for the Goals' },
+];
+const SDG_NUMBERS = SDG_LIST.map(s => s.number);
+
+// EVSU campuses — mirrors client/src/utils/constants.js CAMPUS_OPTIONS.
+const CAMPUS_OPTIONS = ['Main', 'Burauen', 'Carigara', 'Dulag', 'Ormoc', 'Tanauan'];
+
 module.exports = {
   SUBMISSION_TYPES,
   REVIEW_STAGE,
@@ -71,4 +96,7 @@ module.exports = {
   ACTIONS,
   resolveTarget,
   canTransition,
+  SDG_LIST,
+  SDG_NUMBERS,
+  CAMPUS_OPTIONS,
 };

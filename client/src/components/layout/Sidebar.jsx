@@ -63,23 +63,23 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             <span className="sidebar__link-text">Dashboard</span>
           </NavLink>
 
-          <NavLink to="/proposals" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+          <NavLink to="/research" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
             <span className="sidebar__link-icon"><i className="fas fa-file-alt" /></span>
-            <span className="sidebar__link-text">Proposals</span>
+            <span className="sidebar__link-text">Research</span>
           </NavLink>
 
           {/* Quick action — skips the list page for the faculty member's most
               common task instead of "Proposals" then hunting for the button */}
           {isFaculty && (
-            <NavLink to="/proposals/create" className={({ isActive }) => `sidebar__link sidebar__link--accent ${isActive ? 'active' : ''}`}>
+            <NavLink to="/research/create" className={({ isActive }) => `sidebar__link sidebar__link--accent ${isActive ? 'active' : ''}`}>
               <span className="sidebar__link-icon"><i className="fas fa-plus-circle" /></span>
-              <span className="sidebar__link-text">New Proposal</span>
+              <span className="sidebar__link-text">Submission</span>
             </NavLink>
           )}
 
-          <NavLink to="/instructors" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+          <NavLink to="/faculty" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
             <span className="sidebar__link-icon"><i className="fas fa-chalkboard-teacher" /></span>
-            <span className="sidebar__link-text">Instructors</span>
+            <span className="sidebar__link-text">Faculty</span>
           </NavLink>
 
           <NavLink to="/progress" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
@@ -170,7 +170,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
       {/* User Footer */}
       <div className="sidebar__footer">
         <Link
-          to={user?.instructor_id ? `/instructors/${user.instructor_id}` : '/settings'}
+          to={user?.instructor_id ? `/faculty/${user.instructor_id}` : '/settings'}
           className="sidebar__user"
         >
           {user?.photo ? (

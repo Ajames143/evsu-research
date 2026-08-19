@@ -118,7 +118,7 @@ export default function ChatInfoPanel({ conversation, participants, onClose, onA
             <i className="fas fa-file-alt" /> Linked Proposal
           </div>
           <a
-            href={`/proposals/${conversation.proposal_id}`}
+            href={`/research/${conversation.proposal_id}`}
             className="chat-info__proposal-link"
           >
             <i className="fas fa-external-link-alt" /> View Proposal

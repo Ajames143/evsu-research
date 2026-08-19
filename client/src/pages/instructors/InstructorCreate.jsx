@@ -25,7 +25,7 @@ export default function InstructorCreate() {
     setError(''); setSaving(true);
     try {
       await api.post('/instructors', form);
-      navigate('/instructors');
+      navigate('/faculty');
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to create instructor.');
     } finally { setSaving(false); }
@@ -99,7 +99,7 @@ export default function InstructorCreate() {
               <button type="submit" className="btn btn--primary" disabled={saving} style={{ justifyContent: 'center' }}>
                 {saving ? <><i className="fas fa-spinner fa-spin" /> Creating…</> : <><i className="fas fa-user-plus" /> Create Instructor</>}
               </button>
-              <button type="button" className="btn btn--ghost" onClick={() => navigate('/instructors')} style={{ justifyContent: 'center' }}>
+              <button type="button" className="btn btn--ghost" onClick={() => navigate('/faculty')} style={{ justifyContent: 'center' }}>
                 <i className="fas fa-times" /> Cancel
               </button>
             </div>

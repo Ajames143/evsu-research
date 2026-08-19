@@ -40,7 +40,7 @@ const photoUpload = multer({
 router.get('/', async (req, res, next) => {
   try {
     const [userRows] = await db.query(
-      'SELECT id, email, role, photo FROM users WHERE id=? AND deleted_at IS NULL', [req.user.id]
+      'SELECT id, email, role FROM users WHERE id=? AND deleted_at IS NULL', [req.user.id]
     );
     const [instrRows] = await db.query(
       `SELECT i.*, d.name AS department_name FROM instructors i
@@ -51,8 +51,10 @@ router.get('/', async (req, res, next) => {
       'SELECT proposal_updates, progress_reminders, announcements FROM user_notification_prefs WHERE user_id=?',
       [req.user.id]
     );
+    // photo lives on instructors, not users — merge it in for the client's convenience
+    const user = userRows[0] ? { ...userRows[0], photo: instrRows[0]?.photo || null } : null;
     res.json({
-      user: userRows[0],
+      user,
       instructor: instrRows[0] || null,
       notification_prefs: prefRows[0] || null,
     });
@@ -108,17 +110,21 @@ router.post('/photo', photoUpload.single('photo'), async (req, res, next) => {
       return res.status(400).json({ error: 'File content does not match its type. Upload rejected.' });
     }
 
-    // Delete old photo if it exists
-    const [existing] = await db.query('SELECT photo FROM users WHERE id=?', [req.user.id]);
-    const oldPhoto = existing[0]?.photo;
+    // Photo lives on instructors, not users. A user without an instructor
+    // record (e.g. an admin with no faculty profile) has nowhere to store one.
+    const [existing] = await db.query('SELECT photo FROM instructors WHERE user_id=?', [req.user.id]);
+    if (!existing.length) {
+      try { fs.unlinkSync(req.file.path); } catch { /* ignore */ }
+      return res.status(400).json({ error: 'Only users with a faculty profile can upload a photo.' });
+    }
+    const oldPhoto = existing[0].photo;
     if (oldPhoto) {
       const oldPath = path.join(PHOTO_DIR, oldPhoto);
       try { if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath); } catch { /* ignore */ }
     }
 
-    // Save new filename to users table
     const newFilename = req.file.filename;
-    await db.query('UPDATE users SET photo=?, updated_at=NOW() WHERE id=?', [newFilename, req.user.id]);
+    await db.query('UPDATE instructors SET photo=?, updated_at=NOW() WHERE user_id=?', [newFilename, req.user.id]);
 
     res.json({ message: 'Profile photo updated.', photo: newFilename });
   } catch (err) {

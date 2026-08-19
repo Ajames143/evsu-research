@@ -110,7 +110,7 @@ function InstructorCard({ instructor }) {
         {/* View Profile */}
         <div style={{ flex: 1, display: 'flex', justifyContent: 'center' }}>
           <Link
-            to={`/instructors/${id}`}
+            to={`/faculty/${id}`}
             style={{
               padding: '5px 14px',
               borderRadius: 8,
@@ -174,7 +174,7 @@ export default function InstructorList() {
   }, [page, debSearch, department]);
 
   useEffect(() => { fetchList(); }, [fetchList]);
-  useEffect(() => { document.title = 'Instructor Profiles | EVSU RMEIMS'; }, []);
+  useEffect(() => { document.title = 'Faculty Profiles | EVSU RMEIMS'; }, []);
 
   const instructors = data?.data || [];
   const meta = data?.meta || {};
@@ -186,11 +186,11 @@ export default function InstructorList() {
       {/* ── Header ── */}
       <div className="content__header">
         <div>
-          <h1 className="content__title">Instructor Profiles</h1>
+          <h1 className="content__title">Faculty Profiles</h1>
           <p className="content__subtitle">Browse and manage instructor profiles and their research output.</p>
         </div>
         {canAdd && (
-          <Link to="/instructors/create" className="btn btn--primary">
+          <Link to="/faculty/create" className="btn btn--primary">
             <i className="fas fa-user-plus" /> Add Instructor
           </Link>
         )}
@@ -247,7 +247,7 @@ export default function InstructorList() {
             {search || department ? 'Try a different search or filter.' : 'No instructors have been added yet.'}
           </div>
           {canAdd && (
-            <Link to="/instructors/create" className="btn btn--primary" style={{ marginTop: 16, display: 'inline-flex' }}>
+            <Link to="/faculty/create" className="btn btn--primary" style={{ marginTop: 16, display: 'inline-flex' }}>
               <i className="fas fa-user-plus" /> Add First Instructor
             </Link>
           )}

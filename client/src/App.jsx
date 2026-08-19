@@ -70,14 +70,14 @@ export default function App() {
             <Route index              element={<Dashboard />} />
             <Route path="dashboard"  element={<Dashboard />} />
 
-            <Route path="proposals"            element={<ProposalList />} />
-            <Route path="proposals/create"     element={<ProtectedRoute roles={['faculty']}><ProposalCreate /></ProtectedRoute>} />
-            <Route path="proposals/:id"        element={<ProposalDetail />} />
-            <Route path="proposals/:id/edit"   element={<ProtectedRoute roles={['faculty', 'admin', 'coordinator']}><ProposalEdit /></ProtectedRoute>} />
+            <Route path="research"            element={<ProposalList />} />
+            <Route path="research/create"     element={<ProtectedRoute roles={['faculty']}><ProposalCreate /></ProtectedRoute>} />
+            <Route path="research/:id"        element={<ProposalDetail />} />
+            <Route path="research/:id/edit"   element={<ProtectedRoute roles={['faculty', 'admin', 'coordinator']}><ProposalEdit /></ProtectedRoute>} />
 
-            <Route path="instructors"        element={<InstructorList />} />
-            <Route path="instructors/create" element={<ProtectedRoute roles={['admin']}><InstructorCreate /></ProtectedRoute>} />
-            <Route path="instructors/:id"    element={<InstructorProfile />} />
+            <Route path="faculty"        element={<InstructorList />} />
+            <Route path="faculty/create" element={<ProtectedRoute roles={['admin']}><InstructorCreate /></ProtectedRoute>} />
+            <Route path="faculty/:id"    element={<InstructorProfile />} />
 
             <Route path="reviews"       element={<ProtectedRoute roles={['admin','coordinator']}><Reviews /></ProtectedRoute>} />
             <Route path="progress"      element={<Progress />} />

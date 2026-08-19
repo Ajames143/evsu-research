@@ -17,6 +17,17 @@ const NotificationService = {
   setIO(io) { ioInstance = io; },
 
   /**
+   * Push a lightweight live event to every admin/coordinator/director
+   * dashboard (the 'role:monitors' room, joined in socketHandlers.js).
+   * Used for list-level refresh signals (e.g. a proposal was submitted or
+   * changed status) — keep payloads minimal, the client should re-fetch
+   * rather than trust this as the full record.
+   */
+  emitToMonitors(event, payload) {
+    if (ioInstance) ioInstance.to('role:monitors').emit(event, payload);
+  },
+
+  /**
    * Create a single notification.
    * @param {object} opts
    * @param {number} opts.userId  - Target user ID

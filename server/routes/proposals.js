@@ -11,7 +11,7 @@ const { strictLimiter } = require('../middleware/rateLimiter');
 const { parseId } = require('../utils/parseId');
 const EmailService = require('../services/emailService');
 const NotificationService = require('../services/notificationService');
-const { SUBMISSION_TYPES, STAGE_STATUS, resolveTarget, canTransition } = require('../constants/workflow');
+const { SUBMISSION_TYPES, STAGE_STATUS, resolveTarget, canTransition, SDG_NUMBERS } = require('../constants/workflow');
 
 router.use(verifyToken);
 
@@ -45,12 +45,16 @@ async function emailManagersOfSubmission(proposalId, instructorId) {
 }
 
 // Checks the "Submit" gate: Record Profile, Quarter, Author, Title,
-// Proposal/Complete Paper file. Must run inside the caller's transaction so
-// a failed submit can be rolled back without persisting a half-valid record.
-// Returns an array of missing requirement keys (empty = ready to submit).
+// Proposal/Complete Paper file — plus, for proposals specifically, the
+// Research Hearing fields from the EVSU R&D Proposal Submission form
+// (Presenter, Campus, College, Endorsement PDF). Must run inside the
+// caller's transaction so a failed submit can be rolled back without
+// persisting a half-valid record. Returns an array of missing requirement
+// keys (empty = ready to submit).
 async function findMissingForSubmission(conn, proposalId) {
   const [[row]] = await conn.query(
     `SELECT rp.title, rp.submission_type, rp.cycle_year, rp.quarter,
+            rp.presenter_name, rp.presenter_campus, rp.presenter_college,
             i.first_name, i.last_name, i.department_id
        FROM research_proposals rp
        JOIN instructors i ON i.id = rp.instructor_id
@@ -76,7 +80,66 @@ async function findMissingForSubmission(conn, proposalId) {
   );
   if (!docCount) missing.push('documents');
 
+  if (row.submission_type === 'proposal') {
+    if (!row.presenter_name?.trim())    missing.push('presenter_name');
+    if (!row.presenter_campus?.trim())  missing.push('presenter_campus');
+    if (!row.presenter_college?.trim()) missing.push('presenter_college');
+
+    const [[{ endorsementCount }]] = await conn.query(
+      `SELECT COUNT(*) AS endorsementCount FROM proposal_documents WHERE proposal_id = ? AND doc_type = 'endorsement'`,
+      [proposalId]
+    );
+    if (!endorsementCount) missing.push('endorsement');
+  }
+
   return missing;
+}
+
+// Replaces a proposal's SDG tags with exactly the given set. Silently drops
+// out-of-range numbers rather than erroring, since SDGs are optional.
+async function setSdgs(conn, proposalId, rawSdgs) {
+  let sdgs = [];
+  try {
+    const parsed = typeof rawSdgs === 'string' ? JSON.parse(rawSdgs) : rawSdgs;
+    if (Array.isArray(parsed)) sdgs = parsed.map(Number).filter(n => SDG_NUMBERS.includes(n));
+  } catch { /* ignore malformed input, leave SDGs empty */ }
+
+  await conn.query('DELETE FROM proposal_sdgs WHERE proposal_id = ?', [proposalId]);
+  for (const number of [...new Set(sdgs)]) {
+    await conn.query('INSERT INTO proposal_sdgs (proposal_id, sdg_number) VALUES (?, ?)', [proposalId, number]);
+  }
+}
+
+// Replaces a proposal's Presenter/Co-Author DOST Survey entries (Highest
+// Qualifications, Area of Specialization/Discipline, Age, Sex, Estimated %
+// of Time Spent in R&D) for the given role. In-House Review only — Proposal
+// keeps its plain presenter_name/proponents fields. Delete+reinsert, same
+// pattern as setSdgs, so add/remove on the client always lands as a clean
+// replace rather than a diff.
+async function setDostEntries(conn, proposalId, entryRole, rawEntries) {
+  let entries = [];
+  try {
+    const parsed = typeof rawEntries === 'string' ? JSON.parse(rawEntries) : rawEntries;
+    if (Array.isArray(parsed)) entries = parsed;
+  } catch { /* ignore malformed input, leave entries empty */ }
+
+  await conn.query('DELETE FROM proposal_dost_entries WHERE proposal_id = ? AND entry_role = ?', [proposalId, entryRole]);
+
+  entries = entries.filter(e => e && (e.name || '').trim());
+  let sortOrder = 0;
+  for (const e of entries) {
+    const age = parseInt(e.age, 10);
+    const timeSpent = parseInt(String(e.timeSpent || '').replace('%', ''), 10);
+    await conn.query(
+      `INSERT INTO proposal_dost_entries
+       (proposal_id, entry_role, sort_order, name, qualification, specialization, age, sex, time_spent_percent, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,NOW())`,
+      [proposalId, entryRole, sortOrder++,
+       e.name.trim(), e.qualification?.trim() || null, e.specialization?.trim() || null,
+       Number.isFinite(age) ? age : null, e.sex?.trim() || null,
+       Number.isFinite(timeSpent) ? timeSpent : null]
+    );
+  }
 }
 
 // Builds the author roster to insert for a new proposal. Ensures the owning
@@ -152,8 +215,17 @@ router.get('/', async (req, res, next) => {
       params.push(instructor_id);
     }
     if (stage) {
-      conditions.push('rp.stage = ?');
-      params.push(stage);
+      // Supports a single stage or a comma-separated list (e.g. the "All"
+      // chip on the client, which now means "all stages with a visible
+      // chip" rather than literally every stage in the table).
+      const stages = stage.split(',').map(s => s.trim()).filter(Boolean);
+      if (stages.length === 1) {
+        conditions.push('rp.stage = ?');
+        params.push(stages[0]);
+      } else if (stages.length > 1) {
+        conditions.push(`rp.stage IN (${stages.map(() => '?').join(',')})`);
+        params.push(...stages);
+      }
     } else if (status) {
       // "pending_review" maps to submitted — proposals waiting to be picked up for review
       const dbStatus = status === 'pending_review' ? 'submitted' : status;
@@ -216,6 +288,15 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// GET /api/proposals/meta/presenters — roster for the "Name of Presenter"
+// dropdown. Must be declared before GET /:id so "meta" isn't captured as an id.
+router.get('/meta/presenters', async (_req, res, next) => {
+  try {
+    const [rows] = await db.query('SELECT id, name FROM presenter_names ORDER BY name');
+    res.json(rows);
+  } catch (err) { next(err); }
+});
+
 // GET /api/proposals/:id
 router.get('/:id', async (req, res, next) => {
   try {
@@ -254,13 +335,26 @@ router.get('/:id', async (req, res, next) => {
        LEFT JOIN instructors i ON u.id = i.user_id
        WHERE r.proposal_id = ? ORDER BY r.created_at DESC`, [id]
     );
+    const [sdgRows] = await db.query('SELECT sdg_number FROM proposal_sdgs WHERE proposal_id = ? ORDER BY sdg_number', [id]);
+    const [dostRows] = await db.query(
+      'SELECT * FROM proposal_dost_entries WHERE proposal_id = ? ORDER BY entry_role, sort_order', [id]
+    );
 
-    res.json({ proposal: rows[0], documents: docs, authors, progress_updates: progress, reviews });
+    res.json({
+      proposal: rows[0], documents: docs, authors, progress_updates: progress, reviews,
+      sdgs: sdgRows.map(r => r.sdg_number),
+      presenter_entries: dostRows.filter(r => r.entry_role === 'presenter'),
+      co_author_entries: dostRows.filter(r => r.entry_role === 'co_author'),
+    });
   } catch (err) { next(err); }
 });
 
-// POST /api/proposals — create with file upload
-router.post('/', requireRole('faculty'), strictLimiter, upload.array('documents', 5), auditLog('create', 'proposal'), async (req, res, next) => {
+// POST /api/proposals — create with file upload. `documents` holds the
+// proposal/complete-paper file(s); `endorsement` is a separate single-file
+// field for the college dean/campus director endorsement PDF (proposals only).
+router.post('/', requireRole('faculty'), strictLimiter,
+  upload.fields([{ name: 'documents', maxCount: 5 }, { name: 'endorsement', maxCount: 1 }]),
+  auditLog('create', 'proposal'), async (req, res, next) => {
   try {
     const { instructor_id } = req.user;
     if (!instructor_id) return res.status(403).json({ error: 'Instructor profile required.' });
@@ -269,7 +363,9 @@ router.post('/', requireRole('faculty'), strictLimiter, upload.array('documents'
       title, abstract, objectives, methodology,
       expected_output, budget, funding_source,
       start_date, end_date, action: submitAction,
-      authors: rawAuthors,
+      authors: rawAuthors, sdgs: rawSdgs,
+      presenter_name, presenter_campus, presenter_college, proponents,
+      presenter_entries: rawPresenterEntries, co_author_entries: rawCoAuthorEntries,
     } = req.body;
 
     const submissionType = SUBMISSION_TYPES.includes(req.body.submission_type) ? req.body.submission_type : 'proposal';
@@ -281,8 +377,12 @@ router.post('/', requireRole('faculty'), strictLimiter, upload.array('documents'
     if (!title || !abstract || !objectives || !methodology)
       return res.status(400).json({ error: 'Required fields: title, abstract, objectives, methodology.' });
 
+    const documentFiles  = req.files?.documents || [];
+    const endorsementFile = req.files?.endorsement?.[0] || null;
+    const allFiles = endorsementFile ? [...documentFiles, endorsementFile] : documentFiles;
+
     // Validate file magic bytes (reject spoofed MIME types)
-    for (const file of (req.files || [])) {
+    for (const file of allFiles) {
       if (!validateMagicBytes(file.path, file.mimetype)) {
         // Remove the invalid file
         try { fs.unlinkSync(file.path); } catch { /* ignore */ }
@@ -299,10 +399,13 @@ router.post('/', requireRole('faculty'), strictLimiter, upload.array('documents'
     try {
       const [pr] = await conn.query(
         `INSERT INTO research_proposals
-         (instructor_id,submission_type,cycle_year,quarter,title,abstract,objectives,methodology,expected_output,
+         (instructor_id,submission_type,cycle_year,quarter,presenter_name,presenter_campus,presenter_college,proponents,
+          title,abstract,objectives,methodology,expected_output,
           budget,funding_source,start_date,end_date,status,stage,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'draft','draft',NOW(),NOW())`,
-        [instructor_id, submissionType, cycleYear, quarterNum, title, abstract, objectives, methodology,
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft','draft',NOW(),NOW())`,
+        [instructor_id, submissionType, cycleYear, quarterNum,
+         presenter_name?.trim() || null, presenter_campus?.trim() || null, presenter_college?.trim() || null, proponents?.trim() || null,
+         title, abstract, objectives, methodology,
          expected_output||null, budget||0, funding_source||null,
          start_date||null, end_date||null]
       );
@@ -316,11 +419,22 @@ router.post('/', requireRole('faculty'), strictLimiter, upload.array('documents'
       const authors = normalizeAuthors(rawAuthors, { instructor_id, name: owner?.name || '', email: owner?.email || null });
       await insertAuthors(conn, proposalId, authors);
 
-      const docType = submissionType;
-      for (const file of (req.files || [])) {
+      if (submissionType === 'proposal') await setSdgs(conn, proposalId, rawSdgs);
+      if (submissionType === 'complete_paper') {
+        await setDostEntries(conn, proposalId, 'presenter', rawPresenterEntries);
+        await setDostEntries(conn, proposalId, 'co_author', rawCoAuthorEntries);
+      }
+
+      for (const file of documentFiles) {
         await conn.query(
           'INSERT INTO proposal_documents(proposal_id,doc_type,file_name,file_path,file_size,file_type,created_at) VALUES(?,?,?,?,?,?,NOW())',
-          [proposalId, docType, file.originalname, `uploads/proposals/${file.filename}`, file.size, file.mimetype]
+          [proposalId, submissionType, file.originalname, `uploads/proposals/${file.filename}`, file.size, file.mimetype]
+        );
+      }
+      if (endorsementFile) {
+        await conn.query(
+          'INSERT INTO proposal_documents(proposal_id,doc_type,file_name,file_path,file_size,file_type,created_at) VALUES(?,?,?,?,?,?,NOW())',
+          [proposalId, 'endorsement', endorsementFile.originalname, `uploads/proposals/${endorsementFile.filename}`, endorsementFile.size, endorsementFile.mimetype]
         );
       }
 
@@ -347,6 +461,8 @@ router.post('/', requireRole('faculty'), strictLimiter, upload.array('documents'
       if (finalStatus === 'submitted') {
         await NotificationService.notifyReviewersNewSubmission(proposalId);
         await emailManagersOfSubmission(proposalId, instructor_id);
+        // Live refresh signal for admin/coordinator/director monitoring dashboards
+        NotificationService.emitToMonitors('proposal_updated', { id: proposalId, status: finalStatus, stage: finalStatus });
       }
 
       res.status(201).json({ message: finalStatus === 'submitted' ? 'Proposal submitted!' : 'Draft saved.', id: proposalId });
@@ -377,7 +493,11 @@ router.put('/:id', auditLog('update', 'proposal'), async (req, res, next) => {
         return res.status(409).json({ error: `Proposal cannot be edited while status is "${existing[0].status}".` });
     }
 
-    const { title, abstract, objectives, methodology, expected_output, budget, funding_source, start_date, end_date } = req.body;
+    const {
+      title, abstract, objectives, methodology, expected_output, budget, funding_source, start_date, end_date,
+      presenter_name, presenter_campus, presenter_college, proponents, sdgs: rawSdgs,
+      presenter_entries: rawPresenterEntries, co_author_entries: rawCoAuthorEntries,
+    } = req.body;
 
     // Input length validation
     if (!title?.trim())      return res.status(400).json({ error: 'Title is required.' });
@@ -409,11 +529,23 @@ router.put('/:id', auditLog('update', 'proposal'), async (req, res, next) => {
     ];
     if (cycleYear !== undefined)  { setClauses.push('cycle_year=?'); setParams.push(cycleYear); }
     if (quarterNum !== undefined) { setClauses.push('quarter=?');    setParams.push(quarterNum); }
+    if (presenter_name    !== undefined) { setClauses.push('presenter_name=?');    setParams.push(presenter_name?.trim() || null); }
+    if (presenter_campus  !== undefined) { setClauses.push('presenter_campus=?');  setParams.push(presenter_campus?.trim() || null); }
+    if (presenter_college !== undefined) { setClauses.push('presenter_college=?'); setParams.push(presenter_college?.trim() || null); }
+    if (proponents        !== undefined) { setClauses.push('proponents=?');        setParams.push(proponents?.trim() || null); }
 
-    await db.query(
-      `UPDATE research_proposals SET ${setClauses.join(',')} WHERE id=? AND deleted_at IS NULL`,
-      [...setParams, id]
-    );
+    const conn = await db.getConnection();
+    await conn.beginTransaction();
+    try {
+      await conn.query(
+        `UPDATE research_proposals SET ${setClauses.join(',')} WHERE id=? AND deleted_at IS NULL`,
+        [...setParams, id]
+      );
+      if (rawSdgs !== undefined) await setSdgs(conn, id, rawSdgs);
+      if (rawPresenterEntries !== undefined) await setDostEntries(conn, id, 'presenter', rawPresenterEntries);
+      if (rawCoAuthorEntries  !== undefined) await setDostEntries(conn, id, 'co_author', rawCoAuthorEntries);
+      await conn.commit();
+    } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
 
     res.locals.auditEntityId = id;
     res.locals.auditNewValues = {
@@ -523,6 +655,9 @@ router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('statu
       await conn.commit(); conn.release();
 
       res.locals.auditNewValues = { status: newStatus, stage: targetStage, action };
+
+      // Live refresh signal for admin/coordinator/director monitoring dashboards
+      NotificationService.emitToMonitors('proposal_updated', { id, status: newStatus, stage: targetStage });
 
       // In-app notification + email to the instructor
       const [pRows] = await db.query(
