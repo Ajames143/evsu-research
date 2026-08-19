@@ -8,6 +8,7 @@ const db     = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
 const { strictLimiter } = require('../middleware/rateLimiter');
 const { validateMagicBytes } = require('../middleware/upload');
+const { CAMPUS_OPTIONS } = require('../constants/workflow');
 
 router.use(verifyToken);
 
@@ -61,10 +62,10 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// PATCH /api/settings/profile — update name, bio, and researcher identifiers
+// PATCH /api/settings/profile — update name, campus, bio, and researcher identifiers
 router.patch('/profile', async (req, res, next) => {
   try {
-    const { first_name, last_name, bio, google_scholar_url, orcid, scopus_url } = req.body;
+    const { first_name, last_name, campus, bio, google_scholar_url, orcid, scopus_url } = req.body;
     if (!first_name || !last_name)
       return res.status(400).json({ error: 'First and last name are required.' });
     if (first_name.trim().length > 100 || last_name.trim().length > 100)
@@ -76,6 +77,15 @@ router.patch('/profile', async (req, res, next) => {
       last_name.trim(),
       (bio || '').substring(0, 300)
     ];
+
+    // Campus is a fixed roster — reject anything off it so the column stays
+    // comparable with the presenter_campus values recorded on proposals.
+    if (campus !== undefined) {
+      if (campus && !CAMPUS_OPTIONS.includes(campus))
+        return res.status(400).json({ error: 'Invalid campus selection.' });
+      updates.push('campus=?');
+      params.push(campus || null);
+    }
 
     if (google_scholar_url !== undefined) {
       updates.push('google_scholar_url=?');

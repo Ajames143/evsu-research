@@ -3,6 +3,7 @@ import { useFetch } from '../hooks/useFetch.js';
 import { useToast } from '../components/ui/Toast.jsx';
 import { getInitials, avatarColor } from '../utils/helpers.js';
 import api from '../api/axios.js';
+import { CAMPUS_OPTIONS } from '../utils/constants.js';
 
 /* ── Design-system-aware input ── */
 const Input = ({ value, onChange, disabled, readOnly, type = 'text', placeholder }) => (
@@ -126,7 +127,7 @@ export default function Settings() {
   const [photoFile, setPhotoFile] = useState(null);
 
   const [profile, setProfile] = useState({
-    first_name: '', last_name: '', bio: '',
+    first_name: '', last_name: '', campus: '', bio: '',
     google_scholar_url: '', orcid: '', scopus_url: '',
   });
   const [pwForm, setPwForm] = useState({
@@ -147,6 +148,7 @@ export default function Settings() {
         setProfile({
           first_name: instr.first_name || '',
           last_name: instr.last_name || '',
+          campus: instr.campus || '',
           bio: instr.bio || '',
           google_scholar_url: instr.google_scholar_url || '',
           orcid: instr.orcid || '',
@@ -371,6 +373,19 @@ export default function Settings() {
                     </div>
                   </div>
                   <p className="form-hint" style={{ marginBottom: 'var(--space-5)' }}>Contact admin to update rank or department.</p>
+
+                  <div className="form-group" style={{ marginBottom: 'var(--space-5)' }}>
+                    <label className="form-label">School/Campus</label>
+                    <select
+                      className="form-input"
+                      value={profile.campus}
+                      onChange={e => setProfile(p => ({ ...p, campus: e.target.value }))}
+                    >
+                      <option value="">Select campus…</option>
+                      {CAMPUS_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                    <p className="form-hint">Shown on your public profile as School/Campus.</p>
+                  </div>
 
                   <div className="form-group">
                     <label className="form-label">Bio <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>

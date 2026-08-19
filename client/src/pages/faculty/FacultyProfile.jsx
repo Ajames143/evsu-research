@@ -128,9 +128,7 @@ export default function FacultyProfile() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
             <ContactRow icon="fa-user" label="Full Name" value={`${instr.first_name} ${instr.middle_name ? instr.middle_name + ' ' : ''}${instr.last_name}`} />
             <ContactRow icon="fa-envelope" label="Email" value={instr.email} />
-            <ContactRow icon="fa-phone" label="Mobile" value={instr.phone} />
             <ContactRow icon="fa-building" label="Department" value={instr.department} />
-            <ContactRow icon="fa-graduation-cap" label="Highest Degree" value={instr.highest_degree} />
             <ContactRow icon="fa-map-marker-alt" label="School/Campus" value={instr.campus} />
           </div>
 

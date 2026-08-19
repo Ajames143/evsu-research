@@ -63,7 +63,10 @@ router.get('/meta/departments', async (_req, res, next) => {
 router.get('/:id', async (req, res, next) => {
   try {
     const [rows] = await db.query(
-      `SELECT f.*, d.name AS department, d.college, d.campus, u.email
+      `SELECT f.*, d.name AS department, d.college, u.email,
+              -- f.campus is the faculty member's own choice; fall back to the
+              -- department's campus for anyone who has not set one yet.
+              COALESCE(f.campus, d.campus) AS campus
        FROM faculty f
        JOIN departments d ON f.department_id = d.id
        LEFT JOIN users u ON u.id = f.user_id
