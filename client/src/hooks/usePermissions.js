@@ -17,7 +17,7 @@ export function usePermissions() {
     // 2. Domain wildcard (e.g., coordinator has 'proposals.*')
     if (rolePerms.includes(`${domain}.*`)) return true;
 
-    // 3. Exact match (e.g., instructor has 'proposals.create')
+    // 3. Exact match (e.g., faculty user has 'proposals.create')
     if (rolePerms.includes(action)) return true;
 
     // 4. Ownership match (e.g., action='proposals.edit', perm='proposals.edit_own')

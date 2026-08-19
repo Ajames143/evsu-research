@@ -41,12 +41,12 @@ router.get('/stats', async (req, res, next) => {
                THEN DATEDIFF(rp.end_date, rp.start_date) END
         )) AS avg_duration_days
       FROM research_proposals rp
-      JOIN instructors i ON rp.instructor_id = i.id
+      JOIN faculty i ON rp.instructor_id = i.id
       JOIN departments d ON i.department_id  = d.id
       WHERE ${w}
     `, p);
 
-    const [[instructors]] = await db.query('SELECT COUNT(*) AS total FROM instructors');
+    const [[faculty]] = await db.query('SELECT COUNT(*) AS total FROM faculty');
     const [[depts]]       = await db.query('SELECT COUNT(*) AS total FROM departments');
 
     // Available years for dropdown
@@ -59,7 +59,7 @@ router.get('/stats', async (req, res, next) => {
 
     res.json({
       proposals: stats,
-      total_instructors: instructors.total,
+      total_faculty: faculty.total,
       total_departments: depts.total,
       years: years.map(r => r.yr),
       departments: departments.map(r => r.name),
@@ -90,7 +90,7 @@ router.get('/by-department', async (req, res, next) => {
              ROUND(100.0 * SUM(rp.status='completed') / NULLIF(COUNT(rp.id),0), 1) AS rate,
              SUM(NULLIF(rp.budget,0))                       AS total_budget
       FROM departments d
-      LEFT JOIN instructors i  ON i.department_id = d.id
+      LEFT JOIN faculty i  ON i.department_id = d.id
       LEFT JOIN research_proposals rp ON rp.instructor_id = i.id ${extra}
       GROUP BY d.id ORDER BY total DESC
     `, p);
@@ -179,7 +179,7 @@ router.get('/turnaround', async (req, res, next) => {
                THEN DATEDIFF(rp.end_date, rp.approved_at) END
         )) AS avg_completion_days
       FROM research_proposals rp
-      JOIN instructors i ON rp.instructor_id = i.id
+      JOIN faculty i ON rp.instructor_id = i.id
       JOIN departments d ON i.department_id  = d.id
       WHERE ${w}
     `, p);
@@ -193,7 +193,7 @@ router.get('/turnaround', async (req, res, next) => {
         d.name AS department,
         DATEDIFF(NOW(), rp.submitted_at) AS days_pending
       FROM research_proposals rp
-      JOIN instructors i ON rp.instructor_id = i.id
+      JOIN faculty i ON rp.instructor_id = i.id
       JOIN departments d ON i.department_id = d.id
       WHERE ${stalledWhere} AND DATEDIFF(NOW(), rp.submitted_at) > ?
       ORDER BY days_pending DESC
@@ -251,7 +251,7 @@ router.get('/export-excel', async (req, res, next) => {
                THEN DATEDIFF(rp.end_date, rp.approved_at) END
         )) AS avg_completion_days
       FROM research_proposals rp
-      JOIN instructors i ON rp.instructor_id = i.id
+      JOIN faculty i ON rp.instructor_id = i.id
       JOIN departments d ON i.department_id  = d.id
       WHERE ${w}
     `, p);
@@ -266,7 +266,7 @@ router.get('/export-excel', async (req, res, next) => {
              ROUND(100.0 * SUM(rp.status='completed') / NULLIF(COUNT(rp.id),0), 1) AS rate,
              SUM(NULLIF(rp.budget,0))                       AS total_budget
       FROM departments d
-      LEFT JOIN instructors i  ON i.department_id = d.id
+      LEFT JOIN faculty i  ON i.department_id = d.id
       LEFT JOIN research_proposals rp ON rp.instructor_id = i.id ${deptExtra}
       GROUP BY d.id ORDER BY total DESC
     `, p);
@@ -278,7 +278,7 @@ router.get('/export-excel', async (req, res, next) => {
         i.first_name, i.last_name,
         d.name AS department
       FROM research_proposals rp
-      JOIN instructors i ON rp.instructor_id = i.id
+      JOIN faculty i ON rp.instructor_id = i.id
       JOIN departments d ON i.department_id = d.id
       WHERE ${w}
       ORDER BY rp.created_at DESC

@@ -18,7 +18,7 @@ export default function ProposalDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
-  const { data, loading, error, refetch } = useFetch(`/research/${id}`);
+  const { data, loading, error, refetch } = useFetch(`/proposals/${id}`);
 
   const [modal, setModal] = useState(false);
   const [action, setAction] = useState('');

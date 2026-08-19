@@ -496,6 +496,17 @@ input[type="password"]::-webkit-credentials-auto-fill-button { display: none !im
 .table__user-sub  { font-size: var(--text-xs); color: var(--text-muted); }
 .table__actions   { display: flex; gap: var(--space-1); }
 
+/* Sequential display row number — always 1..N with no gaps, independent of
+   the database id, so a deleted record never leaves a hole in the numbering. */
+.table th.table__rownum,
+.table td.table__rownum {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
 /* ============================================================
    9. BADGES & STATUS
    ============================================================ */

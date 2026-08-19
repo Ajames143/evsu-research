@@ -8,12 +8,12 @@ router.use(verifyToken);
 router.get('/stats', async (req, res, next) => {
   try {
     const { role, instructor_id } = req.user;
-    const isInstructor = role === 'faculty';
+    const isFaculty = role === 'faculty';
 
     // Build scoped WHERE with parameterized queries
     const scopeParams = [];
     let scopeWhere = 'WHERE rp.deleted_at IS NULL';
-    if (isInstructor && instructor_id) {
+    if (isFaculty && instructor_id) {
       scopeWhere += ' AND rp.instructor_id = ?';
       scopeParams.push(instructor_id);
     }
@@ -28,7 +28,7 @@ router.get('/stats', async (req, res, next) => {
              i.id AS instructor_id, i.first_name, i.last_name, i.photo,
              d.name AS department
       FROM research_proposals rp
-      JOIN instructors i ON rp.instructor_id = i.id
+      JOIN faculty i ON rp.instructor_id = i.id
       JOIN departments d ON i.department_id  = d.id
       ${scopeWhere} ORDER BY rp.created_at DESC LIMIT 10
     `, scopeParams);
@@ -42,7 +42,7 @@ router.get('/stats', async (req, res, next) => {
 
     const monthParams = [year];
     let monthScope = '';
-    if (isInstructor && instructor_id) {
+    if (isFaculty && instructor_id) {
       monthScope = 'AND rp.instructor_id = ?';
       monthParams.push(instructor_id);
     }
@@ -59,14 +59,14 @@ router.get('/stats', async (req, res, next) => {
     `, monthParams);
 
 
-    let pendingReviews = 0, totalInstructors = 0;
-    if (!isInstructor) {
+    let pendingReviews = 0, totalFaculty = 0;
+    if (!isFaculty) {
       const [[{ pending }]] = await db.query(
         "SELECT COUNT(*) AS pending FROM research_proposals WHERE status IN ('submitted','under_review') AND deleted_at IS NULL"
       );
       pendingReviews = pending;
-      const [[{ count }]] = await db.query('SELECT COUNT(*) AS count FROM instructors');
-      totalInstructors = count;
+      const [[{ count }]] = await db.query('SELECT COUNT(*) AS count FROM faculty');
+      totalFaculty = count;
     }
 
     const statusMap = Object.fromEntries(statusRows.map(r => [r.status, Number(r.count)]));
@@ -83,7 +83,7 @@ router.get('/stats', async (req, res, next) => {
       stats: {
         total_proposals:   Number(totRow.total),
         pending_reviews:   pendingReviews,
-        total_instructors: totalInstructors,
+        total_faculty: totalFaculty,
         approved:  statusMap.approved  || 0,
         ongoing:   statusMap.ongoing   || 0,
         completed: statusMap.completed || 0,

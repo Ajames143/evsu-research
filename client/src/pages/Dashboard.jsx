@@ -94,7 +94,7 @@ export default function Dashboard() {
           icon="fa-chalkboard-teacher"
           iconBg="rgba(139,18,24,0.12)" iconColor="var(--color-primary)"
           borderColor="var(--color-primary)"
-          label="Total Faculty" value={stats.total_instructors}
+          label="Total Faculty" value={stats.total_faculty}
           to="/faculty"
         />
         <StatCard

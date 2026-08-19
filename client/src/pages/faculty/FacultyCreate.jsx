@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../../api/axios.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 
-export default function InstructorCreate() {
+export default function FacultyCreate() {
   const navigate = useNavigate();
   const [departments, setDepts] = useState([]);
   const [form, setF] = useState({
@@ -15,7 +15,7 @@ export default function InstructorCreate() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api.get('/instructors/meta/departments').then(r => setDepts(r.data)).catch(() => {});
+    api.get('/faculty/meta/departments').then(r => setDepts(r.data)).catch(() => {});
   }, []);
 
   const upd = (k) => (e) => setF(f => ({ ...f, [k]: e.target.value }));
@@ -24,10 +24,10 @@ export default function InstructorCreate() {
     e.preventDefault();
     setError(''); setSaving(true);
     try {
-      await api.post('/instructors', form);
+      await api.post('/faculty', form);
       navigate('/faculty');
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to create instructor.');
+      setError(err.response?.data?.error || 'Failed to create faculty member.');
     } finally { setSaving(false); }
   };
 
@@ -38,8 +38,8 @@ export default function InstructorCreate() {
     <div className="content animate-in">
       <div className="content__header">
         <div>
-          <h1 className="content__title">Add New Instructor</h1>
-          <p className="content__subtitle">Create an instructor account and profile.</p>
+          <h1 className="content__title">Add New Faculty</h1>
+          <p className="content__subtitle">Create a faculty account and profile.</p>
         </div>
       </div>
 
@@ -97,7 +97,7 @@ export default function InstructorCreate() {
 
             <div className="card" style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
               <button type="submit" className="btn btn--primary" disabled={saving} style={{ justifyContent: 'center' }}>
-                {saving ? <><i className="fas fa-spinner fa-spin" /> Creating…</> : <><i className="fas fa-user-plus" /> Create Instructor</>}
+                {saving ? <><i className="fas fa-spinner fa-spin" /> Creating…</> : <><i className="fas fa-user-plus" /> Create Faculty</>}
               </button>
               <button type="button" className="btn btn--ghost" onClick={() => navigate('/faculty')} style={{ justifyContent: 'center' }}>
                 <i className="fas fa-times" /> Cancel

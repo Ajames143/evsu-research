@@ -18,7 +18,7 @@ router.get('/', async (req, res, next) => {
     const params = [];
     if (proposal_id) {
       if (role === 'faculty' && instructor_id) {
-        // Instructors may only view progress for a proposal they own, even
+        // Faculty may only view progress for a proposal they own, even
         // when filtering by a specific proposal_id.
         where = 'WHERE pu.proposal_id = ? AND rp.instructor_id = ?';
         params.push(proposal_id, instructor_id);
@@ -35,7 +35,7 @@ router.get('/', async (req, res, next) => {
       `SELECT COUNT(*) AS total
        FROM progress_updates pu
        JOIN research_proposals rp ON pu.proposal_id = rp.id
-       JOIN instructors i ON rp.instructor_id = i.id
+       JOIN faculty i ON rp.instructor_id = i.id
        ${where}`,
       params
     );
@@ -43,7 +43,7 @@ router.get('/', async (req, res, next) => {
       `SELECT pu.*, rp.title AS proposal_title, i.first_name, i.last_name
        FROM progress_updates pu
        JOIN research_proposals rp ON pu.proposal_id = rp.id
-       JOIN instructors i ON rp.instructor_id = i.id
+       JOIN faculty i ON rp.instructor_id = i.id
        ${where}
        ORDER BY pu.created_at DESC
        LIMIT ? OFFSET ?`,
@@ -63,7 +63,7 @@ router.post('/', strictLimiter, async (req, res, next) => {
     if (!proposal_id || !milestone || percentage === undefined)
       return res.status(400).json({ error: 'proposal_id, milestone, and percentage are required.' });
 
-    // Ownership check for instructors
+    // Ownership check for faculty
     if (req.user.role === 'faculty') {
       const [own] = await db.query(
         'SELECT id FROM research_proposals WHERE id = ? AND instructor_id = ? AND deleted_at IS NULL',

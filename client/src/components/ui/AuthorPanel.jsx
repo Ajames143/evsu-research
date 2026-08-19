@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import api from '../../api/axios.js';
 import { useToast } from './Toast.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
-import { getInitials, avatarColor } from '../../utils/helpers.js';
+import { getInitials, avatarColor, rowNumber } from '../../utils/helpers.js';
 
 /**
  * AuthorPanel
@@ -122,6 +122,13 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
                     </button>
                   </div>
                 )}
+                {/* Sequential display number — not the database id */}
+                <span style={{
+                  fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-muted)',
+                  fontVariantNumeric: 'tabular-nums', minWidth: 16, textAlign: 'right', flexShrink: 0,
+                }}>
+                  {rowNumber(i)}
+                </span>
                 <div style={{
                   width: 36, height: 36, borderRadius: '50%', background: bg, color: '#fff',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',

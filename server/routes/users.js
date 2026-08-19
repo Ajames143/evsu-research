@@ -35,13 +35,13 @@ router.get('/', async (req, res, next) => {
 
     const [[{ total }]] = await db.query(
       `SELECT COUNT(*) AS total FROM users u
-       LEFT JOIN instructors i ON u.id = i.user_id ${where}`, params
+       LEFT JOIN faculty i ON u.id = i.user_id ${where}`, params
     );
     const [rows] = await db.query(
       `SELECT u.id, u.email, u.role, u.position, u.is_active, u.last_login, u.created_at,
               i.first_name, i.last_name, i.photo, i.department_id, i.is_mentor, d.name AS department
        FROM users u
-       LEFT JOIN instructors i ON u.id = i.user_id
+       LEFT JOIN faculty i ON u.id = i.user_id
        LEFT JOIN departments d ON i.department_id = d.id
        ${where} ORDER BY u.created_at DESC LIMIT ? OFFSET ?`,
       [...params, perPage, offset]
@@ -91,7 +91,7 @@ router.post('/', auditLog('create', 'user'), async (req, res, next) => {
     );
     if (role === 'faculty' && first_name && last_name && department_id) {
       await db.query(
-        'INSERT INTO instructors(user_id,department_id,first_name,last_name,is_mentor,created_at,updated_at) VALUES(?,?,?,?,?,NOW(),NOW())',
+        'INSERT INTO faculty(user_id,department_id,first_name,last_name,is_mentor,created_at,updated_at) VALUES(?,?,?,?,?,NOW(),NOW())',
         [ur.insertId, department_id, first_name, last_name, is_mentor ? 1 : 0]
       );
     }
@@ -144,22 +144,22 @@ router.patch('/:id', auditLog('update', 'user'), async (req, res, next) => {
     await db.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params);
 
     if (role === 'faculty') {
-      const [instr] = await db.query('SELECT user_id FROM instructors WHERE user_id = ?', [userId]);
+      const [instr] = await db.query('SELECT user_id FROM faculty WHERE user_id = ?', [userId]);
       if (instr.length) {
         await db.query(
-          `UPDATE instructors SET first_name = ?, last_name = ?, department_id = ?, is_mentor = ?, updated_at = NOW()
+          `UPDATE faculty SET first_name = ?, last_name = ?, department_id = ?, is_mentor = ?, updated_at = NOW()
            WHERE user_id = ?`,
           [first_name || null, last_name || null, department_id || null, is_mentor ? 1 : 0, userId]
         );
       } else {
         await db.query(
-          `INSERT INTO instructors(user_id, department_id, first_name, last_name, is_mentor, created_at, updated_at)
+          `INSERT INTO faculty(user_id, department_id, first_name, last_name, is_mentor, created_at, updated_at)
            VALUES(?,?,?,?,?,NOW(),NOW())`,
           [userId, department_id || null, first_name || null, last_name || null, is_mentor ? 1 : 0]
         );
       }
     } else {
-      await db.query('DELETE FROM instructors WHERE user_id = ?', [userId]);
+      await db.query('DELETE FROM faculty WHERE user_id = ?', [userId]);
     }
 
     res.locals.auditNewValues = { email, role, department_id };

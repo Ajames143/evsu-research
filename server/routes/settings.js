@@ -43,7 +43,7 @@ router.get('/', async (req, res, next) => {
       'SELECT id, email, role FROM users WHERE id=? AND deleted_at IS NULL', [req.user.id]
     );
     const [instrRows] = await db.query(
-      `SELECT i.*, d.name AS department_name FROM instructors i
+      `SELECT i.*, d.name AS department_name FROM faculty i
        LEFT JOIN departments d ON d.id = i.department_id WHERE i.user_id=?`,
       [req.user.id]
     );
@@ -51,11 +51,11 @@ router.get('/', async (req, res, next) => {
       'SELECT proposal_updates, progress_reminders, announcements FROM user_notification_prefs WHERE user_id=?',
       [req.user.id]
     );
-    // photo lives on instructors, not users — merge it in for the client's convenience
+    // photo lives on faculty, not users — merge it in for the client's convenience
     const user = userRows[0] ? { ...userRows[0], photo: instrRows[0]?.photo || null } : null;
     res.json({
       user,
-      instructor: instrRows[0] || null,
+      faculty: instrRows[0] || null,
       notification_prefs: prefRows[0] || null,
     });
   } catch (err) { next(err); }
@@ -92,7 +92,7 @@ router.patch('/profile', async (req, res, next) => {
 
     params.push(req.user.id);
     await db.query(
-      `UPDATE instructors SET ${updates.join(', ')} WHERE user_id=?`,
+      `UPDATE faculty SET ${updates.join(', ')} WHERE user_id=?`,
       params
     );
     res.json({ message: 'Profile updated successfully.' });
@@ -110,9 +110,9 @@ router.post('/photo', photoUpload.single('photo'), async (req, res, next) => {
       return res.status(400).json({ error: 'File content does not match its type. Upload rejected.' });
     }
 
-    // Photo lives on instructors, not users. A user without an instructor
+    // Photo lives on faculty, not users. A user without an instructor
     // record (e.g. an admin with no faculty profile) has nowhere to store one.
-    const [existing] = await db.query('SELECT photo FROM instructors WHERE user_id=?', [req.user.id]);
+    const [existing] = await db.query('SELECT photo FROM faculty WHERE user_id=?', [req.user.id]);
     if (!existing.length) {
       try { fs.unlinkSync(req.file.path); } catch { /* ignore */ }
       return res.status(400).json({ error: 'Only users with a faculty profile can upload a photo.' });
@@ -124,7 +124,7 @@ router.post('/photo', photoUpload.single('photo'), async (req, res, next) => {
     }
 
     const newFilename = req.file.filename;
-    await db.query('UPDATE instructors SET photo=?, updated_at=NOW() WHERE user_id=?', [newFilename, req.user.id]);
+    await db.query('UPDATE faculty SET photo=?, updated_at=NOW() WHERE user_id=?', [newFilename, req.user.id]);
 
     res.json({ message: 'Profile photo updated.', photo: newFilename });
   } catch (err) {

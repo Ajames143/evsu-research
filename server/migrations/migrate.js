@@ -45,7 +45,7 @@ async function getApplied(conn) {
 
 function getMigrationFiles() {
   return fs.readdirSync(MIGRATIONS_DIR)
-    .filter(f => f.endsWith('.sql') && /^\d{3}_/.test(f))
+    .filter(f => (f.endsWith('.sql') || f.endsWith('.js')) && /^\d{3}_/.test(f))
     .sort();
 }
 
@@ -78,10 +78,17 @@ async function run() {
     console.log(`\n🚀 Running ${pending.length} pending migration(s)...\n`);
 
     for (const file of pending) {
-      const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
+      const isJs = file.endsWith('.js');
       console.log(`  ▶ ${file} ...`);
       try {
-        await conn.query(sql);
+        if (isJs) {
+          // JS migration: must export async run(conn)
+          const mod = require(path.join(MIGRATIONS_DIR, file));
+          await mod.run(conn);
+        } else {
+          const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
+          await conn.query(sql);
+        }
         await conn.query('INSERT INTO _migrations (name) VALUES (?)', [file]);
         console.log(`    ✅ Done`);
       } catch (err) {

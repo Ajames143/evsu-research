@@ -66,3 +66,18 @@ export function truncate(str, maxLen = 60) {
   if (!str) return '';
   return str.length > maxLen ? str.substring(0, maxLen) + '…' : str;
 }
+
+/**
+ * Sequential display row number for a list, always starting at 1 with no gaps.
+ * Independent of the database primary key, so deleted records never leave a
+ * hole in the numbering. Continues across pages when `meta` is supplied
+ * (e.g. page 2 of 20-per-page rows starts at 21).
+ *
+ * @param {number} index  Zero-based index of the row within the current page.
+ * @param {object} [meta] Pagination meta ({ page, per_page }) from the API.
+ */
+export function rowNumber(index, meta) {
+  const page = Number(meta?.page) || 1;
+  const perPage = Number(meta?.per_page) || 0;
+  return (page - 1) * perPage + index + 1;
+}

@@ -108,7 +108,7 @@ router.put('/proposal/:proposalId', async (req, res) => {
   // Verify ownership
   const [[proposal]] = await db.query(
     `SELECT rp.id FROM research_proposals rp
-       JOIN instructors i ON rp.instructor_id = i.id
+       JOIN faculty i ON rp.instructor_id = i.id
       WHERE rp.id = ? AND i.user_id = ?`,
     [proposalId, req.user.id]
   );

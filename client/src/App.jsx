@@ -16,9 +16,9 @@ import ProposalList      from './pages/proposals/ProposalList.jsx';
 import ProposalDetail    from './pages/proposals/ProposalDetail.jsx';
 import ProposalCreate    from './pages/proposals/ProposalCreate.jsx';
 import ProposalEdit      from './pages/proposals/ProposalEdit.jsx';
-import InstructorList    from './pages/instructors/InstructorList.jsx';
-import InstructorProfile from './pages/instructors/InstructorProfile.jsx';
-import InstructorCreate  from './pages/instructors/InstructorCreate.jsx';
+import FacultyList       from './pages/faculty/FacultyList.jsx';
+import FacultyProfile    from './pages/faculty/FacultyProfile.jsx';
+import FacultyCreate     from './pages/faculty/FacultyCreate.jsx';
 import Reviews           from './pages/Reviews.jsx';
 import Progress          from './pages/Progress.jsx';
 import PublicationList   from './pages/publications/PublicationList.jsx';
@@ -75,9 +75,9 @@ export default function App() {
             <Route path="research/:id"        element={<ProposalDetail />} />
             <Route path="research/:id/edit"   element={<ProtectedRoute roles={['faculty', 'admin', 'coordinator']}><ProposalEdit /></ProtectedRoute>} />
 
-            <Route path="faculty"        element={<InstructorList />} />
-            <Route path="faculty/create" element={<ProtectedRoute roles={['admin']}><InstructorCreate /></ProtectedRoute>} />
-            <Route path="faculty/:id"    element={<InstructorProfile />} />
+            <Route path="faculty"        element={<FacultyList />} />
+            <Route path="faculty/create" element={<ProtectedRoute roles={['admin']}><FacultyCreate /></ProtectedRoute>} />
+            <Route path="faculty/:id"    element={<FacultyProfile />} />
 
             <Route path="reviews"       element={<ProtectedRoute roles={['admin','coordinator']}><Reviews /></ProtectedRoute>} />
             <Route path="progress"      element={<Progress />} />

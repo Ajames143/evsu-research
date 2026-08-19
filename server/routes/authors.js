@@ -14,7 +14,7 @@ router.use(authenticate);
 async function getProposalOwnerUserId(proposalId) {
   const [[row]] = await db.query(
     `SELECT i.user_id FROM research_proposals rp
-       JOIN instructors i ON rp.instructor_id = i.id
+       JOIN faculty i ON rp.instructor_id = i.id
       WHERE rp.id = ?`,
     [proposalId]
   );
@@ -33,7 +33,7 @@ router.get('/proposal/:proposalId', async (req, res) => {
               i.first_name AS instr_first, i.last_name AS instr_last,
               d.name AS department
          FROM submission_authors sa
-         LEFT JOIN instructors i ON sa.instructor_id = i.id
+         LEFT JOIN faculty i ON sa.instructor_id = i.id
          LEFT JOIN departments d ON i.department_id = d.id
         WHERE sa.proposal_id = ?
         ORDER BY sa.sort_order, sa.id`,
@@ -202,7 +202,7 @@ router.delete('/:id', async (req, res) => {
       `SELECT sa.id, sa.author_role, i.user_id AS lead_user_id
          FROM submission_authors sa
          JOIN research_proposals rp ON sa.proposal_id = rp.id
-         JOIN instructors i ON rp.instructor_id = i.id
+         JOIN faculty i ON rp.instructor_id = i.id
         WHERE sa.id = ?`,
       [authorId]
     );

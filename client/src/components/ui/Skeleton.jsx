@@ -371,10 +371,10 @@ export function ProposalDetailSkeleton() {
   );
 }
 
-/* ─── Instructor Profile ───────────────────────────────────────────────── */
+/* ─── Faculty Profile ───────────────────────────────────────────────── */
 
-/** Mirrors the two-column instructor profile: avatar card + proposals list */
-export function InstructorProfileSkeleton() {
+/** Mirrors the two-column faculty profile: avatar card + proposals list */
+export function FacultyProfileSkeleton() {
   return (
     <div className="content animate-in">
       {/* Back link */}

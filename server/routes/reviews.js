@@ -20,7 +20,7 @@ router.get('/', async (req, res, next) => {
     const [proposals] = await db.query(
       `SELECT rp.*, i.first_name, i.last_name, d.name AS department
        FROM research_proposals rp
-       JOIN instructors i ON rp.instructor_id = i.id
+       JOIN faculty i ON rp.instructor_id = i.id
        JOIN departments d ON i.department_id  = d.id
        WHERE ${statusWhere} AND rp.deleted_at IS NULL
        ORDER BY rp.submitted_at ASC`
@@ -54,7 +54,7 @@ router.post('/', async (req, res, next) => {
     try {
       const [[prop]] = await conn.query(
         `SELECT rp.title, rp.submission_type, rp.stage, i.user_id FROM research_proposals rp
-         JOIN instructors i ON rp.instructor_id=i.id WHERE rp.id=?`, [proposal_id]
+         JOIN faculty i ON rp.instructor_id=i.id WHERE rp.id=?`, [proposal_id]
       );
       if (!prop) { await conn.rollback(); conn.release(); return res.status(404).json({ error: 'Proposal not found.' }); }
 

@@ -1,4 +1,5 @@
 const router = require('express').Router();
+const xss    = require('xss');
 const fs     = require('fs');
 const db     = require('../config/db');
 const upload = require('../middleware/upload');
@@ -23,12 +24,12 @@ async function emailManagersOfSubmission(proposalId, instructorId) {
     const [managers] = await db.query(
       `SELECT u.email, i.first_name, i.last_name
          FROM users u
-         LEFT JOIN instructors i ON i.user_id = u.id
+         LEFT JOIN faculty i ON i.user_id = u.id
         WHERE u.role IN ('admin','coordinator') AND u.is_active = 1`
     );
     const [prop] = await db.query('SELECT title FROM research_proposals WHERE id = ?', [proposalId]);
     const [instrUser] = await db.query(
-      `SELECT CONCAT(i.first_name,' ',i.last_name) AS full_name FROM instructors i WHERE i.id = ?`,
+      `SELECT CONCAT(i.first_name,' ',i.last_name) AS full_name FROM faculty i WHERE i.id = ?`,
       [instructorId]
     );
     const proposerName = instrUser[0]?.full_name || 'An instructor';
@@ -57,7 +58,7 @@ async function findMissingForSubmission(conn, proposalId) {
             rp.presenter_name, rp.presenter_campus, rp.presenter_college,
             i.first_name, i.last_name, i.department_id
        FROM research_proposals rp
-       JOIN instructors i ON i.id = rp.instructor_id
+       JOIN faculty i ON i.id = rp.instructor_id
       WHERE rp.id = ?`,
     [proposalId]
   );
@@ -242,7 +243,7 @@ router.get('/', async (req, res, next) => {
     const where = 'WHERE ' + conditions.join(' AND ');
     const [[{ total }]] = await db.query(
       `SELECT COUNT(*) AS total FROM research_proposals rp
-       JOIN instructors i ON rp.instructor_id = i.id
+       JOIN faculty i ON rp.instructor_id = i.id
        JOIN departments d ON i.department_id  = d.id
        ${where}`, params
     );
@@ -253,7 +254,7 @@ router.get('/', async (req, res, next) => {
               i.first_name, i.last_name, i.photo,
               d.name AS department
        FROM research_proposals rp
-       JOIN instructors i ON rp.instructor_id = i.id
+       JOIN faculty i ON rp.instructor_id = i.id
        JOIN departments d ON i.department_id  = d.id
        ${where} ORDER BY rp.created_at DESC LIMIT ? OFFSET ?`,
       [...params, perPage, offset]
@@ -275,7 +276,7 @@ router.get('/', async (req, res, next) => {
       chipParams
     );
     const [deptRows] = await db.query(
-      'SELECT DISTINCT d.name FROM departments d JOIN instructors i ON i.department_id = d.id ORDER BY d.name'
+      'SELECT DISTINCT d.name FROM departments d JOIN faculty i ON i.department_id = d.id ORDER BY d.name'
     );
 
     res.json({
@@ -305,14 +306,14 @@ router.get('/:id', async (req, res, next) => {
     const [rows] = await db.query(
       `SELECT rp.*, i.first_name, i.last_name, i.academic_rank AS rank, d.name AS department, u.email, u.id AS author_user_id
        FROM research_proposals rp
-       JOIN instructors i ON rp.instructor_id = i.id
+       JOIN faculty i ON rp.instructor_id = i.id
        JOIN departments d ON i.department_id  = d.id
        LEFT JOIN users u ON u.id = i.user_id
        WHERE rp.id = ? AND rp.deleted_at IS NULL`, [id]
     );
     if (!rows.length) return res.status(404).json({ error: 'Proposal not found.' });
 
-    // Instructors can only view their own proposals or ones they're a listed author on
+    // Faculty can only view their own proposals or ones they're a listed author on
     if (req.user.role === 'faculty') {
       const isOwner = rows[0].instructor_id === req.user.instructor_id;
       if (!isOwner) {
@@ -332,7 +333,7 @@ router.get('/:id', async (req, res, next) => {
     const [reviews]  = await db.query(
       `SELECT r.*, CONCAT(COALESCE(i.first_name,''), ' ', COALESCE(i.last_name,'')) AS reviewer_name
        FROM reviews r JOIN users u ON r.reviewer_id = u.id
-       LEFT JOIN instructors i ON u.id = i.user_id
+       LEFT JOIN faculty i ON u.id = i.user_id
        WHERE r.proposal_id = ? ORDER BY r.created_at DESC`, [id]
     );
     const [sdgRows] = await db.query('SELECT sdg_number FROM proposal_sdgs WHERE proposal_id = ? ORDER BY sdg_number', [id]);
@@ -359,14 +360,25 @@ router.post('/', requireRole('faculty'), strictLimiter,
     const { instructor_id } = req.user;
     if (!instructor_id) return res.status(403).json({ error: 'Instructor profile required.' });
 
+    // ── Sanitize multipart text fields (bypass for global sanitizeInput middleware
+    //    which does not run on multer-parsed bodies). Same xss() options as chat.js.
+    const xssOpts = { whiteList: {}, stripIgnoreTag: true, stripIgnoreTagBody: ['script'] };
+    const sanitize = (v) => (v ? xss(String(v), xssOpts) : v);
+
     const {
-      title, abstract, objectives, methodology,
+      abstract, objectives, methodology,
       expected_output, budget, funding_source,
       start_date, end_date, action: submitAction,
       authors: rawAuthors, sdgs: rawSdgs,
-      presenter_name, presenter_campus, presenter_college, proponents,
       presenter_entries: rawPresenterEntries, co_author_entries: rawCoAuthorEntries,
     } = req.body;
+
+    // Sanitize every free-text field that arrives via multipart/form-data
+    const title             = sanitize(req.body.title);
+    const presenter_name    = sanitize(req.body.presenter_name);
+    const presenter_campus  = sanitize(req.body.presenter_campus);
+    const presenter_college = sanitize(req.body.presenter_college);
+    const proponents        = sanitize(req.body.proponents);
 
     const submissionType = SUBMISSION_TYPES.includes(req.body.submission_type) ? req.body.submission_type : 'proposal';
     const cycleYear = req.body.cycle_year ? parseInt(req.body.cycle_year, 10) : null;
@@ -417,7 +429,7 @@ router.post('/', requireRole('faculty'), strictLimiter,
 
       const [[owner]] = await conn.query(
         `SELECT CONCAT(i.first_name,' ',i.last_name) AS name, u.email
-           FROM instructors i LEFT JOIN users u ON u.id = i.user_id WHERE i.id = ?`,
+           FROM faculty i LEFT JOIN users u ON u.id = i.user_id WHERE i.id = ?`,
         [instructor_id]
       );
       const authors = normalizeAuthors(rawAuthors, { instructor_id, name: owner?.name || '', email: owner?.email || null });
@@ -480,7 +492,7 @@ router.put('/:id', auditLog('update', 'proposal'), async (req, res, next) => {
     const id = parseId(req, res);
     if (id === null) return;
 
-    // Ownership + status check: instructors can only edit their own proposals,
+    // Ownership + status check: faculty can only edit their own proposals,
     // and only while they're still editable (draft or sent back for revision).
     const [existing] = await db.query(
       'SELECT id, instructor_id, status FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
@@ -668,7 +680,7 @@ router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('statu
         `SELECT rp.title, i.user_id, u.email,
                 CONCAT(i.first_name,' ',i.last_name) AS full_name
            FROM research_proposals rp
-           JOIN instructors i ON rp.instructor_id = i.id
+           JOIN faculty i ON rp.instructor_id = i.id
            JOIN users u ON i.user_id = u.id
           WHERE rp.id = ?`,
         [id]

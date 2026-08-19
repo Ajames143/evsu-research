@@ -136,7 +136,7 @@ function registerHandlers(io, socket) {
         `SELECT m.*, COALESCE(i.first_name, u.role) AS first_name, i.last_name, i.photo
          FROM messages m
          JOIN users u ON u.id = m.sender_id
-         LEFT JOIN instructors i ON u.id = i.user_id
+         LEFT JOIN faculty i ON u.id = i.user_id
          WHERE m.id = ?`,
         [messageId]
       );
@@ -152,21 +152,38 @@ function registerHandlers(io, socket) {
   });
 
   // ── Typing indicators ──────────────────────────────────────────────────────
-  socket.on('typing', ({ conversationId }) => {
+  // Both events verify participation before broadcasting. Without this check
+  // any authenticated socket could spam typing indicators into conversations
+  // they are not a member of (spoofing / enumeration vector).
+  socket.on('typing', async ({ conversationId }) => {
     if (!conversationId) return;
-    socket.to(`conv_${conversationId}`).emit('user_typing', {
-      conversationId,
-      userId,
-      name: userLabel,
-    });
+    try {
+      const [rows] = await db.query(
+        'SELECT id FROM conversation_participants WHERE conversation_id = ? AND user_id = ?',
+        [conversationId, userId]
+      );
+      if (rows.length === 0) return; // silently drop — don't leak existence
+      socket.to(`conv_${conversationId}`).emit('user_typing', {
+        conversationId,
+        userId,
+        name: userLabel,
+      });
+    } catch { /* silent — typing indicators are best-effort */ }
   });
 
-  socket.on('stop_typing', ({ conversationId }) => {
+  socket.on('stop_typing', async ({ conversationId }) => {
     if (!conversationId) return;
-    socket.to(`conv_${conversationId}`).emit('user_stop_typing', {
-      conversationId,
-      userId,
-    });
+    try {
+      const [rows] = await db.query(
+        'SELECT id FROM conversation_participants WHERE conversation_id = ? AND user_id = ?',
+        [conversationId, userId]
+      );
+      if (rows.length === 0) return;
+      socket.to(`conv_${conversationId}`).emit('user_stop_typing', {
+        conversationId,
+        userId,
+      });
+    } catch { /* silent */ }
   });
 
   // ── Mark conversation as read ──────────────────────────────────────────────

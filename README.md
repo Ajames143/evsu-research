@@ -26,7 +26,7 @@ RMEIMS/
 │   │   ├── components/     # chat/ (ChatConversationList, ChatInfoPanel, NewChatModal), layout/ (AppLayout, Sidebar, Topbar), ui/ (ChatWidget, Modal, Toast, CategorySelector, CoInvestigatorPanel, ...)
 │   │   ├── contexts/       # AuthContext, SocketContext
 │   │   ├── hooks/          # useDashboardStats, useFetch, usePermissions
-│   │   └── pages/          # Dashboard, Progress, Proposals, Reports, Reviews, Chat, Notifications, Categories, Users, Instructors, Settings, ...
+│   │   └── pages/          # Dashboard, Progress, Proposals, Reports, Reviews, Chat, Notifications, Categories, Users, Faculty, Settings, ...
 │   └── vite.config.js
 ├── scripts/                # One-time setup / maintenance scripts
 │   ├── fix-mysql-permissions.sql
@@ -35,7 +35,7 @@ RMEIMS/
 │   ├── config/db.js
 │   ├── migrations/         # Versioned SQL migrations + migrate.js runner
 │   ├── middleware/         # auth, roles, auditLog, rateLimiter, sanitize, upload, socketAuth, errorHandler
-│   ├── routes/             # auth, proposals, progress, reviews, reports, chat, notifications, users, instructors, coInvestigators, categories, settings, dashboard
+│   ├── routes/             # auth, proposals, progress, reviews, reports, chat, notifications, users, faculty, coInvestigators, categories, settings, dashboard
 │   ├── services/           # auditService, emailService, notificationService, socketHandlers
 │   └── index.js
 ├── docker-compose.yml

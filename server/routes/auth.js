@@ -73,7 +73,7 @@ router.post('/login',
       const [rows] = await db.query(
         `SELECT u.*, i.id AS instructor_id, i.first_name, i.last_name, i.photo
          FROM users u
-         LEFT JOIN instructors i ON u.id = i.user_id
+         LEFT JOIN faculty i ON u.id = i.user_id
          WHERE u.email = ? AND u.is_active = 1 AND u.deleted_at IS NULL`,
         [email]
       );
@@ -163,7 +163,7 @@ router.post('/register',
           [email, hashed]
         );
         await conn.query(
-          'INSERT INTO instructors(user_id,department_id,first_name,last_name,created_at,updated_at) VALUES(?,?,?,?,NOW(),NOW())',
+          'INSERT INTO faculty(user_id,department_id,first_name,last_name,created_at,updated_at) VALUES(?,?,?,?,NOW(),NOW())',
           [ur.insertId, department_id, first_name, last_name]
         );
         await conn.commit();
@@ -223,7 +223,7 @@ router.post('/forgot-password',
 
         // Fetch name for email greeting
         const [instrRows] = await db.query(
-          'SELECT first_name, last_name FROM instructors WHERE user_id = ?',
+          'SELECT first_name, last_name FROM faculty WHERE user_id = ?',
           [user.id]
         );
         const name = instrRows[0]

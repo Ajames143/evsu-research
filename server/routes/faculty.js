@@ -6,7 +6,7 @@ const EmailService = require('../services/emailService');
 
 router.use(verifyToken);
 
-// GET /api/instructors — paginated list with search + department filter
+// GET /api/faculty — paginated list with search + department filter
 router.get('/', async (req, res, next) => {
   try {
     const page    = Math.max(1, parseInt(req.query.page) || 1);
@@ -18,7 +18,7 @@ router.get('/', async (req, res, next) => {
     let conds  = [];
     const params = [];
     if (search) {
-      conds.push('(i.first_name LIKE ? OR i.last_name LIKE ? OR u.email LIKE ? OR d.name LIKE ?)');
+      conds.push('(f.first_name LIKE ? OR f.last_name LIKE ? OR u.email LIKE ? OR d.name LIKE ?)');
       params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
     }
     if (dept) { conds.push('d.name = ?'); params.push(dept); }
@@ -26,24 +26,24 @@ router.get('/', async (req, res, next) => {
     const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
 
     const [[{ total }]] = await db.query(
-      `SELECT COUNT(*) AS total FROM instructors i
-       JOIN departments d ON i.department_id = d.id
-       LEFT JOIN users u ON u.id = i.user_id ${where}`, params
+      `SELECT COUNT(*) AS total FROM faculty f
+       JOIN departments d ON f.department_id = d.id
+       LEFT JOIN users u ON u.id = f.user_id ${where}`, params
     );
     const [rows] = await db.query(
-      `SELECT i.id, i.first_name, i.last_name, i.employee_id, i.academic_rank,
-              i.specialization, i.photo, i.created_at,
+      `SELECT f.id, f.first_name, f.last_name, f.employee_id, f.academic_rank,
+              f.specialization, f.photo, f.created_at,
               d.name AS department, d.college, u.email,
               (SELECT COUNT(*) FROM research_proposals rp
-               WHERE rp.instructor_id = i.id AND rp.deleted_at IS NULL) AS proposals_count,
+               WHERE rp.instructor_id = f.id AND rp.deleted_at IS NULL) AS proposals_count,
               (SELECT COUNT(*) FROM research_proposals rp
-               WHERE rp.instructor_id = i.id AND rp.status='completed'
+               WHERE rp.instructor_id = f.id AND rp.status='completed'
                AND rp.deleted_at IS NULL) AS completed_count
-       FROM instructors i
-       JOIN departments d ON i.department_id = d.id
-       LEFT JOIN users u ON u.id = i.user_id
+       FROM faculty f
+       JOIN departments d ON f.department_id = d.id
+       LEFT JOIN users u ON u.id = f.user_id
        ${where}
-       ORDER BY i.last_name, i.first_name
+       ORDER BY f.last_name, f.first_name
        LIMIT ? OFFSET ?`,
       [...params, perPage, offset]
     );
@@ -51,7 +51,7 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// GET /api/instructors/meta/departments  ← MUST be before /:id
+// GET /api/faculty/meta/departments  ← MUST be before /:id
 router.get('/meta/departments', async (_req, res, next) => {
   try {
     const [rows] = await db.query('SELECT id, name, college, campus FROM departments ORDER BY name');
@@ -59,21 +59,21 @@ router.get('/meta/departments', async (_req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// GET /api/instructors/:id — profile + proposals + publications
+// GET /api/faculty/:id — profile + proposals + publications
 router.get('/:id', async (req, res, next) => {
   try {
     const [rows] = await db.query(
-      `SELECT i.*, d.name AS department, d.college, d.campus, u.email
-       FROM instructors i
-       JOIN departments d ON i.department_id = d.id
-       LEFT JOIN users u ON u.id = i.user_id
-       WHERE i.id = ?`,
+      `SELECT f.*, d.name AS department, d.college, d.campus, u.email
+       FROM faculty f
+       JOIN departments d ON f.department_id = d.id
+       LEFT JOIN users u ON u.id = f.user_id
+       WHERE f.id = ?`,
       [req.params.id]
     );
-    if (!rows.length) return res.status(404).json({ error: 'Instructor not found.' });
+    if (!rows.length) return res.status(404).json({ error: 'Faculty member not found.' });
 
     const [proposals] = await db.query(
-      `SELECT rp.id, rp.title, rp.status, rp.created_at
+      `SELECT rp.id, rp.title, rp.status, rp.progress_percent, rp.created_at
        FROM research_proposals rp
        WHERE rp.instructor_id = ? AND rp.deleted_at IS NULL
        ORDER BY rp.created_at DESC`,
@@ -88,11 +88,11 @@ router.get('/:id', async (req, res, next) => {
       [req.params.id]
     );
 
-    res.json({ instructor: rows[0], proposals, publications });
+    res.json({ faculty: rows[0], proposals, publications });
   } catch (err) { next(err); }
 });
 
-// POST /api/instructors — create (admin only)
+// POST /api/faculty — create (admin only)
 router.post('/', requireRole('admin'), async (req, res, next) => {
   try {
     const bcrypt = require('bcrypt');
@@ -118,8 +118,8 @@ router.post('/', requireRole('admin'), async (req, res, next) => {
         "INSERT INTO users(email,password,role,is_active,created_at,updated_at) VALUES(?,?,'faculty',1,NOW(),NOW())",
         [email, hashed]
       );
-      const [ir] = await conn.query(
-        `INSERT INTO instructors(user_id,department_id,employee_id,first_name,middle_name,last_name,
+      const [fr] = await conn.query(
+        `INSERT INTO faculty(user_id,department_id,employee_id,first_name,middle_name,last_name,
          academic_rank,specialization,highest_degree,phone,bio,created_at,updated_at)
          VALUES(?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())`,
         [ur.insertId, department_id, employee_id||null, first_name, middle_name||null, last_name,
@@ -132,26 +132,26 @@ router.post('/', requireRole('admin'), async (req, res, next) => {
         toName:  [first_name, last_name].filter(Boolean).join(' '),
         role: 'faculty',
       }).catch(() => {});
-      res.status(201).json({ message: 'Instructor created.', id: ir.insertId });
+      res.status(201).json({ message: 'Faculty member created.', id: fr.insertId });
     } catch (e) { await conn.rollback(); conn.release(); throw e; }
   } catch (err) { next(err); }
 });
 
-// PATCH /api/instructors/:id — update (admin only)
+// PATCH /api/faculty/:id — update (admin only)
 router.patch('/:id', requireRole('admin'), async (req, res, next) => {
   try {
-    const instructorId = parseInt(req.params.id);
-    if (!instructorId)
-      return res.status(400).json({ error: 'Invalid instructor ID.' });
+    const facultyId = parseInt(req.params.id);
+    if (!facultyId)
+      return res.status(400).json({ error: 'Invalid faculty ID.' });
 
     const {
       department_id, employee_id, first_name, middle_name, last_name,
       academic_rank, specialization, highest_degree, phone, bio
     } = req.body;
 
-    const [existing] = await db.query('SELECT id FROM instructors WHERE id = ?', [instructorId]);
+    const [existing] = await db.query('SELECT id FROM faculty WHERE id = ?', [facultyId]);
     if (!existing.length)
-      return res.status(404).json({ error: 'Instructor not found.' });
+      return res.status(404).json({ error: 'Faculty member not found.' });
 
     const updates = ['updated_at = NOW()'];
     const params = [];
@@ -167,10 +167,10 @@ router.patch('/:id', requireRole('admin'), async (req, res, next) => {
     if (phone !== undefined) { updates.push('phone = ?'); params.push(phone); }
     if (bio !== undefined) { updates.push('bio = ?'); params.push(bio); }
 
-    params.push(instructorId);
-    await db.query(`UPDATE instructors SET ${updates.join(', ')} WHERE id = ?`, params);
+    params.push(facultyId);
+    await db.query(`UPDATE faculty SET ${updates.join(', ')} WHERE id = ?`, params);
 
-    res.json({ message: 'Instructor updated.' });
+    res.json({ message: 'Faculty member updated.' });
   } catch (err) { next(err); }
 });
 

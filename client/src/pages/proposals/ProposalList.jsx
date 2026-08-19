@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
-import { getInitials, timeAgo, formatBudget, avatarColor } from '../../utils/helpers.js';
+import { getInitials, timeAgo, formatBudget, avatarColor, rowNumber } from '../../utils/helpers.js';
 import { STAGE_FILTER_CHIPS, SUBMISSION_TYPES, QUARTERS } from '../../utils/constants.js';
 import api from '../../api/axios.js';
 
@@ -262,7 +262,8 @@ export default function ProposalList() {
           <table className="table" style={{ minWidth: 860 }}>
             <thead>
               <tr>
-                <th style={{ paddingLeft: 'var(--space-6)', minWidth: 280 }}>Title</th>
+                <th className="table__rownum" style={{ paddingLeft: 'var(--space-6)' }}>#</th>
+                <th style={{ minWidth: 280 }}>Title</th>
                 <th style={{ minWidth: 160 }}>Researcher</th>
                 <th style={{ minWidth: 160 }}>Department</th>
                 <th style={{ minWidth: 110 }}>Quarter</th>
@@ -275,13 +276,13 @@ export default function ProposalList() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: 'var(--space-12)', textAlign: 'center' }}>
+                  <td colSpan={9} style={{ padding: 'var(--space-12)', textAlign: 'center' }}>
                     <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
                   </td>
                 </tr>
               ) : proposals.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: 'var(--space-12)', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan={9} style={{ padding: 'var(--space-12)', textAlign: 'center', color: 'var(--text-muted)' }}>
                     <i className="fas fa-inbox" style={{ fontSize: '2.5rem', display: 'block', marginBottom: 12, opacity: 0.3 }} />
                     <div style={{ fontWeight: 600, marginBottom: 4 }}>No proposals found</div>
                     <div style={{ fontSize: '0.875rem' }}>
@@ -291,7 +292,7 @@ export default function ProposalList() {
                     </div>
                   </td>
                 </tr>
-              ) : proposals.map(p => {
+              ) : proposals.map((p, i) => {
                 const name = [p.first_name, p.last_name].filter(Boolean).join(' ');
                 const initials = getInitials(p.first_name, p.last_name);
                 const bgColor = avatarColor(p.first_name + p.last_name);
@@ -301,8 +302,11 @@ export default function ProposalList() {
 
                 return (
                   <tr key={p.id}>
+                    {/* Sequential display number — not the database id */}
+                    <td className="table__rownum" style={{ paddingLeft: 'var(--space-6)' }}>{rowNumber(i, meta)}</td>
+
                     {/* Title + date */}
-                    <td style={{ paddingLeft: 'var(--space-6)', paddingTop: 'var(--space-4)', paddingBottom: 'var(--space-4)' }}>
+                    <td style={{ paddingTop: 'var(--space-4)', paddingBottom: 'var(--space-4)' }}>
                       <Link
                         to={`/research/${p.id}`}
                         style={{ fontWeight: 600, color: 'var(--text-primary)', display: 'block', fontSize: '0.875rem', lineHeight: 1.4 }}

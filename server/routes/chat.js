@@ -95,7 +95,7 @@ router.get('/conversations', async (req, res, next) => {
            u.id    AS other_id
          FROM conversation_participants cp3
          JOIN users u ON u.id = cp3.user_id
-         LEFT JOIN instructors i ON u.id = i.user_id
+         LEFT JOIN faculty i ON u.id = i.user_id
        ) p2 ON p2.conversation_id = c.id AND p2.other_id != ?
        GROUP BY c.id, c.type, c.name, c.proposal_id, c.updated_at, cp2.last_read_at
        ORDER BY COALESCE(last_message_at, c.updated_at) DESC`,
@@ -191,7 +191,7 @@ router.post('/conversations', async (req, res, next) => {
       const [[proposal]] = await conn.query(
         `SELECT rp.id, rp.instructor_id, rp.title, i.user_id AS lead_user_id
          FROM research_proposals rp
-         JOIN instructors i ON i.id = rp.instructor_id
+         JOIN faculty i ON i.id = rp.instructor_id
          WHERE rp.id = ?`,
         [proposalId]
       );
@@ -231,7 +231,7 @@ router.post('/conversations', async (req, res, next) => {
         // No explicit selection — auto-add co-authors
         const [coAuthors] = await conn.query(
           `SELECT i.user_id FROM submission_authors sa
-           JOIN instructors i ON i.id = sa.instructor_id
+           JOIN faculty i ON i.id = sa.instructor_id
            WHERE sa.proposal_id = ? AND i.user_id IS NOT NULL`,
           [proposalId]
         );
@@ -321,7 +321,7 @@ router.get('/conversations/:id/messages', async (req, res, next) => {
          COALESCE(i.first_name, u.role) AS first_name, i.last_name, i.photo
        FROM messages m
        JOIN users u ON u.id = m.sender_id
-       LEFT JOIN instructors i ON u.id = i.user_id
+       LEFT JOIN faculty i ON u.id = i.user_id
        ${whereClause}
        ORDER BY m.created_at DESC
        LIMIT ?`,
@@ -431,7 +431,7 @@ router.post('/conversations/:id/messages', upload.array('files', 5), async (req,
       `SELECT m.*, COALESCE(i.first_name, u.role) AS first_name, i.last_name, i.photo
        FROM messages m
        JOIN users u ON u.id = m.sender_id
-       LEFT JOIN instructors i ON u.id = i.user_id
+       LEFT JOIN faculty i ON u.id = i.user_id
        WHERE m.id = ?`,
       [messageId]
     );
@@ -490,7 +490,7 @@ router.get('/conversations/:id/participants', async (req, res, next) => {
               cp.joined_at, cp.last_read_at
        FROM conversation_participants cp
        JOIN users u ON u.id = cp.user_id
-       LEFT JOIN instructors i ON u.id = i.user_id
+       LEFT JOIN faculty i ON u.id = i.user_id
        WHERE cp.conversation_id = ?
        ORDER BY i.first_name, i.last_name`,
       [convId]
@@ -532,7 +532,7 @@ router.post('/conversations/:id/participants', async (req, res, next) => {
               COALESCE(i.last_name, '')       AS last_name,
               u.role, i.photo
        FROM users u
-       LEFT JOIN instructors i ON u.id = i.user_id
+       LEFT JOIN faculty i ON u.id = i.user_id
        WHERE u.id IN (?) AND u.is_active = 1 AND u.deleted_at IS NULL`,
       [userIds]
     );
@@ -560,7 +560,7 @@ router.get('/users', async (req, res, next) => {
     const [users] = await db.query(
       `SELECT u.id, i.first_name, i.last_name, u.role, i.photo
        FROM users u
-       LEFT JOIN instructors i ON u.id = i.user_id
+       LEFT JOIN faculty i ON u.id = i.user_id
        WHERE u.id != ? AND u.is_active = 1
        ORDER BY i.first_name, i.last_name, u.email`,
       [req.user.id]

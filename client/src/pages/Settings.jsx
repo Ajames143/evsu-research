@@ -142,7 +142,7 @@ export default function Settings() {
   const [prefilled, setPrefilled] = useState(false);
   useEffect(() => {
     if (data && !prefilled) {
-      const instr = data.instructor;
+      const instr = data.faculty;
       if (instr) {
         setProfile({
           first_name: instr.first_name || '',
@@ -168,7 +168,7 @@ export default function Settings() {
   useEffect(() => { document.title = 'Settings | EVSU RMEIMS'; }, []);
 
   const user = data?.user;
-  const instr = data?.instructor;
+  const instr = data?.faculty;
 
   /* Profile save */
   const handleProfileSave = async (e) => {

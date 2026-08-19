@@ -46,7 +46,7 @@ router.get('/', async (req, res, next) => {
     const [rows] = await db.query(
       `SELECT p.*, i.first_name, i.last_name, d.name AS department
        FROM publications p
-       JOIN instructors i ON p.instructor_id = i.id
+       JOIN faculty i ON p.instructor_id = i.id
        JOIN departments d ON i.department_id = d.id
        ${where}
        ORDER BY p.publication_year DESC, p.created_at DESC

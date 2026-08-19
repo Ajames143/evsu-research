@@ -228,8 +228,8 @@ export const STATUS_ACTIONS = [
 
 export const PERMISSIONS = {
   admin:       ['*'],
-  coordinator: ['proposals.*', 'reviews.*', 'reports.*', 'instructors.view', 'progress.*', 'publications.*', 'notifications.*', 'settings.*'],
-  faculty:     ['proposals.create', 'proposals.view', 'proposals.edit_own', 'progress.add_own', 'publications.create', 'publications.view', 'publications.edit_own', 'notifications.*', 'settings.*', 'instructors.view'],
-  staff:       ['proposals.view', 'reports.view', 'instructors.view', 'progress.view', 'publications.view', 'notifications.*', 'settings.*'],
-  director:    ['proposals.view', 'reports.*', 'dashboard.view', 'instructors.view', 'publications.view', 'notifications.*', 'settings.*'],
+  coordinator: ['proposals.*', 'reviews.*', 'reports.*', 'faculty.view', 'progress.*', 'publications.*', 'notifications.*', 'settings.*'],
+  faculty:     ['proposals.create', 'proposals.view', 'proposals.edit_own', 'progress.add_own', 'publications.create', 'publications.view', 'publications.edit_own', 'notifications.*', 'settings.*', 'faculty.view'],
+  staff:       ['proposals.view', 'reports.view', 'faculty.view', 'progress.view', 'publications.view', 'notifications.*', 'settings.*'],
+  director:    ['proposals.view', 'reports.*', 'dashboard.view', 'faculty.view', 'publications.view', 'notifications.*', 'settings.*'],
 };

@@ -5,6 +5,7 @@ import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import { PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS } from '../../utils/constants.js';
+import { rowNumber } from '../../utils/helpers.js';
 
 const emptyForm = {
   title: '',
@@ -257,28 +258,31 @@ export default function PublicationList() {
           <table className="table" style={{ minWidth: 900 }}>
             <thead>
               <tr>
+                <th className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>#</th>
                 {['Title', 'Index Type', 'Year', 'Status', isFaculty ? 'Author' : isReviewer ? 'Faculty' : '', 'Created', canCreate || isReviewer ? 'Actions' : ''].filter(Boolean).map(h => (
-                  <th key={h} style={{ paddingLeft: h === 'Title' ? 24 : 16, paddingRight: 16 }}>{h}</th>
+                  <th key={h} style={{ paddingLeft: 16, paddingRight: 16 }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={isFaculty ? 6 : isReviewer ? 7 : 6} style={{ padding: 40, textAlign: 'center' }}>
+                  <td colSpan={isFaculty ? 7 : isReviewer ? 8 : 7} style={{ padding: 40, textAlign: 'center' }}>
                     <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
                   </td>
                 </tr>
               ) : pubs.length === 0 ? (
                 <tr>
-                  <td colSpan={isFaculty ? 6 : isReviewer ? 7 : 6} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
+                  <td colSpan={isFaculty ? 7 : isReviewer ? 8 : 7} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
                     <i className="fas fa-book" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
                     No publications found
                   </td>
                 </tr>
-              ) : pubs.map(p => (
+              ) : pubs.map((p, i) => (
                 <tr key={p.id}>
-                  <td style={{ paddingLeft: 24, paddingRight: 16, maxWidth: 300 }}>
+                  {/* Sequential display number — not the database id */}
+                  <td className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>{rowNumber(i, meta)}</td>
+                  <td style={{ paddingLeft: 16, paddingRight: 16, maxWidth: 300 }}>
                     <a href={p.url} target="_blank" rel="noopener noreferrer" style={{ color: '#0891B2', textDecoration: 'none' }}>
                       {p.title}
                     </a>

@@ -102,7 +102,7 @@ app.get('/uploads/*', (req, res, next) => {
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth',              require('./routes/auth'));
 app.use('/api/dashboard',         require('./routes/dashboard'));
-app.use('/api/instructors',       require('./routes/instructors'));
+app.use('/api/faculty',           require('./routes/faculty'));
 app.use('/api/proposals',         require('./routes/proposals'));
 app.use('/api/reviews',           require('./routes/reviews'));
 app.use('/api/progress',          require('./routes/progress'));

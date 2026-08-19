@@ -3,6 +3,7 @@ import api from '../api/axios.js';
 import { useToast } from '../components/ui/Toast.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
+import { rowNumber } from '../utils/helpers.js';
 
 const emptyForm = { name: '', description: '', color: '#8B1218', icon: 'fa-folder', sort_order: 0 };
 
@@ -87,7 +88,7 @@ export default function Categories() {
       <div className="content__header">
         <div>
           <h1 className="content__title">Research Categories</h1>
-          <p className="content__subtitle">Manage the tags instructors can attach to their proposals.</p>
+          <p className="content__subtitle">Manage the tags faculty can attach to their proposals.</p>
         </div>
         <div className="content__actions">
           <button className="btn btn--primary" onClick={openCreate}>
@@ -107,13 +108,14 @@ export default function Categories() {
           <div className="empty-state">
             <i className="fas fa-tags empty-state__icon" />
             <h3 className="empty-state__title">No categories yet</h3>
-            <p className="empty-state__body">Create the first research category so instructors can start tagging proposals.</p>
+            <p className="empty-state__body">Create the first research category so faculty can start tagging proposals.</p>
           </div>
         ) : (
           <table className="table">
             <thead>
               <tr>
-                <th style={{ paddingLeft: 24 }}>Category</th>
+                <th className="table__rownum" style={{ paddingLeft: 24 }}>#</th>
+                <th>Category</th>
                 <th>Description</th>
                 <th>Sort Order</th>
                 <th>Status</th>
@@ -121,9 +123,11 @@ export default function Categories() {
               </tr>
             </thead>
             <tbody>
-              {categories.map(cat => (
+              {categories.map((cat, i) => (
                 <tr key={cat.id} style={{ opacity: cat.is_active ? 1 : 0.55 }}>
-                  <td style={{ paddingLeft: 24 }}>
+                  {/* Sequential display number — not the database id */}
+                  <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i)}</td>
+                  <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <div style={{
                         width: 30, height: 30, borderRadius: 8, flexShrink: 0,

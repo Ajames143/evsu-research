@@ -99,7 +99,7 @@ const NotificationService = {
       const [[proposal]] = await db.query(
         `SELECT rp.title, i.user_id
          FROM research_proposals rp
-         JOIN instructors i ON rp.instructor_id = i.id
+         JOIN faculty i ON rp.instructor_id = i.id
          WHERE rp.id = ?`,
         [proposalId]
       );
@@ -130,7 +130,7 @@ const NotificationService = {
       const [[proposal]] = await db.query(
         `SELECT rp.title, i.first_name, i.last_name
          FROM research_proposals rp
-         JOIN instructors i ON rp.instructor_id = i.id
+         JOIN faculty i ON rp.instructor_id = i.id
          WHERE rp.id = ?`,
         [proposalId]
       );

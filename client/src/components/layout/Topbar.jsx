@@ -139,7 +139,7 @@ export default function Topbar({ collapsed, onToggle }) {
           <input
             type="text"
             className="topbar__search-input"
-            placeholder="Search proposals, instructors..."
+            placeholder="Search proposals, faculty..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter' && search.trim()) navigate(`/research?search=${encodeURIComponent(search)}`); }}

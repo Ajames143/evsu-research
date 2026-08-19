@@ -4,6 +4,7 @@ import api from '../../api/axios.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
+import { rowNumber } from '../../utils/helpers.js';
 
 /* ── helpers ── */
 const AVATAR_COLORS = [
@@ -404,26 +405,27 @@ export default function UserManagement() {
           <table className="table" style={{ minWidth: 860 }}>
             <thead>
               <tr>
+                <th className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>#</th>
                 {['User', 'Email', 'Role', 'Status', 'Last Login', 'Created', 'Actions'].map(h => (
-                  <th key={h} style={{ paddingLeft: h === 'User' ? 24 : 16, paddingRight: 16 }}>{h}</th>
+                  <th key={h} style={{ paddingLeft: 16, paddingRight: 16 }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} style={{ padding: 40, textAlign: 'center' }}>
+                  <td colSpan={8} style={{ padding: 40, textAlign: 'center' }}>
                     <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
                   </td>
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
+                  <td colSpan={8} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
                     <i className="fas fa-users" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
                     No users found
                   </td>
                 </tr>
-              ) : users.map(u => {
+              ) : users.map((u, i) => {
                 const name = displayName(u);
                 const initials = getInitials(u.first_name, u.last_name || u.email);
                 const color = avatarColor(name);
@@ -431,8 +433,11 @@ export default function UserManagement() {
 
                 return (
                   <tr key={u.id}>
+                    {/* Sequential display number — not the database id */}
+                    <td className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>{rowNumber(i, meta)}</td>
+
                     {/* User */}
-                    <td style={{ paddingLeft: 24, paddingRight: 16 }}>
+                    <td style={{ paddingLeft: 16, paddingRight: 16 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                         <div style={{
                           width: 36, height: 36, borderRadius: '50%',
