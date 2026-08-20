@@ -3,7 +3,7 @@ import { useFetch } from '../hooks/useFetch.js';
 import { useToast } from '../components/ui/Toast.jsx';
 import { getInitials, avatarColor } from '../utils/helpers.js';
 import api from '../api/axios.js';
-import { CAMPUS_OPTIONS } from '../utils/constants.js';
+import { ACADEMIC_RANKS, CAMPUS_OPTIONS } from '../utils/constants.js';
 
 /* ── Design-system-aware input ── */
 const Input = ({ value, onChange, disabled, readOnly, type = 'text', placeholder }) => (
@@ -127,7 +127,7 @@ export default function Settings() {
   const [photoFile, setPhotoFile] = useState(null);
 
   const [profile, setProfile] = useState({
-    first_name: '', last_name: '', campus: '', bio: '',
+    first_name: '', last_name: '', academic_rank: '', campus: '', bio: '',
     google_scholar_url: '', orcid: '', scopus_url: '',
   });
   const [pwForm, setPwForm] = useState({
@@ -148,6 +148,7 @@ export default function Settings() {
         setProfile({
           first_name: instr.first_name || '',
           last_name: instr.last_name || '',
+          academic_rank: instr.academic_rank || '',
           campus: instr.campus || '',
           bio: instr.bio || '',
           google_scholar_url: instr.google_scholar_url || '',
@@ -261,7 +262,7 @@ export default function Settings() {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '210px 1fr', gap: 'var(--space-5)', alignItems: 'start' }}>
+      <div className="split split--aside-first split--narrow-aside">
 
         {/* ── Left nav ── */}
         <div className="card" style={{ padding: 'var(--space-3)' }}>
@@ -345,7 +346,7 @@ export default function Settings() {
                 </div>
               ) : (
                 <form onSubmit={handleProfileSave}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
+                  <div className="form-row" style={{ marginBottom: 'var(--space-4)' }}>
                     <div className="form-group">
                       <label className="form-label">First Name <span style={{ color: 'var(--color-danger)' }}>*</span></label>
                       <Input value={profile.first_name} onChange={e => setProfile(p => ({ ...p, first_name: e.target.value }))} />
@@ -362,17 +363,24 @@ export default function Settings() {
                     <p className="form-hint">Contact admin to change your email address.</p>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+                  <div className="form-row">
                     <div className="form-group">
                       <label className="form-label">Academic Rank</label>
-                      <Input value={instr?.academic_rank || 'N/A'} readOnly />
+                      <select
+                        className="form-input"
+                        value={profile.academic_rank}
+                        onChange={e => setProfile(p => ({ ...p, academic_rank: e.target.value }))}
+                      >
+                        <option value="">Select rank…</option>
+                        {ACADEMIC_RANKS.map(r => <option key={r} value={r}>{r}</option>)}
+                      </select>
                     </div>
                     <div className="form-group">
                       <label className="form-label">Department</label>
                       <Input value={instr?.department_name || instr?.department || '—'} readOnly />
                     </div>
                   </div>
-                  <p className="form-hint" style={{ marginBottom: 'var(--space-5)' }}>Contact admin to update rank or department.</p>
+                  <p className="form-hint" style={{ marginBottom: 'var(--space-5)' }}>Contact admin to update your department.</p>
 
                   <div className="form-group" style={{ marginBottom: 'var(--space-5)' }}>
                     <label className="form-label">School/Campus</label>
@@ -385,19 +393,6 @@ export default function Settings() {
                       {CAMPUS_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                     <p className="form-hint">Shown on your public profile as School/Campus.</p>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Bio <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
-                    <textarea
-                      className="form-input form-textarea"
-                      rows={3}
-                      style={{ width: '100%' }}
-                      value={profile.bio}
-                      onChange={e => setProfile(p => ({ ...p, bio: e.target.value }))}
-                      placeholder="A short bio about yourself…"
-                    />
-                    <p className="form-hint">{profile.bio.length}/300 characters</p>
                   </div>
 
                   <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)', marginTop: 'var(--space-5)' }}>
@@ -443,11 +438,11 @@ export default function Settings() {
             <Section title="Change Password" icon="fa-lock" iconBg="rgba(234,88,12,0.1)" iconColor="#EA580C">
               <form onSubmit={handlePasswordSave}>
                 <div className="form-group">
-                  <label className="form-label">Current Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                  <label className="form-label">Old Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
                   <Input type="password" value={pwForm.current_password} onChange={updPw('current_password')} placeholder="Enter current password" />
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+                <div className="form-row">
                   <div className="form-group">
                     <label className="form-label">New Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
                     <Input type="password" value={pwForm.new_password} onChange={updPw('new_password')} placeholder="Min. 8 characters" />

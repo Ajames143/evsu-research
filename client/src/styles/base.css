@@ -25,7 +25,25 @@ body {
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
   min-height: 100vh;
+  min-height: 100dvh; /* mobile browsers: excludes the collapsing URL bar */
+  /* Long unbroken strings (emails, DOIs, file names) must not force the page
+     wider than the viewport on narrow screens. */
+  overflow-wrap: break-word;
 }
+
+/* Locked while an off-canvas sidebar or modal is open, so the page behind
+   the overlay does not scroll away under the user's finger. */
+body.no-scroll {
+  overflow: hidden;
+  touch-action: none;
+}
+
+/* Flex/grid children default to min-width:auto, which lets over-wide content
+   (tables, long words, pre) blow out its track. Opting the app shell's
+   containers out of that is what makes every layout below shrink honestly. */
+.app *,
+.app *::before,
+.app *::after { min-width: 0; }
 
 a {
   color: var(--text-link);
@@ -34,11 +52,21 @@ a {
 }
 a:hover { color: var(--color-primary); }
 
-img {
+img,
+svg,
+video,
+canvas,
+iframe {
   max-width: 100%;
-  height: auto;
   display: block;
 }
+
+img,
+video { height: auto; }
+
+/* Media given explicit pixel dimensions inline still has to honour the box */
+img[width],
+img[height] { height: auto; }
 
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-heading);
@@ -64,3 +92,32 @@ p { color: var(--text-secondary); }
 ::-webkit-scrollbar-thumb  { background: rgba(100, 90, 80, 0.18); border-radius: var(--radius-full); }
 ::-webkit-scrollbar-thumb:hover { background: rgba(100, 90, 80, 0.32); }
 
+
+/* Headings and prose must never be the reason a page scrolls sideways */
+h1, h2, h3, h4, h5, h6, p, li, dd, dt, td, th, label, span, a {
+  overflow-wrap: break-word;
+}
+
+/* Native controls inherit the app font and never overflow their container */
+input, select, textarea, button {
+  font-family: inherit;
+  font-size: inherit;
+  max-width: 100%;
+}
+
+/* iOS zooms the page when a focused field's text is under 16px. Only raise
+   the floor on touch devices so the desktop density is unchanged. */
+@media (hover: none) and (pointer: coarse) {
+  input, select, textarea { font-size: max(16px, var(--text-base)); }
+}
+
+/* Respect the OS "reduce motion" setting across every animation and transition */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

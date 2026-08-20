@@ -239,7 +239,7 @@ export default function Reports() {
 
       {/* ── Filters ── */}
       <div className="card" style={{ padding: '20px 24px', marginBottom: 24 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 16 }}>
+        <div className="grid-auto grid-auto--sm" style={{ gap: 16 }}>
           {/* Academic Year */}
           <div>
             <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#374151', marginBottom: 6 }}>
@@ -316,7 +316,7 @@ export default function Reports() {
       </div>
 
       {/* ── Stat Cards ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 16, marginBottom: 16 }}>
+      <div className="grid-auto" style={{ '--grid-min': '11rem', gap: 16, marginBottom: 16 }}>
         {STAT_CARDS(proposals).map(card => (
           <div key={card.label} style={{
             background: '#fff',
@@ -355,7 +355,7 @@ export default function Reports() {
       </div>
 
       {/* ── Turnaround Stat Cards ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,1fr)', gap: 16, marginBottom: 24 }}>
+      <div className="split split--even" style={{ gap: 16, marginBottom: 24 }}>
         {TURNAROUND_CARDS(turnaround).map(card => (
           <div key={card.label} style={{
             background: '#fff',
@@ -393,7 +393,7 @@ export default function Reports() {
       </div>
 
       {/* ── Charts Row 1 ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 20 }}>
+      <div className="split split--even" style={{ gap: 20, marginBottom: 20 }}>
 
         {/* Proposals by Department */}
         <div className="card" style={{ padding: '20px 24px' }}>
@@ -421,7 +421,7 @@ export default function Reports() {
       </div>
 
       {/* ── Charts Row 2 ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+      <div className="split split--even" style={{ gap: 20 }}>
 
         {/* Budget Distribution */}
         <div className="card" style={{ padding: '20px 24px' }}>

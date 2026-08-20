@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api/axios.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
+import { ACADEMIC_RANKS } from '../../utils/constants.js';
 
 export default function FacultyCreate() {
   const navigate = useNavigate();
@@ -31,7 +32,6 @@ export default function FacultyCreate() {
     } finally { setSaving(false); }
   };
 
-  const RANKS = ['Instructor I','Instructor II','Instructor III','Assistant Professor I','Assistant Professor II','Assistant Professor III','Associate Professor I','Associate Professor II','Professor I','Professor II'];
   const DEGREES = ['Bachelor\'s Degree','Master\'s Degree','Doctor of Philosophy (PhD)','Doctor of Education (EdD)'];
 
   return (
@@ -46,7 +46,7 @@ export default function FacultyCreate() {
       <FlashMessage type="danger" message={error} onClose={() => setError('')} />
 
       <form onSubmit={handleSubmit}>
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 'var(--space-5)' }}>
+        <div className="split">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
             <div className="card" style={{ padding: 'var(--space-6)' }}>
               <h3 className="card__title" style={{ marginBottom: 'var(--space-5)' }}>Personal Information</h3>
@@ -83,7 +83,7 @@ export default function FacultyCreate() {
               <div className="form-group"><label className="form-label">Academic Rank</label>
                 <select className="form-input" value={form.academic_rank} onChange={upd('academic_rank')}>
                   <option value="">Select…</option>
-                  {RANKS.map(r => <option key={r} value={r}>{r}</option>)}
+                  {ACADEMIC_RANKS.map(r => <option key={r} value={r}>{r}</option>)}
                 </select>
               </div>
               <div className="form-group"><label className="form-label">Highest Degree</label>

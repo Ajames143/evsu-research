@@ -87,11 +87,11 @@ export function DashboardSkeleton() {
   return (
     <div className="content animate-in">
       {/* Stat cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
+      <div className="grid-auto" style={{ '--grid-min': '13.75rem', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
         {Array.from({ length: 4 }, (_, i) => <SkeletonStat key={i} />)}
       </div>
       {/* Charts */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
+      <div className="split split--even split--tight" style={{ marginBottom: 'var(--space-6)' }}>
         <SkeletonChart />
         <SkeletonChart />
       </div>
@@ -330,7 +330,7 @@ export function ProposalDetailSkeleton() {
       </div>
 
       {/* Two-column grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 'var(--space-5)', alignItems: 'start' }}>
+      <div className="split" style={{ '--split-aside-min': '20rem' }}>
         {/* Main content */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
           {/* Abstract card */}
@@ -382,7 +382,7 @@ export function FacultyProfileSkeleton() {
         <div className="skeleton skeleton--btn" style={{ width: 160, height: 30 }} />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 'var(--space-5)', alignItems: 'start' }}>
+      <div className="split split--aside-first" style={{ '--split-aside-min': '20rem' }}>
         {/* Profile card */}
         <div className="card" style={{ padding: 'var(--space-6)', textAlign: 'center' }}>
           {/* Avatar circle */}

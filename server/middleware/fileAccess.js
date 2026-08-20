@@ -1,0 +1,119 @@
+const path = require('path');
+const db   = require('../config/db');
+
+/**
+ * Authorization for /uploads/*.
+ *
+ * The previous gate checked only that *a* valid JWT was present, so any logged-in
+ * account could fetch any proposal document or chat attachment given its path —
+ * authentication without authorization (audit finding A-13). Only the entropy of
+ * the UUID filename stood between a curious user and every file on the server.
+ *
+ * This resolves the requested path back to the row that owns it and applies the
+ * same rules the owning API route would:
+ *
+ *   uploads/proposals/<uuid>.<ext>  proposal document — the proposal's owner, any
+ *                                   listed author, or a manager
+ *   chat/<uuid>.<ext>               chat attachment — participants of the
+ *                                   conversation the message belongs to
+ *   uploads/photos/<uuid>.<ext>     profile photo — any authenticated user
+ *                                   (these are shown in directories and chat)
+ *
+ * Anything that resolves to no known row is refused. Failing closed matters more
+ * than convenience here: an unrecognised path is either a stale reference or an
+ * enumeration attempt.
+ */
+
+const MANAGER_ROLES = ['admin', 'coordinator', 'staff', 'director'];
+
+/** Managers and oversight roles may read any submitted document. */
+function isManager(role) {
+  return MANAGER_ROLES.includes(role);
+}
+
+async function canReadProposalDocument(user, storedPath) {
+  const [[doc]] = await db.query(
+    `SELECT pd.proposal_id, rp.instructor_id
+       FROM proposal_documents pd
+       JOIN research_proposals rp ON rp.id = pd.proposal_id
+      WHERE pd.file_path = ?`,
+    [storedPath]
+  );
+  if (!doc) return false;
+  if (isManager(user.role)) return true;
+
+  // Faculty: owner, or a named author on the submission.
+  if (!user.instructor_id) return false;
+  if (doc.instructor_id === user.instructor_id) return true;
+
+  const [authored] = await db.query(
+    'SELECT id FROM submission_authors WHERE proposal_id = ? AND instructor_id = ? LIMIT 1',
+    [doc.proposal_id, user.instructor_id]
+  );
+  return authored.length > 0;
+}
+
+async function canReadChatAttachment(user, storedPath) {
+  const [[row]] = await db.query(
+    `SELECT m.conversation_id
+       FROM message_attachments ma
+       JOIN messages m ON m.id = ma.message_id
+      WHERE ma.file_path = ?`,
+    [storedPath]
+  );
+  if (!row) return false;
+
+  const [part] = await db.query(
+    'SELECT id FROM conversation_participants WHERE conversation_id = ? AND user_id = ? LIMIT 1',
+    [row.conversation_id, user.id]
+  );
+  return part.length > 0;
+}
+
+async function canReadPhoto(storedFilename) {
+  const [rows] = await db.query('SELECT user_id FROM faculty WHERE photo = ? LIMIT 1', [storedFilename]);
+  return rows.length > 0;
+}
+
+/**
+ * Express middleware. Assumes verifyToken has already populated req.user.
+ * Mounted with app.use('/uploads', ...), so req.path is the path beneath it,
+ * e.g. "/proposals/<uuid>.pdf".
+ */
+async function authorizeFileAccess(req, res, next) {
+  const requested = decodeURIComponent(req.path || '').replace(/^\/+/, '');
+
+  // Reject traversal before touching the filesystem or the database. normalize()
+  // collapses "a/../b" so a payload cannot smuggle segments past a naive check.
+  const normalized = path.posix.normalize(requested.replace(/\\/g, '/'));
+  if (normalized.startsWith('..') || normalized.includes('../') || path.posix.isAbsolute(normalized)) {
+    return res.status(400).json({ error: 'Invalid file path.' });
+  }
+
+  try {
+    const [folder, filename] = [
+      normalized.split('/').slice(0, -1).join('/'),
+      normalized.split('/').pop(),
+    ];
+
+    let allowed = false;
+    if (folder === 'proposals') {
+      // proposal_documents.file_path is stored with the "uploads/" prefix.
+      allowed = await canReadProposalDocument(req.user, `uploads/${normalized}`);
+    } else if (folder === 'chat') {
+      // message_attachments.file_path is stored without it.
+      allowed = await canReadChatAttachment(req.user, normalized);
+    } else if (folder === 'photos') {
+      allowed = await canReadPhoto(filename);
+    }
+
+    if (!allowed) {
+      return res.status(403).json({ error: 'You do not have permission to access this file.' });
+    }
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = { authorizeFileAccess };

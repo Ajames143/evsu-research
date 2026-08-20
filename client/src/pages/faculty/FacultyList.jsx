@@ -16,11 +16,31 @@ function getInitials(name = '') {
   return ((parts[0]?.[0] || '') + (parts[parts.length - 1]?.[0] || '')).toUpperCase() || '??';
 }
 
+/* Account standing — `is_active` comes back from the API as 1/0 (or null when
+   the faculty record has no linked user account). */
+function StatusPill({ active }) {
+  const style = active
+    ? { bg: '#D1FAE5', color: '#065F46', dot: '#059669', label: 'Active' }
+    : { bg: '#F3F4F6', color: '#6B7280', dot: '#9CA3AF', label: 'Inactive' };
+  return (
+    <span style={{
+      display: 'inline-flex', alignItems: 'center', gap: 5,
+      background: style.bg, color: style.color,
+      borderRadius: 999, padding: '2px 8px',
+      fontSize: '0.68rem', fontWeight: 700, whiteSpace: 'nowrap',
+    }}>
+      <span style={{ width: 6, height: 6, borderRadius: '50%', background: style.dot }} />
+      {style.label}
+    </span>
+  );
+}
+
 /* ── Faculty Card ── */
 function FacultyCard({ faculty, number }) {
   const fullName = [faculty.first_name, faculty.last_name].filter(Boolean).join(' ');
-  const initials  = getInitials(fullName);
-  const color     = avatarColor(fullName);
+  const initials = getInitials(fullName);
+  const color = avatarColor(fullName);
+  const isActive = Boolean(faculty.is_active);
 
   return (
     <div style={{
@@ -64,16 +84,18 @@ function FacultyCard({ faculty, number }) {
             {faculty.academic_rank}
           </div>
         )}
-        {faculty.department && (
-          <div style={{
-            display: 'inline-block', marginTop: 5,
-            background: '#F3F4F6', borderRadius: 6,
-            padding: '2px 8px', fontSize: '0.72rem',
-            color: '#374151', fontWeight: 600,
-          }}>
-            {faculty.department}
-          </div>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
+          {faculty.department && (
+            <span style={{
+              background: '#F3F4F6', borderRadius: 6,
+              padding: '2px 8px', fontSize: '0.72rem',
+              color: '#374151', fontWeight: 600,
+            }}>
+              {faculty.department}
+            </span>
+          )}
+          <StatusPill active={isActive} />
+        </div>
       </div>
     </div>
   );
@@ -81,10 +103,10 @@ function FacultyCard({ faculty, number }) {
 
 /* ── Main Component ── */
 export default function FacultyList() {
-  const [search, setSearch]       = useState('');
+  const [search, setSearch] = useState('');
   const [facultyList, setFacultyList] = useState([]);
-  const [loading, setLoading]     = useState(true);
-  const [error, setError]         = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   // Server-side search — fires on every search change (debounced below)
   const fetchFaculty = useCallback((q) => {
@@ -100,7 +122,7 @@ export default function FacultyList() {
 
   // Initial load
   useEffect(() => {
-    document.title = 'Faculty Profiles | EVSU RMEIMS';
+    document.title = 'Faculty Lists | EVSU RMEIMS';
     fetchFaculty('');
   }, [fetchFaculty]);
 
@@ -116,7 +138,7 @@ export default function FacultyList() {
       {/* ── Header ── */}
       <div className="content__header">
         <div>
-          <h1 className="content__title">Faculty Profiles</h1>
+          <h1 className="content__title">Faculty Lists</h1>
           <p className="content__subtitle">Roster of EVSU faculty eligible to present R&amp;D proposals and in-house papers.</p>
         </div>
       </div>
@@ -155,11 +177,7 @@ export default function FacultyList() {
           </div>
         </div>
       ) : (
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          gap: 16,
-        }}>
+        <div className="grid-auto" style={{ '--grid-min': '19rem', gap: 16 }}>
           {facultyList.map((f, i) => (
             <FacultyCard key={f.id} faculty={f} number={rowNumber(i)} />
           ))}

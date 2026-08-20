@@ -80,6 +80,16 @@ export default function ProposalEdit() {
         presenter_college:  p.presenter_college || '',
         proponents:         p.proponents || '',
       });
+      setCluster(p.research_cluster || '');
+      setPriorityAgenda(p.priority_agenda || '');
+      setSocioObjective(p.socioeconomic_objective || '');
+
+      const sdg = data.sdg_details?.[0];
+      if (sdg) {
+        setSdgNumber(sdg.sdg_number);
+        setSdgTargetCode(sdg.target_code || null);
+        setSdgIndicator(sdg.indicator_code || null);
+      }
       setLoaded(true);
     }
   }, [data, loaded]);
@@ -90,7 +100,15 @@ export default function ProposalEdit() {
     e.preventDefault();
     setError(''); setMissing([]); setSaving(true);
     try {
-      await api.put(`/proposals/${id}`, form);
+      await api.put(`/proposals/${id}`, {
+        ...form,
+        research_cluster:        cluster,
+        priority_agenda:         priorityAgenda,
+        socioeconomic_objective: socioObjective,
+        sdgs: sdgNumber
+          ? [{ number: sdgNumber, target_code: sdgTargetCode || null, indicator_code: sdgIndicator || null }]
+          : [],
+      });
       if (thenSubmitForReview) {
         await api.patch(`/proposals/${id}/submit`);
         toast.success('Proposal saved and submitted for review.');
@@ -154,14 +172,14 @@ export default function ProposalEdit() {
       )}
 
       <form onSubmit={handleSubmit}>
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 'var(--space-5)', alignItems: 'start' }}>
+        <div className="split">
 
           {/* Left column */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
             <div className="card" style={{ padding: 'var(--space-6)' }}>
               <h3 className="card__title" style={{ marginBottom: 'var(--space-5)' }}>Basic Information</h3>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+              <div className="form-row">
                 <div className="form-group">
                   <label className="form-label">Cycle Year</label>
                   <select className="form-input" style={inputStyle} value={form.cycle_year} onChange={upd('cycle_year')}>
@@ -185,18 +203,18 @@ export default function ProposalEdit() {
 
               <div className="form-group">
                 <label className="form-label">Abstract <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                <textarea className="form-input form-textarea" rows={5} style={inputStyle} value={form.abstract} onChange={upd('abstract')} required placeholder="A brief summary of your research (150–300 words)" />
+                <textarea className="form-input form-textarea" rows={5} style={inputStyle} value={form.abstract} onChange={upd('abstract')} placeholder="A brief summary of your research (150–300 words)" />
                 <span className="form-hint">{form.abstract.split(/\s+/).filter(Boolean).length} words</span>
               </div>
 
               <div className="form-group">
                 <label className="form-label">Objectives <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                <textarea className="form-input form-textarea" rows={5} style={inputStyle} value={form.objectives} onChange={upd('objectives')} required placeholder="List your research objectives (one per line)" />
+                <textarea className="form-input form-textarea" rows={5} style={inputStyle} value={form.objectives} onChange={upd('objectives')} placeholder="List your research objectives (one per line)" />
               </div>
 
               <div className="form-group">
                 <label className="form-label">Methodology <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                <textarea className="form-input form-textarea" rows={5} style={inputStyle} value={form.methodology} onChange={upd('methodology')} required placeholder="Describe your research methodology" />
+                <textarea className="form-input form-textarea" rows={5} style={inputStyle} value={form.methodology} onChange={upd('methodology')} placeholder="Describe your research methodology" />
               </div>
 
               <div className="form-group">

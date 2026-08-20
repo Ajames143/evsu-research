@@ -1,14 +1,15 @@
 const router = require('express').Router();
 const db     = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
+const { isScoped, scopedInstructorId } = require('../utils/scope');
 const { strictLimiter } = require('../middleware/rateLimiter');
+const { requireRole } = require('../middleware/roles');
 
 router.use(verifyToken);
 
 // GET /api/progress — progress updates (scoped by role)
 router.get('/', async (req, res, next) => {
   try {
-    const { role, instructor_id } = req.user;
     const proposal_id = req.query.proposal_id;
     const page      = Math.max(1, parseInt(req.query.page) || 1);
     const perPage   = Math.min(parseInt(req.query.per_page) || 20, 100);
@@ -17,18 +18,18 @@ router.get('/', async (req, res, next) => {
     let where  = '';
     const params = [];
     if (proposal_id) {
-      if (role === 'faculty' && instructor_id) {
+      if (isScoped(req.user)) {
         // Faculty may only view progress for a proposal they own, even
         // when filtering by a specific proposal_id.
         where = 'WHERE pu.proposal_id = ? AND rp.instructor_id = ?';
-        params.push(proposal_id, instructor_id);
+        params.push(proposal_id, scopedInstructorId(req.user));
       } else {
         where = 'WHERE pu.proposal_id = ?';
         params.push(proposal_id);
       }
-    } else if (role === 'faculty' && instructor_id) {
+    } else if (isScoped(req.user)) {
       where = 'WHERE rp.instructor_id = ?';
-      params.push(instructor_id);
+      params.push(scopedInstructorId(req.user));
     }
 
     const [[{ total }]] = await db.query(
@@ -57,7 +58,7 @@ router.get('/', async (req, res, next) => {
 });
 
 // POST /api/progress — add progress update
-router.post('/', strictLimiter, async (req, res, next) => {
+router.post('/', requireRole('faculty', 'admin', 'coordinator'), strictLimiter, async (req, res, next) => {
   try {
     const { proposal_id, milestone, percentage, remarks } = req.body;
     if (!proposal_id || !milestone || percentage === undefined)
@@ -81,8 +82,11 @@ router.post('/', strictLimiter, async (req, res, next) => {
         'INSERT INTO progress_updates(proposal_id,milestone,percentage,remarks,created_at) VALUES(?,?,?,?,NOW())',
         [proposal_id, milestone, pct, remarks||null]
       );
+      // Take the highest reported figure rather than the most recent one: a
+      // progress bar that jumps backwards because someone logged an earlier
+      // milestone late reads as data loss to the researcher.
       await conn.query(
-        'UPDATE research_proposals SET progress_percent=?, updated_at=NOW() WHERE id=?',
+        'UPDATE research_proposals SET progress_percent=GREATEST(COALESCE(progress_percent,0), ?), updated_at=NOW() WHERE id=?',
         [pct, proposal_id]
       );
       await conn.commit(); conn.release();

@@ -74,6 +74,25 @@ router.put('/:id', requireRole('admin'), async (req, res) => {
 });
 
 /* ─────────────────────────────────────────────
+   DELETE /categories/:id  [admin only]
+   Soft-retire a category by deactivating it. Categories are referenced by
+   proposal_categories ON DELETE CASCADE, so a hard delete would silently
+   strip the category off every proposal that used it.
+   ───────────────────────────────────────────── */
+router.delete('/:id', requireRole('admin'), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id) || id <= 0) return sendError(res, 400, 'Invalid category id');
+  try {
+    const [result] = await db.query('UPDATE research_categories SET is_active = 0 WHERE id = ?', [id]);
+    if (result.affectedRows === 0) return sendError(res, 404, 'Category not found');
+    return sendSuccess(res, {}, { message: 'Category retired' });
+  } catch (err) {
+    logger.error('DELETE /categories/:id failed', { error: err.message });
+    return sendError(res, 500, 'Failed to retire category');
+  }
+});
+
+/* ─────────────────────────────────────────────
    GET /categories/proposal/:proposalId
    Get categories for a specific proposal
    ───────────────────────────────────────────── */
@@ -99,10 +118,18 @@ router.get('/proposal/:proposalId', async (req, res) => {
    ───────────────────────────────────────────── */
 router.put('/proposal/:proposalId', async (req, res) => {
   const proposalId = parseInt(req.params.proposalId, 10);
-  const { category_ids = [] } = req.body;
+  if (Number.isNaN(proposalId) || proposalId <= 0) return sendError(res, 400, 'Invalid proposal id');
 
+  const { category_ids = [] } = req.body;
   if (!Array.isArray(category_ids) || category_ids.length > 5) {
     return sendError(res, 400, 'Provide 0–5 category IDs');
+  }
+
+  // Coerce to positive integers up front: anything else reaches the bulk INSERT
+  // as-is and surfaces a foreign-key failure as a 500.
+  const categoryIds = [...new Set(category_ids.map(n => parseInt(n, 10)))];
+  if (categoryIds.some(n => Number.isNaN(n) || n <= 0)) {
+    return sendError(res, 400, 'Category IDs must be positive integers');
   }
 
   // Verify ownership
@@ -115,17 +142,25 @@ router.put('/proposal/:proposalId', async (req, res) => {
   const isAdmin = ['admin', 'coordinator'].includes(req.user.role);
   if (!proposal && !isAdmin) return sendError(res, 403, 'Forbidden');
 
+  // Genuinely atomic this time: the delete and the re-insert are one
+  // transaction, so a failure between them can no longer leave the proposal
+  // with no categories at all.
+  const conn = await db.getConnection();
   try {
-    // Replace all categories atomically
-    await db.query('DELETE FROM proposal_categories WHERE proposal_id = ?', [proposalId]);
-    if (category_ids.length > 0) {
-      const vals = category_ids.map(cid => [proposalId, cid]);
-      await db.query('INSERT INTO proposal_categories (proposal_id, category_id) VALUES ?', [vals]);
+    await conn.beginTransaction();
+    await conn.query('DELETE FROM proposal_categories WHERE proposal_id = ?', [proposalId]);
+    if (categoryIds.length > 0) {
+      const vals = categoryIds.map(cid => [proposalId, cid]);
+      await conn.query('INSERT INTO proposal_categories (proposal_id, category_id) VALUES ?', [vals]);
     }
+    await conn.commit();
     return sendSuccess(res, {}, { message: 'Categories updated' });
   } catch (err) {
+    await conn.rollback();
     logger.error('PUT /categories/proposal/:id failed', { error: err.message });
     return sendError(res, 500, 'Failed to update proposal categories');
+  } finally {
+    conn.release();
   }
 });
 

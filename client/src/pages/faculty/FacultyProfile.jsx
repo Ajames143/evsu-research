@@ -1,21 +1,24 @@
-import { useParams, Link } from 'react-router-dom';
+import { useState } from 'react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import api from '../../api/axios.js';
+import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept as fallback
 import { FacultyProfileSkeleton } from '../../components/ui/Skeleton.jsx';
-import { PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS } from '../../utils/constants.js';
+import { PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
 
+/* One badge per index — `index_type` is a comma-separated list, so a paper in
+   both Scopus and Web of Science shows both. */
 function IndexBadge({ indexType }) {
-  const label = PUBLICATION_INDEX_TYPES[indexType] || indexType;
-  const color = PUBLICATION_INDEX_COLORS[indexType] || '#6B7280';
-  return (
-    <span style={{
-      background: color, color: '#fff',
+  return parseIndexTypes(indexType).map(t => (
+    <span key={t} style={{
+      background: PUBLICATION_INDEX_COLORS[t] || '#6B7280', color: '#fff',
       padding: '3px 8px', borderRadius: 999,
       fontSize: '0.7rem', fontWeight: 600, whiteSpace: 'nowrap',
-    }}>{label}</span>
-  );
+    }}>{PUBLICATION_INDEX_TYPES[t] || t}</span>
+  ));
 }
 
 function PublicationStatusBadge({ status }) {
@@ -58,7 +61,25 @@ function IdentifierLink({ icon, label, value, href }) {
 export default function FacultyProfile() {
   const { id } = useParams();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { data, loading, error } = useFetch(`/faculty/${id}`);
+  const [msgLoading, setMsgLoading] = useState(false);
+  const [msgError, setMsgError] = useState('');
+
+  // Open (or reuse) a direct conversation with this faculty member, then
+  // deep-link into the chat page with that conversation already selected.
+  const openDirectMessage = async (targetUserId) => {
+    if (!targetUserId) return;
+    setMsgLoading(true);
+    try {
+      const { data: chat } = await api.post('/chat/conversations', { type: 'direct', targetUserId });
+      navigate(`/chat?conversation=${chat.conversation.id}`);
+    } catch (err) {
+      setMsgError(err.response?.data?.error || 'Could not open chat.');
+    } finally {
+      setMsgLoading(false);
+    }
+  };
 
   if (loading) return <FacultyProfileSkeleton />;
   if (error) return <div className="alert alert--danger">{error}</div>;
@@ -72,12 +93,10 @@ export default function FacultyProfile() {
 
   return (
     <div className="content animate-in">
-      <div style={{ marginBottom: 'var(--space-5)' }}>
-        <Link to="/faculty" className="btn btn--ghost btn--sm"><i className="fas fa-arrow-left" /> Back to Faculty</Link>
-      </div>
+      {msgError && <FlashMessage type="danger" message={msgError} onClose={() => setMsgError('')} />}
 
       {/* Profile Header — identity card + contact card */}
-      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 'var(--space-6)', marginBottom: 'var(--space-6)', alignItems: 'stretch' }}>
+      <div className="split split--aside-first split--loose split--stretch" style={{ '--split-aside-min': '20rem', marginBottom: 'var(--space-6)' }}>
 
         {/* Identity card */}
         <div className="card" style={{ padding: 'var(--space-6)', textAlign: 'center', display: 'flex', flexDirection: 'column' }}>
@@ -105,7 +124,20 @@ export default function FacultyProfile() {
             {isOwnProfile ? (
               <Link to="/settings" className="btn btn--outline btn--sm"><i className="fas fa-pen" /> Edit Profile</Link>
             ) : (
-              <Link to="/chat" className="btn btn--primary btn--sm"><i className="fas fa-comment-dots" /> Message</Link>
+              <button
+                type="button"
+                className="btn btn--primary btn--sm"
+                onClick={() => openDirectMessage(instr.user_id)}
+                disabled={msgLoading || !instr.user_id}
+                title={instr.user_id
+                  ? `Message ${instr.first_name} ${instr.last_name}`
+                  : 'This faculty member has no linked account'}
+              >
+                {msgLoading
+                  ? <i className="fas fa-circle-notch fa-spin" />
+                  : <i className="fas fa-comment-dots" />}
+                {' '}Message
+              </button>
             )}
           </div>
 
@@ -118,18 +150,21 @@ export default function FacultyProfile() {
           )}
         </div>
 
-        {/* Contact / details card */}
+        {/* Faculty details card */}
         <div className="card" style={{ padding: 'var(--space-6)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-5)' }}>
-            <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 600 }}>Contact Information</h2>
+            <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 600 }}>Faculty Information</h2>
             {isOwnProfile && <Link to="/settings" className="btn btn--ghost btn--sm"><i className="fas fa-pen" /> Edit</Link>}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
+          <div className="grid-auto grid-auto--sm" style={{ marginBottom: 'var(--space-5)' }}>
             <ContactRow icon="fa-user" label="Full Name" value={`${instr.first_name} ${instr.middle_name ? instr.middle_name + ' ' : ''}${instr.last_name}`} />
-            <ContactRow icon="fa-envelope" label="Email" value={instr.email} />
+            <ContactRow icon="fa-award" label="Academic Rank" value={instr.academic_rank} />
             <ContactRow icon="fa-building" label="Department" value={instr.department} />
+            <ContactRow icon="fa-envelope" label="Email" value={instr.email} />
             <ContactRow icon="fa-map-marker-alt" label="School/Campus" value={instr.campus} />
+            {instr.employee_id && <ContactRow icon="fa-id-badge" label="Employee ID" value={instr.employee_id} />}
+            {instr.highest_degree && <ContactRow icon="fa-graduation-cap" label="Highest Degree" value={instr.highest_degree} />}
           </div>
 
           {instr.specialization && (
@@ -145,7 +180,7 @@ export default function FacultyProfile() {
       </div>
 
       {/* Publications & Proposals — side by side, "project status" style */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-6)' }}>
+      <div className="split split--even split--loose">
 
         <div className="card" style={{ padding: 'var(--space-6)' }}>
           <h3 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-4)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>

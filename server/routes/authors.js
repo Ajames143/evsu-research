@@ -6,6 +6,7 @@ const { sendSuccess, sendError } = require('../utils/response');
 const { logger }  = require('../utils/logger');
 const { body, validationResult } = require('express-validator');
 const { parseId } = require('../utils/parseId');
+const { auditLog } = require('../middleware/auditLog');
 
 router.use(authenticate);
 
@@ -56,7 +57,7 @@ const addValidator = [
   body('affiliation').optional().trim().isLength({ max: 150 }),
 ];
 
-router.post('/proposal/:proposalId', addValidator, async (req, res) => {
+router.post('/proposal/:proposalId', addValidator, auditLog('create', 'submission_author'), async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return sendError(res, 400, errors.array()[0].msg);
 
@@ -109,7 +110,7 @@ router.post('/proposal/:proposalId', addValidator, async (req, res) => {
    demotes the current lead in the same transaction — a proposal always
    has exactly one lead.
    ───────────────────────────────────────────── */
-router.patch('/:id', async (req, res) => {
+router.patch('/:id', auditLog('update', 'submission_author'), async (req, res) => {
   const authorId = parseId(req, res);
   if (authorId === null) return;
   const { author_role, sort_order } = req.body;
@@ -191,7 +192,7 @@ router.put('/proposal/:proposalId/order', async (req, res) => {
 /* ─────────────────────────────────────────────
    DELETE /authors/:id
    ───────────────────────────────────────────── */
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', auditLog('delete', 'submission_author'), async (req, res) => {
   try {
     const authorId = parseId(req, res);
     if (authorId === null) return;

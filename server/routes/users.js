@@ -1,12 +1,26 @@
 const router = require('express').Router();
 const bcrypt = require('bcrypt');
 const db     = require('../config/db');
-const { verifyToken } = require('../middleware/auth');
+const { verifyToken, revokeSessions } = require('../middleware/auth');
 const { requireRole }  = require('../middleware/roles');
 const { auditLog } = require('../middleware/auditLog');
 const { parseId } = require('../utils/parseId');
 const EmailService = require('../services/emailService');
 const { ROLES, ADMIN_POSITIONS } = require('../constants/roles');
+const { validatePassword } = require('../utils/password');
+const { CAMPUS_OPTIONS, ACADEMIC_RANKS } = require('../constants/workflow');
+
+/**
+ * Academic rank and campus are optional, but when given they must be values
+ * the pickers actually offer — this endpoint writes straight into the faculty
+ * profile that reports and the DOST survey read from.
+ */
+function validateFacultyFields({ academic_rank, campus }) {
+  if (academic_rank && !ACADEMIC_RANKS.includes(academic_rank)) return 'Invalid academic rank.';
+  if (campus && !CAMPUS_OPTIONS.includes(campus)) return 'Invalid campus.';
+  return null;
+}
+
 
 router.use(verifyToken, requireRole('admin'));
 
@@ -39,7 +53,9 @@ router.get('/', async (req, res, next) => {
     );
     const [rows] = await db.query(
       `SELECT u.id, u.email, u.role, u.position, u.is_active, u.last_login, u.created_at,
-              i.first_name, i.last_name, i.photo, i.department_id, i.is_mentor, d.name AS department
+              i.id AS faculty_id,
+              i.first_name, i.last_name, i.photo, i.department_id, i.is_mentor,
+              i.academic_rank, i.campus, d.name AS department
        FROM users u
        LEFT JOIN faculty i ON u.id = i.user_id
        LEFT JOIN departments d ON i.department_id = d.id
@@ -66,13 +82,13 @@ router.get('/', async (req, res, next) => {
 // POST /api/users — create user
 router.post('/', auditLog('create', 'user'), async (req, res, next) => {
   try {
-    const { email, password, password_confirm, role, position, is_mentor, first_name, last_name, department_id } = req.body;
+    const { email, password, password_confirm, role, position, is_mentor, first_name, last_name, department_id, academic_rank, campus } = req.body;
     if (!email || !password || !role)
       return res.status(400).json({ error: 'Email, password, and role are required.' });
     if (!ROLES.includes(role))
       return res.status(400).json({ error: 'Invalid role.' });
-    if (password.length < 8)
-      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    const pwError = validatePassword(password);
+    if (pwError) return res.status(400).json({ error: pwError });
     if (password !== password_confirm)
       return res.status(400).json({ error: 'Passwords do not match.' });
     if (role === 'faculty' && (!first_name || !last_name || !department_id)) {
@@ -80,6 +96,8 @@ router.post('/', auditLog('create', 'user'), async (req, res, next) => {
     }
     if (position && (role !== 'admin' || !ADMIN_POSITIONS.includes(position)))
       return res.status(400).json({ error: 'Invalid position.' });
+    const facultyError = validateFacultyFields(req.body);
+    if (facultyError) return res.status(400).json({ error: facultyError });
 
     const [dup] = await db.query('SELECT id FROM users WHERE email = ?', [email]);
     if (dup.length) return res.status(409).json({ error: 'Email already in use.' });
@@ -91,8 +109,8 @@ router.post('/', auditLog('create', 'user'), async (req, res, next) => {
     );
     if (role === 'faculty' && first_name && last_name && department_id) {
       await db.query(
-        'INSERT INTO faculty(user_id,department_id,first_name,last_name,is_mentor,created_at,updated_at) VALUES(?,?,?,?,?,NOW(),NOW())',
-        [ur.insertId, department_id, first_name, last_name, is_mentor ? 1 : 0]
+        'INSERT INTO faculty(user_id,department_id,first_name,last_name,is_mentor,academic_rank,campus,created_at,updated_at) VALUES(?,?,?,?,?,?,?,NOW(),NOW())',
+        [ur.insertId, department_id, first_name, last_name, is_mentor ? 1 : 0, academic_rank || null, campus || null]
       );
     }
     res.locals.auditEntityId = ur.insertId;
@@ -115,21 +133,28 @@ router.patch('/:id', auditLog('update', 'user'), async (req, res, next) => {
     if (userId === req.user.id)
       return res.status(400).json({ error: 'Cannot update your own account from this screen.' });
 
-    const { email, role, position, is_mentor, first_name, last_name, department_id, password, password_confirm } = req.body;
+    const { email, role, position, is_mentor, first_name, last_name, department_id, academic_rank, campus, password, password_confirm } = req.body;
     if (!email || !role)
       return res.status(400).json({ error: 'Email and role are required.' });
     if (!ROLES.includes(role))
       return res.status(400).json({ error: 'Invalid role.' });
     if (position && (role !== 'admin' || !ADMIN_POSITIONS.includes(position)))
       return res.status(400).json({ error: 'Invalid position.' });
-    if (password && password.length < 8)
-      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    const facultyError = validateFacultyFields(req.body);
+    if (facultyError) return res.status(400).json({ error: facultyError });
+    if (password) {
+      const pwErr = validatePassword(password);
+      if (pwErr) return res.status(400).json({ error: pwErr });
+    }
     if (password && password !== password_confirm)
       return res.status(400).json({ error: 'Passwords do not match.' });
 
     const [existing] = await db.query('SELECT id FROM users WHERE email = ? AND id != ?', [email, userId]);
     if (existing.length)
       return res.status(409).json({ error: 'Email already in use.' });
+
+    const [[before]] = await db.query('SELECT role, email FROM users WHERE id = ?', [userId]);
+    if (!before) return res.status(404).json({ error: 'User not found.' });
 
     const updates = ['email = ?', 'role = ?', 'position = ?', 'updated_at = NOW()'];
     const params = [email, role, role === 'admin' ? (position || null) : null];
@@ -147,21 +172,40 @@ router.patch('/:id', auditLog('update', 'user'), async (req, res, next) => {
       const [instr] = await db.query('SELECT user_id FROM faculty WHERE user_id = ?', [userId]);
       if (instr.length) {
         await db.query(
-          `UPDATE faculty SET first_name = ?, last_name = ?, department_id = ?, is_mentor = ?, updated_at = NOW()
+          `UPDATE faculty SET first_name = ?, last_name = ?, department_id = ?, is_mentor = ?,
+                  academic_rank = ?, campus = ?, updated_at = NOW()
            WHERE user_id = ?`,
-          [first_name || null, last_name || null, department_id || null, is_mentor ? 1 : 0, userId]
+          [first_name || null, last_name || null, department_id || null, is_mentor ? 1 : 0,
+           academic_rank || null, campus || null, userId]
         );
       } else {
         await db.query(
-          `INSERT INTO faculty(user_id, department_id, first_name, last_name, is_mentor, created_at, updated_at)
-           VALUES(?,?,?,?,?,NOW(),NOW())`,
-          [userId, department_id || null, first_name || null, last_name || null, is_mentor ? 1 : 0]
+          `INSERT INTO faculty(user_id, department_id, first_name, last_name, is_mentor,
+                               academic_rank, campus, created_at, updated_at)
+           VALUES(?,?,?,?,?,?,?,NOW(),NOW())`,
+          [userId, department_id || null, first_name || null, last_name || null, is_mentor ? 1 : 0,
+           academic_rank || null, campus || null]
         );
       }
-    } else {
-      await db.query('DELETE FROM faculty WHERE user_id = ?', [userId]);
+    }
+    // NOTE: when a user moves off the faculty role their `faculty` row is
+    // deliberately left in place. It is the anchor for every piece of research
+    // they own — research_proposals, publications, submission_authors,
+    // proposal_documents, progress_updates, indicators, milestones, budget
+    // lines, expenditures, ethics reviews and dissemination records all
+    // reference it ON DELETE CASCADE. Deleting it (as this branch used to)
+    // silently destroyed a researcher's entire history the moment an admin
+    // promoted them to coordinator. The row is cheap to keep and the proposals
+    // remain attributable; role is read from `users.role`, not from the
+    // presence of this row.
+
+    // A role change, an email change or a password reset all invalidate the
+    // claims baked into any token this user already holds.
+    if (before.role !== role || before.email !== email || password) {
+      await revokeSessions(userId);
     }
 
+    res.locals.auditOldValues = { email: before.email, role: before.role };
     res.locals.auditNewValues = { email, role, department_id };
     res.json({ message: 'User updated.' });
   } catch (err) { next(err); }
@@ -178,6 +222,8 @@ router.patch('/:id/toggle', auditLog('toggle_active', 'user'), async (req, res, 
       'UPDATE users SET is_active = NOT is_active, updated_at=NOW() WHERE id=?',
       [userId]
     );
+    // Deactivation must take effect now, not whenever the token happens to expire.
+    await revokeSessions(userId);
     res.json({ message: 'User status toggled.' });
   } catch (err) { next(err); }
 });
@@ -190,6 +236,7 @@ router.delete('/:id', auditLog('delete', 'user'), async (req, res, next) => {
     if (userId === req.user.id)
       return res.status(400).json({ error: 'Cannot delete your own account.' });
     await db.query('UPDATE users SET deleted_at=NOW(), updated_at=NOW() WHERE id=?', [userId]);
+    await revokeSessions(userId);
     res.json({ message: 'User deleted.' });
   } catch (err) { next(err); }
 });

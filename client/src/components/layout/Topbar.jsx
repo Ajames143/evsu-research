@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
+import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
 import api from '../../api/axios.js';
@@ -18,46 +18,9 @@ const NOTIF_ICON_MAP = {
   'fa-spinner': { bg: 'var(--color-info-light)', color: 'var(--color-info)' },
 };
 
-/** Intelligent breadcrumb builder from pathname. */
-const ROUTE_LABELS = {
-  dashboard: 'Dashboard',
-  research: 'Research',
-  faculty: 'Faculty',
-  reviews: 'Reviews',
-  progress: 'Progress',
-  reports: 'Reports',
-  notifications: 'Notifications',
-  categories: 'Categories',
-  users: 'User Management',
-  settings: 'Settings',
-  chat: 'Messages',
-  create: 'Create New',
-  edit: 'Edit',
-};
-
-function buildBreadcrumbs(pathname) {
-  const segments = pathname.split('/').filter(Boolean);
-  const crumbs = [];
-
-  let path = '';
-  for (const seg of segments) {
-    path += `/${seg}`;
-    const label = ROUTE_LABELS[seg];
-    if (label) {
-      crumbs.push({ label, path });
-    } else if (/^\d+$/.test(seg)) {
-      // Numeric ID — label it as "Details"
-      crumbs.push({ label: 'Details', path });
-    }
-  }
-
-  return crumbs;
-}
-
 export default function Topbar({ collapsed, onToggle }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
   const [notifOpen, setNotifOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -98,10 +61,6 @@ export default function Topbar({ collapsed, onToggle }) {
     navigate('/login');
   };
 
-  // Intelligent breadcrumbs
-  const breadcrumbs = buildBreadcrumbs(location.pathname);
-  const pageTitle = breadcrumbs.length > 0 ? breadcrumbs[breadcrumbs.length - 1].label : 'Dashboard';
-
   const userInitials = getInitials(user?.first_name, user?.last_name);
 
   return (
@@ -111,23 +70,9 @@ export default function Topbar({ collapsed, onToggle }) {
         <button className="topbar__toggle" id="sidebarToggle" aria-label="Toggle Sidebar" onClick={onToggle}>
           <i className="fas fa-bars" />
         </button>
-        <div className="topbar__breadcrumb">
-          <Link to="/dashboard">Home</Link>
-          {breadcrumbs.map((crumb, i) => (
-            <span key={crumb.path}>
-              <span className="topbar__breadcrumb-separator"><i className="fas fa-chevron-right" /></span>
-              {i === breadcrumbs.length - 1
-                ? <span className="topbar__breadcrumb-current">{crumb.label}</span>
-                : <Link to={crumb.path}>{crumb.label}</Link>
-              }
-            </span>
-          ))}
-          {breadcrumbs.length === 0 && (
-            <>
-              <span className="topbar__breadcrumb-separator"><i className="fas fa-chevron-right" /></span>
-              <span className="topbar__breadcrumb-current"> Dashboard</span>
-            </>
-          )}
+        <div className="topbar__brand">
+          <img src="/evsu-logo.png" alt="EVSU Seal" className="topbar__brand-logo" />
+          <span className="topbar__brand-rest">Research Monitoring and Evaluation Information Management System</span>
         </div>
       </div>
 
@@ -152,7 +97,7 @@ export default function Topbar({ collapsed, onToggle }) {
             <i className="fas fa-bell" />
             {unread > 0 && <span className="notification-dot" id="notifBadgeDot" />}
           </button>
-          <div className={`dropdown__menu ${notifOpen ? 'active' : ''}`} id="notificationDropdown" style={{ minWidth: 340, maxHeight: 420, overflowY: 'auto' }}>
+          <div className={`dropdown__menu dropdown__menu--panel ${notifOpen ? 'active' : ''}`} id="notificationDropdown">
             {/* Header */}
             <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <strong style={{ fontSize: '0.875rem' }}>

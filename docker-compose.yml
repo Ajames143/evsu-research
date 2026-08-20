@@ -1,21 +1,38 @@
-version: '3.8'
-
 services:
   db:
     image: mysql:8.0
     container_name: evsu_rmeims_db
     environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: EVSU_RMEIMS_DB
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-root}
+      MYSQL_DATABASE: ${DB_NAME:-EVSU_RMEIMS_DB}
     ports:
       - "3306:3306"
     volumes:
       - db_data:/var/lib/mysql
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${DB_PASSWORD:-root}"]
       timeout: 20s
       retries: 10
+
+  # Applies migrations (including the 000 baseline, which creates the schema on
+  # a fresh volume) and exits. The API waits for this to finish so it never
+  # starts against a database that has no tables.
+  migrate:
+    build: ./server
+    container_name: evsu_rmeims_migrate
+    command: ["node", "migrations/migrate.js"]
+    environment:
+      DB_HOST: db
+      DB_USER: root
+      # The app reads DB_PASSWORD. This used to be set as DB_PASS, so the API
+      # connected with an empty password and exited on the startup check.
+      DB_PASSWORD: ${DB_PASSWORD:-root}
+      DB_NAME: ${DB_NAME:-EVSU_RMEIMS_DB}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
 
   server:
     build: ./server
@@ -23,16 +40,28 @@ services:
     ports:
       - "3001:3001"
     environment:
-      - PORT=3001
-      - DB_HOST=db
-      - DB_USER=root
-      - DB_PASS=root
-      - DB_NAME=EVSU_RMEIMS_DB
-      - JWT_SECRET=supersecretjwtkey_for_docker
-      - EMAIL_ENABLED=false
+      PORT: 3001
+      # Without this, helmet's strict CSP and the Winston file transports stay
+      # off — the container ran in development mode.
+      NODE_ENV: production
+      DB_HOST: db
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD:-root}
+      DB_NAME: ${DB_NAME:-EVSU_RMEIMS_DB}
+      # Required — no default. A committed fallback secret is a shared secret,
+      # and every deployment that used it issued forgeable tokens. Generate one
+      # with: node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set — put it in a .env file next to docker-compose.yml}
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:5173}
+      APP_URL: ${APP_URL:-http://localhost:5173}
+      # The client container proxies to the API, so requests arrive via one hop.
+      TRUST_PROXY: "1"
+      EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   client:

@@ -62,9 +62,9 @@ const COLORS = {
 function ToastContainer({ toasts, onClose }) {
   return (
     <div style={{
-      position: 'fixed', bottom: 24, right: 24, zIndex: 9999,
-      display: 'flex', flexDirection: 'column-reverse', gap: 10,
-      pointerEvents: 'none', maxWidth: 400,
+      position: 'fixed', bottom: 24, right: 16, left: 16, zIndex: 9999,
+      display: 'flex', flexDirection: 'column-reverse', alignItems: 'flex-end', gap: 10,
+      pointerEvents: 'none',
     }}>
       {toasts.map(t => {
         const c = COLORS[t.type] || COLORS.info;
@@ -76,7 +76,7 @@ function ToastContainer({ toasts, onClose }) {
               background: c.bg, border: `1px solid ${c.border}`,
               boxShadow: '0 4px 16px rgba(0,0,0,0.1)',
               animation: 'toastSlideIn 0.3s ease-out',
-              pointerEvents: 'auto', minWidth: 280,
+              pointerEvents: 'auto', width: 'min(400px, 100%)',
             }}
           >
             <i className={`fas ${ICONS[t.type]}`} style={{ color: c.icon, fontSize: '1.1rem', marginTop: 2, flexShrink: 0 }} />

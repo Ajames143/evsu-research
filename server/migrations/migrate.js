@@ -8,8 +8,10 @@
  * Migrations are SQL files in this directory named:
  *   001_description.sql, 002_description.sql, etc.
  *
- * Each migration runs inside a transaction and is tracked in
- * the `_migrations` table so it never runs twice.
+ * Each migration is tracked in the `_migrations` table so it never runs
+ * twice. Note that MySQL DDL is not transactional: a migration that fails
+ * part-way leaves its earlier statements applied, so migrations should be
+ * written idempotently (IF NOT EXISTS / INSERT IGNORE).
  */
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 const fs   = require('fs');
@@ -78,6 +80,15 @@ async function run() {
     console.log(`\n🚀 Running ${pending.length} pending migration(s)...\n`);
 
     for (const file of pending) {
+      // Re-read the applied set each iteration: a migration can mark others as
+      // applied while it runs (000_baseline_schema.js folds 001-033 into the
+      // baseline), and those must be skipped rather than re-applied on top.
+      const appliedNow = await getApplied(conn);
+      if (appliedNow.has(file)) {
+        console.log(`  ⏭ ${file} — folded into an earlier migration, skipping`);
+        continue;
+      }
+
       const isJs = file.endsWith('.js');
       console.log(`  ▶ ${file} ...`);
       try {

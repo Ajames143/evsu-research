@@ -237,7 +237,7 @@ export default function ProposalDetail() {
         <StageStepper submissionType={proposal.submission_type} stage={proposal.stage} />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 'var(--space-5)', alignItems: 'start' }}>
+      <div className="split">
         {/* Main details */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
           <div className="card" style={{ padding: 'var(--space-6)' }}>

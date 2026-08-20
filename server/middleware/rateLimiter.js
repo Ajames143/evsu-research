@@ -1,11 +1,19 @@
 const rateLimit = require('express-rate-limit');
 
 /**
+ * Shared window for every limiter, in milliseconds.
+ * RATE_LIMIT_WINDOW (minutes) is documented in .env.example; until now nothing
+ * read it and the window was hardcoded to 15 minutes regardless.
+ */
+const WINDOW_MINUTES = parseInt(process.env.RATE_LIMIT_WINDOW, 10) || 15;
+const WINDOW_MS = WINDOW_MINUTES * 60 * 1000;
+
+/**
  * General API rate limiter.
  * 100 requests per 15 minutes per IP.
  */
 const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
+  windowMs: WINDOW_MS,
   max: parseInt(process.env.RATE_LIMIT_MAX, 10) || 100,
   standardHeaders: true,
   legacyHeaders: false,
@@ -17,11 +25,11 @@ const apiLimiter = rateLimit({
  * 5 login attempts per 15 minutes per IP.
  */
 const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
+  windowMs: WINDOW_MS,
   max: 5,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many login attempts. Please try again in 15 minutes.' },
+  message: { error: `Too many login attempts. Please try again in ${WINDOW_MINUTES} minutes.` },
   skipSuccessfulRequests: true,
 });
 
@@ -30,11 +38,11 @@ const authLimiter = rateLimit({
  * 10 requests per 15 minutes per IP.
  */
 const strictLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
+  windowMs: WINDOW_MS,
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests for this operation. Please try again later.' },
 });
 
-module.exports = { apiLimiter, authLimiter, strictLimiter };
+module.exports = { apiLimiter, authLimiter, strictLimiter, WINDOW_MS, WINDOW_MINUTES };

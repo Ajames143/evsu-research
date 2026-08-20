@@ -88,6 +88,14 @@ const SDG_NUMBERS = SDG_LIST.map(s => s.number);
 // EVSU campuses — mirrors client/src/utils/constants.js CAMPUS_OPTIONS.
 const CAMPUS_OPTIONS = ['Main', 'Burauen', 'Carigara', 'Dulag', 'Ormoc', 'Tanauan'];
 
+// Academic ranks — mirrors client/src/utils/constants.js ACADEMIC_RANKS.
+const ACADEMIC_RANKS = [
+  'Instructor I', 'Instructor II', 'Instructor III',
+  'Assistant Professor I', 'Assistant Professor II', 'Assistant Professor III',
+  'Associate Professor I', 'Associate Professor II',
+  'Professor I', 'Professor II',
+];
+
 module.exports = {
   SUBMISSION_TYPES,
   REVIEW_STAGE,
@@ -99,4 +107,5 @@ module.exports = {
   SDG_LIST,
   SDG_NUMBERS,
   CAMPUS_OPTIONS,
+  ACADEMIC_RANKS,
 };

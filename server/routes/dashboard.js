@@ -1,21 +1,23 @@
 const router = require('express').Router();
 const db     = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
+const { isScoped, scopedInstructorId } = require('../utils/scope');
 
 router.use(verifyToken);
 
 // GET /api/dashboard/stats
 router.get('/stats', async (req, res, next) => {
   try {
-    const { role, instructor_id } = req.user;
-    const isFaculty = role === 'faculty';
+    // Oversight roles see institution-wide figures; everyone else sees their own.
+    // Scoping fails closed: a faculty user with no profile matches nothing
+    // rather than everything (see utils/scope.js).
+    const isFaculty = isScoped(req.user);
 
-    // Build scoped WHERE with parameterized queries
     const scopeParams = [];
     let scopeWhere = 'WHERE rp.deleted_at IS NULL';
-    if (isFaculty && instructor_id) {
+    if (isFaculty) {
       scopeWhere += ' AND rp.instructor_id = ?';
-      scopeParams.push(instructor_id);
+      scopeParams.push(scopedInstructorId(req.user));
     }
 
     // Core counts
@@ -42,9 +44,9 @@ router.get('/stats', async (req, res, next) => {
 
     const monthParams = [year];
     let monthScope = '';
-    if (isFaculty && instructor_id) {
+    if (isFaculty) {
       monthScope = 'AND rp.instructor_id = ?';
-      monthParams.push(instructor_id);
+      monthParams.push(scopedInstructorId(req.user));
     }
 
     const [monthlyRows] = await db.query(`

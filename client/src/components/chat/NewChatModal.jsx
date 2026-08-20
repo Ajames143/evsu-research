@@ -20,7 +20,7 @@ export default function NewChatModal({ users, search, onSearchChange, onSelect, 
         {/* Header */}
         <div className="chat-modal__header">
           <h3>New Conversation</h3>
-          <button onClick={onClose} title="Close">
+          <button onClick={onClose} title="Close" aria-label="Close dialog">
             <i className="fas fa-times" />
           </button>
         </div>

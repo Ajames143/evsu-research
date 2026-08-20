@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import api from '../../api/axios.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import { rowNumber } from '../../utils/helpers.js';
+import { ACADEMIC_RANKS, CAMPUS_OPTIONS } from '../../utils/constants.js';
 
 /* ── helpers ── */
 const AVATAR_COLORS = [
@@ -42,6 +44,8 @@ const emptyUserForm = {
   first_name: '',
   last_name: '',
   department_id: '',
+  academic_rank: '',
+  campus: '',
 };
 function fmtDate(ds) {
   if (!ds) return '—';
@@ -198,6 +202,8 @@ export default function UserManagement() {
       first_name:    u.first_name    || '',
       last_name:     u.last_name     || '',
       department_id: u.department_id || '',
+      academic_rank: u.academic_rank || '',
+      campus:        u.campus        || '',
     });
     setFormError('');
     setFormSuccess('');
@@ -259,6 +265,9 @@ export default function UserManagement() {
         first_name:    form.first_name.trim(),
         last_name:     form.last_name.trim(),
         department_id: form.role === 'faculty' ? form.department_id : undefined,
+        // Both live on the faculty profile, so they only travel with that role.
+        academic_rank: form.role === 'faculty' ? form.academic_rank || null : undefined,
+        campus:        form.role === 'faculty' ? form.campus        || null : undefined,
       };
 
       if (form.password) {
@@ -335,16 +344,16 @@ export default function UserManagement() {
       {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
 
       {/* ── Stat Cards ── */}
-      <div style={{ display: 'flex', gap: 16, marginBottom: 24 }}>
+      <div className="grid-auto" style={{ '--grid-min': '13rem', gap: 16, marginBottom: 24 }}>
         <StatCard label="Total Users" value={stats.total} icon="fas fa-users" iconBg="#FFF0F0" iconColor="#DC2626" border="#DC2626" loading={loading} />
         <StatCard label="Active" value={stats.active} icon="fas fa-user-check" iconBg="#F0FFF4" iconColor="#059669" border="#059669" loading={loading} />
         <StatCard label="Inactive" value={stats.inactive} icon="fas fa-user-slash" iconBg="#FFF7ED" iconColor="#EA580C" border="#EA580C" loading={loading} />
       </div>
 
       {/* ── Search + Filters ── */}
-      <div style={{ display: 'flex', gap: 12, marginBottom: 20, alignItems: 'center' }}>
+      <div className="cluster" style={{ gap: 12, marginBottom: 20 }}>
         {/* Search */}
-        <div style={{ flex: 1, position: 'relative' }}>
+        <div className="cluster__grow" style={{ flexBasis: '16rem', position: 'relative' }}>
           <i className="fas fa-search" style={{
             position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)',
             color: '#9CA3AF', fontSize: '0.85rem', pointerEvents: 'none',
@@ -360,7 +369,7 @@ export default function UserManagement() {
         </div>
 
         {/* Role dropdown */}
-        <div style={{ position: 'relative' }}>
+        <div className="cluster__grow" style={{ flexBasis: '10rem', maxWidth: '15rem', position: 'relative' }}>
           <select
             className="form-input"
             value={role}
@@ -381,7 +390,7 @@ export default function UserManagement() {
         </div>
 
         {/* Status dropdown */}
-        <div style={{ position: 'relative' }}>
+        <div className="cluster__grow" style={{ flexBasis: '9rem', maxWidth: '14rem', position: 'relative' }}>
           <select
             className="form-input"
             value={status}
@@ -491,6 +500,20 @@ export default function UserManagement() {
                         >
                           <i className="fas fa-pencil" />
                         </button>
+
+                        {/* View — only users who actually have a faculty
+                            profile to open (the LEFT JOIN leaves faculty_id
+                            null for admins, staff and directors). */}
+                        {u.faculty_id && (
+                          <Link
+                            to={`/faculty/${u.faculty_id}`}
+                            className="btn btn--ghost btn--icon btn--sm"
+                            title="View faculty profile"
+                            style={{ border: 'none', color: '#374151' }}
+                          >
+                            <i className="fas fa-eye" />
+                          </Link>
+                        )}
 
                         {isMe ? (
                           <span style={{ color: '#D1D5DB', fontSize: '0.875rem', paddingLeft: 4 }}>—</span>
@@ -695,6 +718,38 @@ export default function UserManagement() {
                     <option key={d.id} value={d.id}>{d.name}</option>
                   ))}
                 </select>
+              </div>
+
+              {/* Both optional — a profile can be created before the rank or
+                  campus is known, and the API rejects anything not offered here. */}
+              <div className="form-row">
+                <div className="form-group">
+                  <label className="form-label">Academic Rank</label>
+                  <select
+                    className="form-input"
+                    value={form.academic_rank}
+                    onChange={handleFormChange('academic_rank')}
+                  >
+                    <option value="">Select rank…</option>
+                    {ACADEMIC_RANKS.map(r => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">School/Campus</label>
+                  <select
+                    className="form-input"
+                    value={form.campus}
+                    onChange={handleFormChange('campus')}
+                  >
+                    <option value="">Select campus…</option>
+                    {CAMPUS_OPTIONS.map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="form-group">

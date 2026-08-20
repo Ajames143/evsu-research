@@ -69,41 +69,20 @@ app.use(requestLogger);       // Structured request logging
 app.use(sanitizeInput);       // XSS sanitization on all inputs
 app.use('/api', apiLimiter);  // Rate limit all API routes
 
-// ── Authenticated file serving ────────────────────────────────────────────────
-// Files in /uploads require a valid session. This prevents unauthenticated
-// access to proposal documents and chat attachments.
-const { verifyToken: _verifyToken } = require('./middleware/auth');
-app.get('/uploads/*', (req, res, next) => {
-  // Verify JWT (cookie or Bearer header)
-  const token =
-    req.cookies?.token ||
-    (req.headers.authorization?.startsWith('Bearer ')
-      ? req.headers.authorization.slice(7)
-      : null);
-
-  if (!token) return res.status(401).json({ error: 'Authentication required to access files.' });
-
-  try {
-    const jwt = require('jsonwebtoken');
-    jwt.verify(token, process.env.JWT_SECRET);
-  } catch {
-    return res.status(401).json({ error: 'Invalid or expired session.' });
-  }
-
-  // Sanitize path to prevent directory traversal (e.g. ../../etc/passwd)
-  const requestedPath = req.params[0];
-  if (requestedPath.includes('..')) {
-    return res.status(400).json({ error: 'Invalid file path.' });
-  }
-
-  next();
-}, express.static(path.join(__dirname, 'uploads')));
+// ── Authorized file serving ───────────────────────────────────────────────────
+// Files under /uploads require a valid session AND permission for that specific
+// file. verifyToken also re-checks that the account is still active, so a
+// deactivated user cannot keep pulling documents with an unexpired token.
+const { verifyToken } = require('./middleware/auth');
+const { authorizeFileAccess } = require('./middleware/fileAccess');
+app.use('/uploads', verifyToken, authorizeFileAccess, express.static(path.join(__dirname, 'uploads')));
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth',              require('./routes/auth'));
 app.use('/api/dashboard',         require('./routes/dashboard'));
 app.use('/api/faculty',           require('./routes/faculty'));
 app.use('/api/proposals',         require('./routes/proposals'));
+app.use('/api/call-schedules',    require('./routes/callSchedules'));
 app.use('/api/reviews',           require('./routes/reviews'));
 app.use('/api/progress',          require('./routes/progress'));
 app.use('/api/reports',           require('./routes/reports'));
@@ -114,6 +93,12 @@ app.use('/api/categories',        require('./routes/categories'));
 app.use('/api/authors',           require('./routes/authors'));
 app.use('/api/chat',              require('./routes/chat'));
 app.use('/api/publications',      require('./routes/publications'));
+app.use('/api/outcomes',          require('./routes/outcomes'));
+app.use('/api/budget',            require('./routes/budget'));
+app.use('/api/ethics',            require('./routes/ethics'));
+app.use('/api/dissemination',     require('./routes/dissemination'));
+app.use('/api/reminders',         require('./routes/reminders'));
+app.use('/api/audit',             require('./routes/audit'));
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/api/health', (req, res) => res.json({ status: 'ok', ts: new Date() }));
@@ -140,6 +125,7 @@ const io = new Server(httpServer, {
 // Attach io to app so routes can emit events (e.g. chat.js REST fallback)
 app.set('io', io);
 require('./services/notificationService').setIO(io);
+if (process.env.NODE_ENV !== 'test') require('./services/reminderService').start();
 
 // JWT auth middleware for Socket.IO
 io.use(socketAuth);

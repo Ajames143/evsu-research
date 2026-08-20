@@ -138,6 +138,7 @@ export default function ProposalList() {
           <button
             key={tab.key}
             className={`filter-chip${submissionType === tab.key ? ' filter-chip--active' : ''}`}
+            aria-pressed={submissionType === tab.key}
             onClick={() => handleTypeTab(tab.key)}
           >
             {tab.label}
@@ -146,9 +147,9 @@ export default function ProposalList() {
       </div>
 
       {/* ── Search + Dropdowns ── */}
-      <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
+      <div className="cluster" style={{ marginBottom: 'var(--space-4)' }}>
         {/* Search */}
-        <div style={{ flex: 1, minWidth: 260, position: 'relative' }}>
+        <div className="cluster__grow" style={{ flexBasis: '16rem', position: 'relative' }}>
           <i className="fas fa-search" style={{
             position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)',
             color: 'var(--text-muted)', fontSize: '0.85rem', pointerEvents: 'none'
@@ -164,7 +165,7 @@ export default function ProposalList() {
         </div>
 
         {/* Stage dropdown */}
-        <div style={{ position: 'relative' }}>
+        <div className="cluster__grow" style={{ flexBasis: '10.5rem', position: 'relative' }}>
           <select
             className="form-input"
             value={stage}
@@ -243,6 +244,7 @@ export default function ProposalList() {
             <button
               key={chip.key}
               className={`filter-chip${isActive ? ' filter-chip--active' : ''}`}
+              aria-pressed={isActive}
               onClick={() => handleChip(chip.key)}
             >
               {chip.label}

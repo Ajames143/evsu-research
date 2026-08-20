@@ -1,0 +1,230 @@
+import { useState } from 'react';
+import { useAuth } from '../contexts/AuthContext.jsx';
+import { useFetch } from '../hooks/useFetch.js';
+import api from '../api/axios.js';
+import { formatDate } from '../utils/helpers.js';
+import FlashMessage from '../components/ui/FlashMessage.jsx';
+import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
+import { ETHICS_DECISIONS } from '../utils/constants.js';
+
+const STATUS_LABELS = {
+  not_submitted: 'Not Submitted',
+  pending: 'Pending Review',
+  approved: 'Approved',
+  revision_required: 'Revision Required',
+  rejected: 'Rejected',
+};
+
+const STATUS_STYLE = {
+  not_submitted:      { bg: 'var(--bg-tertiary)',          color: 'var(--text-muted)' },
+  pending:             { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
+  approved:            { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  revision_required:   { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
+  rejected:            { bg: 'var(--color-danger-light)',  color: 'var(--color-danger)' },
+};
+
+function StatusBadge({ status }) {
+  const style = STATUS_STYLE[status] || STATUS_STYLE.not_submitted;
+  return (
+    <span style={{
+      background: style.bg, color: style.color,
+      padding: '3px 10px', borderRadius: 999,
+      fontSize: 'var(--text-xs)', fontWeight: 600, whiteSpace: 'nowrap',
+    }}>
+      {STATUS_LABELS[status] || status}
+    </span>
+  );
+}
+
+// Faculty view — submit/track the protocol for their own proposals
+function FacultyEthicsView({ setFlash }) {
+  const { data: proposalData, loading, error } = useFetch('/proposals?per_page=200');
+  const proposals = proposalData?.data || [];
+  const [selected, setSelected] = useState(null);
+  const [protocolNumber, setProtocolNumber] = useState('');
+  const [record, setRecord] = useState(null);
+  const [loadingRecord, setLoadingRecord] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadRecord = async (proposalId) => {
+    setSelected(proposalId);
+    setLoadingRecord(true);
+    try {
+      const res = await api.get(`/ethics/${proposalId}`);
+      setRecord(res.data);
+      setProtocolNumber(res.data.protocol_number || '');
+    } catch {
+      setRecord(null);
+    } finally { setLoadingRecord(false); }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await api.post(`/ethics/${selected}/submit`, { protocol_number: protocolNumber });
+      setFlash({ type: 'success', msg: 'Ethics protocol submitted.' });
+      loadRecord(selected);
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to submit protocol.' });
+    } finally { setSubmitting(false); }
+  };
+
+  if (loading) return <ProgressSkeleton />;
+  if (error) return <div className="alert alert--danger">{error}</div>;
+
+  return (
+    <div className="card">
+      <div className="form-group">
+        <label className="form-label">Proposal</label>
+        <select className="form-select" value={selected || ''} onChange={(e) => loadRecord(e.target.value)}>
+          <option value="">— Select a proposal —</option>
+          {proposals.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+        </select>
+      </div>
+
+      {loadingRecord && <div className="spinner spinner--md" style={{ margin: '20px auto' }} />}
+
+      {!loadingRecord && record && (
+        <>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', margin: 'var(--space-4) 0' }}>
+            <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>Status:</span>
+            <StatusBadge status={record.status} />
+          </div>
+
+          {record.remarks && (
+            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+              <strong>Reviewer remarks:</strong> {record.remarks}
+            </p>
+          )}
+
+          {record.decision_date && (
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+              Decision date: {formatDate(record.decision_date)}
+            </p>
+          )}
+
+          <form onSubmit={handleSubmit}>
+            <div className="form-group">
+              <label className="form-label">Protocol Number</label>
+              <input className="form-input" value={protocolNumber} onChange={(e) => setProtocolNumber(e.target.value)} placeholder="Optional" />
+            </div>
+            <button type="submit" className="btn btn--primary" disabled={submitting}>
+              {submitting
+                ? <><i className="fas fa-spinner fa-spin" /> Submitting…</>
+                : <><i className="fas fa-paper-plane" /> {record.status === 'not_submitted' ? 'Submit Protocol' : 'Resubmit Protocol'}</>
+              }
+            </button>
+          </form>
+        </>
+      )}
+    </div>
+  );
+}
+
+// Admin/coordinator view — the ethics review queue
+function ReviewerEthicsView({ setFlash }) {
+  const { data, loading, error, refetch } = useFetch('/ethics?per_page=100');
+  const rows = data?.data || [];
+  const [decisionForms, setDecisionForms] = useState({}); // { [proposalId]: { status, remarks } }
+
+  const updDecision = (proposalId, k) => (e) =>
+    setDecisionForms(f => ({ ...f, [proposalId]: { ...f[proposalId], [k]: e.target.value } }));
+
+  const handleDecide = async (proposalId) => {
+    const form = decisionForms[proposalId];
+    if (!form?.status) {
+      setFlash({ type: 'danger', msg: 'Select a decision first.' });
+      return;
+    }
+    try {
+      await api.patch(`/ethics/${proposalId}/decision`, form);
+      setFlash({ type: 'success', msg: 'Ethics decision recorded.' });
+      refetch();
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to record decision.' });
+    }
+  };
+
+  if (loading) return <ProgressSkeleton />;
+  if (error) return <div className="alert alert--danger">{error}</div>;
+
+  if (rows.length === 0) {
+    return (
+      <div className="card">
+        <div className="empty-state">
+          <i className="fas fa-balance-scale empty-state__icon" />
+          <h3 className="empty-state__title">No proposals yet</h3>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+      {rows.map(row => (
+        <div key={row.proposal_id} className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-3)' }}>
+            <div>
+              <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{row.title}</div>
+              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                {row.first_name} {row.last_name} {row.submission_date && `· Submitted ${formatDate(row.submission_date)}`}
+              </div>
+            </div>
+            <StatusBadge status={row.status} />
+          </div>
+
+          {row.status === 'pending' && (
+            <>
+              <div className="form-group">
+                <label className="form-label">Remarks</label>
+                <input className="form-input" value={decisionForms[row.proposal_id]?.remarks || ''} onChange={updDecision(row.proposal_id, 'remarks')} />
+              </div>
+              <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                {ETHICS_DECISIONS.map(opt => {
+                  const active = decisionForms[row.proposal_id]?.status === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      className={`btn btn--sm ${active ? opt.btnClass : 'btn--ghost'}`}
+                      onClick={() => {
+                        setDecisionForms(f => ({ ...f, [row.proposal_id]: { ...f[row.proposal_id], status: opt.key } }));
+                      }}
+                    >
+                      <i className={`fas ${opt.icon}`} /> {opt.label}
+                    </button>
+                  );
+                })}
+                <button className="btn btn--primary btn--sm" onClick={() => handleDecide(row.proposal_id)}>Submit</button>
+              </div>
+            </>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function Ethics() {
+  const { user } = useAuth();
+  const [flash, setFlash] = useState(null);
+  const isReviewer = ['admin', 'coordinator'].includes(user?.role);
+
+  return (
+    <div className="content animate-in">
+      <div className="content__header">
+        <div>
+          <h1 className="content__title">Ethics Review</h1>
+          <p className="content__subtitle">
+            {isReviewer ? 'Review submitted ethics protocols.' : 'Submit and track your proposal\'s ethics clearance.'}
+          </p>
+        </div>
+      </div>
+
+      {flash && <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />}
+
+      {isReviewer ? <ReviewerEthicsView setFlash={setFlash} /> : <FacultyEthicsView setFlash={setFlash} />}
+    </div>
+  );
+}

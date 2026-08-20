@@ -74,9 +74,11 @@ router.get('/conversations', async (req, res, next) => {
           WHERE conversation_id = c.id AND is_deleted = 0
           ORDER BY created_at DESC LIMIT 1) AS last_sender_id,
          -- Unread count
+         -- Messages you sent are never unread to you.
          (SELECT COUNT(*) FROM messages m
           WHERE m.conversation_id = c.id
             AND m.is_deleted = 0
+            AND m.sender_id <> ?
             AND (cp2.last_read_at IS NULL OR m.created_at > cp2.last_read_at)
          ) AS unread_count,
          -- For direct chats: the other participant's info
@@ -99,7 +101,7 @@ router.get('/conversations', async (req, res, next) => {
        ) p2 ON p2.conversation_id = c.id AND p2.other_id != ?
        GROUP BY c.id, c.type, c.name, c.proposal_id, c.updated_at, cp2.last_read_at
        ORDER BY COALESCE(last_message_at, c.updated_at) DESC`,
-      [userId, userId, userId]
+      [userId, userId, userId, userId]
     );
 
     res.json({ conversations: rows });
@@ -132,6 +134,17 @@ router.post('/conversations', async (req, res, next) => {
       if (Number(targetUserId) === userId) {
         await conn.rollback();
         return res.status(400).json({ error: 'Cannot message yourself.' });
+      }
+
+      // Confirm the target is a real, live account before creating a
+      // conversation with them.
+      const [[target]] = await conn.query(
+        'SELECT id FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL',
+        [Number(targetUserId)]
+      );
+      if (!target) {
+        await conn.rollback();
+        return res.status(404).json({ error: 'That user is not available for messaging.' });
       }
 
       // Serialize concurrent "start chat" requests for this exact pair of
@@ -511,6 +524,16 @@ router.post('/conversations/:id/participants', async (req, res, next) => {
       return res.status(403).json({ error: 'Only admins or coordinators can add participants.' });
     }
 
+    // Being a manager is not membership. Without this check either role could
+    // add themselves to any proposal group chat and read its whole history.
+    const [ownMembership] = await db.query(
+      'SELECT id FROM conversation_participants WHERE conversation_id = ? AND user_id = ?',
+      [req.params.id, requester.id]
+    );
+    if (ownMembership.length === 0) {
+      return res.status(403).json({ error: 'You can only add participants to a conversation you are part of.' });
+    }
+
     // Accept single userId or array of userIds
     const raw = req.body.userIds || (req.body.userId ? [req.body.userId] : []);
     const userIds = [...new Set(raw.map(Number).filter(n => !isNaN(n) && n > 0))];
@@ -561,7 +584,7 @@ router.get('/users', async (req, res, next) => {
       `SELECT u.id, i.first_name, i.last_name, u.role, i.photo
        FROM users u
        LEFT JOIN faculty i ON u.id = i.user_id
-       WHERE u.id != ? AND u.is_active = 1
+       WHERE u.id != ? AND u.is_active = 1 AND u.deleted_at IS NULL
        ORDER BY i.first_name, i.last_name, u.email`,
       [req.user.id]
     );

@@ -16,9 +16,11 @@ const onlineUsers = new Map();
 /**
  * Mark a user as online and broadcast the update.
  */
-function setOnline(io, userId) {
+function setOnline(io, userId, socketId) {
   if (!onlineUsers.has(userId)) onlineUsers.set(userId, new Set());
-  // Broadcast updated online list to all connected clients
+  // Record THIS socket. Without it the set stayed empty, so the first
+  // disconnect from any tab found size === 0 and dropped the user entirely.
+  onlineUsers.get(userId).add(socketId);
   io.emit('online_users', getOnlineList());
 }
 
@@ -50,7 +52,7 @@ function registerHandlers(io, socket) {
   const userLabel = `${socket.user.first_name || ''} ${socket.user.last_name || ''}`.trim() || 'User';
 
   // ── Online / Offline ───────────────────────────────────────────────────────
-  setOnline(io, String(userId));
+  setOnline(io, String(userId), socket.id);
   // Send current online list to the newly connected user
   socket.emit('online_users', getOnlineList());
 

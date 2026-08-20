@@ -3,6 +3,27 @@ const db     = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
 const { requireRole }  = require('../middleware/roles');
 const EmailService = require('../services/emailService');
+const { auditLog } = require('../middleware/auditLog');
+const { validatePassword } = require('../utils/password');
+const { parseId } = require('../utils/parseId');
+const { ACADEMIC_RANKS, CAMPUS_OPTIONS } = require('../constants/workflow');
+
+/** Reject a department_id that does not exist rather than surfacing an FK error as a 500. */
+async function departmentExists(id) {
+  const [rows] = await db.query('SELECT id FROM departments WHERE id = ?', [id]);
+  return rows.length > 0;
+}
+
+/**
+ * Validate the roster-backed fields. settings.js already rejected off-roster
+ * values; the admin-side form did not, so the same column could hold
+ * "Prof I" from one screen and "Professor I" from the other.
+ */
+function validateRosterFields({ academic_rank, campus }) {
+  if (academic_rank && !ACADEMIC_RANKS.includes(academic_rank)) return 'Invalid academic rank selection.';
+  if (campus && !CAMPUS_OPTIONS.includes(campus)) return 'Invalid campus selection.';
+  return null;
+}
 
 router.use(verifyToken);
 
@@ -34,6 +55,9 @@ router.get('/', async (req, res, next) => {
       `SELECT f.id, f.first_name, f.last_name, f.employee_id, f.academic_rank,
               f.specialization, f.photo, f.created_at,
               d.name AS department, d.college, u.email,
+              -- Account standing: active only when the linked user row is
+              -- enabled and not soft-deleted (no user row ⇒ NULL ⇒ inactive)
+              (u.is_active = 1 AND u.deleted_at IS NULL) AS is_active,
               (SELECT COUNT(*) FROM research_proposals rp
                WHERE rp.instructor_id = f.id AND rp.deleted_at IS NULL) AS proposals_count,
               (SELECT COUNT(*) FROM research_proposals rp
@@ -62,6 +86,8 @@ router.get('/meta/departments', async (_req, res, next) => {
 // GET /api/faculty/:id — profile + proposals + publications
 router.get('/:id', async (req, res, next) => {
   try {
+    const facultyId = parseId(req, res);
+    if (facultyId === null) return;
     const [rows] = await db.query(
       `SELECT f.*, d.name AS department, d.college, u.email,
               -- f.campus is the faculty member's own choice; fall back to the
@@ -71,7 +97,7 @@ router.get('/:id', async (req, res, next) => {
        JOIN departments d ON f.department_id = d.id
        LEFT JOIN users u ON u.id = f.user_id
        WHERE f.id = ?`,
-      [req.params.id]
+      [facultyId]
     );
     if (!rows.length) return res.status(404).json({ error: 'Faculty member not found.' });
 
@@ -80,7 +106,7 @@ router.get('/:id', async (req, res, next) => {
        FROM research_proposals rp
        WHERE rp.instructor_id = ? AND rp.deleted_at IS NULL
        ORDER BY rp.created_at DESC`,
-      [req.params.id]
+      [facultyId]
     );
 
     const [publications] = await db.query(
@@ -88,7 +114,7 @@ router.get('/:id', async (req, res, next) => {
        FROM publications
        WHERE instructor_id = ? AND deleted_at IS NULL
        ORDER BY publication_year DESC, created_at DESC`,
-      [req.params.id]
+      [facultyId]
     );
 
     res.json({ faculty: rows[0], proposals, publications });
@@ -96,7 +122,7 @@ router.get('/:id', async (req, res, next) => {
 });
 
 // POST /api/faculty — create (admin only)
-router.post('/', requireRole('admin'), async (req, res, next) => {
+router.post('/', requireRole('admin'), auditLog('create', 'faculty'), async (req, res, next) => {
   try {
     const bcrypt = require('bcrypt');
     const {
@@ -107,8 +133,14 @@ router.post('/', requireRole('admin'), async (req, res, next) => {
 
     if (!first_name || !last_name || !email || !password || !department_id)
       return res.status(400).json({ error: 'Required fields missing.' });
-    if (password.length < 8)
-      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+
+    const rosterError = validateRosterFields(req.body);
+    if (rosterError) return res.status(400).json({ error: rosterError });
+
+    if (!(await departmentExists(department_id)))
+      return res.status(400).json({ error: 'That department does not exist.' });
+    const pwError = validatePassword(password);
+    if (pwError) return res.status(400).json({ error: pwError });
 
     const [dup] = await db.query('SELECT id FROM users WHERE email = ?', [email]);
     if (dup.length) return res.status(409).json({ error: 'Email already in use.' });
@@ -141,11 +173,10 @@ router.post('/', requireRole('admin'), async (req, res, next) => {
 });
 
 // PATCH /api/faculty/:id — update (admin only)
-router.patch('/:id', requireRole('admin'), async (req, res, next) => {
+router.patch('/:id', requireRole('admin'), auditLog('update', 'faculty'), async (req, res, next) => {
   try {
-    const facultyId = parseInt(req.params.id);
-    if (!facultyId)
-      return res.status(400).json({ error: 'Invalid faculty ID.' });
+    const facultyId = parseId(req, res);
+    if (facultyId === null) return;
 
     const {
       department_id, employee_id, first_name, middle_name, last_name,
@@ -155,6 +186,12 @@ router.patch('/:id', requireRole('admin'), async (req, res, next) => {
     const [existing] = await db.query('SELECT id FROM faculty WHERE id = ?', [facultyId]);
     if (!existing.length)
       return res.status(404).json({ error: 'Faculty member not found.' });
+
+    const rosterError = validateRosterFields(req.body);
+    if (rosterError) return res.status(400).json({ error: rosterError });
+
+    if (department_id !== undefined && department_id !== null && !(await departmentExists(department_id)))
+      return res.status(400).json({ error: 'That department does not exist.' });
 
     const updates = ['updated_at = NOW()'];
     const params = [];

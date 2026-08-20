@@ -4,8 +4,14 @@ import api          from '../api/axios.js';
 import { formatDate } from '../utils/helpers.js';
 import FlashMessage   from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
+import { useAuth } from '../contexts/AuthContext.jsx';
 
 export default function Progress() {
+  const { user } = useAuth();
+  // Staff and Director read progress; they do not log it. The API enforces
+  // this too — hiding the control keeps the UI honest about it.
+  const canWrite = ['admin', 'coordinator', 'faculty'].includes(user?.role);
+
   const [flash,    setFlash]    = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setF]  = useState({ proposal_id: '', milestone: '', percentage: '', remarks: '' });
@@ -42,7 +48,7 @@ export default function Progress() {
           <p className="content__subtitle">Track milestone progress for research proposals.</p>
         </div>
         <div className="content__actions">
-          <button className="btn btn--primary" onClick={() => setShowForm(s => !s)}>
+          <button className="btn btn--primary" onClick={() => setShowForm(s => !s)} hidden={!canWrite}>
             <i className={`fas ${showForm ? 'fa-times' : 'fa-plus'}`} />
             {showForm ? 'Cancel' : 'Add Update'}
           </button>
@@ -52,7 +58,7 @@ export default function Progress() {
       {flash && <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />}
 
       {/* Add form */}
-      {showForm && (
+      {showForm && canWrite && (
         <div className="card" style={{ marginBottom: 'var(--space-5)' }}>
           <h3 className="card__title" style={{ marginBottom: 'var(--space-5)' }}>
             <i className="fas fa-chart-line" style={{ color: 'var(--color-primary)', marginRight: 'var(--space-2)' }} />

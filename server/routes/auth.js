@@ -3,7 +3,7 @@ const bcrypt  = require('bcrypt');
 const jwt     = require('jsonwebtoken');
 const crypto  = require('crypto');
 const db      = require('../config/db');
-const { verifyToken } = require('../middleware/auth');
+const { verifyToken, revokeSessions } = require('../middleware/auth');
 const { authLimiter, strictLimiter } = require('../middleware/rateLimiter');
 const { body, validationResult } = require('express-validator');
 const { logger } = require('../utils/logger');
@@ -91,6 +91,7 @@ router.post('/login',
 
       const payload = {
         id:            user.id,
+        tv:            user.token_version || 0,   // see middleware/auth.js — session revocation
         email:         user.email,
         role:          user.role,
         position:      user.position || null,
@@ -149,6 +150,10 @@ router.post('/register',
   async (req, res, next) => {
     try {
       const { first_name, last_name, email, password, department_id } = req.body;
+
+      const [deptRows] = await db.query('SELECT id FROM departments WHERE id = ?', [department_id]);
+      if (!deptRows.length)
+        return res.status(400).json({ error: 'Please choose a valid department.' });
 
       const [existing] = await db.query('SELECT id FROM users WHERE email = ?', [email]);
       if (existing.length)
@@ -274,6 +279,9 @@ router.post('/reset-password',
 
       await db.query('UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?', [hashed, record.user_id]);
       await db.query('UPDATE password_reset_tokens SET used_at = NOW() WHERE id = ?', [record.id]);
+      // A password reset is a security event: end every session that was open
+      // under the old password, including the attacker's if there was one.
+      await revokeSessions(record.user_id);
 
       logger.info('Password reset successful', { userId: record.user_id });
       res.json({ message: 'Password updated successfully. You may now log in.' });

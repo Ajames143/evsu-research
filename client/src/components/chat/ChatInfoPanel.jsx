@@ -63,7 +63,7 @@ export default function ChatInfoPanel({ conversation, participants, onClose, onA
       {/* Header */}
       <div className="chat-info__header">
         <h3>Info</h3>
-        <button onClick={onClose} title="Close info panel">
+        <button onClick={onClose} title="Close info panel" aria-label="Close info panel">
           <i className="fas fa-times" />
         </button>
       </div>

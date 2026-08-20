@@ -124,7 +124,7 @@ export default function Dashboard() {
       </div>
 
       {/* Charts Row */}
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
+      <div className="split" style={{ marginBottom: 'var(--space-5)' }}>
 
         {/* Line Chart */}
         <div className="card" style={{ padding: 'var(--space-6)' }}>
@@ -157,7 +157,7 @@ export default function Dashboard() {
             ))}
           </div>
 
-          <div style={{ height: 260 }}>
+          <div style={{ height: 'clamp(180px, 30vw, 260px)' }}>
             <Line data={lineData} options={lineOptions} />
           </div>
         </div>
@@ -172,7 +172,7 @@ export default function Dashboard() {
           </div>
 
           {/* Status legend */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 8px', marginTop: 'var(--space-4)' }}>
+          <div className="grid-auto" style={{ '--grid-min': '7rem', gap: '4px 8px', marginTop: 'var(--space-4)' }}>
             {['draft', 'submitted', 'under_review', 'approved', 'rejected', 'ongoing', 'completed'].map((key) => (
               <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.68rem', color: 'var(--text-muted)' }}>
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS_COLORS[key], flexShrink: 0 }} />

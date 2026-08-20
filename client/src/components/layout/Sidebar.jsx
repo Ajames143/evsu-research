@@ -28,28 +28,20 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   const { data: reviewData, refetch: refetchReviews } = useFetch(isManager ? '/reviews' : null);
   const pendingReviewCount = reviewData?.counts?.all_count || 0;
 
+  // Pending ethics protocols, same idea as the Reviews badge above.
+  const { data: ethicsData, refetch: refetchEthics } = useFetch(isManager ? '/ethics?status=pending&per_page=1' : null);
+  const pendingEthicsCount = ethicsData?.meta?.total || 0;
+
   // Keep badges live when a notification arrives over the socket (new
   // submissions and status changes both fire one)
   useEffect(() => {
-    const handler = () => { refetchNotifs(); if (isManager) refetchReviews(); };
+    const handler = () => { refetchNotifs(); if (isManager) { refetchReviews(); refetchEthics(); } };
     window.addEventListener('rmeims:notification', handler);
     return () => window.removeEventListener('rmeims:notification', handler);
-  }, [refetchNotifs, refetchReviews, isManager]);
+  }, [refetchNotifs, refetchReviews, refetchEthics, isManager]);
 
   return (
     <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`} id="sidebar">
-      {/* Brand */}
-      <div className="sidebar__brand">
-        <img
-          src="/evsu-logo.png"
-          alt="EVSU Seal"
-          className="sidebar__logo-img"
-        />
-        <div>
-          <div className="sidebar__title">EVSU RMEIMS</div>
-        </div>
-      </div>
-
       {/* Navigation */}
       <nav className="sidebar__nav">
         {/* ── Main ── */}
@@ -64,6 +56,11 @@ export default function Sidebar({ collapsed, mobileOpen }) {
           <NavLink to="/research" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
             <span className="sidebar__link-icon"><i className="fas fa-file-alt" /></span>
             <span className="sidebar__link-text">Research</span>
+          </NavLink>
+
+          <NavLink to="/research/call" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><i className="fas fa-bullhorn" /></span>
+            <span className="sidebar__link-text">Call for Proposals/Complete Papers</span>
           </NavLink>
 
           {/* Quick action — skips the list page for the faculty member's most
@@ -88,6 +85,26 @@ export default function Sidebar({ collapsed, mobileOpen }) {
           <NavLink to="/publications" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
             <span className="sidebar__link-icon"><i className="fas fa-book" /></span>
             <span className="sidebar__link-text">Publications</span>
+          </NavLink>
+
+          <NavLink to="/outcomes" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><i className="fas fa-bullseye" /></span>
+            <span className="sidebar__link-text">Outcomes</span>
+          </NavLink>
+
+          <NavLink to="/budget" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><i className="fas fa-wallet" /></span>
+            <span className="sidebar__link-text">Budget</span>
+          </NavLink>
+
+          <NavLink to="/ethics" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><i className="fas fa-balance-scale" /></span>
+            <span className="sidebar__link-text">Ethics</span>
+            {isManager && pendingEthicsCount > 0 && (
+              <span className="sidebar__link-badge" title={`${pendingEthicsCount} protocol${pendingEthicsCount === 1 ? '' : 's'} awaiting review`}>
+                {pendingEthicsCount > 99 ? '99+' : pendingEthicsCount}
+              </span>
+            )}
           </NavLink>
         </div>
 
@@ -160,6 +177,14 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             <NavLink to="/users" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
               <span className="sidebar__link-icon"><i className="fas fa-users-cog" /></span>
               <span className="sidebar__link-text">User Management</span>
+            </NavLink>
+          )}
+
+          {/* Admin-only: the audit trail was written but unreadable until now */}
+          {isAdmin && (
+            <NavLink to="/audit" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+              <span className="sidebar__link-icon"><i className="fas fa-clipboard-list" /></span>
+              <span className="sidebar__link-text">Audit Log</span>
             </NavLink>
           )}
         </div>

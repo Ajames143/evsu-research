@@ -1,0 +1,115 @@
+/* ============================================================
+   UTILITIES — intrinsic (breakpoint-free) responsive layout
+   ------------------------------------------------------------
+   These primitives respond to the space they are actually given,
+   not to the viewport width. That matters here because the same
+   content sits inside a shell whose width changes with the
+   sidebar state as well as the screen, so a viewport media query
+   is the wrong signal. Use these instead of inline
+   `gridTemplateColumns` so a layout can never be locked to a
+   column count that does not fit.
+   ============================================================ */
+
+/* ── .split — a main column beside a secondary one ─────────────
+   Both sit side by side while they fit; the moment the container
+   is narrower than main-min + aside-min + gap, they stack. The
+   999 flex-grow means main soaks up all slack on one line but
+   still fills the row once wrapped. Retune per instance by
+   setting --split-main-min / --split-aside-min on the element. */
+.split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  align-items: flex-start;
+}
+
+.split > * { min-width: 0; }
+
+.split > :first-child  { flex: 999 1 var(--split-main-min); }
+.split > :first-child ~ * { flex: 1 1 var(--split-aside-min); }
+
+/* Aside comes first in source order (e.g. a profile card left of the detail) */
+.split--aside-first > :first-child     { flex: 1 1 var(--split-aside-min); }
+.split--aside-first > :first-child ~ * { flex: 999 1 var(--split-main-min); }
+
+/* Two (or more) columns of equal weight. Doubled class so this outweighs
+   the :first-child rule above, which is one specificity step heavier. */
+.split.split--even > * { flex: 1 1 var(--split-even-min, 18rem); }
+
+/* Narrower aside — for compact side rails like a settings nav */
+.split--narrow-aside { --split-aside-min: 12rem; --split-main-min: 22rem; }
+
+/* Stretch children to equal height when they sit on one row */
+.split--stretch { align-items: stretch; }
+
+.split--tight { gap: var(--space-4); }
+.split--loose { gap: var(--space-6); }
+
+/* ── .grid-auto — as many equal columns as comfortably fit ─────
+   min(100%, …) keeps a single column from exceeding the container
+   on very narrow screens, which plain minmax() would not. */
+.grid-auto {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--grid-min)), 1fr));
+  gap: var(--space-5);
+}
+
+.grid-auto > * { min-width: 0; }
+
+.grid-auto--xs { --grid-min: 9rem;  gap: var(--space-3); }
+.grid-auto--sm { --grid-min: 12rem; gap: var(--space-4); }
+.grid-auto--md { --grid-min: 16rem; }
+.grid-auto--lg { --grid-min: 20rem; }
+.grid-auto--xl { --grid-min: 26rem; }
+
+/* ── .cluster — a wrapping row of related controls ───────────── */
+.cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.cluster--end   { justify-content: flex-end; }
+.cluster--tight { gap: var(--space-2); }
+
+/* A cluster item that should absorb leftover width (a search field) */
+.cluster__grow { flex: 1 1 12rem; min-width: 0; }
+
+/* ── .scroll-x — the only element allowed to scroll sideways ───
+   Wrap anything with an irreducible minimum width (wide tables,
+   steppers, chart rows) so it scrolls itself instead of widening
+   the page. */
+.scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  max-width: 100%;
+}
+
+/* ── .stack — vertical rhythm without margin collapsing ──────── */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.stack--tight { gap: var(--space-3); }
+
+/* ── Text that must truncate rather than widen its container ─── */
+.truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Multi-line clamp for card descriptions that would otherwise
+   make cards in the same row wildly different heights */
+.clamp-2,
+.clamp-3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.clamp-2 { -webkit-line-clamp: 2; }
+.clamp-3 { -webkit-line-clamp: 3; }

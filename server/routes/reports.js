@@ -6,6 +6,21 @@ const { requireRole }  = require('../middleware/roles');
 
 const STALLED_THRESHOLD_DAYS = 14;
 
+/**
+ * Neutralise spreadsheet formula injection.
+ *
+ * Excel and LibreOffice evaluate any cell whose text starts with =, +, - or @
+ * as a formula. Proposal titles, instructor names, departments and funding
+ * sources are user-controlled free text, so a title of
+ * `=HYPERLINK("http://evil","Click")` (or a DDE payload) became live content
+ * the moment a coordinator opened the export. Prefixing an apostrophe forces
+ * the cell to text; Excel does not display it.
+ */
+function safeCell(value) {
+  if (typeof value !== 'string') return value;
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
 router.use(verifyToken, requireRole('admin', 'coordinator', 'staff', 'director'));
 
 // GET /api/reports/stats
@@ -315,7 +330,7 @@ router.get('/export-excel', async (req, res, next) => {
       { header: 'Completion Rate (%)', key: 'rate', width: 18 },
       { header: 'Total Budget', key: 'total_budget', width: 16 },
     ];
-    deptSheet.addRows(byDepartment);
+    deptSheet.addRows(byDepartment.map(r => ({ ...r, department: safeCell(r.department) })));
     deptSheet.getRow(1).font = { bold: true };
 
     const proposalsSheet = workbook.addWorksheet('Proposals');
@@ -333,12 +348,12 @@ router.get('/export-excel', async (req, res, next) => {
       { header: 'End Date', key: 'end_date', width: 14 },
     ];
     proposalsSheet.addRows(proposals.map(r => ({
-      title: r.title,
-      instructor: [r.first_name, r.last_name].filter(Boolean).join(' '),
-      department: r.department,
+      title: safeCell(r.title),
+      instructor: safeCell([r.first_name, r.last_name].filter(Boolean).join(' ')),
+      department: safeCell(r.department),
       status: r.status,
       budget: r.budget,
-      funding_source: r.funding_source,
+      funding_source: safeCell(r.funding_source),
       created_at: fmtDate(r.created_at),
       submitted_at: fmtDate(r.submitted_at),
       approved_at: fmtDate(r.approved_at),

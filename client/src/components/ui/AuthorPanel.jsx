@@ -187,16 +187,16 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
 
       {/* Add form */}
       {!readOnly && (
-        <form onSubmit={handleAdd} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 'var(--space-3)', alignItems: 'end' }}>
-          <div className="form-group" style={{ margin: 0 }}>
+        <form onSubmit={handleAdd} className="cluster" style={{ alignItems: 'flex-end' }}>
+          <div className="form-group cluster__grow" style={{ margin: 0, flexBasis: '14rem' }}>
             <label className="form-label">Full Name *</label>
             <input className="form-input" value={form.name} onChange={upd('name')} placeholder="Dr. Juan Dela Cruz" required />
           </div>
-          <div className="form-group" style={{ margin: 0 }}>
+          <div className="form-group cluster__grow" style={{ margin: 0, flexBasis: '13rem' }}>
             <label className="form-label">Email (optional)</label>
             <input className="form-input" type="email" value={form.email} onChange={upd('email')} placeholder="email@example.com" />
           </div>
-          <div className="form-group" style={{ margin: 0 }}>
+          <div className="form-group cluster__grow" style={{ margin: 0, flexBasis: '13rem' }}>
             <label className="form-label">Affiliation (optional)</label>
             <input className="form-input" value={form.affiliation} onChange={upd('affiliation')} placeholder="e.g. EVSU Main Campus" />
           </div>

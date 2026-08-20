@@ -114,7 +114,7 @@ const NotificationService = {
         title:   cfg.title,
         message: `Your proposal "${truncTitle}" — ${cfg.title.toLowerCase()}.`,
         icon:    cfg.icon,
-        link:    `/proposals/${proposalId}`,
+        link:    `/research/${proposalId}`,
         category: 'proposal_updates',
       });
     } catch (err) {
@@ -150,7 +150,7 @@ const NotificationService = {
           title:   'New Proposal Submitted',
           message: `${proposal.first_name} ${proposal.last_name} submitted "${truncTitle}".`,
           icon:    'fa-file-alt',
-          link:    `/proposals/${proposalId}`,
+          link:    `/research/${proposalId}`,
           category: 'proposal_updates',
         }
       );

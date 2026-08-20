@@ -1,19 +1,59 @@
-﻿/* ============================================================
+/* ============================================================
    33. RESPONSIVE
+   ------------------------------------------------------------
+   Most of this app's adaptation happens without media queries:
+   fluid tokens (tokens.css) scale the shell continuously, and the
+   intrinsic primitives in utilities.css reflow on available space.
+   What remains here are the changes a container cannot infer for
+   itself — the sidebar switching between rail and off-canvas,
+   global density, and input-modality adjustments.
+
+   Ladder (widest first, so equal-specificity overrides land in
+   the right order):
+     >= 1600px  ultrawide — let content breathe
+     <= 1280px  tighter shell gutters
+     <= 1024px  sidebar collapses to an icon rail
+     <=  900px  content-level two-ups give up
+     <=  768px  sidebar goes off-canvas
+     <=  600px  single-column density
+     <=  480px  compact controls
+     <=  380px  smallest phones
    ============================================================ */
 
-/* Tablet (â‰¤ 1024px) â€” sidebar collapses to icon-only */
+/* ── Ultrawide (>= 1600px) — reclaim the extra room ───────────── */
+@media (min-width: 1600px) {
+  :root {
+    --content-max-width: 1640px;
+    --grid-min: 18rem;
+  }
+}
+
+@media (min-width: 2200px) {
+  :root { --content-max-width: 1900px; }
+}
+
+/* ── Laptop (<= 1280px) ───────────────────────────────────────── */
+@media (max-width: 1280px) {
+  :root {
+    --split-main-min: 26rem;
+    --split-aside-min: 16rem;
+  }
+}
+
+/* ── Tablet (<= 1024px) — sidebar collapses to icon-only ──────── */
 @media (max-width: 1024px) {
   .sidebar {
-    width: 64px;
+    width: var(--sidebar-collapsed-width);
     overflow: hidden;
   }
+
   .sidebar__title,
   .sidebar__subtitle,
   .sidebar__link-text,
   .sidebar__section-title,
   .sidebar__user-info,
   .sidebar__link-badge { display: none; }
+
   .sidebar__brand { justify-content: center; padding: var(--space-4) var(--space-2); }
   .sidebar__link  { justify-content: center; padding: var(--space-3); }
   .sidebar__link-icon { margin: 0; }
@@ -21,77 +61,208 @@
   .sidebar__avatar,
   .sidebar__avatar--placeholder { margin: 0 auto; }
 
-  .main { margin-left: 64px; }
+  .main,
+  .sidebar.collapsed ~ .main {
+    margin-left: var(--sidebar-collapsed-width);
+    max-width: calc(100% - var(--sidebar-collapsed-width));
+  }
 
-  .stat-cards { grid-template-columns: repeat(2, 1fr); }
+  /* The topbar search competes with the brand for the same row; the
+     dedicated search on each list page covers the same need. */
   .topbar__search { display: none; }
-  .content { padding: var(--space-6); }
+
+  /* Toggling the rail expands it over the content rather than pushing it,
+     so the main column keeps its width while the drawer is open. */
+  .sidebar.mobile-open {
+    width: min(var(--sidebar-width), 82vw);
+    overflow-y: auto;
+    box-shadow: 4px 0 24px rgba(40, 36, 32, 0.16);
+  }
+
+  .sidebar.mobile-open .sidebar__title,
+  .sidebar.mobile-open .sidebar__subtitle,
+  .sidebar.mobile-open .sidebar__link-text,
+  .sidebar.mobile-open .sidebar__section-title,
+  .sidebar.mobile-open .sidebar__link-badge { display: block; }
+
+  .sidebar.mobile-open .sidebar__user-info { display: block; }
+  .sidebar.mobile-open .sidebar__link-badge { margin-left: auto; }
+  .sidebar.mobile-open .sidebar__brand { justify-content: flex-start; padding: var(--space-4) var(--space-5); }
+  .sidebar.mobile-open .sidebar__link  { justify-content: flex-start; padding: var(--space-3) var(--space-4); }
+  .sidebar.mobile-open .sidebar__avatar,
+  .sidebar.mobile-open .sidebar__avatar--placeholder { margin: 0; }
+  .sidebar.mobile-open .sidebar__footer { padding: var(--space-4) var(--space-3); }
+
+  .sidebar-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: var(--bg-modal-overlay);
+    z-index: calc(var(--z-sidebar) - 1);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease-out;
+  }
+  .sidebar-overlay.visible { opacity: 1; pointer-events: auto; }
 }
 
-/* Mobile (â‰¤ 768px) â€” off-canvas sidebar */
+/* The drawer is a small-screen affordance only — never leave a stray overlay
+   on a desktop viewport if the flag is still set after a resize. */
+@media (min-width: 1025px) {
+  .sidebar-overlay { display: none !important; }
+}
+
+/* ── Small desktop / large tablet (<= 900px) ──────────────────── */
+@media (max-width: 900px) {
+  :root {
+    /* Below this width a side-by-side main + aside leaves neither column
+       usable, so make every .split stack by raising its floor past the
+       container width. */
+    --split-main-min: 100%;
+    --split-aside-min: 100%;
+    --split-even-min: 100%;
+  }
+
+  .chart-container { height: clamp(200px, 46vw, 280px); }
+}
+
+/* ── Mobile (<= 768px) — off-canvas sidebar ───────────────────── */
 @media (max-width: 768px) {
   .sidebar {
     position: fixed;
     top: 0;
     left: 0;
     height: 100vh;
-    width: var(--sidebar-width);
+    height: 100dvh;
+    width: min(var(--sidebar-width), 82vw);
     transform: translateX(-100%);
     transition: transform 0.25s ease-out;
     z-index: var(--z-sidebar);
     overflow: auto;
+    overscroll-behavior: contain;
   }
+
   .sidebar.mobile-open {
     transform: translateX(0);
     box-shadow: 4px 0 24px rgba(40, 36, 32, 0.16);
   }
-  /* Restore text when mobile sidebar open */
-  .sidebar.mobile-open .sidebar__title,
-  .sidebar.mobile-open .sidebar__subtitle,
-  .sidebar.mobile-open .sidebar__link-text,
-  .sidebar.mobile-open .sidebar__section-title,
-  .sidebar.mobile-open .sidebar__link-badge { display: block; }
-  .sidebar.mobile-open .sidebar__brand { justify-content: flex-start; padding: var(--space-4) var(--space-5); }
-  .sidebar.mobile-open .sidebar__link  { justify-content: flex-start; padding: var(--space-3) var(--space-4); }
-  .sidebar.mobile-open .sidebar__user-info { display: block; }
 
-  .main { margin-left: 0 !important; }
-  .sidebar-overlay { display: block; opacity: 0; pointer-events: none; transition: opacity 0.25s ease-out; }
-  .sidebar-overlay.visible { opacity: 1; pointer-events: auto; }
+  /* Text restoration for the open drawer is inherited from the <= 1024 block */
 
-  .stat-cards { grid-template-columns: 1fr; gap: var(--space-3); }
-  .content__header { flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+  .main,
+  .sidebar.collapsed ~ .main {
+    margin-left: 0 !important;
+    max-width: 100%;
+  }
+
+  .content__header  { flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+  /* The header is a column here, so the title block's flex-basis would become a
+     height. Let it size to its content instead. */
+  .content__header > :first-child { flex: 0 0 auto; width: 100%; }
   .content__actions { width: 100%; flex-wrap: wrap; }
 
-  .form-row { grid-template-columns: 1fr; }
+  /* Legacy fixed-column helpers still used in a few places */
   .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr !important; }
 
   .auth-card {
     margin: var(--space-4);
-    padding: var(--space-6);
     width: calc(100% - 2 * var(--space-4));
     max-width: none;
   }
 
-  .table-container,
-  .card .table-container { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  table { min-width: 600px; }
+  /* Wide data tables scroll inside their card. Scoped to wrapped tables so a
+     narrow table with no scroll container is never forced to overflow. */
+  .table-scroll > .table,
+  [style*="overflow-x"] > .table { min-width: 42rem; }
 
-  .profile-hero__content { flex-direction: column; align-items: center; text-align: center; padding: 0 var(--space-5) var(--space-5); }
+  .profile-hero__content { flex-direction: column; align-items: center; text-align: center; }
   .profile-hero__meta    { justify-content: center; }
 
-  .pagination { flex-wrap: wrap; }
+  .pagination { flex-wrap: wrap; justify-content: center; }
 }
 
-/* Small mobile (â‰¤ 480px) */
+/* ── Small mobile (<= 600px) ──────────────────────────────────── */
+@media (max-width: 600px) {
+  :root {
+    /* One global density step: every component built on the spacing scale
+       tightens together instead of each needing its own rule. */
+    --space-5: 1rem;
+    --space-6: 1.15rem;
+    --space-8: 1.5rem;
+    --space-10: 1.75rem;
+    --space-12: 2rem;
+    --space-16: 2.5rem;
+  }
+
+  .stat-cards { grid-template-columns: 1fr; }
+
+  /* Full-width primary actions read better than a cramped row of buttons */
+  .content__actions > .btn { flex: 1 1 auto; justify-content: center; }
+
+  .filter-chips { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: var(--space-1); }
+  .filter-chips::-webkit-scrollbar { height: 0; }
+
+  /* A right-anchored menu wider than the space to its left hangs off the edge.
+     Span the gutters instead — .topbar is sticky, which does not create a
+     containing block, so a fixed child anchors to the viewport. */
+  .topbar .dropdown__menu {
+    position: fixed;
+    top: var(--topbar-height);
+    left: var(--space-3);
+    right: var(--space-3);
+    width: auto;
+    max-width: none;
+    max-height: min(70dvh, 30rem);
+  }
+}
+
+/* ── Compact (<= 480px) ───────────────────────────────────────── */
 @media (max-width: 480px) {
-  .content { padding: var(--space-4); }
-  .auth-card { padding: var(--space-5); }
+  .topbar__brand-rest { display: none; }
+
   .auth-card__logo { width: 46px; height: 46px; font-size: 1.2rem; }
   .btn--lg  { padding: var(--space-3) var(--space-4); font-size: var(--text-sm); }
   .card     { padding: var(--space-4) !important; }
   .alert    { font-size: var(--text-sm); padding: var(--space-3) var(--space-4); }
   .content__header .btn { font-size: var(--text-xs); padding: var(--space-2) var(--space-3); }
+
+  .modal-overlay { align-items: flex-end; padding: 0; }
+  .modal {
+    max-height: 92dvh;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    border-bottom: none;
+  }
+}
+
+/* ── Smallest phones (<= 380px) ───────────────────────────────── */
+@media (max-width: 380px) {
+  :root { --content-pad-x: 0.75rem; }
+
+  .topbar { gap: var(--space-2); }
+  .stat-card { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+  .stat-card__info { min-height: 0; }
+}
+
+/* ── Short viewports — phones in landscape, split-screen windows ─ */
+@media (max-height: 560px) and (orientation: landscape) {
+  .sidebar__brand  { min-height: 0; padding-block: var(--space-2); }
+  .sidebar__footer { padding-block: var(--space-2); }
+  .chat-panel      { height: calc(100dvh - 100px); bottom: 76px; }
+}
+
+/* ── Coarse pointers — fingers need bigger targets than a cursor ─ */
+@media (hover: none) and (pointer: coarse) {
+  :root { --tap-target: 44px; }
+
+  .btn,
+  .dropdown__item,
+  .sidebar__link,
+  .pagination__btn { min-height: 40px; }
+
+  .table td, .table th { padding-block: 14px; }
+
+  /* Hover-only affordances never trigger on touch — keep them visible */
+  .table__actions { opacity: 1 !important; }
 }
 
 /* ============================================================
@@ -104,8 +275,28 @@
   .chat-fab,
   .chat-panel,
   .btn,
+  .pagination,
   .content__actions { display: none !important; }
-  .main, .main-content { margin-left: 0 !important; }
+
+  .main, .main-content {
+    margin-left: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .content { padding: 0; max-width: 100%; }
+
   body { background: white; color: black; }
-  .card { background: white; border: 1px solid #ddd; box-shadow: none; }
+
+  .card {
+    background: white;
+    border: 1px solid #ddd;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+
+  /* A scroll container hides its overflow on paper — let it lay out fully */
+  .table-scroll { overflow: visible !important; }
+  .table { min-width: 0 !important; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
 }

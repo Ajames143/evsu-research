@@ -3,6 +3,7 @@ const db     = require('../config/db');
 const { verifyToken } = require('../middleware/auth');
 const { requireRole }  = require('../middleware/roles');
 const { parseId } = require('../utils/parseId');
+const { auditLog } = require('../middleware/auditLog');
 const NotificationService = require('../services/notificationService');
 const { STAGE_STATUS, resolveTarget, canTransition } = require('../constants/workflow');
 
@@ -39,7 +40,7 @@ router.get('/', async (req, res, next) => {
 });
 
 // POST /api/reviews — submit a Research Hearing / In-House Review decision
-router.post('/', async (req, res, next) => {
+router.post('/', auditLog('review_decision', 'proposal'), async (req, res, next) => {
   try {
     const { proposal_id, decision, comments } = req.body;
     if (!proposal_id || !decision || !comments)
@@ -71,12 +72,15 @@ router.post('/', async (req, res, next) => {
         [proposal_id, req.user.id, decision, prop.stage, comments]
       );
       await conn.query(
-        `UPDATE research_proposals SET status=?, stage=?,
+        `UPDATE research_proposals SET status=?, stage=?, stage_changed_at=NOW(),
          approved_at=COALESCE(?,approved_at), updated_at=NOW() WHERE id=?`,
         [newStatus, targetStage, approvedAt, proposal_id]
       );
 
       await conn.commit(); conn.release();
+
+      res.locals.auditEntityId  = proposal_id;
+      res.locals.auditNewValues = { decision, stage: targetStage, status: newStatus, comments };
 
       // In-app notification (respects the instructor's notification prefs,
       // pushes live over the socket) — shared with the proposals.js status
@@ -90,7 +94,7 @@ router.post('/', async (req, res, next) => {
 
 // PATCH /api/reviews/:proposalId/mark — start the type-specific review track
 // (Research Hearing for proposals, In-House Review for complete papers).
-router.patch('/:proposalId/mark', async (req, res, next) => {
+router.patch('/:proposalId/mark', auditLog('start_review', 'proposal'), async (req, res, next) => {
   try {
     const proposalId = parseId(req, res, 'proposalId');
     if (proposalId === null) return;
@@ -106,7 +110,7 @@ router.patch('/:proposalId/mark', async (req, res, next) => {
       return res.status(409).json({ error: `Cannot move from "${prop.stage}" to "${targetStage}".` });
 
     await db.query(
-      "UPDATE research_proposals SET status='under_review', stage=?, updated_at=NOW() WHERE id=? AND deleted_at IS NULL",
+      "UPDATE research_proposals SET status='under_review', stage=?, stage_changed_at=NOW(), updated_at=NOW() WHERE id=? AND deleted_at IS NULL",
       [targetStage, proposalId]
     );
     res.json({ success: true, stage: targetStage });

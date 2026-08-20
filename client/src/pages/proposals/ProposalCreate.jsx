@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api/axios.js';
+import { useFetch } from '../../hooks/useFetch.js';
 import { useToast } from '../../components/ui/Toast.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
+import { formatDay, deadlineStatus, DEADLINE_TONE_COLOR } from '../../utils/callSchedule.js';
 import {
   SUBMISSION_TYPES, QUARTERS, SDG_LIST, CAMPUS_OPTIONS,
   CLUSTER_OPTIONS, PRIORITY_AGENDA_OPTIONS, SOCIOECONOMIC_OBJECTIVE_OPTIONS,
@@ -48,11 +50,19 @@ const TIME_SPENT_OPTIONS = ['100%', '90%', '80%', '70%', '60%', '50%', '40%', '3
 export default function ProposalCreate() {
   const navigate = useNavigate();
   const toast = useToast();
+  const [searchParams] = useSearchParams();
+
+  // Pre-fill from the "Call for Proposals" page (?type=&cycle_year=&quarter=),
+  // if present and valid — never trust these blindly since they're user-editable.
+  const prefillType = Object.keys(SUBMISSION_TYPES).includes(searchParams.get('type')) ? searchParams.get('type') : 'proposal';
+  const prefillYear = YEAR_OPTIONS.includes(Number(searchParams.get('cycle_year'))) ? searchParams.get('cycle_year') : String(currentYear);
+  const prefillQuarter = ['1', '2', '3', '4'].includes(searchParams.get('quarter')) ? searchParams.get('quarter') : '';
+
   const [form, setF] = useState({
     title: '', abstract: '', objectives: '', methodology: '',
     expected_output: '', budget: '', funding_source: '',
     start_date: '', end_date: '',
-    submission_type: 'proposal', cycle_year: String(currentYear), quarter: '',
+    submission_type: prefillType, cycle_year: prefillYear, quarter: prefillQuarter,
     presenter_name: '', presenter_campus: '', presenter_college: '', proponents: '',
   });
   const [files, setFiles] = useState([]);
@@ -61,8 +71,10 @@ export default function ProposalCreate() {
   const [missing, setMissing] = useState([]);
   const [saving, setSaving] = useState(false);
 
-  // SDG drill-down + agenda fields — UI only for now, not yet submitted to
-  // the backend (only SDG 1's targets/indicators are known so far).
+  // SDG drill-down + agenda fields. These are now submitted (see handleSubmit):
+  // they used to be collected here and silently dropped. Only SDG 1's
+  // targets/indicators are populated in SDG_LIST so far — the goal is always
+  // recorded, the target and indicator whenever the user can pick them.
   const [sdgNumber, setSdgNumber] = useState(null);
   const [sdgTargetCode, setSdgTargetCode] = useState(null);
   const [sdgIndicator, setSdgIndicator] = useState(null);
@@ -106,6 +118,16 @@ export default function ProposalCreate() {
   const isProposal = form.submission_type === 'proposal';
   const upd = (k) => (e) => setF(f => ({ ...f, [k]: e.target.value }));
 
+  // The published call for the selected cycle year — so the quarter picker can
+  // say which windows are actually open and when they close, instead of
+  // offering four quarters that all look equally valid.
+  const { data: callData } = useFetch('/call-schedules', { cycle_year: form.cycle_year });
+  const callsForType = (callData?.data || []).filter(c => c.submission_type === form.submission_type);
+  const callToday = callData?.meta?.today;
+  const selectedCall = callsForType.find(c => String(c.quarter) === String(form.quarter)) || null;
+  const selectedCallStatus = deadlineStatus(selectedCall?.deadline_date, callToday);
+  const windowClosed = selectedCallStatus?.tone === 'closed';
+
   const selectedSdg = SDG_LIST.find(s => s.number === sdgNumber) || null;
   const selectedTarget = selectedSdg?.targets.find(t => t.code === sdgTargetCode) || null;
 
@@ -134,6 +156,24 @@ export default function ProposalCreate() {
       // The submitting faculty member is auto-added as lead author
       // server-side even with an empty roster — no Authors UI here anymore.
       fd.append('authors', JSON.stringify([]));
+
+      // SDG selection, as the goal/target/indicator drill-down the form
+      // collects. Previously never sent, which left proposal_sdgs empty for
+      // every submission despite the table and backend handler existing.
+      if (sdgNumber) {
+        fd.append('sdgs', JSON.stringify([{
+          number: sdgNumber,
+          target_code: sdgTargetCode || null,
+          indicator_code: sdgIndicator || null,
+        }]));
+      }
+
+      // Agenda classifications (In-House Review track).
+      if (cluster)        fd.append('research_cluster', cluster);
+      if (priorityAgenda) fd.append('priority_agenda', priorityAgenda);
+      if (socioObjective) fd.append('socioeconomic_objective', socioObjective);
+      if (ongoingStudy)   fd.append('is_ongoing_study', ongoingStudy);
+      if (publishedStudy) fd.append('is_published_study', publishedStudy);
       files.forEach(f => fd.append('documents', f));
       if (isProposal && endorsementFile) fd.append('endorsement', endorsementFile);
 
@@ -223,7 +263,7 @@ export default function ProposalCreate() {
                 </select>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+              <div className="form-row">
                 <div className="form-group">
                   <label className="form-label">Cycle Year <span style={{ color: 'var(--color-danger)' }}>*</span></label>
                   <select className="form-input" style={inputStyle} value={form.cycle_year} onChange={upd('cycle_year')} required>
@@ -234,10 +274,39 @@ export default function ProposalCreate() {
                   <label className="form-label">Quarter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
                   <select className="form-input" style={inputStyle} value={form.quarter} onChange={upd('quarter')} required>
                     <option value="">Select quarter…</option>
-                    {Object.entries(QUARTERS).map(([q, label]) => <option key={q} value={q}>{label}</option>)}
+                    {Object.entries(QUARTERS).map(([q, label]) => {
+                      const call = callsForType.find(c => String(c.quarter) === q);
+                      const suffix = !call ? ' — no call published'
+                        : call.deadline_date ? ` — due ${formatDay(call.deadline_date)}`
+                        : '';
+                      return <option key={q} value={q}>{label}{suffix}</option>;
+                    })}
                   </select>
                 </div>
               </div>
+
+              {/* What the selected window actually is. A closed window blocks
+                  submitting (not drafting); a quarter with no published call is
+                  only a warning, since those windows are still usable. */}
+              {form.quarter && (
+                selectedCall ? (
+                  <p className="form-hint" style={{ marginTop: 'calc(-1 * var(--space-2))', marginBottom: 'var(--space-4)' }}>
+                    <i className="fas fa-circle-info" />{' '}
+                    {QUARTERS[form.quarter]} {form.cycle_year} {SUBMISSION_TYPES[form.submission_type]} runs{' '}
+                    {formatDay(selectedCall.activity_start)}
+                    {selectedCall.deadline_date && <> · deadline <strong>{formatDay(selectedCall.deadline_date)}</strong></>}
+                    {selectedCallStatus && (
+                      <> · <span style={{ color: DEADLINE_TONE_COLOR[selectedCallStatus.tone], fontWeight: 600 }}>{selectedCallStatus.label}</span></>
+                    )}
+                    {windowClosed && ' — this window no longer accepts submissions.'}
+                  </p>
+                ) : (
+                  <p className="form-hint" style={{ marginTop: 'calc(-1 * var(--space-2))', marginBottom: 'var(--space-4)', color: 'var(--color-warning)' }}>
+                    <i className="fas fa-triangle-exclamation" />{' '}
+                    No call has been published for this quarter yet — double-check the window before submitting.
+                  </p>
+                )
+              )}
 
               <div className="form-group">
                 <label className="form-label">Research Title <span style={{ color: 'var(--color-danger)' }}>*</span></label>
@@ -794,9 +863,20 @@ export default function ProposalCreate() {
 
             {/* Action buttons */}
             <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-              <button type="submit" className="btn btn--primary btn--lg" disabled={saving} style={{ justifyContent: 'center' }}>
-                {saving ? <><i className="fas fa-spinner fa-spin" /> Submitting…</> : <><i className="fas fa-paper-plane" /> Submit Proposal</>}
+              {/* A closed window refuses the submission server-side too
+                  (utils/callWindow.js); drafting stays open so work in
+                  progress survives the cut-off. */}
+              <button type="submit" className="btn btn--primary btn--lg" disabled={saving || windowClosed} style={{ justifyContent: 'center' }}>
+                {saving ? <><i className="fas fa-spinner fa-spin" /> Submitting…</>
+                  : windowClosed ? <><i className="fas fa-lock" /> Submissions Closed</>
+                  : <><i className="fas fa-paper-plane" /> Submit Proposal</>}
               </button>
+              {windowClosed && (
+                <p className="form-hint" style={{ margin: 0, textAlign: 'center', color: 'var(--color-danger)' }}>
+                  This window closed on {formatDay(selectedCall.deadline_date)}. You can still save a draft,
+                  or pick another quarter above.
+                </p>
+              )}
               <button type="button" className="btn btn--ghost btn--lg" disabled={saving} style={{ justifyContent: 'center' }} onClick={e => handleSubmit(e, 'draft')}>
                 <i className="fas fa-floppy-disk" /> Save as Draft
               </button>

@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext.jsx';
 import { SocketProvider } from './contexts/SocketContext.jsx';
@@ -6,29 +7,36 @@ import ErrorBoundary from './components/ui/ErrorBoundary.jsx';
 import AppLayout from './components/layout/AppLayout.jsx';
 import ChatWidget from './components/ui/ChatWidget.jsx';
 
-// Pages
+// Pages — login stays eager so the unauthenticated entry point paints
+// immediately; everything behind auth is split into its own chunk.
 import Login             from './pages/Login.jsx';
-import Register          from './pages/Register.jsx';
-import ForgotPassword    from './pages/ForgotPassword.jsx';
-import ResetPassword     from './pages/ResetPassword.jsx';
-import Dashboard         from './pages/Dashboard.jsx';
-import ProposalList      from './pages/proposals/ProposalList.jsx';
-import ProposalDetail    from './pages/proposals/ProposalDetail.jsx';
-import ProposalCreate    from './pages/proposals/ProposalCreate.jsx';
-import ProposalEdit      from './pages/proposals/ProposalEdit.jsx';
-import FacultyList       from './pages/faculty/FacultyList.jsx';
-import FacultyProfile    from './pages/faculty/FacultyProfile.jsx';
-import FacultyCreate     from './pages/faculty/FacultyCreate.jsx';
-import Reviews           from './pages/Reviews.jsx';
-import Progress          from './pages/Progress.jsx';
-import PublicationList   from './pages/publications/PublicationList.jsx';
-import Reports           from './pages/Reports.jsx';
-import Notifications     from './pages/Notifications.jsx';
-import Categories        from './pages/Categories.jsx';
-import UserManagement    from './pages/users/UserManagement.jsx';
-import Settings          from './pages/Settings.jsx';
-import Forbidden         from './pages/Forbidden.jsx';
-import ChatPage          from './pages/ChatPage.jsx';
+
+const Register          = lazy(() => import('./pages/Register.jsx'));
+const ForgotPassword    = lazy(() => import('./pages/ForgotPassword.jsx'));
+const ResetPassword     = lazy(() => import('./pages/ResetPassword.jsx'));
+const Dashboard         = lazy(() => import('./pages/Dashboard.jsx'));
+const CallForProposals  = lazy(() => import('./pages/CallForProposals.jsx'));
+const ProposalList      = lazy(() => import('./pages/proposals/ProposalList.jsx'));
+const ProposalDetail    = lazy(() => import('./pages/proposals/ProposalDetail.jsx'));
+const ProposalCreate    = lazy(() => import('./pages/proposals/ProposalCreate.jsx'));
+const ProposalEdit      = lazy(() => import('./pages/proposals/ProposalEdit.jsx'));
+const FacultyList       = lazy(() => import('./pages/faculty/FacultyList.jsx'));
+const FacultyProfile    = lazy(() => import('./pages/faculty/FacultyProfile.jsx'));
+const FacultyCreate     = lazy(() => import('./pages/faculty/FacultyCreate.jsx'));
+const Reviews           = lazy(() => import('./pages/Reviews.jsx'));
+const Progress          = lazy(() => import('./pages/Progress.jsx'));
+const Outcomes          = lazy(() => import('./pages/Outcomes.jsx'));
+const Budget            = lazy(() => import('./pages/Budget.jsx'));
+const Ethics            = lazy(() => import('./pages/Ethics.jsx'));
+const PublicationList   = lazy(() => import('./pages/publications/PublicationList.jsx'));
+const Reports           = lazy(() => import('./pages/Reports.jsx'));
+const Notifications     = lazy(() => import('./pages/Notifications.jsx'));
+const Categories        = lazy(() => import('./pages/Categories.jsx'));
+const UserManagement    = lazy(() => import('./pages/users/UserManagement.jsx'));
+const AuditLog          = lazy(() => import('./pages/AuditLog.jsx'));
+const Settings          = lazy(() => import('./pages/Settings.jsx'));
+const Forbidden         = lazy(() => import('./pages/Forbidden.jsx'));
+const ChatPage          = lazy(() => import('./pages/ChatPage.jsx'));
 
 // ── Protected Route wrapper ───────────────────────────────────────────────────
 function ProtectedRoute({ children, roles }) {
@@ -58,6 +66,7 @@ export default function App() {
       <ErrorBoundary>
       <AuthProvider>
       <ToastProvider>
+        <Suspense fallback={<div className="loading-screen"><div className="spinner" /></div>}>
         <Routes>
           {/* Public */}
           <Route path="/login"            element={<Login />} />
@@ -71,6 +80,7 @@ export default function App() {
             <Route path="dashboard"  element={<Dashboard />} />
 
             <Route path="research"            element={<ProposalList />} />
+            <Route path="research/call"       element={<CallForProposals />} />
             <Route path="research/create"     element={<ProtectedRoute roles={['faculty']}><ProposalCreate /></ProtectedRoute>} />
             <Route path="research/:id"        element={<ProposalDetail />} />
             <Route path="research/:id/edit"   element={<ProtectedRoute roles={['faculty', 'admin', 'coordinator']}><ProposalEdit /></ProtectedRoute>} />
@@ -80,12 +90,18 @@ export default function App() {
             <Route path="faculty/:id"    element={<FacultyProfile />} />
 
             <Route path="reviews"       element={<ProtectedRoute roles={['admin','coordinator']}><Reviews /></ProtectedRoute>} />
+            {/* Open to every role: Staff and Director read them, and both the
+                pages and the API withhold the write actions from those roles. */}
             <Route path="progress"      element={<Progress />} />
+            <Route path="outcomes"      element={<Outcomes />} />
+            <Route path="budget"        element={<Budget />} />
+            <Route path="ethics"        element={<Ethics />} />
             <Route path="publications"  element={<PublicationList />} />
             <Route path="reports"       element={<ProtectedRoute roles={['admin','coordinator','staff','director']}><Reports /></ProtectedRoute>} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="categories"    element={<ProtectedRoute roles={['admin']}><Categories /></ProtectedRoute>} />
             <Route path="users"         element={<ProtectedRoute roles={['admin']}><UserManagement /></ProtectedRoute>} />
+            <Route path="audit"         element={<ProtectedRoute roles={['admin']}><AuditLog /></ProtectedRoute>} />
             <Route path="settings"      element={<Settings />} />
             <Route path="chat"          element={<ChatPage />} />
             <Route path="403"           element={<Forbidden />} />
@@ -94,6 +110,7 @@ export default function App() {
           {/* Catch-all */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </ToastProvider>
       </AuthProvider>
       </ErrorBoundary>

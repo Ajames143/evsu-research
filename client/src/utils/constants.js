@@ -39,6 +39,17 @@ export const PUBLICATION_INDEX_COLORS = {
   non_indexed: '#6B7280',
 };
 
+/**
+ * A publication can be indexed in several databases at once (Scopus + Web of
+ * Science, typically), so the API stores `index_type` as a comma-separated
+ * list. Everything that renders it goes through here so a single value and a
+ * combination are handled the same way.
+ */
+export function parseIndexTypes(value) {
+  if (Array.isArray(value)) return value.filter(Boolean);
+  return String(value || '').split(',').map(v => v.trim()).filter(Boolean);
+}
+
 export const ROLE_LABELS = {
   admin:       'Administrator',
   coordinator: 'Research Coordinator',
@@ -166,6 +177,14 @@ export const SDG_LIST = [
 // EVSU campuses — mirrors server/constants/workflow.js CAMPUS_OPTIONS.
 export const CAMPUS_OPTIONS = ['Main', 'Burauen', 'Carigara', 'Dulag', 'Ormoc', 'Tanauan'];
 
+// Academic ranks — mirrors server/constants/workflow.js ACADEMIC_RANKS.
+export const ACADEMIC_RANKS = [
+  'Instructor I', 'Instructor II', 'Instructor III',
+  'Assistant Professor I', 'Assistant Professor II', 'Assistant Professor III',
+  'Associate Professor I', 'Associate Professor II',
+  'Professor I', 'Professor II',
+];
+
 export const CLUSTER_OPTIONS = [
   'Science, Technology, Engineering, Agri-Fisheries and Mathematics',
   'Education, Humanities and the Arts',
@@ -228,8 +247,21 @@ export const STATUS_ACTIONS = [
 
 export const PERMISSIONS = {
   admin:       ['*'],
-  coordinator: ['proposals.*', 'reviews.*', 'reports.*', 'faculty.view', 'progress.*', 'publications.*', 'notifications.*', 'settings.*'],
-  faculty:     ['proposals.create', 'proposals.view', 'proposals.edit_own', 'progress.add_own', 'publications.create', 'publications.view', 'publications.edit_own', 'notifications.*', 'settings.*', 'faculty.view'],
-  staff:       ['proposals.view', 'reports.view', 'faculty.view', 'progress.view', 'publications.view', 'notifications.*', 'settings.*'],
-  director:    ['proposals.view', 'reports.*', 'dashboard.view', 'faculty.view', 'publications.view', 'notifications.*', 'settings.*'],
+  coordinator: ['proposals.*', 'reviews.*', 'reports.*', 'faculty.view', 'progress.*', 'publications.*', 'notifications.*', 'settings.*',
+                 'outcomes.*', 'budget.*', 'ethics.*', 'dissemination.*'],
+  faculty:     ['proposals.create', 'proposals.view', 'proposals.edit_own', 'progress.add_own', 'publications.create', 'publications.view', 'publications.edit_own', 'notifications.*', 'settings.*', 'faculty.view',
+                 'outcomes.view', 'outcomes.create_own', 'outcomes.edit_own',
+                 'budget.view_own', 'budget.create_own',
+                 'ethics.view_own', 'ethics.submit_own',
+                 'dissemination.view', 'dissemination.create_own', 'dissemination.edit_own'],
+  staff:       ['proposals.view', 'reports.view', 'faculty.view', 'progress.view', 'publications.view', 'notifications.*', 'settings.*',
+                 'outcomes.view', 'budget.view', 'ethics.view', 'dissemination.view'],
+  director:    ['proposals.view', 'reports.*', 'dashboard.view', 'faculty.view', 'publications.view', 'notifications.*', 'settings.*',
+                 'outcomes.view', 'budget.view', 'ethics.view', 'dissemination.view'],
 };
+
+export const ETHICS_DECISIONS = [
+  { key: 'approved',           label: 'Approve',           icon: 'fa-check',       btnClass: 'btn--success' },
+  { key: 'revision_required',  label: 'Request Revision',  icon: 'fa-rotate-left', btnClass: 'btn--warning' },
+  { key: 'rejected',           label: 'Reject',            icon: 'fa-times',       btnClass: 'btn--danger'  },
+];

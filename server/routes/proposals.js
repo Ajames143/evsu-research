@@ -5,11 +5,13 @@ const db     = require('../config/db');
 const upload = require('../middleware/upload');
 const { validateMagicBytes } = require('../middleware/upload');
 const { verifyToken } = require('../middleware/auth');
+const { isScoped, scopedInstructorId } = require('../utils/scope');
 const { requireRole }  = require('../middleware/roles');
 const { auditLog } = require('../middleware/auditLog');
 const { logger } = require('../utils/logger');
 const { strictLimiter } = require('../middleware/rateLimiter');
 const { parseId } = require('../utils/parseId');
+const { findClosedWindow } = require('../utils/callWindow');
 const EmailService = require('../services/emailService');
 const NotificationService = require('../services/notificationService');
 const { SUBMISSION_TYPES, STAGE_STATUS, resolveTarget, canTransition, SDG_NUMBERS } = require('../constants/workflow');
@@ -98,16 +100,33 @@ async function findMissingForSubmission(conn, proposalId) {
 
 // Replaces a proposal's SDG tags with exactly the given set. Silently drops
 // out-of-range numbers rather than erroring, since SDGs are optional.
+//
+// Accepts either the legacy flat form ([1, 4, 13]) or the drill-down the form
+// actually collects ([{ number, target_code, indicator_code }]), so older
+// callers keep working.
 async function setSdgs(conn, proposalId, rawSdgs) {
-  let sdgs = [];
+  let entries = [];
   try {
     const parsed = typeof rawSdgs === 'string' ? JSON.parse(rawSdgs) : rawSdgs;
-    if (Array.isArray(parsed)) sdgs = parsed.map(Number).filter(n => SDG_NUMBERS.includes(n));
+    if (Array.isArray(parsed)) {
+      entries = parsed
+        .map(item => (typeof item === 'object' && item !== null)
+          ? { number: Number(item.number), target: item.target_code || null, indicator: item.indicator_code || null }
+          : { number: Number(item), target: null, indicator: null })
+        .filter(e => SDG_NUMBERS.includes(e.number));
+    }
   } catch { /* ignore malformed input, leave SDGs empty */ }
 
   await conn.query('DELETE FROM proposal_sdgs WHERE proposal_id = ?', [proposalId]);
-  for (const number of [...new Set(sdgs)]) {
-    await conn.query('INSERT INTO proposal_sdgs (proposal_id, sdg_number) VALUES (?, ?)', [proposalId, number]);
+
+  const seen = new Set();
+  for (const e of entries) {
+    if (seen.has(e.number)) continue;
+    seen.add(e.number);
+    await conn.query(
+      'INSERT INTO proposal_sdgs (proposal_id, sdg_number, target_code, indicator_code) VALUES (?, ?, ?, ?)',
+      [proposalId, e.number, e.target, e.indicator]
+    );
   }
 }
 
@@ -196,7 +215,6 @@ async function insertAuthors(conn, proposalId, authors) {
 // GET /api/proposals — paginated + filtered list
 router.get('/', async (req, res, next) => {
   try {
-    const { role, instructor_id } = req.user;
     const page       = Math.max(1, parseInt(req.query.page) || 1);
     const perPage    = Math.min(parseInt(req.query.per_page) || 15, 100);
     const offset     = (page - 1) * perPage;
@@ -211,9 +229,9 @@ router.get('/', async (req, res, next) => {
     let conditions = ['rp.deleted_at IS NULL'];
     const params   = [];
 
-    if (role === 'faculty' && instructor_id) {
+    if (isScoped(req.user)) {
       conditions.push('rp.instructor_id = ?');
-      params.push(instructor_id);
+      params.push(scopedInstructorId(req.user));
     }
     if (stage) {
       // Supports a single stage or a comma-separated list (e.g. the "All"
@@ -263,9 +281,9 @@ router.get('/', async (req, res, next) => {
     // Status/stage counts for filter chips (unfiltered — scoped by role)
     const chipParams = [];
     let chipWhere = 'WHERE rp.deleted_at IS NULL';
-    if (role === 'faculty' && instructor_id) {
+    if (isScoped(req.user)) {
       chipWhere += ' AND rp.instructor_id = ?';
-      chipParams.push(instructor_id);
+      chipParams.push(scopedInstructorId(req.user));
     }
     const [statusCounts] = await db.query(
       `SELECT rp.status, COUNT(*) AS cnt FROM research_proposals rp ${chipWhere} GROUP BY rp.status`,
@@ -336,16 +354,28 @@ router.get('/:id', async (req, res, next) => {
        LEFT JOIN faculty i ON u.id = i.user_id
        WHERE r.proposal_id = ? ORDER BY r.created_at DESC`, [id]
     );
-    const [sdgRows] = await db.query('SELECT sdg_number FROM proposal_sdgs WHERE proposal_id = ? ORDER BY sdg_number', [id]);
+    const [sdgRows] = await db.query(
+      'SELECT sdg_number, target_code, indicator_code FROM proposal_sdgs WHERE proposal_id = ? ORDER BY sdg_number', [id]
+    );
     const [dostRows] = await db.query(
       'SELECT * FROM proposal_dost_entries WHERE proposal_id = ? ORDER BY entry_role, sort_order', [id]
     );
+    const [indicators]    = await db.query('SELECT * FROM proposal_indicators WHERE proposal_id = ? AND deleted_at IS NULL', [id]);
+    const [milestones]    = await db.query('SELECT * FROM proposal_milestones WHERE proposal_id = ? AND deleted_at IS NULL ORDER BY due_date', [id]);
+    const [budgetLines]   = await db.query('SELECT * FROM proposal_budget_lines WHERE proposal_id = ? AND deleted_at IS NULL', [id]);
+    const [expenditures]  = await db.query('SELECT * FROM proposal_expenditures WHERE proposal_id = ? AND deleted_at IS NULL', [id]);
+    const [ethicsRows]    = await db.query('SELECT * FROM proposal_ethics_reviews WHERE proposal_id = ?', [id]);
+    const [dissemination] = await db.query('SELECT * FROM dissemination_records WHERE proposal_id = ? AND deleted_at IS NULL', [id]);
 
     res.json({
       proposal: rows[0], documents: docs, authors, progress_updates: progress, reviews,
       sdgs: sdgRows.map(r => r.sdg_number),
+      sdg_details: sdgRows,
       presenter_entries: dostRows.filter(r => r.entry_role === 'presenter'),
       co_author_entries: dostRows.filter(r => r.entry_role === 'co_author'),
+      indicators, milestones, budget_lines: budgetLines, expenditures,
+      ethics: ethicsRows[0] || { proposal_id: id, status: 'not_submitted' },
+      dissemination,
     });
   } catch (err) { next(err); }
 });
@@ -379,6 +409,18 @@ router.post('/', requireRole('faculty'), strictLimiter,
     const presenter_campus  = sanitize(req.body.presenter_campus);
     const presenter_college = sanitize(req.body.presenter_college);
     const proponents        = sanitize(req.body.proponents);
+
+    // Agenda classifications from the In-House Review form. These were
+    // rendered as required-looking radio groups and then thrown away on
+    // submit — no FormData entry, no column (audit finding A-10).
+    const research_cluster        = sanitize(req.body.research_cluster);
+    const priority_agenda         = sanitize(req.body.priority_agenda);
+    const socioeconomic_objective = sanitize(req.body.socioeconomic_objective);
+
+    // "Yes"/"No" from the radio groups -> 1/0, anything else -> NULL (not asked).
+    const yesNo = (v) => (v === 'Yes' || v === true || v === '1' ? 1 : v === 'No' || v === false || v === '0' ? 0 : null);
+    const is_ongoing_study   = yesNo(req.body.is_ongoing_study);
+    const is_published_study = yesNo(req.body.is_published_study);
 
     const submissionType = SUBMISSION_TYPES.includes(req.body.submission_type) ? req.body.submission_type : 'proposal';
     const cycleYear = req.body.cycle_year ? parseInt(req.body.cycle_year, 10) : null;
@@ -417,13 +459,17 @@ router.post('/', requireRole('faculty'), strictLimiter,
         `INSERT INTO research_proposals
          (instructor_id,submission_type,cycle_year,quarter,presenter_name,presenter_campus,presenter_college,proponents,
           title,abstract,objectives,methodology,expected_output,
-          budget,funding_source,start_date,end_date,status,stage,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft','draft',NOW(),NOW())`,
+          budget,funding_source,start_date,end_date,
+          research_cluster,priority_agenda,socioeconomic_objective,
+          is_ongoing_study,is_published_study,status,stage,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft','draft',NOW(),NOW())`,
         [instructor_id, submissionType, cycleYear, quarterNum,
          presenter_name?.trim() || null, presenter_campus?.trim() || null, presenter_college?.trim() || null, proponents?.trim() || null,
          title, abstract || '', objectives || '', methodology || '',
          expected_output||null, budget||0, funding_source||null,
-         start_date||null, end_date||null]
+         start_date||null, end_date||null,
+         research_cluster?.trim() || null, priority_agenda?.trim() || null, socioeconomic_objective?.trim() || null,
+         is_ongoing_study, is_published_study]
       );
       const proposalId = pr.insertId;
 
@@ -435,7 +481,7 @@ router.post('/', requireRole('faculty'), strictLimiter,
       const authors = normalizeAuthors(rawAuthors, { instructor_id, name: owner?.name || '', email: owner?.email || null });
       await insertAuthors(conn, proposalId, authors);
 
-      if (submissionType === 'proposal') await setSdgs(conn, proposalId, rawSdgs);
+      await setSdgs(conn, proposalId, rawSdgs);
       if (submissionType === 'complete_paper') {
         await setDostEntries(conn, proposalId, 'presenter', rawPresenterEntries);
         await setDostEntries(conn, proposalId, 'co_author', rawCoAuthorEntries);
@@ -456,13 +502,22 @@ router.post('/', requireRole('faculty'), strictLimiter,
 
       let finalStatus = 'draft';
       if (submitAction === 'submit') {
+        // The call window closes itself on the published deadline. Drafting is
+        // still allowed afterwards — only handing the entry in is refused, so
+        // work already in progress isn't destroyed by the cut-off.
+        const closed = await findClosedWindow(cycleYear, quarterNum, submissionType, conn);
+        if (closed) {
+          await conn.rollback(); conn.release();
+          return res.status(422).json({ error: closed.message });
+        }
+
         const missing = await findMissingForSubmission(conn, proposalId);
         if (missing.length) {
           await conn.rollback(); conn.release();
           return res.status(422).json({ error: 'Proposal is not ready to submit.', missing });
         }
         await conn.query(
-          `UPDATE research_proposals SET status='submitted', stage='submitted', submitted_at=NOW(), updated_at=NOW() WHERE id=?`,
+          `UPDATE research_proposals SET status='submitted', stage='submitted', stage_changed_at=NOW(), submitted_at=NOW(), updated_at=NOW() WHERE id=?`,
           [proposalId]
         );
         finalStatus = 'submitted';
@@ -487,7 +542,10 @@ router.post('/', requireRole('faculty'), strictLimiter,
 });
 
 // PUT /api/proposals/:id — update (with ownership verification)
-router.put('/:id', auditLog('update', 'proposal'), async (req, res, next) => {
+// Staff and Director are oversight roles: they read proposals, they do not
+// rewrite them. Without this guard they could edit any proposal at any stage,
+// because the ownership checks below only run for role === 'faculty'.
+router.put('/:id', requireRole('faculty', 'admin', 'coordinator'), auditLog('update', 'proposal'), async (req, res, next) => {
   try {
     const id = parseId(req, res);
     if (id === null) return;
@@ -515,11 +573,11 @@ router.put('/:id', auditLog('update', 'proposal'), async (req, res, next) => {
       presenter_entries: rawPresenterEntries, co_author_entries: rawCoAuthorEntries,
     } = req.body;
 
-    // Input length validation
+    // Title is the only field the create form guarantees. Abstract, objectives
+    // and methodology were dropped from the EVSU forms and are stored as ''
+    // on create, so requiring them here made every newly created proposal
+    // un-editable until the user filled in fields nothing had asked for.
     if (!title?.trim())      return res.status(400).json({ error: 'Title is required.' });
-    if (!abstract?.trim())   return res.status(400).json({ error: 'Abstract is required.' });
-    if (!objectives?.trim()) return res.status(400).json({ error: 'Objectives are required.' });
-    if (!methodology?.trim())return res.status(400).json({ error: 'Methodology is required.' });
     if (title.length > 500)  return res.status(400).json({ error: 'Title must be 500 characters or less.' });
 
     // Validate budget is a non-negative number
@@ -538,7 +596,7 @@ router.put('/:id', auditLog('update', 'proposal'), async (req, res, next) => {
       'budget=?','funding_source=?','start_date=?','end_date=?','updated_at=NOW()',
     ];
     const setParams = [
-      title.trim(), abstract.trim(), objectives.trim(), methodology.trim(),
+      title.trim(), (abstract || '').trim(), (objectives || '').trim(), (methodology || '').trim(),
       expected_output?.trim() || null,
       isNaN(budgetNum) ? 0 : budgetNum, funding_source?.trim() || null,
       start_date || null, end_date || null,
@@ -549,6 +607,11 @@ router.put('/:id', auditLog('update', 'proposal'), async (req, res, next) => {
     if (presenter_campus  !== undefined) { setClauses.push('presenter_campus=?');  setParams.push(presenter_campus?.trim() || null); }
     if (presenter_college !== undefined) { setClauses.push('presenter_college=?'); setParams.push(presenter_college?.trim() || null); }
     if (proponents        !== undefined) { setClauses.push('proponents=?');        setParams.push(proponents?.trim() || null); }
+    if (req.body.research_cluster        !== undefined) { setClauses.push('research_cluster=?');        setParams.push(req.body.research_cluster?.trim() || null); }
+    if (req.body.priority_agenda         !== undefined) { setClauses.push('priority_agenda=?');         setParams.push(req.body.priority_agenda?.trim() || null); }
+    if (req.body.socioeconomic_objective !== undefined) { setClauses.push('socioeconomic_objective=?'); setParams.push(req.body.socioeconomic_objective?.trim() || null); }
+    if (req.body.is_ongoing_study   !== undefined) { setClauses.push('is_ongoing_study=?');   setParams.push(req.body.is_ongoing_study === 'Yes' ? 1 : req.body.is_ongoing_study === 'No' ? 0 : null); }
+    if (req.body.is_published_study !== undefined) { setClauses.push('is_published_study=?'); setParams.push(req.body.is_published_study === 'Yes' ? 1 : req.body.is_published_study === 'No' ? 0 : null); }
 
     const conn = await db.getConnection();
     await conn.beginTransaction();
@@ -565,8 +628,8 @@ router.put('/:id', auditLog('update', 'proposal'), async (req, res, next) => {
 
     res.locals.auditEntityId = id;
     res.locals.auditNewValues = {
-      title: title.trim(), abstract: abstract.trim(), objectives: objectives.trim(),
-      methodology: methodology.trim(), expected_output: expected_output?.trim() || null,
+      title: title.trim(), abstract: (abstract || '').trim(), objectives: (objectives || '').trim(),
+      methodology: (methodology || '').trim(), expected_output: expected_output?.trim() || null,
       budget: isNaN(budgetNum) ? 0 : budgetNum, funding_source: funding_source?.trim() || null,
       start_date: start_date || null, end_date: end_date || null,
     };
@@ -587,7 +650,7 @@ router.patch('/:id/submit', requireRole('faculty'), auditLog('submit', 'proposal
     await conn.beginTransaction();
     try {
       const [existing] = await conn.query(
-        'SELECT id, instructor_id, status FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
+        'SELECT id, instructor_id, status, cycle_year, quarter, submission_type FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
         [id]
       );
       if (!existing.length) { await conn.rollback(); conn.release(); return res.status(404).json({ error: 'Proposal not found.' }); }
@@ -600,6 +663,16 @@ router.patch('/:id/submit', requireRole('faculty'), auditLog('submit', 'proposal
         return res.status(409).json({ error: `Proposal cannot be submitted while status is "${existing[0].status}".` });
       }
 
+      // Same cut-off as POST /proposals — a draft started before the deadline
+      // can't be handed in after it either.
+      const closed = await findClosedWindow(
+        existing[0].cycle_year, existing[0].quarter, existing[0].submission_type, conn
+      );
+      if (closed) {
+        await conn.rollback(); conn.release();
+        return res.status(422).json({ error: closed.message });
+      }
+
       const missing = await findMissingForSubmission(conn, id);
       if (missing.length) {
         await conn.rollback(); conn.release();
@@ -607,7 +680,7 @@ router.patch('/:id/submit', requireRole('faculty'), auditLog('submit', 'proposal
       }
 
       await conn.query(
-        `UPDATE research_proposals SET status='submitted', stage='submitted', submitted_at=NOW(), updated_at=NOW()
+        `UPDATE research_proposals SET status='submitted', stage='submitted', stage_changed_at=NOW(), submitted_at=NOW(), updated_at=NOW()
          WHERE id=? AND deleted_at IS NULL`,
         [id]
       );
@@ -619,6 +692,9 @@ router.patch('/:id/submit', requireRole('faculty'), auditLog('submit', 'proposal
 
     await NotificationService.notifyReviewersNewSubmission(id);
     await emailManagersOfSubmission(id, req.user.instructor_id);
+    // Same live-refresh signal POST /proposals sends, so monitoring dashboards
+    // pick up re-submissions too.
+    NotificationService.emitToMonitors('proposal_updated', { id, status: 'submitted', stage: 'submitted' });
 
     res.json({ message: 'Proposal submitted for review.' });
   } catch (err) { next(err); }
@@ -662,7 +738,7 @@ router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('statu
         );
       }
       await conn.query(
-        `UPDATE research_proposals SET status=?, stage=?,
+        `UPDATE research_proposals SET status=?, stage=?, stage_changed_at=NOW(),
          approved_at=CASE WHEN ? IS NOT NULL THEN ? ELSE approved_at END,
          completed_at=CASE WHEN ? IS NOT NULL THEN ? ELSE completed_at END,
          updated_at=NOW() WHERE id=? AND deleted_at IS NULL`,

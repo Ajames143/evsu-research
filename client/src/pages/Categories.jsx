@@ -111,7 +111,8 @@ export default function Categories() {
             <p className="empty-state__body">Create the first research category so faculty can start tagging proposals.</p>
           </div>
         ) : (
-          <table className="table">
+          <div className="table-scroll">
+            <table className="table">
             <thead>
               <tr>
                 <th className="table__rownum" style={{ paddingLeft: 24 }}>#</th>
@@ -164,7 +165,8 @@ export default function Categories() {
                 </tr>
               ))}
             </tbody>
-          </table>
+            </table>
+          </div>
         )}
       </div>
 

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useFetch } from '../hooks/useFetch.js';
 import api          from '../api/axios.js';
 import { formatDate } from '../utils/helpers.js';
@@ -16,6 +17,7 @@ const ICON_STYLE = {
 
 export default function Notifications() {
   const { data, loading, error, refetch } = useFetch('/notifications');
+  const navigate = useNavigate();
 
   const notifications = data?.notifications || [];
   const unread        = data?.unread        || 0;
@@ -38,6 +40,17 @@ export default function Notifications() {
       await api.patch('/notifications/read-all');
       refetch();
     } catch { /* transient failure — user can retry */ }
+  };
+
+  // Notifications have always carried a `link` to the record they are about;
+  // nothing rendered it, so every one of them was a dead end. Opening a
+  // notification marks it read and navigates in one step.
+  const open = async (n) => {
+    if (!n.link) return;
+    if (!n.is_read) {
+      try { await api.patch(`/notifications/${n.id}/read`); } catch { /* navigate anyway */ }
+    }
+    navigate(n.link);
   };
 
   const deleteNotif = async (id) => {
@@ -83,8 +96,12 @@ export default function Notifications() {
             <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
               {notifications.map((n) => {
                 const iconStyle = ICON_STYLE[n.icon] || { bg: 'var(--color-secondary-light)', color: 'var(--color-secondary-vivid)' };
+                const clickable = Boolean(n.link);
                 return (
-                  <div key={n.id} className={`notif-item${n.is_read ? '' : ' notif-item--unread'}`}>
+                  <div
+                    key={n.id}
+                    className={`notif-item${n.is_read ? '' : ' notif-item--unread'}${clickable ? ' notif-item--clickable' : ''}`}
+                  >
                     {/* Icon */}
                     <div
                       className="notif-item__icon"
@@ -93,12 +110,24 @@ export default function Notifications() {
                       <i className={`fas ${n.icon || 'fa-bell'}`} />
                     </div>
 
-                    {/* Content */}
-                    <div className="notif-item__content">
-                      <div className="notif-item__title">{n.title}</div>
-                      <p className="notif-item__message">{n.message}</p>
-                      <span className="notif-item__time">{formatDate(n.created_at)}</span>
-                    </div>
+                    {/* Content — the whole block is the target when there's a link */}
+                    {clickable ? (
+                      <button
+                        type="button"
+                        className="notif-item__content notif-item__content--button"
+                        onClick={() => open(n)}
+                      >
+                        <div className="notif-item__title">{n.title}</div>
+                        <p className="notif-item__message">{n.message}</p>
+                        <span className="notif-item__time">{formatDate(n.created_at)}</span>
+                      </button>
+                    ) : (
+                      <div className="notif-item__content">
+                        <div className="notif-item__title">{n.title}</div>
+                        <p className="notif-item__message">{n.message}</p>
+                        <span className="notif-item__time">{formatDate(n.created_at)}</span>
+                      </div>
+                    )}
 
                     {/* Actions */}
                     <div className="notif-item__actions">
@@ -107,6 +136,7 @@ export default function Notifications() {
                           className="btn btn--ghost btn--sm"
                           onClick={() => markRead(n.id)}
                           title="Mark as read"
+                          aria-label={`Mark "${n.title}" as read`}
                         >
                           <i className="fas fa-check" />
                         </button>
@@ -115,6 +145,7 @@ export default function Notifications() {
                         className="btn btn--ghost btn--sm"
                         onClick={() => deleteNotif(n.id)}
                         title="Delete"
+                        aria-label={`Delete "${n.title}"`}
                         style={{ color: 'var(--color-danger)' }}
                       >
                         <i className="fas fa-trash" />

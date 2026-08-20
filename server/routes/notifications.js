@@ -8,15 +8,27 @@ router.use(verifyToken);
 // GET /api/notifications
 router.get('/', async (req, res, next) => {
   try {
-    const [rows] = await db.query(
-      'SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50',
+    const page    = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const perPage = Math.min(parseInt(req.query.per_page, 10) || 50, 100);
+    const offset  = (page - 1) * perPage;
+
+    const [[{ total }]] = await db.query(
+      'SELECT COUNT(*) AS total FROM notifications WHERE user_id = ?',
       [req.user.id]
+    );
+    const [rows] = await db.query(
+      'SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?',
+      [req.user.id, perPage, offset]
     );
     const [[{ unread }]] = await db.query(
       'SELECT COUNT(*) AS unread FROM notifications WHERE user_id = ? AND is_read = 0',
       [req.user.id]
     );
-    res.json({ notifications: rows, unread });
+    res.json({
+      notifications: rows,
+      unread,
+      meta: { total, page, per_page: perPage, last_page: Math.ceil(total / perPage) },
+    });
   } catch (err) { next(err); }
 });
 

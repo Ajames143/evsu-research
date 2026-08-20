@@ -14,7 +14,10 @@ export function timeAgo(dateStr) {
   const diff = (Date.now() - new Date(dateStr)) / 1000;
   if (diff < 60)    return 'just now';
   if (diff < 3600)  return `${Math.floor(diff / 60)} min ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} hours ago`;
+  if (diff < 86400) {
+    const h = Math.floor(diff / 3600);
+    return `${h} hour${h > 1 ? 's' : ''} ago`;
+  }
   const d = Math.floor(diff / 86400);
   if (d < 30)  return `${d} day${d > 1 ? 's' : ''} ago`;
   const m = Math.floor(d / 30);

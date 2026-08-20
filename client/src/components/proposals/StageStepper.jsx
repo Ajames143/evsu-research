@@ -29,14 +29,14 @@ export default function StageStepper({ submissionType, stage }) {
   const currentIndex = track.indexOf(stage);
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', width: '100%', overflowX: 'auto', padding: 'var(--space-2) 0' }}>
+    <div className="scroll-x" style={{ display: 'flex', alignItems: 'center', width: '100%', padding: 'var(--space-2) 0' }}>
       {track.map((step, i) => {
         const done   = currentIndex >= 0 && i < currentIndex;
         const active = i === currentIndex;
         const color  = done || active ? 'var(--color-primary)' : 'var(--border-color)';
         return (
           <div key={step} style={{ display: 'flex', alignItems: 'center', flex: i < track.length - 1 ? 1 : '0 0 auto' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, minWidth: 90 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, minWidth: 76, flexShrink: 0 }}>
               <div style={{
                 width: 24, height: 24, borderRadius: '50%',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',

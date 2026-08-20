@@ -41,6 +41,7 @@ export default function ChatConversationList({
           className="chat-sidebar__new-btn"
           onClick={onNewChat}
           title="New conversation"
+          aria-label="Start a new conversation"
           id="new-chat-btn"
         >
           <i className="fas fa-edit" />

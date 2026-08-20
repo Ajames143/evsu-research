@@ -8,6 +8,7 @@
      base.css        — reset, typography, scrollbar
      layout.css      — sidebar, topbar, main content shell
      components.css  — all UI components (buttons, cards, tables…)
+     utilities.css   — intrinsic responsive layout primitives (.split, .grid-auto…)
      animations.css  — keyframes, utilities, toast, error page
      responsive.css  — @media breakpoints + print
    ============================================================ */
@@ -18,5 +19,6 @@
 @import './styles/base.css';
 @import './styles/layout.css';
 @import './styles/components.css';
+@import './styles/utilities.css';
 @import './styles/animations.css';
 @import './styles/responsive.css';

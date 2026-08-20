@@ -325,24 +325,10 @@ export default function ChatWidget() {
                     <span className="chat-widget__online-label">● Online</span>
                   )}
                 </div>
-                <button
-                  className="chat-widget__expand"
-                  onClick={() => navigate('/chat')}
-                  title="Open full chat"
-                >
-                  <i className="fas fa-expand-alt" />
-                </button>
               </>
             ) : (
               <>
                 <span className="chat-widget__header-name">Messages</span>
-                <button
-                  className="chat-widget__expand"
-                  onClick={() => navigate('/chat')}
-                  title="Open full chat"
-                >
-                  <i className="fas fa-expand-alt" />
-                </button>
               </>
             )}
           </div>

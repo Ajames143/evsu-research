@@ -1,14 +1,17 @@
 const router = require('express').Router();
 const bcrypt = require('bcrypt');
+const jwt    = require('jsonwebtoken');
 const multer = require('multer');
 const path   = require('path');
 const fs     = require('fs');
 const { v4: uuidv4 } = require('uuid');
 const db     = require('../config/db');
-const { verifyToken } = require('../middleware/auth');
+const { verifyToken, revokeSessions } = require('../middleware/auth');
 const { strictLimiter } = require('../middleware/rateLimiter');
 const { validateMagicBytes } = require('../middleware/upload');
-const { CAMPUS_OPTIONS } = require('../constants/workflow');
+const { CAMPUS_OPTIONS, ACADEMIC_RANKS } = require('../constants/workflow');
+const { auditLog } = require('../middleware/auditLog');
+const { validatePassword } = require('../utils/password');
 
 router.use(verifyToken);
 
@@ -62,10 +65,10 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// PATCH /api/settings/profile — update name, campus, bio, and researcher identifiers
+// PATCH /api/settings/profile — update name, rank, campus, bio, and researcher identifiers
 router.patch('/profile', async (req, res, next) => {
   try {
-    const { first_name, last_name, campus, bio, google_scholar_url, orcid, scopus_url } = req.body;
+    const { first_name, last_name, academic_rank, campus, bio, google_scholar_url, orcid, scopus_url } = req.body;
     if (!first_name || !last_name)
       return res.status(400).json({ error: 'First and last name are required.' });
     if (first_name.trim().length > 100 || last_name.trim().length > 100)
@@ -77,6 +80,15 @@ router.patch('/profile', async (req, res, next) => {
       last_name.trim(),
       (bio || '').substring(0, 300)
     ];
+
+    // Rank is a fixed roster — reject anything off it so the value stays
+    // consistent with what the admin-side faculty form writes.
+    if (academic_rank !== undefined) {
+      if (academic_rank && !ACADEMIC_RANKS.includes(academic_rank))
+        return res.status(400).json({ error: 'Invalid academic rank selection.' });
+      updates.push('academic_rank=?');
+      params.push(academic_rank || null);
+    }
 
     // Campus is a fixed roster — reject anything off it so the column stays
     // comparable with the presenter_campus values recorded on proposals.
@@ -101,10 +113,17 @@ router.patch('/profile', async (req, res, next) => {
     }
 
     params.push(req.user.id);
-    await db.query(
+    const [result] = await db.query(
       `UPDATE faculty SET ${updates.join(', ')} WHERE user_id=?`,
       params
     );
+    // The profile lives on `faculty`. A user without that row matched zero
+    // rows and still got "Profile updated successfully." back.
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        error: 'No profile record found for your account. Ask an administrator to create one.',
+      });
+    }
     res.json({ message: 'Profile updated successfully.' });
   } catch (err) { next(err); }
 });
@@ -145,13 +164,13 @@ router.post('/photo', photoUpload.single('photo'), async (req, res, next) => {
 });
 
 // PATCH /api/settings/password — change password
-router.patch('/password', strictLimiter, async (req, res, next) => {
+router.patch('/password', strictLimiter, auditLog('password_change', 'user'), async (req, res, next) => {
   try {
     const { current_password, new_password, new_password_confirm } = req.body;
     if (!current_password || !new_password || !new_password_confirm)
       return res.status(400).json({ error: 'All password fields are required.' });
-    if (new_password.length < 8)
-      return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+    const pwError = validatePassword(new_password);
+    if (pwError) return res.status(400).json({ error: pwError });
     if (new_password !== new_password_confirm)
       return res.status(400).json({ error: 'New passwords do not match.' });
 
@@ -161,7 +180,26 @@ router.patch('/password', strictLimiter, async (req, res, next) => {
 
     const hashed = await bcrypt.hash(new_password, 12);
     await db.query('UPDATE users SET password=?, updated_at=NOW() WHERE id=?', [hashed, req.user.id]);
-    res.json({ message: 'Password changed successfully.' });
+
+    // End every other session opened under the old password, then re-issue a
+    // token for the tab that made the change so the user isn't logged out of
+    // the one they're actively using.
+    await revokeSessions(req.user.id);
+    const [[{ token_version }]] = await db.query('SELECT token_version FROM users WHERE id=?', [req.user.id]);
+    const { iat: _iat, exp: _exp, ...claims } = req.user;
+    const token = jwt.sign(
+      { ...claims, tv: token_version },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+    );
+    res.cookie('token', token, {
+      httpOnly: true,
+      secure:   process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge:   7 * 24 * 60 * 60 * 1000,
+    });
+
+    res.json({ message: 'Password changed successfully. Other devices have been signed out.' });
   } catch (err) { next(err); }
 });
 

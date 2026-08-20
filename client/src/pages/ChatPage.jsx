@@ -363,7 +363,7 @@ export default function ChatPage() {
   const grouped = groupByDate(messages);
 
   return (
-    <div className="chat-page">
+    <div className={`chat-page${selectedConv ? ' chat-page--thread' : ''}${showInfo ? ' chat-page--info' : ''}`}>
 
       {/* Sidebar */}
       <ChatConversationList
@@ -391,6 +391,13 @@ export default function ChatPage() {
           <>
             {/* Chat header */}
             <div className="chat-main__header">
+              <button
+                className="chat-main__back-btn"
+                onClick={() => setSelectedConv(null)}
+                aria-label="Back to conversations"
+              >
+                <i className="fas fa-arrow-left" />
+              </button>
               <div className="chat-main__header-info">
                 <div className="chat-main__header-name">
                   {selectedConv.type === 'proposal_group'

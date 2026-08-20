@@ -1,0 +1,800 @@
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import api from '../api/axios.js';
+import { useAuth } from '../contexts/AuthContext.jsx';
+import { useFetch } from '../hooks/useFetch.js';
+import StatusBadge from '../components/ui/StatusBadge.jsx';
+import Modal from '../components/ui/Modal.jsx';
+import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
+import FlashMessage from '../components/ui/FlashMessage.jsx';
+import { useToast } from '../components/ui/Toast.jsx';
+import { SUBMISSION_TYPES, QUARTERS, CAMPUS_OPTIONS } from '../utils/constants.js';
+import { formatDay, formatDayRange, deadlineStatus, DEADLINE_TONE_COLOR } from '../utils/callSchedule.js';
+
+const currentYear = new Date().getFullYear();
+
+const PENDING_STAGES = ['submitted', 'research_hearing', 'in_house_review'];
+
+function DeadlineChip({ status }) {
+  if (!status) return null;
+  return (
+    <span style={{
+      fontSize: 'var(--text-xs)', fontWeight: 600, color: DEADLINE_TONE_COLOR[status.tone],
+      whiteSpace: 'nowrap',
+    }}>
+      <i className={`fas ${status.tone === 'closed' ? 'fa-lock' : 'fa-clock'}`} /> {status.label}
+    </span>
+  );
+}
+
+/**
+ * One host cell's list — campuses in the Host Campus column, schools in the
+ * Institution column. One per line: these are separate names, not a sentence.
+ */
+function HostItems({ items }) {
+  const list = (items || []).filter(Boolean);
+  if (list.length === 0) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      {list.map(name => <div key={name}>{name}</div>)}
+    </div>
+  );
+}
+
+
+/* ── One row: a (quarter × category) window, published or not ─────────────── */
+
+function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate, schedule, shared, today, onEdit, onDelete }) {
+  const isFaculty = role === 'faculty';
+  const isManager = role === 'admin' || role === 'coordinator';
+  const base = `/proposals?cycle_year=${year}&quarter=${quarter}&submission_type=${type}`;
+
+  // Faculty results are already scoped to their own proposals server-side
+  // (routes/proposals.js), so for faculty this list literally *is* "my
+  // submissions this quarter" — no extra filtering needed on the client.
+  // Only faculty read the rows themselves ("did I submit?"); every other role
+  // uses meta.total alone, so don't pull five records to render a number.
+  const { data, loading } = useFetch(`${base}&per_page=${isFaculty ? 5 : 1}`);
+  const rows = data?.data || [];
+  const total = data?.meta?.total ?? null;
+
+  // Managers care about volume, not a row preview — fetch an accurate
+  // pending count via the same comma-separated stage filter routes/proposals.js
+  // already supports, rather than counting off the (possibly truncated) preview.
+  const { data: pendingData } = useFetch(isManager ? `${base}&stage=${PENDING_STAGES.join(',')}&per_page=1` : null);
+  const pendingCount = pendingData?.meta?.total ?? 0;
+
+  const submitUrl = `/research/create?type=${type}&cycle_year=${year}&quarter=${quarter}`;
+  const status = deadlineStatus(schedule?.deadline_date, today);
+  const closed = status?.tone === 'closed';
+
+  // A spanned cell shows the quarter's shared value; an unspanned one shows
+  // this row's own (or an em dash when the window isn't scheduled).
+  const deadline     = span?.deadline ? shared?.deadline_date : schedule?.deadline_date;
+  const campuses     = span?.campus      ? shared?.host_campuses     : schedule?.host_campuses;
+  const institutions = span?.institution ? shared?.host_institutions : schedule?.host_institutions;
+  const sharedStatus = deadlineStatus(shared?.deadline_date, today);
+
+  return (
+    <tr>
+      {/* The Quarter cell, spanned across this quarter's rows — passed in by
+          CalendarTable and rendered only by the first row of the group. */}
+      {leading}
+
+      <td style={{ fontWeight: 600 }}>
+        {SUBMISSION_TYPES[type]}
+        {schedule && !schedule.is_published && (
+          <span style={{ marginLeft: 6, fontSize: 'var(--text-xs)', color: 'var(--color-warning)', fontWeight: 600 }}>Draft</span>
+        )}
+      </td>
+
+      <td>
+        <div style={{ whiteSpace: 'nowrap' }}>
+          {schedule
+            ? formatDayRange(schedule.activity_start, schedule.activity_end)
+            : <span style={{ color: 'var(--text-muted)' }}>No call published yet</span>}
+        </div>
+        {schedule?.notes && (
+          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>{schedule.notes}</div>
+        )}
+      </td>
+
+      {/* Deadline and Host: one spanned cell for the quarter when its
+          activities agree, otherwise this row's own value. */}
+      {(!span?.deadline || first) && (
+        <td rowSpan={span?.deadline ? span.rows : undefined} style={{ whiteSpace: 'nowrap', verticalAlign: 'top' }}>
+          {deadline ? (
+            <>
+              <div>{formatDay(deadline)}</div>
+              <DeadlineChip status={span?.deadline ? sharedStatus : status} />
+            </>
+          ) : <span style={{ color: 'var(--text-muted)' }}>—</span>}
+        </td>
+      )}
+
+      {(!span?.campus || first) && (
+        <td rowSpan={span?.campus ? span.rows : undefined} style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', verticalAlign: 'top', minWidth: 140 }}>
+          <HostItems items={campuses} />
+        </td>
+      )}
+
+      {(!span?.institution || first) && (
+        <td rowSpan={span?.institution ? span.rows : undefined} style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', verticalAlign: 'top', minWidth: 180 }}>
+          <HostItems items={institutions} />
+        </td>
+      )}
+
+      {/* Status — the same column for everyone, answering the question each
+          role actually brings to this page: faculty "did I submit?", managers
+          "what needs me?", everyone else "how busy was this window?". */}
+      <td style={{ fontSize: 'var(--text-sm)' }}>
+        {loading ? <span style={{ color: 'var(--text-muted)' }}>…</span> : isFaculty ? (
+          rows.length === 0
+            ? <span style={{ color: 'var(--text-muted)' }}>No entry yet</span>
+            : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
+                {rows.map(p => (
+                  <Link key={p.id} to={`/research/${p.id}`} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', textDecoration: 'none', color: 'inherit' }}>
+                    <span style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</span>
+                    <StatusBadge status={p.stage} />
+                  </Link>
+                ))}
+              </div>
+            )
+        ) : total > 0 ? (
+          <>
+            <div>{total} {total === 1 ? 'entry' : 'entries'}</div>
+            {isManager && (
+              pendingCount > 0
+                ? <span style={{ color: 'var(--color-warning)', fontWeight: 600, fontSize: 'var(--text-xs)' }}>{pendingCount} awaiting review</span>
+                : <span style={{ color: 'var(--color-success)', fontWeight: 600, fontSize: 'var(--text-xs)' }}>All caught up</span>
+            )}
+          </>
+        ) : <span style={{ color: 'var(--text-muted)' }}>No entries yet</span>}
+      </td>
+
+      <td>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', justifyContent: 'flex-end' }}>
+          {isFaculty && (
+            // The window closes itself on the deadline: the API refuses the
+            // submission too (utils/callWindow.js), so this button reflects the
+            // rule rather than being the rule.
+            <button
+              className={`btn btn--sm ${closed ? 'btn--ghost' : 'btn--primary'}`}
+              onClick={() => navigate(submitUrl)}
+              disabled={closed}
+              title={closed ? `Submissions closed on ${formatDay(schedule.deadline_date)}.` : undefined}
+            >
+              <i className={`fas ${closed ? 'fa-lock' : 'fa-paper-plane'}`} /> {closed ? 'Closed' : 'Submit'}
+            </button>
+          )}
+          {isManager && pendingCount > 0 && (
+            <Link to="/reviews" className="btn btn--ghost btn--sm" title="Open the review queue">
+              <i className="fas fa-clipboard-check" /> Review
+            </Link>
+          )}
+          {isManager && schedule && (
+            <>
+              <button type="button" className="btn btn--ghost btn--icon btn--sm" title="Edit schedule" onClick={() => onEdit(year, quarter, type, schedule)}>
+                <i className="fas fa-pen-to-square" />
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost btn--icon btn--sm"
+                title="Delete schedule"
+                style={{ color: 'var(--color-danger)' }}
+                onClick={() => onDelete(schedule)}
+              >
+                <i className="fas fa-trash" />
+              </button>
+            </>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+/* ── The calendar: every cycle, quarter by quarter, in one table ──────────── */
+
+/**
+ * One table for the whole calendar, grouped by cycle year and then quarter.
+ *
+ * Cycle Year and Quarter are spanned cells — a year covers all its quarters'
+ * rows, a quarter covers its activities — so each is written once however many
+ * rows sit under it. Deadline and Host span the same way when a quarter's
+ * activities agree on them, and drop to per-row values when they don't.
+ *
+ * Spans cannot cross a <tbody>, so a year is one tbody rather than a tbody per
+ * quarter.
+ */
+function CalendarTable({ years, quarters, byYearQuarter, today, role, navigate, onEdit, onDelete }) {
+  const types = Object.keys(SUBMISSION_TYPES);
+
+  return (
+    <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Cycle Year</th>
+            <th>Quarter</th>
+            <th>Activities</th>
+            <th>Dates</th>
+            <th>Deadline of Submission</th>
+            <th>Host Campus</th>
+            <th>Institution</th>
+            <th>Status</th>
+            <th style={{ width: 1, whiteSpace: 'nowrap', textAlign: 'right' }}>Actions</th>
+          </tr>
+        </thead>
+
+        {years.map(year => {
+          const byQuarter = byYearQuarter[year] || {};
+
+          const groups = quarters.map(([quarter, label]) => {
+            const list = byQuarter[quarter] || [];
+            const byType = Object.fromEntries(list.map(s => [s.submission_type, s]));
+            const published = list.length > 0;
+
+            // Span a shared value only when every row in the group has a
+            // schedule and they agree: spanning across a row that reads "no
+            // call published yet" would claim a deadline that row doesn't have.
+            const complete = types.every(t => byType[t]);
+            const shared = sharedFacts(list);
+
+            return {
+              quarter, label, byType, published, shared,
+              rows: published ? types.length : 1,
+              span: {
+                deadline:    complete && !!shared.deadline_date,
+                campus:      complete && !!shared.host_campuses,
+                institution: complete && !!shared.host_institutions,
+                rows:        types.length,
+              },
+            };
+          });
+
+          const yearRows = groups.reduce((n, g) => n + g.rows, 0);
+          let yearCellPlaced = false;
+
+          const yearCell = (
+            <td
+              rowSpan={yearRows}
+              style={{ verticalAlign: 'top', background: 'var(--bg-input)', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}
+            >
+              {year}
+            </td>
+          );
+
+          return (
+            <tbody key={year}>
+              {groups.map(group => {
+                const quarterCell = (
+                  <td
+                    rowSpan={group.rows}
+                    style={{ verticalAlign: 'top', background: 'var(--bg-input)', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}
+                  >
+                    {group.label}
+                  </td>
+                );
+
+                // The year cell rides along with the first row rendered for
+                // this year, whichever quarter that turns out to be.
+                const takeYearCell = () => {
+                  if (yearCellPlaced) return null;
+                  yearCellPlaced = true;
+                  return yearCell;
+                };
+
+                if (!group.published) {
+                  return (
+                    <tr key={group.quarter}>
+                      {takeYearCell()}
+                      {quarterCell}
+                      <td colSpan={7} style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
+                        No call published yet
+                      </td>
+                    </tr>
+                  );
+                }
+
+                return types.map((type, i) => {
+                  const leading = i === 0
+                    ? <>{takeYearCell()}{quarterCell}</>
+                    : null;
+
+                  return (
+                    <ScheduleRow
+                      key={`${group.quarter}-${type}`}
+                      leading={leading}
+                      first={i === 0}
+                      span={group.span}
+                      year={year}
+                      quarter={group.quarter}
+                      type={type}
+                      role={role}
+                      navigate={navigate}
+                      schedule={group.byType[type]}
+                      shared={group.shared}
+                      today={today}
+                      onEdit={onEdit}
+                      onDelete={onDelete}
+                    />
+                  );
+                });
+              })}
+            </tbody>
+          );
+        })}
+      </table>
+    </div>
+  );
+}
+
+
+/**
+ * The deadline and host a quarter's activities agree on. In the circulated
+ * call these are quarter-level facts — both activities share one deadline and
+ * one host campus — so printing them on every row says the same thing twice.
+ * A value only counts as shared when every published row in the quarter
+ * matches; otherwise it stays null and each row states its own.
+ */
+function sharedFacts(list) {
+  if (!list.length) return {};
+  const agreed = (field) => {
+    const first = list[0][field] || null;
+    return list.every(s => (s[field] || null) === first) ? first : null;
+  };
+  // The host lists are arrays, so agreement is compared by content; an empty
+  // list never counts as shared (there is nothing to span).
+  const agreedList = (field) => {
+    const key = (s) => JSON.stringify(s[field] || []);
+    const first = list[0][field] || [];
+    return first.length && list.every(s => key(s) === key(list[0])) ? first : null;
+  };
+  return {
+    deadline_date:     agreed('deadline_date'),
+    host_campuses:     agreedList('host_campuses'),
+    host_institutions: agreedList('host_institutions'),
+  };
+}
+
+
+/* ── Manager schedule editor ──────────────────────────────────────────────── */
+
+/**
+ * A repeatable list of host names — campuses, or schools/institutions.
+ *
+ * Rendered as one input per entry with its own remove button, plus an add
+ * button underneath. `options` turns the inputs into selects (used for the
+ * fixed campus list); without it they are free text, since school and college
+ * names aren't a closed set. An empty list shows a single blank entry so the
+ * field is never a bare button.
+ */
+function HostList({ label, items, onChange, options, addLabel, placeholder }) {
+  const rows = items.length ? items : [''];
+
+  const setAt = (i, value) => onChange(rows.map((v, idx) => (idx === i ? value : v)));
+  const removeAt = (i) => onChange(rows.filter((_, idx) => idx !== i));
+
+  return (
+    <div className="form-group">
+      <label className="form-label">{label}</label>
+
+      {rows.map((value, i) => (
+        <div key={i} style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
+          {options ? (
+            <select className="form-input" value={value} onChange={e => setAt(i, e.target.value)}>
+              <option value="">{placeholder}</option>
+              {/* Keep a value the list doesn't offer (e.g. typed before this
+                  field existed) selectable instead of silently dropping it. */}
+              {!options.includes(value) && value && <option value={value}>{value}</option>}
+              {options.map(o => <option key={o} value={o}>{o}</option>)}
+            </select>
+          ) : (
+            <input className="form-input" value={value} placeholder={placeholder} onChange={e => setAt(i, e.target.value)} />
+          )}
+
+          <button
+            type="button"
+            className="btn btn--ghost btn--icon"
+            title={`Remove ${label.toLowerCase()}`}
+            style={{ color: 'var(--color-danger)', flexShrink: 0 }}
+            onClick={() => removeAt(i)}
+            disabled={rows.length === 1 && !value}
+          >
+            <i className="fas fa-xmark" />
+          </button>
+        </div>
+      ))}
+
+      <button
+        type="button"
+        className="btn btn--ghost btn--sm"
+        onClick={() => onChange([...rows, ''])}
+        disabled={rows.some(v => !v.trim())}
+      >
+        <i className="fas fa-plus" /> {addLabel}
+      </button>
+    </div>
+  );
+}
+
+const emptyForm = {
+  cycle_year: String(currentYear), quarter: '', submission_type: 'proposal',
+  activity_start: '', activity_end: '', deadline_date: '',
+  host_campuses: [], host_institutions: [],
+  notes: '', is_published: true,
+};
+
+function ScheduleModal({ open, onClose, target, schedules, onSaved }) {
+  const toast = useToast();
+  const [form, setForm] = useState(emptyForm);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open || !target) return;
+    const s = target.schedule;
+    setForm(s ? {
+      cycle_year: String(s.cycle_year),
+      quarter: String(s.quarter),
+      submission_type: s.submission_type,
+      activity_start: s.activity_start || '',
+      activity_end:    s.activity_end || '',
+      deadline_date:   s.deadline_date || '',
+      host_campuses:     s.host_campuses || [],
+      host_institutions: s.host_institutions || [],
+      notes:           s.notes || '',
+      is_published:    !!s.is_published,
+      // Opened from the header there is no quarter or activity yet; the two
+      // selects below choose them. A row's Edit already knows both.
+    } : {
+      ...emptyForm,
+      cycle_year: String(target.cycleYear || currentYear),
+      quarter: target.quarter ? String(target.quarter) : '',
+      submission_type: target.type || 'proposal',
+    });
+    setError('');
+  }, [open, target]);
+
+  // The window the two selects currently point at. Picking one that already
+  // has a schedule loads it, so the single Set Schedule button edits an
+  // existing window instead of silently overwriting it with a blank form.
+  const picked = (schedules || []).find(s =>
+    String(s.cycle_year) === String(form.cycle_year) &&
+    String(s.quarter) === String(form.quarter) &&
+    s.submission_type === form.submission_type
+  );
+  const pickedId = picked?.id ?? null;
+  const choosing = !target?.schedule;   // creating, not editing a known row
+
+  useEffect(() => {
+    if (!open || !choosing) return;
+    setForm(f => ({
+      ...f,
+      activity_start: picked?.activity_start || '',
+      activity_end:   picked?.activity_end || '',
+      deadline_date:  picked?.deadline_date || '',
+      host_campuses:     picked?.host_campuses || [],
+      host_institutions: picked?.host_institutions || [],
+      notes:          picked?.notes || '',
+      is_published:   picked ? !!picked.is_published : true,
+    }));
+  // Only when the *chosen window* changes — not on every keystroke.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, choosing, pickedId, form.cycle_year, form.quarter, form.submission_type]);
+
+  if (!target) return null;
+  const upd = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (!form.cycle_year) { setError('Choose a cycle year.'); return; }
+    if (!form.quarter) { setError('Choose a quarter.'); return; }
+    if (!form.activity_start) { setError('An activity date is required.'); return; }
+    setSaving(true);
+    try {
+      await api.put('/call-schedules', {
+        ...form,
+        is_published: form.is_published ? 1 : 0,
+      });
+      toast.success('Schedule saved.');
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to save the schedule.');
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="md"
+      title={target.schedule
+        ? `${QUARTERS[form.quarter]} ${form.cycle_year} — ${SUBMISSION_TYPES[form.submission_type]}`
+        : 'Set Schedule'}
+      footer={
+        <>
+          {/* No Remove here — deleting is a row action, where it gets a
+              confirmation step this footer button never had. */}
+          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="submit" form="schedule-form" className="btn btn--primary" disabled={saving}>
+            {saving ? 'Saving…' : 'Save Schedule'}
+          </button>
+        </>
+      }
+    >
+      <form id="schedule-form" onSubmit={handleSubmit}>
+        <FlashMessage type="danger" message={error} onClose={() => setError('')} />
+
+        {/* One button covers every cycle and quarter, so the window it applies
+            to is chosen here. Row Edit skips this — it knows its window. */}
+        {choosing && (
+          <div className="form-row">
+            <div className="form-group">
+              <label className="form-label" htmlFor="cycle_year">Cycle Year *</label>
+              <input
+                id="cycle_year"
+                type="number"
+                className="form-input"
+                min={2000}
+                max={2100}
+                step={1}
+                value={form.cycle_year}
+                onChange={upd('cycle_year')}
+                required
+              />
+              <small className="form-hint">A year with no calendar yet gets one as soon as you save.</small>
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="quarter">Quarter *</label>
+              <select id="quarter" className="form-input" value={form.quarter} onChange={upd('quarter')} required>
+                <option value="">Select quarter…</option>
+                {Object.entries(QUARTERS).map(([q, label]) => (
+                  <option key={q} value={q}>{label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
+        {/* Its own row: .form-row is a two-column grid, and a third field in
+            there would sit alone under the first two. */}
+        {choosing && (
+          <div className="form-group">
+            <label className="form-label" htmlFor="submission_type">Activity *</label>
+            <select id="submission_type" className="form-input" value={form.submission_type} onChange={upd('submission_type')}>
+              {Object.entries(SUBMISSION_TYPES).map(([type, label]) => (
+                <option key={type} value={type}>{label}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {choosing && form.cycle_year && form.quarter && (
+          <FlashMessage
+            type={picked ? 'info' : 'success'}
+            autoDismiss={0}
+            message={picked
+              ? 'This window already has a schedule — its dates are loaded below, and saving updates it.'
+              : 'No schedule yet for this window — saving creates it.'}
+          />
+        )}
+
+        <div className="form-row">
+          <div className="form-group">
+            <label className="form-label" htmlFor="activity_start">Activity starts *</label>
+            <input id="activity_start" type="date" className="form-input" value={form.activity_start} onChange={upd('activity_start')} required />
+          </div>
+          <div className="form-group">
+            <label className="form-label" htmlFor="activity_end">Activity ends</label>
+            <input id="activity_end" type="date" className="form-input" value={form.activity_end} onChange={upd('activity_end')} />
+            <small className="form-hint">Leave blank for a single-day activity.</small>
+          </div>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="deadline_date">Deadline of submission</label>
+          <input id="deadline_date" type="date" className="form-input" value={form.deadline_date} onChange={upd('deadline_date')} />
+        </div>
+
+        {/* Host, as the two things it actually is. A window can be hosted by
+            more than one campus and by several schools, so both are lists. */}
+        <HostList
+          label="Host campus"
+          items={form.host_campuses}
+          onChange={list => setForm(f => ({ ...f, host_campuses: list }))}
+          options={CAMPUS_OPTIONS.map(c => `${c} Campus`)}
+          addLabel="Add campus"
+          placeholder="Select a campus…"
+        />
+
+        <HostList
+          label="Host institution"
+          items={form.host_institutions}
+          onChange={list => setForm(f => ({ ...f, host_institutions: list }))}
+          addLabel="Add institution"
+          placeholder="School of Technology"
+        />
+
+        {(form.host_campuses.length > 0 || form.host_institutions.length > 0) && (
+          <p className="form-hint" style={{ marginTop: 'calc(-1 * var(--space-2))', marginBottom: 'var(--space-4)' }}>
+            Shown on the calendar as: <strong>{[...form.host_campuses, ...form.host_institutions].filter(Boolean).join(', ')}</strong>
+          </p>
+        )}
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="notes">Notes</label>
+          <input id="notes" className="form-input" value={form.notes} onChange={upd('notes')} />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+            <input
+              type="checkbox"
+              checked={form.is_published}
+              onChange={e => setForm(f => ({ ...f, is_published: e.target.checked }))}
+            />
+            Published — visible to faculty
+          </label>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/* ── Page ─────────────────────────────────────────────────────────────────── */
+
+export default function CallForProposals() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const role = user?.role;
+  const isManager = role === 'admin' || role === 'coordinator';
+  const [quarterFilter, setQuarterFilter] = useState('');   // '' = every quarter
+  const [editing, setEditing] = useState(null);   // { quarter, type, schedule }
+  const [confirmDelete, setConfirmDelete] = useState(null);  // schedule row
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => { document.title = 'Call for Proposals | EVSU RMEIMS'; }, []);
+
+  // The whole calendar, every cycle: Cycle Year is a column now rather than a
+  // page-level choice, so there's nothing left to scope the request by.
+  const { data, refetch } = useFetch('/call-schedules');
+  const schedules = data?.data || [];
+  const today = data?.meta?.today;   // server CURDATE(), drives every countdown
+
+  // Cycles that have a calendar, plus the current one so a manager can always
+  // start building this year's before any row exists.
+  const years = useMemo(() => {
+    const set = new Set([...(data?.meta?.years || []), currentYear]);
+    return [...set].sort((a, b) => a - b);
+  }, [data]);
+
+  const byYearQuarter = useMemo(() => {
+    const map = {};
+    for (const s of schedules) {
+      const forYear = (map[s.cycle_year] ||= {});
+      (forYear[s.quarter] ||= []).push(s);
+    }
+    return map;
+  }, [schedules]);
+
+  // Whether any cycle has a call in this quarter — with every year on screen
+  // at once, the dropdown's hint has to look across all of them.
+  const quarterHasCall = useCallback(
+    (q) => years.some(y => (byYearQuarter[y]?.[q] || []).length > 0),
+    [years, byYearQuarter]
+  );
+
+  // The quarters the table renders: the whole cycle, or just the selected one.
+  // Filtering here rather than refetching keeps it instant and leaves the
+  // dropdown able to say which quarters have a call at all.
+  const quartersToShow = useMemo(
+    () => Object.entries(QUARTERS).filter(([q]) => !quarterFilter || q === quarterFilter),
+    [quarterFilter]
+  );
+
+  const openEditor = useCallback((cycleYear, quarter, type, schedule) => {
+    setEditing({ cycleYear, quarter, type, schedule });
+  }, []);
+
+  // Deleting a published window is confirmed first — a stray click on a row
+  // action shouldn't wipe a call faculty are already planning around.
+  const handleDelete = useCallback(async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      await api.delete(`/call-schedules/${confirmDelete.id}`);
+      toast.success('Schedule removed.');
+      refetch();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to remove the schedule.');
+    } finally {
+      setDeleting(false);
+      setConfirmDelete(null);
+    }
+  }, [confirmDelete, refetch, toast]);
+
+  const SUBTITLES = {
+    faculty:     'Submission windows, deadlines and forms for each quarter — pick a category to submit your research proposal or complete paper.',
+    admin:       'Publish the quarterly calendar and jump straight to what needs review.',
+    coordinator: 'Publish the quarterly calendar and jump straight to what needs review.',
+    staff:       'Quarterly submission windows and volume across each category.',
+    director:    'Quarterly submission windows and volume across each category.',
+  };
+
+  return (
+    <div className="content animate-in">
+      <div className="content__header">
+        <div>
+          <h1 className="content__title">Call for Proposals/Complete Papers</h1>
+          <p className="content__subtitle">{SUBTITLES[role] || 'Browse open submission windows by quarter and category.'}</p>
+        </div>
+        <div className="content__actions" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+          {/* Quarter filter. Each option says whether that quarter has a call
+              yet, so picking an empty one is a decision rather than a surprise. */}
+          <select
+            className="form-input"
+            aria-label="Filter by quarter"
+            style={{ width: 'auto', paddingTop: 'var(--space-2)', paddingBottom: 'var(--space-2)' }}
+            value={quarterFilter}
+            onChange={e => setQuarterFilter(e.target.value)}
+          >
+            <option value="">All quarters</option>
+            {Object.entries(QUARTERS).map(([q, label]) => (
+              <option key={q} value={q}>
+                {label}{quarterHasCall(q) ? '' : ' — no call yet'}
+              </option>
+            ))}
+          </select>
+
+          {/* The one way in for every quarter — the window is chosen inside. */}
+          {isManager && (
+            <button type="button" className="btn btn--primary btn--sm" onClick={() => openEditor(null, null, null, null)}>
+              <i className="fas fa-calendar-plus" /> Set Schedule
+            </button>
+          )}
+        </div>
+      </div>
+
+      <CalendarTable
+        years={years}
+        quarters={quartersToShow}
+        byYearQuarter={byYearQuarter}
+        today={today}
+        role={role}
+        navigate={navigate}
+        onEdit={openEditor}
+        onDelete={setConfirmDelete}
+      />
+
+      {isManager && (
+        <>
+          <ScheduleModal
+            open={!!editing}
+            onClose={() => setEditing(null)}
+            target={editing}
+            schedules={schedules}
+            onSaved={refetch}
+          />
+          <ConfirmDialog
+            open={!!confirmDelete}
+            onClose={() => setConfirmDelete(null)}
+            onConfirm={handleDelete}
+            title="Delete this schedule?"
+            message={confirmDelete
+              ? `${QUARTERS[confirmDelete.quarter]} ${confirmDelete.cycle_year} — ${SUBMISSION_TYPES[confirmDelete.submission_type]} will be removed from the calendar. This cannot be undone.`
+              : ''}
+            confirmText="Delete"
+            loading={deleting}
+            danger
+          />
+        </>
+      )}
+    </div>
+  );
+}
