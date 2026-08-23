@@ -24,14 +24,24 @@ const STAGE_STATUS = {
 
 const TRANSITIONS = {
   draft:             ['submitted'],
+  // A submission can be sent back or turned away before a hearing is ever
+  // convened — the UI exposes both as buttons on the 'submitted' stage.
   submitted:         ['research_hearing', 'in_house_review', 'revision', 'rejected'],
   research_hearing:  ['approved', 'revision', 'rejected'],
   in_house_review:   ['approved', 'revision', 'rejected'],
-  revision:          ['submitted'],
-  approved:          ['ongoing', 'completed'],
+  // A resubmitted revision re-enters the review stage it was sent back from,
+  // so the reviewer doesn't have to re-open the hearing by hand. A revision of
+  // a never-reviewed submission goes back to plain 'submitted'.
+  revision:          ['submitted', 'research_hearing', 'in_house_review'],
+  // 'completed' is only reachable from 'ongoing' — work that was approved but
+  // never started cannot be finished.
+  approved:          ['ongoing'],
   ongoing:           ['completed'],
   completed:         [],
-  rejected:          [],
+  // A rejection is reversible, but only deliberately: reopening sends the work
+  // back to the proponent to answer what it was turned away for, never
+  // straight back into the queue or on to approval.
+  rejected:          ['revision'],
 };
 
 // action -> target stage. 'start_review' resolves per submission_type.
@@ -40,6 +50,7 @@ const ACTIONS = {
   approve:      'approved',
   revise:       'revision',
   reject:       'rejected',
+  reopen:       'revision',
   ongoing:      'ongoing',
   completed:    'completed',
 };

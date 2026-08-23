@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useFetch } from './useFetch.js';
 import { useToast } from '../components/ui/Toast.jsx';
-import { STATUS_COLORS, STATUS_LABELS } from '../utils/constants.js';
+import { STAGE_COLORS, STAGE_LABELS } from '../utils/constants.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -21,7 +21,7 @@ export function useDashboardStats() {
 
   const {
     stats = {},
-    status_chart = [],
+    stage_chart = [],
     recent_proposals = [],
     monthly_trend = [],
     year: displayYear = thisYear,
@@ -90,10 +90,10 @@ export function useDashboardStats() {
 
   /* ── Doughnut chart config ────────────────────────────────────── */
   const doughnutData = {
-    labels: status_chart.map((s) => STATUS_LABELS[s.status] || s.status),
+    labels: stage_chart.map((s) => STAGE_LABELS[s.stage] || s.stage),
     datasets: [{
-      data: status_chart.map((s) => s.count),
-      backgroundColor: status_chart.map((s) => STATUS_COLORS[s.status] || '#ccc'),
+      data: stage_chart.map((s) => s.count),
+      backgroundColor: stage_chart.map((s) => STAGE_COLORS[s.stage] || '#ccc'),
       borderWidth: 3,
       borderColor: '#fff',
       hoverOffset: 6,
@@ -115,12 +115,12 @@ export function useDashboardStats() {
     setExporting(true);
     try {
       const rows = [
-        ['Title', 'Instructor', 'Department', 'Status', 'Submitted'],
+        ['Title', 'Instructor', 'Department', 'Stage', 'Submitted'],
         ...recent_proposals.map((p) => [
           `"${(p.title || '').replace(/"/g, '""')}"`,
           `"${[p.first_name, p.last_name].filter(Boolean).join(' ')}"`,
           `"${p.department || ''}"`,
-          STATUS_LABELS[p.status] || p.status,
+          STAGE_LABELS[p.stage] || p.stage,
           p.submitted_at ? new Date(p.submitted_at).toLocaleDateString() : 'N/A',
         ]),
       ];
@@ -144,7 +144,7 @@ export function useDashboardStats() {
     // fetch state
     loading, error,
     // data
-    stats, status_chart, recent_proposals, displayYear,
+    stats, stage_chart, recent_proposals, displayYear,
     // trends
     proposalTrend, thisMonthData, prevMonthData,
     // chart configs

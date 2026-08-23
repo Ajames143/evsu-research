@@ -15,8 +15,8 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback(async (email, password) => {
-    const res = await api.post('/auth/login', { email, password });
+  const login = useCallback(async (email, password, captchaToken) => {
+    const res = await api.post('/auth/login', { email, password, captchaToken });
     setUser(res.data.user);
     return res.data;
   }, []);

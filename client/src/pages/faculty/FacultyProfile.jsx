@@ -4,35 +4,8 @@ import { useFetch } from '../../hooks/useFetch.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import api from '../../api/axios.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
-import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept as fallback
 import { FacultyProfileSkeleton } from '../../components/ui/Skeleton.jsx';
-import { PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
-
-/* One badge per index — `index_type` is a comma-separated list, so a paper in
-   both Scopus and Web of Science shows both. */
-function IndexBadge({ indexType }) {
-  return parseIndexTypes(indexType).map(t => (
-    <span key={t} style={{
-      background: PUBLICATION_INDEX_COLORS[t] || '#6B7280', color: '#fff',
-      padding: '3px 8px', borderRadius: 999,
-      fontSize: '0.7rem', fontWeight: 600, whiteSpace: 'nowrap',
-    }}>{PUBLICATION_INDEX_TYPES[t] || t}</span>
-  ));
-}
-
-function PublicationStatusBadge({ status }) {
-  const style = status === 'completed'
-    ? { bg: '#D1FAE5', color: '#065F46' }
-    : { bg: '#DBEAFE', color: '#1D4ED8' };
-  return (
-    <span style={{
-      background: style.bg, color: style.color,
-      padding: '3px 8px', borderRadius: 999,
-      fontSize: '0.7rem', fontWeight: 600, whiteSpace: 'nowrap',
-    }}>{status === 'completed' ? 'Completed' : 'Ongoing'}</span>
-  );
-}
 
 function ContactRow({ icon, label, value }) {
   return (
@@ -40,10 +13,39 @@ function ContactRow({ icon, label, value }) {
       <div style={{ width: 34, height: 34, borderRadius: 8, background: 'var(--bg-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
         <i className={`fas ${icon}`} style={{ color: 'var(--color-primary)', fontSize: '0.85rem' }} />
       </div>
-      <div>
+      <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.02em' }}>{label}</div>
-        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)', fontWeight: 500 }}>{value || '—'}</div>
+        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>{value || '—'}</div>
       </div>
+    </div>
+  );
+}
+
+/* A row of ContactRows that actually fills the card's width — each field
+   flex-grows to share the leftover space instead of leaving a dead gap
+   after the last item, which `.grid-auto`'s fixed track count does when a
+   row has fewer fields than the columns it reserves. */
+function FieldsRow({ children, style }) {
+  const items = Array.isArray(children) ? children.filter(Boolean) : [children].filter(Boolean);
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-5)', ...style }}>
+      {items.map((child, i) => (
+        <div key={i} style={{ flex: '1 1 14rem', minWidth: 0 }}>{child}</div>
+      ))}
+    </div>
+  );
+}
+
+/* Small uppercase divider label — marks off a group of fields within the
+   Faculty Information card (Contact vs. Academic Background). */
+function SectionLabel({ children }) {
+  return (
+    <div style={{
+      fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)',
+      textTransform: 'uppercase', letterSpacing: '0.06em',
+      marginBottom: 'var(--space-3)',
+    }}>
+      {children}
     </div>
   );
 }
@@ -84,7 +86,7 @@ export default function FacultyProfile() {
   if (loading) return <FacultyProfileSkeleton />;
   if (error) return <div className="alert alert--danger">{error}</div>;
 
-  const { faculty: instr, proposals = [], publications = [] } = data || {};
+  const { faculty: instr } = data || {};
   if (!instr) return null;
 
   const initials = `${instr.first_name?.[0] || ''}${instr.last_name?.[0] || ''}`.toUpperCase();
@@ -152,92 +154,51 @@ export default function FacultyProfile() {
 
         {/* Faculty details card */}
         <div className="card" style={{ padding: 'var(--space-6)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-5)' }}>
-            <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 600 }}>Faculty Information</h2>
-            {isOwnProfile && <Link to="/settings" className="btn btn--ghost btn--sm"><i className="fas fa-pen" /> Edit</Link>}
-          </div>
+          <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 600, marginBottom: 'var(--space-5)' }}>Faculty Information</h2>
 
-          <div className="grid-auto grid-auto--sm" style={{ marginBottom: 'var(--space-5)' }}>
-            <ContactRow icon="fa-user" label="Full Name" value={`${instr.first_name} ${instr.middle_name ? instr.middle_name + ' ' : ''}${instr.last_name}`} />
-            <ContactRow icon="fa-award" label="Academic Rank" value={instr.academic_rank} />
-            <ContactRow icon="fa-building" label="Department" value={instr.department} />
+          <SectionLabel>Contact &amp; Affiliation</SectionLabel>
+          <FieldsRow style={{ marginBottom: 'var(--space-5)' }}>
             <ContactRow icon="fa-envelope" label="Email" value={instr.email} />
+            <ContactRow icon="fa-building" label="Department" value={instr.department} />
             <ContactRow icon="fa-map-marker-alt" label="School/Campus" value={instr.campus} />
             {instr.employee_id && <ContactRow icon="fa-id-badge" label="Employee ID" value={instr.employee_id} />}
-            {instr.highest_degree && <ContactRow icon="fa-graduation-cap" label="Highest Degree" value={instr.highest_degree} />}
+          </FieldsRow>
+
+          <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+            <SectionLabel>Academic Background</SectionLabel>
+            <FieldsRow style={{ marginBottom: instr.specialization ? 'var(--space-5)' : 0 }}>
+              <ContactRow icon="fa-award" label="Academic Rank" value={instr.academic_rank} />
+              {instr.highest_degree && <ContactRow icon="fa-graduation-cap" label="Highest Degree" value={instr.highest_degree} />}
+            </FieldsRow>
+
+            {instr.specialization && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                {instr.specialization.split(',').map(s => s.trim()).filter(Boolean).map(s => (
+                  <span key={s} style={{
+                    fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-primary)',
+                    background: 'var(--color-primary-light)', borderRadius: 'var(--radius-full)',
+                    padding: '4px 12px',
+                  }}>
+                    {s}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
-          {instr.specialization && (
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)', paddingTop: 'var(--space-4)', borderTop: '1px solid var(--border-color)' }}>
-              <strong style={{ color: 'var(--text-primary)' }}>Specialization:</strong> {instr.specialization}
+          {instr.bio && (
+            <div style={{
+              marginTop: 'var(--space-5)', paddingTop: 'var(--space-5)', borderTop: '1px solid var(--border-color)',
+            }}>
+              <SectionLabel>Bio</SectionLabel>
+              <p style={{
+                fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0,
+                paddingLeft: 'var(--space-3)', borderLeft: '3px solid var(--color-primary-light)',
+              }}>
+                {instr.bio}
+              </p>
             </div>
           )}
-
-          {instr.bio && (
-            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>{instr.bio}</p>
-          )}
-        </div>
-      </div>
-
-      {/* Publications & Proposals — side by side, "project status" style */}
-      <div className="split split--even split--loose">
-
-        <div className="card" style={{ padding: 'var(--space-6)' }}>
-          <h3 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-4)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-            <i className="fas fa-book" style={{ marginRight: 8, color: 'var(--color-primary)' }} />Publications
-          </h3>
-          {publications.length === 0
-            ? <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No publications recorded.</p>
-            : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                {publications.map(pub => (
-                  <div key={pub.id}>
-                    {pub.url ? (
-                      <a href={pub.url} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600, color: 'var(--text-primary)', textDecoration: 'none', display: 'block', fontSize: 'var(--text-sm)', marginBottom: 6 }}>
-                        {pub.title}
-                      </a>
-                    ) : (
-                      <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', marginBottom: 6 }}>{pub.title}</div>
-                    )}
-                    <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
-                      <IndexBadge indexType={pub.index_type} />
-                      <PublicationStatusBadge status={pub.status} />
-                      {pub.publication_year && (
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{pub.publication_year}</span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )
-          }
-        </div>
-
-        <div className="card" style={{ padding: 'var(--space-6)' }}>
-          <h3 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-4)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-            <i className="fas fa-flask" style={{ marginRight: 8, color: 'var(--color-primary)' }} />Proposals
-          </h3>
-          {proposals.length === 0
-            ? <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No proposals submitted yet.</p>
-            : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                {proposals.map(p => (
-                  <Link key={p.id} to={`/research/${p.id}`} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                      <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{p.title}</span>
-                      <StatusBadge status={p.status} />
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <div className="progress-bar" style={{ flex: 1, height: 4 }}>
-                        <div className="progress-bar__fill" style={{ width: `${Number(p.progress_percent) || 0}%` }} />
-                      </div>
-                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>{Number(p.progress_percent) || 0}%</span>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            )
-          }
         </div>
       </div>
     </div>

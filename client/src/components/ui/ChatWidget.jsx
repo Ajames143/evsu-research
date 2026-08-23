@@ -20,22 +20,58 @@ const FAB_SIZE = 56;
 const EDGE_MARGIN = 12;
 const POS_STORAGE_KEY = 'rmeims_chat_widget_pos';
 
-function clampPos({ x, y }) {
-  const maxX = window.innerWidth  - FAB_SIZE - EDGE_MARGIN;
-  const maxY = window.innerHeight - FAB_SIZE - EDGE_MARGIN;
+/* The area the bubble may occupy in the current viewport. */
+function dragBounds() {
   return {
-    x: Math.min(Math.max(x, EDGE_MARGIN), Math.max(maxX, EDGE_MARGIN)),
-    y: Math.min(Math.max(y, EDGE_MARGIN), Math.max(maxY, EDGE_MARGIN)),
+    minX: EDGE_MARGIN,
+    minY: EDGE_MARGIN,
+    maxX: Math.max(window.innerWidth  - FAB_SIZE - EDGE_MARGIN, EDGE_MARGIN),
+    maxY: Math.max(window.innerHeight - FAB_SIZE - EDGE_MARGIN, EDGE_MARGIN),
   };
 }
 
-function loadStoredPos() {
+function clampPos({ x, y }) {
+  const b = dragBounds();
+  return {
+    x: Math.min(Math.max(x, b.minX), b.maxX),
+    y: Math.min(Math.max(y, b.minY), b.maxY),
+  };
+}
+
+/* The dragged spot is remembered as a 0–1 fraction of the free area rather than
+   as raw pixels, so the bubble keeps the same relative corner on every screen
+   size instead of landing in the middle of the page on smaller viewports. */
+function toRatio({ x, y }) {
+  const b = dragBounds();
+  const rangeX = b.maxX - b.minX;
+  const rangeY = b.maxY - b.minY;
+  return {
+    rx: rangeX > 0 ? (x - b.minX) / rangeX : 1,
+    ry: rangeY > 0 ? (y - b.minY) / rangeY : 1,
+  };
+}
+
+function fromRatio({ rx, ry }) {
+  const b = dragBounds();
+  return clampPos({
+    x: b.minX + rx * (b.maxX - b.minX),
+    y: b.minY + ry * (b.maxY - b.minY),
+  });
+}
+
+function loadStoredRatio() {
   try {
     const raw = localStorage.getItem(POS_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (typeof parsed?.x !== 'number' || typeof parsed?.y !== 'number') return null;
-    return clampPos(parsed);
+    if (typeof parsed?.rx === 'number' && typeof parsed?.ry === 'number') {
+      return { rx: Math.min(Math.max(parsed.rx, 0), 1), ry: Math.min(Math.max(parsed.ry, 0), 1) };
+    }
+    // Migrate positions saved by the older pixel-based format
+    if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
+      return toRatio(clampPos(parsed));
+    }
+    return null;
   } catch { return null; }
 }
 
@@ -64,7 +100,8 @@ export default function ChatWidget() {
   // ── Draggable bubble ────────────────────────────────────────────────────
   // pos === null means "use the default bottom-right CSS corner" (nothing
   // dragged yet, or the user hasn't customized a position this session).
-  const [pos, setPos] = useState(loadStoredPos);
+  const ratioRef = useRef(loadStoredRatio());
+  const [pos, setPos] = useState(() => (ratioRef.current ? fromRatio(ratioRef.current) : null));
   const fabRef = useRef(null);
   const drag = useRef({ active: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0 });
 
@@ -94,7 +131,10 @@ export default function ChatWidget() {
     fabRef.current?.releasePointerCapture?.(e.pointerId);
     if (drag.current.moved) {
       setPos((current) => {
-        if (current) localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(current));
+        if (current) {
+          ratioRef.current = toRatio(current);
+          localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(ratioRef.current));
+        }
         return current;
       });
     }
@@ -107,13 +147,19 @@ export default function ChatWidget() {
     if (!open) setSelected(null);
   };
 
-  // Keep the bubble on-screen if the window is resized/rotated after a drag
+  // Re-derive the bubble's pixel spot from its stored ratio whenever the
+  // viewport changes, so it holds the same relative place on any screen size.
   useEffect(() => {
-    if (!pos) return;
-    const onResize = () => setPos((p) => (p ? clampPos(p) : p));
+    const onResize = () => {
+      if (ratioRef.current) setPos(fromRatio(ratioRef.current));
+    };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [pos]);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
 
   // Which corner the bubble currently occupies, so the panel opens toward
   // the free space instead of running off the edge of the screen.

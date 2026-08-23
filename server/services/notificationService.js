@@ -90,6 +90,7 @@ const NotificationService = {
       ongoing:   { title: 'Research Marked as Ongoing',    icon: 'fa-spinner' },
       completed: { title: 'Research Marked as Completed',  icon: 'fa-flag-checkered' },
       submitted: { title: 'Proposal Submitted for Review', icon: 'fa-paper-plane' },
+      reopen:    { title: 'Rejection Reopened',            icon: 'fa-folder-open' },
     };
 
     const cfg = MESSAGES[action];

@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
+import api from '../api/axios.js';
+import TurnstileWidget, { resetTurnstile } from '../components/ui/TurnstileWidget.jsx';
 
 export default function Login() {
   const { login } = useAuth();
@@ -9,15 +11,30 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPw, setShowPw] = useState(false);
+  const [captcha, setCaptcha] = useState({ enabled: false, siteKey: null });
+  const [captchaToken, setCaptchaToken] = useState('');
+
+  // Ask the server whether human verification is switched on for this deployment
+  useEffect(() => {
+    api.get('/auth/captcha-config')
+      .then(res => setCaptcha(res.data))
+      .catch(() => setCaptcha({ enabled: false, siteKey: null }));
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (captcha.enabled && !captchaToken) {
+      setError('Please complete the human verification check.');
+      return;
+    }
     setError(''); setLoading(true);
     try {
-      await login(form.email, form.password);
+      await login(form.email, form.password, captchaToken);
       navigate('/dashboard');
     } catch (err) {
       setError(err.response?.data?.error || 'Login failed. Please check your credentials.');
+      // Turnstile tokens are single-use — issue a fresh one for the next attempt
+      if (captcha.enabled) { setCaptchaToken(''); resetTurnstile(); }
     } finally { setLoading(false); }
   };
 
@@ -101,11 +118,21 @@ export default function Login() {
             </Link>
           </div> */}
 
+          {captcha.enabled && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 'var(--space-4)' }}>
+              <TurnstileWidget
+                siteKey={captcha.siteKey}
+                onVerify={setCaptchaToken}
+                onError={setError}
+              />
+            </div>
+          )}
+
           <button
             type="submit"
             id="login-submit"
             className="btn btn--primary btn--full btn--lg"
-            disabled={loading}
+            disabled={loading || (captcha.enabled && !captchaToken)}
             style={{ marginTop: 'var(--space-2)' }}
           >
             {loading

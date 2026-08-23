@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import NewSubmissionButton from '../../components/proposals/NewSubmissionButton.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { getInitials, timeAgo, formatBudget, avatarColor, rowNumber } from '../../utils/helpers.js';
 import { STAGE_FILTER_CHIPS, SUBMISSION_TYPES, QUARTERS } from '../../utils/constants.js';
@@ -123,13 +124,9 @@ export default function ProposalList() {
           <h1 className="content__title">Research</h1>
           <p className="content__subtitle">Browse and manage all research proposals in the system.</p>
         </div>
-        {canCreate && (
-          <div className="content__actions">
-            <Link to="/research/create" className="btn btn--primary">
-              <i className="fas fa-plus" /> New Proposal
-            </Link>
-          </div>
-        )}
+        <div className="content__actions">
+          <NewSubmissionButton label="New Proposal" />
+        </div>
       </div>
 
       {/* ── Proposals / Complete Papers tabs ── */}
@@ -289,7 +286,7 @@ export default function ProposalList() {
                     <div style={{ fontWeight: 600, marginBottom: 4 }}>No proposals found</div>
                     <div style={{ fontSize: '0.875rem' }}>
                       {canCreate
-                        ? <Link to="/research/create" className="btn btn--primary btn--sm" style={{ marginTop: 12 }}><i className="fas fa-plus" /> Create First Proposal</Link>
+                        ? <NewSubmissionButton className="btn btn--primary btn--sm" label="Create First Proposal" style={{ marginTop: 12 }} />
                         : 'No proposals match the current filters.'}
                     </div>
                   </td>

@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useFetch }   from '../hooks/useFetch.js';
+import { useAuth }    from '../contexts/AuthContext.jsx';
 import api            from '../api/axios.js';
 import StatusBadge    from '../components/ui/StatusBadge.jsx';
 import Modal          from '../components/ui/Modal.jsx';
 import FlashMessage   from '../components/ui/FlashMessage.jsx';
 import { ReviewsSkeleton } from '../components/ui/Skeleton.jsx';
+import AssignPanelModal from '../components/reviews/AssignPanelModal.jsx';
+import PanelSummary     from '../components/reviews/PanelSummary.jsx';
+import RubricScoreSheet from '../components/reviews/RubricScoreSheet.jsx';
+import { SUBMISSION_TYPES, STAGE_LABELS, ASSIGNMENT_STATUS } from '../utils/constants.js';
 
 const FILTERS = [
   { key: 'all',          label: 'All Pending' },
@@ -12,71 +17,302 @@ const FILTERS = [
   { key: 'under_review', label: 'Under Review' },
 ];
 
-export default function Reviews() {
-  const [filter,   setFilter]   = useState('all');
-  const [modal,    setModal]    = useState(false);
-  const [selected, setSelected] = useState(null);
-  const [decision, setDecision] = useState('approve');
-  const [comments, setComments] = useState('');
-  const [flash,    setFlash]    = useState(null);
-  const [saving,   setSaving]   = useState(false);
+const DECISION_COLORS = { approve: 'btn--success', revise: 'btn--warning', reject: 'btn--danger' };
 
+export default function Reviews() {
+  const { user } = useAuth();
+  const isChair = user?.role === 'admin' || user?.role === 'coordinator';
+
+  // Anyone may hold assignments — a director or a mentor is not a chair.
+  const [tab, setTab] = useState(isChair ? 'panel' : 'mine');
+  const [flash, setFlash] = useState(null);
+
+  return (
+    <div className="content animate-in">
+      <div className="content__header">
+        <div>
+          <h1 className="content__title">Reviews</h1>
+          <p className="content__subtitle">
+            {isChair
+              ? 'Seat panels, follow the scoring, and record the panel decision.'
+              : 'Submissions assigned to you for review.'}
+          </p>
+        </div>
+      </div>
+
+      {flash && <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />}
+
+      {isChair && (
+        <div className="filter-chips" style={{ marginBottom: 'var(--space-4)' }}>
+          <button className={`filter-chip${tab === 'panel' ? ' filter-chip--active' : ''}`} onClick={() => setTab('panel')}>
+            <i className="fas fa-users" /> Panel Management
+          </button>
+          <button className={`filter-chip${tab === 'mine' ? ' filter-chip--active' : ''}`} onClick={() => setTab('mine')}>
+            <i className="fas fa-clipboard-check" /> My Assignments
+          </button>
+        </div>
+      )}
+
+      {tab === 'panel' && isChair
+        ? <PanelManagement onFlash={setFlash} />
+        : <MyAssignments onFlash={setFlash} />}
+    </div>
+  );
+}
+
+/* ─────────────────── My Assignments ─────────────────── */
+
+function MyAssignments({ onFlash }) {
+  const { data, loading, error, refetch } = useFetch('/reviews/my-assignments');
+  const assignments = data?.assignments || [];
+
+  const [sheetFor, setSheetFor] = useState(null);   // assignment id being scored
+  const [sheet, setSheet] = useState(null);         // its payload
+  const [sheetLoading, setSheetLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [declineFor, setDeclineFor] = useState(null);
+  const [declineReason, setDeclineReason] = useState('');
+
+  const openSheet = async (id) => {
+    setSheetFor(id);
+    setSheet(null);
+    setSheetLoading(true);
+    try {
+      const { data: d } = await api.get(`/reviews/assignments/${id}`);
+      setSheet(d);
+    } catch (e) {
+      onFlash({ type: 'danger', msg: e.response?.data?.error || 'Could not open that review.' });
+      setSheetFor(null);
+    } finally { setSheetLoading(false); }
+  };
+
+  const submitSheet = async (payload) => {
+    setSaving(true);
+    try {
+      const { data: d } = await api.post(`/reviews/assignments/${sheetFor}/submit`, payload);
+      onFlash({ type: 'success', msg: `Review submitted — ${d.total_score}%.` });
+      setSheetFor(null);
+      refetch();
+    } catch (e) {
+      onFlash({ type: 'danger', msg: e.response?.data?.error || 'Could not submit the review.' });
+    } finally { setSaving(false); }
+  };
+
+  const submitDecline = async () => {
+    try {
+      await api.post(`/reviews/assignments/${declineFor}/decline`, { coi_remarks: declineReason });
+      onFlash({ type: 'success', msg: 'Assignment declined.' });
+      setDeclineFor(null);
+      setDeclineReason('');
+      refetch();
+    } catch (e) {
+      onFlash({ type: 'danger', msg: e.response?.data?.error || 'Could not decline.' });
+    }
+  };
+
+  if (loading) return <ReviewsSkeleton />;
+  if (error)   return <div className="alert alert--danger">{error}</div>;
+
+  if (assignments.length === 0) {
+    return (
+      <div className="card">
+        <div className="empty-state">
+          <i className="fas fa-clipboard-check empty-state__icon empty-state__icon--success" />
+          <h3 className="empty-state__title">Nothing assigned to you</h3>
+          <p className="empty-state__body">Reviews you are asked to score will appear here.</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+        {assignments.map(a => {
+          const status = ASSIGNMENT_STATUS[a.status] || { label: a.status, color: 'var(--text-muted)' };
+          return (
+            <div key={a.id} className="card" style={{
+              padding: 'var(--space-5)', display: 'flex', alignItems: 'center',
+              gap: 'var(--space-4)', flexWrap: 'wrap',
+              borderLeft: a.overdue ? '3px solid var(--color-danger)' : undefined,
+            }}>
+              <div style={{ flex: 1, minWidth: '12rem' }}>
+                <h4 style={{ margin: 0, fontSize: 'var(--text-base)', fontWeight: 600 }}>{a.title}</h4>
+                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', margin: '4px 0 0' }}>
+                  {SUBMISSION_TYPES[a.submission_type]} · {STAGE_LABELS[a.stage] || a.stage}
+                  {a.round > 1 && ` · round ${a.round}`}
+                  {a.due_date && ` · due ${new Date(a.due_date).toLocaleDateString()}`}
+                </p>
+                <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: status.color }}>
+                  {status.label}
+                  {a.total_score != null && ` · ${a.total_score}%`}
+                </span>
+                {a.overdue && (
+                  <span style={{ marginLeft: 8, fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--color-danger)' }}>
+                    <i className="fas fa-triangle-exclamation" /> {a.days_past_due} day(s) overdue
+                  </span>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexShrink: 0 }}>
+                {a.status === 'pending' && (
+                  <button className="btn btn--ghost btn--sm" onClick={() => setDeclineFor(a.id)}>
+                    <i className="fas fa-user-slash" /> Decline
+                  </button>
+                )}
+                <button className="btn btn--primary btn--sm" onClick={() => openSheet(a.id)}>
+                  <i className="fas fa-pen-to-square" /> {a.status === 'submitted' ? 'View' : 'Score'}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Score sheet */}
+      <Modal open={!!sheetFor} onClose={() => setSheetFor(null)} title="Score Sheet">
+        {sheetLoading && <div className="spinner" style={{ margin: '24px auto' }} />}
+        {sheet && (
+          <>
+            <p style={{
+              marginBottom: 'var(--space-4)', padding: 'var(--space-3)',
+              background: 'var(--bg-card-hover)', borderRadius: 'var(--radius-md)',
+              fontSize: 'var(--text-sm)', color: 'var(--text-secondary)',
+            }}>
+              <strong>{sheet.proposal.title}</strong>
+              {/* Under blind review the API withholds the proponent entirely. */}
+              {sheet.proposal.owner_name
+                ? <><br />{sheet.proposal.owner_name} · {sheet.proposal.department}</>
+                : <><br /><em>Proponent withheld — this is a blind review.</em></>}
+            </p>
+
+            <RubricScoreSheet
+              rubric={sheet.rubric}
+              initial={sheet.scores}
+              readOnly={sheet.assignment.status === 'submitted'}
+              saving={saving}
+              onSubmit={submitSheet}
+            />
+          </>
+        )}
+      </Modal>
+
+      {/* Decline */}
+      <Modal
+        open={!!declineFor}
+        onClose={() => setDeclineFor(null)}
+        title="Decline this review"
+        footer={<>
+          <button className="btn btn--ghost" onClick={() => setDeclineFor(null)}>Cancel</button>
+          <button className="btn btn--danger" onClick={submitDecline} disabled={!declineReason.trim()}>
+            Decline
+          </button>
+        </>}
+      >
+        <div className="form-group">
+          <label className="form-label">Reason <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+          <textarea
+            className="form-input form-textarea"
+            rows={4}
+            value={declineReason}
+            onChange={e => setDeclineReason(e.target.value)}
+            placeholder="A conflict of interest, or why you cannot take this on…"
+            style={{ width: '100%', resize: 'vertical' }}
+          />
+          <span className="form-hint">The chair is notified with this reason so they can re-seat the panel.</span>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+/* ─────────────────── Panel Management ─────────────────── */
+
+function PanelManagement({ onFlash }) {
+  const [filter, setFilter] = useState('all');
   const { data, loading, error, refetch } = useFetch('/reviews', { filter });
 
-  const proposals = data?.proposals || [];
-  const counts    = data?.counts    || {};
+  const proposals   = data?.proposals || [];
+  const counts      = data?.counts || {};
+  const minReviewers = data?.min_reviewers ?? 0;
 
-  const openReview = (proposal) => {
-    setSelected(proposal);
-    setDecision('approve');
-    setComments('');
-    setModal(true);
-  };
+  const [assignFor, setAssignFor] = useState(null);
+  const [decisionFor, setDecisionFor] = useState(null);
+  const [panel, setPanel] = useState(null);
+  const [decision, setDecision] = useState('approve');
+  const [comments, setComments] = useState('');
+  const [overrideReason, setOverrideReason] = useState('');
+  const [needsOverride, setNeedsOverride] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const loadPanel = useCallback(async (proposalId) => {
+    try {
+      const { data: d } = await api.get(`/reviews/${proposalId}/panel`);
+      setPanel(d);
+      setNeedsOverride(d.quorum_met === false);
+    } catch { setPanel(null); }
+  }, []);
+
+  useEffect(() => {
+    if (decisionFor) loadPanel(decisionFor.id);
+  }, [decisionFor, loadPanel]);
 
   const handleMarkReviewing = async (id) => {
     try {
       await api.patch(`/reviews/${id}/mark`);
       refetch();
     } catch (err) {
-      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to mark as under review.' });
+      onFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to start the review.' });
     }
   };
 
-  const handleSubmitReview = async () => {
+  const openDecision = (proposal) => {
+    setDecisionFor(proposal);
+    setDecision('approve');
+    setComments('');
+    setOverrideReason('');
+    setPanel(null);
+  };
+
+  const submitDecision = async () => {
     if (!comments.trim()) return;
     setSaving(true);
     try {
-      await api.post('/reviews', { proposal_id: selected.id, decision, comments });
-      setFlash({ type: 'success', msg: 'Review submitted successfully.' });
-      setModal(false);
+      await api.post(`/reviews/${decisionFor.id}/decision`, {
+        decision,
+        comments,
+        override_reason: overrideReason.trim() || undefined,
+      });
+      onFlash({ type: 'success', msg: 'Decision recorded.' });
+      setDecisionFor(null);
       refetch();
     } catch (err) {
-      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to submit review.' });
+      const body = err.response?.data;
+      if (body?.reason === 'quorum') {
+        // Not a failure to retry blindly — the chair must say why they are
+        // deciding without the panel.
+        setNeedsOverride(true);
+        onFlash({ type: 'warning', msg: body.error });
+      } else {
+        onFlash({ type: 'danger', msg: body?.error || 'Failed to record the decision.' });
+      }
     } finally { setSaving(false); }
   };
 
-  const DECISION_COLORS = { approve: 'btn--success', revise: 'btn--warning', reject: 'btn--danger' };
+  if (loading) return <ReviewsSkeleton />;
+  if (error)   return <div className="alert alert--danger">{error}</div>;
 
   return (
-    <div className="content animate-in">
-      <div className="content__header">
-        <div>
-          <h1 className="content__title">Review Panel</h1>
-          <p className="content__subtitle">Review and act on submitted research proposals.</p>
-        </div>
-      </div>
-
-      {flash && <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />}
-
-      {/* Filter chips with counts */}
+    <>
       <div className="filter-chips">
         {FILTERS.map(f => {
-          const count = f.key === 'all' ? counts.all_count : f.key === 'submitted' ? counts.submitted_count : counts.under_review_count;
-          const active = filter === f.key;
+          const count = f.key === 'all' ? counts.all_count
+            : f.key === 'submitted' ? counts.submitted_count
+            : counts.under_review_count;
           return (
             <button
               key={f.key}
-              className={`filter-chip${active ? ' filter-chip--active' : ''}`}
+              className={`filter-chip${filter === f.key ? ' filter-chip--active' : ''}`}
               onClick={() => setFilter(f.key)}
             >
               {f.label}
@@ -86,69 +322,126 @@ export default function Reviews() {
         })}
       </div>
 
-      {loading && <ReviewsSkeleton />}
-      {error   && <div className="alert alert--danger">{error}</div>}
-
-      {!loading && !error && (
-        proposals.length === 0
-          ? (
-            <div className="card">
-              <div className="empty-state">
-                <i className="fas fa-clipboard-check empty-state__icon empty-state__icon--success" />
-                <h3 className="empty-state__title">All caught up!</h3>
-                <p className="empty-state__body">No proposals are pending review at this time.</p>
-              </div>
-            </div>
-          )
-          : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-              {proposals.map(p => (
-                <div key={p.id} className="card" style={{ padding: 'var(--space-5)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>
-                      <h4 style={{ margin: 0, fontSize: 'var(--text-base)', fontWeight: 600 }}>{p.title}</h4>
-                      <StatusBadge status={p.status} />
-                    </div>
-                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', margin: 0 }}>
-                      {p.first_name} {p.last_name} · {p.department} ·
-                      Submitted: {p.submitted_at ? new Date(p.submitted_at).toLocaleDateString() : '—'}
+      {proposals.length === 0 ? (
+        <div className="card">
+          <div className="empty-state">
+            <i className="fas fa-clipboard-check empty-state__icon empty-state__icon--success" />
+            <h3 className="empty-state__title">All caught up!</h3>
+            <p className="empty-state__body">No submissions are pending review at this time.</p>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          {proposals.map(p => {
+            const seated = Number(p.panel_assigned) || 0;
+            const filed  = Number(p.panel_submitted) || 0;
+            const inReview = p.stage === 'research_hearing' || p.stage === 'in_house_review';
+            const short = inReview && filed < minReviewers;
+            return (
+              <div key={p.id} className="card" style={{
+                padding: 'var(--space-5)', display: 'flex', alignItems: 'center',
+                gap: 'var(--space-4)', flexWrap: 'wrap',
+              }}>
+                <div style={{ flex: 1, minWidth: '12rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-2)', flexWrap: 'wrap' }}>
+                    <h4 style={{ margin: 0, fontSize: 'var(--text-base)', fontWeight: 600 }}>{p.title}</h4>
+                    <StatusBadge status={p.stage} />
+                  </div>
+                  <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', margin: 0 }}>
+                    {p.first_name} {p.last_name} · {p.department} ·
+                    Submitted: {p.submitted_at ? new Date(p.submitted_at).toLocaleDateString() : '—'}
+                  </p>
+                  {inReview && (
+                    <p style={{
+                      margin: '4px 0 0', fontSize: 'var(--text-xs)', fontWeight: 600,
+                      color: short ? 'var(--color-warning)' : 'var(--color-success)',
+                    }}>
+                      <i className={`fas ${short ? 'fa-hourglass-half' : 'fa-circle-check'}`} />{' '}
+                      {filed}/{seated} reviews in
+                      {minReviewers > 0 && ` · ${minReviewers} required`}
                     </p>
-                  </div>
-                  <div style={{ display: 'flex', gap: 'var(--space-2)', flexShrink: 0 }}>
-                    {p.status === 'submitted' && (
-                      <button className="btn btn--ghost btn--sm" onClick={() => handleMarkReviewing(p.id)}>
-                        <i className="fas fa-eye" /> Start Review
-                      </button>
-                    )}
-                    <button className="btn btn--primary btn--sm" onClick={() => openReview(p)}>
-                      <i className="fas fa-clipboard-check" /> Review
-                    </button>
-                  </div>
+                  )}
                 </div>
-              ))}
-            </div>
-          )
+
+                <div style={{ display: 'flex', gap: 'var(--space-2)', flexShrink: 0, flexWrap: 'wrap' }}>
+                  {p.stage === 'submitted' && (
+                    <button className="btn btn--ghost btn--sm" onClick={() => handleMarkReviewing(p.id)}>
+                      <i className="fas fa-play" /> Start Review
+                    </button>
+                  )}
+                  {inReview && (
+                    <button className="btn btn--ghost btn--sm" onClick={() => setAssignFor(p)}>
+                      <i className="fas fa-user-plus" /> Assign Panel
+                    </button>
+                  )}
+                  <button className="btn btn--primary btn--sm" onClick={() => openDecision(p)}>
+                    <i className="fas fa-gavel" /> Decide
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
 
-      {/* Review Modal */}
-      <Modal open={modal} onClose={() => setModal(false)} title="Submit Review Decision"
+      <AssignPanelModal
+        open={!!assignFor}
+        onClose={() => setAssignFor(null)}
+        proposal={assignFor}
+        onAssigned={() => { onFlash({ type: 'success', msg: 'Panel updated.' }); refetch(); }}
+      />
+
+      {/* Panel decision */}
+      <Modal
+        open={!!decisionFor}
+        onClose={() => setDecisionFor(null)}
+        title="Record Panel Decision"
         footer={<>
-          <button className="btn btn--ghost" onClick={() => setModal(false)}>Cancel</button>
-          <button className={`btn ${DECISION_COLORS[decision]}`} onClick={handleSubmitReview} disabled={saving || !comments.trim()}>
-            {saving ? <><i className="fas fa-spinner fa-spin" /> Submitting…</> : 'Submit Review'}
+          <button className="btn btn--ghost" onClick={() => setDecisionFor(null)}>Cancel</button>
+          <button
+            className={`btn ${DECISION_COLORS[decision]}`}
+            onClick={submitDecision}
+            disabled={saving || !comments.trim() || (needsOverride && !overrideReason.trim())}
+          >
+            {saving ? <><i className="fas fa-spinner fa-spin" /> Recording…</> : 'Record Decision'}
           </button>
-        </>}>
-        {selected && (
+        </>}
+      >
+        {decisionFor && (
           <>
-            <p style={{ marginBottom: 'var(--space-4)', padding: 'var(--space-3)', background: 'var(--bg-card-hover)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
-              <strong>{selected.title}</strong><br />
-              {selected.first_name} {selected.last_name} · {selected.department}
+            <p style={{
+              marginBottom: 'var(--space-4)', padding: 'var(--space-3)',
+              background: 'var(--bg-card-hover)', borderRadius: 'var(--radius-md)',
+              fontSize: 'var(--text-sm)', color: 'var(--text-secondary)',
+            }}>
+              <strong>{decisionFor.title}</strong><br />
+              {decisionFor.first_name} {decisionFor.last_name} · {decisionFor.department}
             </p>
+
+            {panel && (
+              <div style={{ marginBottom: 'var(--space-4)' }}>
+                <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 'var(--space-3)', textTransform: 'uppercase', letterSpacing: '.05em' }}>
+                  Panel
+                </h4>
+                <PanelSummary panel={panel} />
+              </div>
+            )}
+
+            {needsOverride && (
+              <div className="alert alert--warning" style={{ marginBottom: 'var(--space-4)' }}>
+                <strong>The panel is short of quorum.</strong> You may still decide, but the
+                reason is recorded permanently in the submission's history.
+              </div>
+            )}
 
             <div className="form-group">
               <label className="form-label">Decision <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-              <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                {[{ key: 'approve', label: 'Approve', icon: 'fa-check' }, { key: 'revise', label: 'Request Revision', icon: 'fa-rotate-left' }, { key: 'reject', label: 'Reject', icon: 'fa-times' }].map(opt => (
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                {[
+                  { key: 'approve', label: 'Approve', icon: 'fa-check' },
+                  { key: 'revise',  label: 'Request Revision', icon: 'fa-rotate-left' },
+                  { key: 'reject',  label: 'Reject', icon: 'fa-times' },
+                ].map(opt => (
                   <button key={opt.key} type="button"
                     className={`btn btn--sm ${decision === opt.key ? DECISION_COLORS[opt.key] : 'btn--ghost'}`}
                     onClick={() => setDecision(opt.key)}>
@@ -158,15 +451,35 @@ export default function Reviews() {
               </div>
             </div>
 
+            {needsOverride && (
+              <div className="form-group">
+                <label className="form-label">
+                  Reason for deciding without quorum <span style={{ color: 'var(--color-danger)' }}>*</span>
+                </label>
+                <input
+                  className="form-input"
+                  value={overrideReason}
+                  onChange={e => setOverrideReason(e.target.value)}
+                  placeholder="e.g. Second reviewer on extended leave"
+                  style={{ width: '100%' }}
+                />
+              </div>
+            )}
+
             <div className="form-group">
               <label className="form-label">Comments <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-              <textarea className="form-input form-textarea" rows={5} value={comments} onChange={e => setComments(e.target.value)}
-                        placeholder="Provide detailed feedback for the instructor…" style={{ width: '100%', resize: 'vertical' }} />
-              <span className="form-hint">Required — the instructor will be notified with these comments.</span>
+              <textarea
+                className="form-input form-textarea" rows={5}
+                value={comments}
+                onChange={e => setComments(e.target.value)}
+                placeholder="The panel's reasoning, which the proponent will receive…"
+                style={{ width: '100%', resize: 'vertical' }}
+              />
+              <span className="form-hint">Required — the proponent is notified with these comments.</span>
             </div>
           </>
         )}
       </Modal>
-    </div>
+    </>
   );
 }

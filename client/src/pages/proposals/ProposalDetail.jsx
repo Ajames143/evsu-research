@@ -10,15 +10,23 @@ import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept for other uses
 import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
 import StageStepper from '../../components/proposals/StageStepper.jsx';
+import PanelSummary from '../../components/reviews/PanelSummary.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 import { getInitials } from '../../utils/helpers.js';
 import { STATUS_ACTIONS, SUBMISSION_TYPES, SDG_LIST } from '../../utils/constants.js';
+
+// The two type-specific review stages — a Proposal runs a Research Hearing,
+// a Complete Paper an In-House Review.
+const REVIEW_STAGES = ['research_hearing', 'in_house_review'];
 
 export default function ProposalDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
   const { data, loading, error, refetch } = useFetch(`/proposals/${id}`);
+  // The review panel for this submission. 403s for anyone not entitled to it,
+  // which useFetch surfaces as an error and the section below simply omits.
+  const { data: panelData } = useFetch(`/reviews/${id}/panel`);
 
   const [modal, setModal] = useState(false);
   const [action, setAction] = useState('');
@@ -105,7 +113,7 @@ export default function ProposalDetail() {
   if (!proposal) return null;
 
   const canReview = (user?.role === 'admin' || user?.role === 'coordinator') &&
-    ['submitted', 'under_review', 'approved', 'ongoing'].includes(proposal.status);
+    ['submitted', 'under_review', 'approved', 'ongoing', 'rejected'].includes(proposal.status);
   const reviewStageLabel = proposal.submission_type === 'complete_paper' ? 'In-House Review' : 'Research Hearing';
 
   const openAction = (key) => { setAction(key); setComments(''); setModal(true); };
@@ -221,7 +229,14 @@ export default function ProposalDetail() {
           {canReview && STATUS_ACTIONS.filter(a => {
             if (a.key === 'ongoing') return proposal.stage === 'approved';
             if (a.key === 'completed') return proposal.stage === 'ongoing';
-            return ['approve', 'revise', 'reject'].includes(a.key) && ['research_hearing', 'in_house_review'].includes(proposal.stage);
+            // Reopening is the one move out of a rejection — it sends the work
+            // back to the proponent as a revision, not back into the queue.
+            if (a.key === 'reopen') return proposal.stage === 'rejected';
+            // Approving requires an actual hearing, but a submission can be
+            // sent back or turned away before one is convened — matching the
+            // transition table in server/constants/workflow.js.
+            if (a.key === 'approve') return REVIEW_STAGES.includes(proposal.stage);
+            return ['revise', 'reject'].includes(a.key) && ['submitted', ...REVIEW_STAGES].includes(proposal.stage);
           }).map(a => (
             <button key={a.key} className={`btn ${a.className}`} onClick={() => openAction(a.key)}>
               <i className={`fas ${a.icon}`} /> {a.label}
@@ -240,17 +255,17 @@ export default function ProposalDetail() {
       <div className="split">
         {/* Main details */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+          {/* Authors */}
           <div className="card" style={{ padding: 'var(--space-6)' }}>
-            <h3 className="card__title">Abstract</h3>
-            <p style={{ marginTop: 'var(--space-3)', lineHeight: 1.8 }}>{proposal.abstract}</p>
-          </div>
-          <div className="card" style={{ padding: 'var(--space-6)' }}>
-            <h3 className="card__title">Objectives</h3>
-            <p style={{ marginTop: 'var(--space-3)', lineHeight: 1.8, whiteSpace: 'pre-line' }}>{proposal.objectives}</p>
-          </div>
-          <div className="card" style={{ padding: 'var(--space-6)' }}>
-            <h3 className="card__title">Methodology</h3>
-            <p style={{ marginTop: 'var(--space-3)', lineHeight: 1.8, whiteSpace: 'pre-line' }}>{proposal.methodology}</p>
+            <h3 className="card__title">
+              <i className="fas fa-user-friends" style={{ marginRight: 8, color: 'var(--text-muted)' }} /> Authors
+            </h3>
+            <div style={{ marginTop: 'var(--space-4)' }}>
+              <AuthorPanel
+                proposalId={proposal.id}
+                readOnly={!(user?.instructor_id === proposal.instructor_id || user?.role === 'admin' || user?.role === 'coordinator')}
+              />
+            </div>
           </div>
 
           {/* Documents */}
@@ -266,6 +281,20 @@ export default function ProposalDetail() {
                     <i className="fas fa-download" style={{ color: 'var(--text-muted)' }} />
                   </a>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* Review panel — the shape of the panel and, once decided, what it
+              scored. The API withholds reviewer identities from anyone who is
+              not a chair, so this renders anonymously for the proponent. */}
+          {panelData && panelData.assigned_count > 0 && (
+            <div className="card" style={{ padding: 'var(--space-6)' }}>
+              <h3 className="card__title">
+                <i className="fas fa-users" style={{ marginRight: 8, color: 'var(--text-muted)' }} /> Review Panel
+              </h3>
+              <div style={{ marginTop: 'var(--space-4)' }}>
+                <PanelSummary panel={panelData} />
               </div>
             </div>
           )}
@@ -287,27 +316,45 @@ export default function ProposalDetail() {
               </div>
             </div>
           )}
+
+          {/* Nothing attached or reviewed yet */}
+          {documents.length === 0 && reviews.length === 0 && (
+            <div className="card" style={{ padding: 'var(--space-5)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
+              <i className="fas fa-folder-open" style={{ fontSize: '1.25rem', color: 'var(--text-disabled)' }} />
+              <span>No attached documents or review history yet.</span>
+            </div>
+          )}
         </div>
 
         {/* Sidebar info */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
           <div className="card" style={{ padding: 'var(--space-5)' }}>
             <h4 style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-muted)' }}>DETAILS</h4>
+
+            {/* Progress — shown as a bar rather than a bare percentage */}
+            <div style={{ marginBottom: 'var(--space-4)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-sm)', marginBottom: 6 }}>
+                <span style={{ color: 'var(--text-muted)' }}>Progress</span>
+                <span style={{ fontWeight: 700, color: 'var(--color-primary)' }}>{proposal.progress_percent || 0}%</span>
+              </div>
+              <div style={{ height: 6, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${proposal.progress_percent || 0}%`, background: 'var(--color-primary)', borderRadius: 'var(--radius-full)' }} />
+              </div>
+            </div>
+
+            {/* Only rows that actually have a value — empty fields would just read "—" */}
             {[
-              { label: 'Budget', value: proposal.budget ? `₱${Number(proposal.budget).toLocaleString()}` : '—' },
-              { label: 'Funding Source', value: proposal.funding_source || '—' },
-              { label: 'Start Date', value: proposal.start_date ? new Date(proposal.start_date).toLocaleDateString() : '—' },
-              { label: 'End Date', value: proposal.end_date ? new Date(proposal.end_date).toLocaleDateString() : '—' },
-              { label: 'Progress', value: `${proposal.progress_percent || 0}%` },
+              { label: 'Start Date', value: proposal.start_date ? new Date(proposal.start_date).toLocaleDateString() : null },
+              { label: 'End Date', value: proposal.end_date ? new Date(proposal.end_date).toLocaleDateString() : null },
               ...(proposal.submission_type === 'proposal' ? [
-                { label: 'Presenter', value: proposal.presenter_name || '—' },
-                { label: 'Campus of Presenter', value: proposal.presenter_campus || '—' },
-                { label: 'College of Presenter', value: proposal.presenter_college || '—' },
-                { label: 'Proponents', value: proposal.proponents || '—' },
+                { label: 'Presenter', value: proposal.presenter_name },
+                { label: 'Campus of Presenter', value: proposal.presenter_campus },
+                { label: 'College of Presenter', value: proposal.presenter_college },
+                { label: 'Proponents', value: proposal.proponents },
               ] : []),
-            ].map(item => (
-              <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', padding: 'var(--space-2) 0', borderBottom: '1px solid var(--border-color-subtle)', fontSize: 'var(--text-sm)' }}>
-                <span style={{ color: 'var(--text-muted)' }}>{item.label}</span>
+            ].filter(item => item.value).map(item => (
+              <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-3)', padding: 'var(--space-2) 0', borderBottom: '1px solid var(--border-color-subtle)', fontSize: 'var(--text-sm)' }}>
+                <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>{item.label}</span>
                 <span style={{ fontWeight: 500, textAlign: 'right' }}>{item.value}</span>
               </div>
             ))}
@@ -334,18 +381,6 @@ export default function ProposalDetail() {
               </div>
             </div>
           )}
-
-          {/* Authors */}
-          <div className="card" style={{ padding: 'var(--space-5)' }}>
-            <h4 style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-muted)' }}>
-              <i className="fas fa-user-friends" style={{ marginRight: 6 }} /> AUTHORS
-            </h4>
-            <AuthorPanel
-              proposalId={proposal.id}
-              readOnly={!(user?.instructor_id === proposal.instructor_id || user?.role === 'admin' || user?.role === 'coordinator')}
-            />
-          </div>
-
           {/* Progress updates */}
           {progress_updates.length > 0 && (
             <div className="card" style={{ padding: 'var(--space-5)' }}>

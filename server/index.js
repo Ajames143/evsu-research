@@ -37,15 +37,15 @@ app.use(helmet({
     ? {
         directives: {
           defaultSrc:      ["'self'"],
-          scriptSrc:       ["'self'"],
+          scriptSrc:       ["'self'", 'https://challenges.cloudflare.com'],
           scriptSrcAttr:   ["'none'"],
           styleSrc:        ["'self'", 'https://cdnjs.cloudflare.com', 'https://fonts.googleapis.com'],
           fontSrc:         ["'self'", 'https://cdnjs.cloudflare.com', 'https://fonts.gstatic.com'],
           imgSrc:          ["'self'", 'data:', 'blob:'],
-          connectSrc:      ["'self'", 'wss:', 'ws:'],
+          connectSrc:      ["'self'", 'wss:', 'ws:', 'https://challenges.cloudflare.com'],
           mediaSrc:        ["'self'", 'blob:'],
           objectSrc:       ["'none'"],
-          frameSrc:        ["'none'"],
+          frameSrc:        ["'self'", 'https://challenges.cloudflare.com'],
           upgradeInsecureRequests: [],
         },
       }
@@ -84,6 +84,7 @@ app.use('/api/faculty',           require('./routes/faculty'));
 app.use('/api/proposals',         require('./routes/proposals'));
 app.use('/api/call-schedules',    require('./routes/callSchedules'));
 app.use('/api/reviews',           require('./routes/reviews'));
+app.use('/api/rubrics',           require('./routes/rubrics'));
 app.use('/api/progress',          require('./routes/progress'));
 app.use('/api/reports',           require('./routes/reports'));
 app.use('/api/notifications',     require('./routes/notifications'));

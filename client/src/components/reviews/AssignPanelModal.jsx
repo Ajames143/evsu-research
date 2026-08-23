@@ -1,0 +1,199 @@
+import { useState, useEffect, useMemo } from 'react';
+import api from '../../api/axios.js';
+import Modal from '../ui/Modal.jsx';
+import { getInitials, avatarColor } from '../../utils/helpers.js';
+
+/**
+ * AssignPanelModal
+ * Seats a review panel for one proposal.
+ *
+ * Two kinds of conflict are shown differently on purpose. A *hard* conflict —
+ * the proponent, or a listed author — is the one the system can prove, so the
+ * row is disabled and the server refuses it anyway. Same-department is only a
+ * flag: on a small campus a panel often cannot be staffed from outside the
+ * department, and that judgement belongs to the chair, not the software.
+ *
+ * Props:
+ *   open, onClose
+ *   proposal    – { id, title }
+ *   onAssigned  – called after a successful assignment
+ */
+export default function AssignPanelModal({ open, onClose, proposal, onAssigned }) {
+  const [pool, setPool] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState(new Set());
+  const [dueDate, setDueDate] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open || !proposal?.id) return;
+    setLoading(true);
+    setError('');
+    setSelected(new Set());
+    setSearch('');
+    api.get('/reviews/eligible-reviewers', { params: { proposal_id: proposal.id } })
+      .then(r => setPool(r.data.reviewers || []))
+      .catch(e => setError(e.response?.data?.error || 'Could not load the reviewer pool.'))
+      .finally(() => setLoading(false));
+  }, [open, proposal?.id]);
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return pool;
+    return pool.filter(r =>
+      r.name?.toLowerCase().includes(q) ||
+      r.email?.toLowerCase().includes(q) ||
+      r.department?.toLowerCase().includes(q)
+    );
+  }, [pool, search]);
+
+  const toggle = (id) => setSelected(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+
+  const handleAssign = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      await api.post(`/reviews/${proposal.id}/assignments`, {
+        reviewer_ids: [...selected],
+        due_date: dueDate || null,
+      });
+      onAssigned?.();
+      onClose();
+    } catch (e) {
+      setError(e.response?.data?.error || 'Could not seat the panel.');
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Assign Review Panel"
+      footer={<>
+        <button className="btn btn--ghost" onClick={onClose}>Cancel</button>
+        <button className="btn btn--primary" onClick={handleAssign} disabled={saving || selected.size === 0}>
+          {saving
+            ? <><i className="fas fa-spinner fa-spin" /> Assigning…</>
+            : <><i className="fas fa-user-plus" /> Assign {selected.size || ''}</>}
+        </button>
+      </>}
+    >
+      {proposal && (
+        <p style={{
+          marginBottom: 'var(--space-4)', padding: 'var(--space-3)',
+          background: 'var(--bg-card-hover)', borderRadius: 'var(--radius-md)',
+          fontSize: 'var(--text-sm)', color: 'var(--text-secondary)',
+        }}>
+          <strong>{proposal.title}</strong>
+        </p>
+      )}
+
+      {error && <div className="alert alert--danger" style={{ marginBottom: 'var(--space-3)' }}>{error}</div>}
+
+      <div className="form-group">
+        <label className="form-label">Review due date</label>
+        <input
+          type="date"
+          className="form-input"
+          value={dueDate}
+          onChange={e => setDueDate(e.target.value)}
+          style={{ width: '100%' }}
+        />
+        <span className="form-hint">Shared by everyone seated now. Reviewers are reminded 2 days before, and again once overdue.</span>
+      </div>
+
+      <div style={{ position: 'relative', marginBottom: 'var(--space-3)' }}>
+        <i className="fas fa-search" style={{
+          position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)',
+          color: 'var(--text-muted)', fontSize: 'var(--text-sm)',
+        }} />
+        <input
+          type="text"
+          className="form-input"
+          placeholder="Search reviewers…"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          style={{ paddingLeft: 36, width: '100%' }}
+        />
+      </div>
+
+      {loading ? (
+        <div className="spinner" style={{ margin: '24px auto' }} />
+      ) : visible.length === 0 ? (
+        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', textAlign: 'center', padding: 'var(--space-5)' }}>
+          No eligible reviewers match.
+        </p>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', maxHeight: '22rem', overflowY: 'auto' }}>
+          {visible.map(r => {
+            const blocked = r.conflict || r.already_assigned;
+            const checked = selected.has(r.id);
+            return (
+              <label
+                key={r.id}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
+                  padding: 'var(--space-3)', borderRadius: 'var(--radius-md)',
+                  border: `1px solid ${checked ? 'var(--color-primary)' : 'var(--border-color)'}`,
+                  background: checked ? 'var(--color-primary-light)' : 'var(--bg-card)',
+                  cursor: blocked ? 'not-allowed' : 'pointer',
+                  opacity: blocked ? 0.55 : 1,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={blocked}
+                  onChange={() => toggle(r.id)}
+                  style={{ flexShrink: 0 }}
+                />
+                <span style={{
+                  width: 32, height: 32, borderRadius: '50%', flexShrink: 0,
+                  background: avatarColor(r.name || r.email), color: '#fff',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontSize: '0.7rem', fontWeight: 700,
+                }}>
+                  {getInitials(...(r.name || r.email || '').split(' '))}
+                </span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'block', fontWeight: 600, fontSize: 'var(--text-sm)' }}>{r.name}</span>
+                  <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                    {r.role}{r.is_mentor && ' · mentor'}{r.department && ` · ${r.department}`}
+                  </span>
+                </span>
+
+                {r.conflict && (
+                  <span style={{
+                    fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--color-danger)',
+                    whiteSpace: 'nowrap', flexShrink: 0,
+                  }}>
+                    <i className="fas fa-ban" /> {r.conflict_reason}
+                  </span>
+                )}
+                {!r.conflict && r.already_assigned && (
+                  <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                    Already on the panel
+                  </span>
+                )}
+                {!r.conflict && !r.already_assigned && r.same_department && (
+                  <span style={{
+                    fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--color-warning)',
+                    whiteSpace: 'nowrap', flexShrink: 0,
+                  }}>
+                    <i className="fas fa-triangle-exclamation" /> Same department
+                  </span>
+                )}
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </Modal>
+  );
+}

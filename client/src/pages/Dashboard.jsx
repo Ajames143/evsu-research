@@ -9,8 +9,11 @@ import {
 } from 'chart.js';
 import { Doughnut, Line } from 'react-chartjs-2';
 import { useAuth } from '../contexts/AuthContext.jsx';
+import NewSubmissionButton from '../components/proposals/NewSubmissionButton.jsx';
 import { useDashboardStats } from '../hooks/useDashboardStats.js';
-import { STATUS_LABELS, STATUS_COLORS, ROLE_LABELS } from '../utils/constants.js';
+import { useDashboardAnalytics } from '../hooks/useDashboardAnalytics.js';
+import AnalyticsSection from '../components/dashboard/AnalyticsSection.jsx';
+import { STAGE_LABELS, STAGE_COLORS, ROLE_LABELS } from '../utils/constants.js';
 import { timeAgo, getInitials, avatarColor } from '../utils/helpers.js';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
 import { DashboardSkeleton } from '../components/ui/Skeleton.jsx';
@@ -23,9 +26,9 @@ ChartJS.register(
 );
 
 /* ── Stat Card ── */
-function StatCard({ icon, iconBg, iconColor, borderColor, label, value, trend, trendLabel, trendUp, to }) {
+function StatCard({ icon, iconBg, iconColor, label, value, trend, trendLabel, trendUp, to }) {
   const inner = (
-    <div className="stat-card" style={{ borderTop: `3px solid ${borderColor}` }}>
+    <div className="stat-card">
       <div className="stat-card__icon" style={{ background: iconBg }}>
         <i className={`fas ${icon}`} style={{ color: iconColor }} />
       </div>
@@ -51,12 +54,16 @@ export default function Dashboard() {
   const { user } = useAuth();
   const {
     loading, error,
-    stats, status_chart, recent_proposals, displayYear,
+    stats, stage_chart, recent_proposals, displayYear,
     proposalTrend, thisMonthData, prevMonthData,
     lineData, lineOptions, doughnutData, doughnutOptions,
     yearMode, setYearMode,
     exporting, handleExport,
   } = useDashboardStats();
+
+  // Oversight roles get an institution-wide analytics section below the
+  // personal overview; the hook skips the request entirely for everyone else.
+  const analytics = useDashboardAnalytics(user, displayYear);
 
   useEffect(() => { document.title = 'Dashboard | EVSU RMEIMS'; }, []);
 
@@ -82,9 +89,7 @@ export default function Dashboard() {
               ? <><i className="fas fa-spinner fa-spin" /> Exporting…</>
               : <><i className="fas fa-download" /> Export CSV</>}
           </button>
-          <Link to="/research/create" className="btn btn--primary">
-            <i className="fas fa-plus" /> New Proposal
-          </Link>
+          <NewSubmissionButton label="New Proposal" />
         </div>
       </div>
 
@@ -93,14 +98,12 @@ export default function Dashboard() {
         <StatCard
           icon="fa-chalkboard-teacher"
           iconBg="rgba(139,18,24,0.12)" iconColor="var(--color-primary)"
-          borderColor="var(--color-primary)"
           label="Total Faculty" value={stats.total_faculty}
           to="/faculty"
         />
         <StatCard
           icon="fa-file-alt"
           iconBg="rgba(249,115,22,0.12)" iconColor="#F97316"
-          borderColor="#F97316"
           label="Total Proposals" value={stats.total_proposals}
           trend={proposalTrend.value} trendLabel="vs last month" trendUp={proposalTrend.up}
           to="/research"
@@ -108,7 +111,6 @@ export default function Dashboard() {
         <StatCard
           icon="fa-clock"
           iconBg="rgba(245,158,11,0.12)" iconColor="#F59E0B"
-          borderColor="#F59E0B"
           label="Ongoing" value={stats.ongoing}
           to="/reviews"
         />
@@ -116,7 +118,6 @@ export default function Dashboard() {
         <StatCard
           icon="fa-check-circle"
           iconBg="rgba(16,185,129,0.12)" iconColor="var(--color-success)"
-          borderColor="var(--color-success)"
           label="Total Completed Papers" value={stats.completed}
           trend={String(thisMonthData.completed)} trendLabel="this month"
           trendUp={thisMonthData.completed >= prevMonthData.completed}
@@ -164,19 +165,19 @@ export default function Dashboard() {
 
         {/* Doughnut Chart */}
         <div className="card" style={{ padding: 'var(--space-6)' }}>
-          <h3 className="card__title" style={{ marginBottom: 'var(--space-5)' }}>Status Distribution</h3>
+          <h3 className="card__title" style={{ marginBottom: 'var(--space-5)' }}>Stage Distribution</h3>
           <div style={{ height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {status_chart.length > 0
+            {stage_chart.length > 0
               ? <Doughnut data={doughnutData} options={doughnutOptions} />
               : <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No data yet</p>}
           </div>
 
-          {/* Status legend */}
+          {/* Stage legend — the two review tracks are listed separately */}
           <div className="grid-auto" style={{ '--grid-min': '7rem', gap: '4px 8px', marginTop: 'var(--space-4)' }}>
-            {['draft', 'submitted', 'under_review', 'approved', 'rejected', 'ongoing', 'completed'].map((key) => (
+            {['draft', 'submitted', 'research_hearing', 'in_house_review', 'revision', 'approved', 'rejected', 'ongoing', 'completed'].map((key) => (
               <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS_COLORS[key], flexShrink: 0 }} />
-                {STATUS_LABELS[key]}
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: STAGE_COLORS[key], flexShrink: 0 }} />
+                {STAGE_LABELS[key]}
               </div>
             ))}
           </div>
@@ -238,7 +239,7 @@ export default function Dashboard() {
                       </div>
                     </td>
                     <td style={{ color: 'var(--text-secondary)' }}>{p.department}</td>
-                    <td><StatusBadge status={p.status} /></td>
+                    <td><StatusBadge status={p.stage} /></td>
                     <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)', whiteSpace: 'nowrap' }}>
                       {timeAgo(dateVal)}
                     </td>
@@ -259,6 +260,8 @@ export default function Dashboard() {
           </table>
         </div>
       </div>
+
+      {analytics.allowed && <AnalyticsSection analytics={analytics} />}
 
     </div>
   );

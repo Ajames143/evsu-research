@@ -89,7 +89,7 @@ router.get('/', async (req, res, next) => {
 // POST /api/publications — create
 router.post('/', requireRole('faculty'), auditLog('create', 'publication'), async (req, res, next) => {
   try {
-    const { title, index_type, status, publication_year, url } = req.body;
+    const { title, index_type, status, publication_year, url, co_authors } = req.body;
 
     if (!title || !title.trim())
       return res.status(400).json({ error: 'Title is required.' });
@@ -105,9 +105,9 @@ router.post('/', requireRole('faculty'), auditLog('create', 'publication'), asyn
       return res.status(400).json({ error: 'Publication year must be between 1900 and current year.' });
 
     const [result] = await db.query(
-      `INSERT INTO publications (instructor_id, title, index_type, status, publication_year, url, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())`,
-      [req.user.instructor_id, title.trim(), indexTypes, status, publication_year || null, url || null]
+      `INSERT INTO publications (instructor_id, co_authors, title, index_type, status, publication_year, url, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+      [req.user.instructor_id, co_authors?.trim().substring(0, 500) || null, title.trim(), indexTypes, status, publication_year || null, url || null]
     );
 
     res.locals.auditEntityId = result.insertId;
@@ -122,7 +122,7 @@ router.patch('/:id', auditLog('update', 'publication'), async (req, res, next) =
     const pubId = parseId(req, res);
     if (pubId === null) return;
 
-    const { title, index_type, status, publication_year, url } = req.body;
+    const { title, index_type, status, publication_year, url, co_authors } = req.body;
 
     const [pub] = await db.query('SELECT instructor_id FROM publications WHERE id = ? AND deleted_at IS NULL', [pubId]);
     if (!pub.length)
@@ -169,6 +169,10 @@ router.patch('/:id', auditLog('update', 'publication'), async (req, res, next) =
     if (url !== undefined) {
       updates.push('url = ?');
       updateParams.push(url);
+    }
+    if (co_authors !== undefined) {
+      updates.push('co_authors = ?');
+      updateParams.push(co_authors?.trim().substring(0, 500) || null);
     }
 
     updateParams.push(pubId);

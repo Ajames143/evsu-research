@@ -5,6 +5,7 @@ const crypto  = require('crypto');
 const db      = require('../config/db');
 const { verifyToken, revokeSessions } = require('../middleware/auth');
 const { authLimiter, strictLimiter } = require('../middleware/rateLimiter');
+const { verifyTurnstile, turnstileConfig } = require('../middleware/turnstile');
 const { body, validationResult } = require('express-validator');
 const { logger } = require('../utils/logger');
 const EmailService = require('../services/emailService');
@@ -49,6 +50,14 @@ async function recordLoginAttempt(email, ip, success) {
   }
 }
 
+// ── GET /api/auth/captcha-config ──────────────────────────────────────────────
+// Public: lets the login page know whether to render the Turnstile widget, and
+// with which site key, without baking the key into the client build.
+router.get('/captcha-config', (req, res) => {
+  const { enabled, siteKey } = turnstileConfig();
+  res.json({ enabled, siteKey: enabled ? siteKey : null });
+});
+
 // ── POST /api/auth/login ──────────────────────────────────────────────────────
 router.post('/login',
   authLimiter,
@@ -57,6 +66,7 @@ router.post('/login',
     body('password').notEmpty().withMessage('Password is required.'),
   ],
   handleValidationErrors,
+  verifyTurnstile,
   async (req, res, next) => {
     try {
       const { email, password } = req.body;

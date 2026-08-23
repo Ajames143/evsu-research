@@ -1,7 +1,10 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import api from '../../api/axios.js';
 import { useFetch } from '../../hooks/useFetch.js';
+import { useOpenCalls } from '../../hooks/useOpenCalls.js';
+import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx';
+import { formatDayRange } from '../../utils/callSchedule.js';
 import { useToast } from '../../components/ui/Toast.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { formatDay, deadlineStatus, DEADLINE_TONE_COLOR } from '../../utils/callSchedule.js';
@@ -91,7 +94,7 @@ export default function ProposalCreate() {
   // with each entry (add/remove keeps them in sync) but isn't backed by a
   // column yet, so it isn't submitted.
   const [presenterEntries, setPresenterEntries] = useState([{ name: '', qualification: '', specialization: '', age: '', sex: '', timeSpent: '' }]);
-  const [coAuthorEntries,  setCoAuthorEntries]  = useState([{ name: '', qualification: '', specialization: '', age: '', sex: '', timeSpent: '' }]);
+  const [coAuthorEntries, setCoAuthorEntries] = useState([{ name: '', qualification: '', specialization: '', age: '', sex: '', timeSpent: '' }]);
 
   const updPresenterName = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, name: val } : e));
   const updPresenterQualification = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, qualification: val } : e));
@@ -112,7 +115,7 @@ export default function ProposalCreate() {
   const removeCoAuthorEntry = (i) => setCoAuthorEntries(list => list.filter((_, idx) => idx !== i));
 
   useEffect(() => {
-    api.get('/proposals/meta/presenters').then(r => setPresenters(r.data)).catch(() => {});
+    api.get('/proposals/meta/presenters').then(r => setPresenters(r.data)).catch(() => { });
   }, []);
 
   const isProposal = form.submission_type === 'proposal';
@@ -126,7 +129,42 @@ export default function ProposalCreate() {
   const callToday = callData?.meta?.today;
   const selectedCall = callsForType.find(c => String(c.quarter) === String(form.quarter)) || null;
   const selectedCallStatus = deadlineStatus(selectedCall?.deadline_date, callToday);
-  const windowClosed = selectedCallStatus?.tone === 'closed';
+
+  // Which windows are accepting entries. An entry belongs to exactly one
+  // published call, and that call decides the type, year and quarter — so the
+  // window is chosen once, on the Call page, and is not editable here.
+  const openCalls = useOpenCalls();
+
+  // The window named by ?type=&cycle_year=&quarter=, but only if a call is
+  // actually running for it — the link is user-editable and can go stale.
+  const boundWindow = openCalls.windows.find(w =>
+    w.submission_type === prefillType &&
+    String(w.cycle_year) === String(prefillYear) &&
+    String(w.quarter) === String(prefillQuarter)
+  ) || null;
+
+  // Arriving with no window named (a bookmark, a typed URL) is only
+  // unambiguous when a single call is running; otherwise the researcher has
+  // to say which one they are filing against.
+  const soleWindow = openCalls.windows.length === 1 ? openCalls.windows[0] : null;
+  const activeWindow = boundWindow || soleWindow;
+
+  // Keep the form's copy of the window in step with the one it is bound to.
+  useEffect(() => {
+    if (!activeWindow) return;
+    setF(f => (
+      f.submission_type === activeWindow.submission_type &&
+        String(f.cycle_year) === String(activeWindow.cycle_year) &&
+        String(f.quarter) === String(activeWindow.quarter)
+        ? f
+        : {
+          ...f,
+          submission_type: activeWindow.submission_type,
+          cycle_year: String(activeWindow.cycle_year),
+          quarter: String(activeWindow.quarter),
+        }
+    ));
+  }, [activeWindow]);
 
   const selectedSdg = SDG_LIST.find(s => s.number === sdgNumber) || null;
   const selectedTarget = selectedSdg?.targets.find(t => t.code === sdgTargetCode) || null;
@@ -169,10 +207,10 @@ export default function ProposalCreate() {
       }
 
       // Agenda classifications (In-House Review track).
-      if (cluster)        fd.append('research_cluster', cluster);
+      if (cluster) fd.append('research_cluster', cluster);
       if (priorityAgenda) fd.append('priority_agenda', priorityAgenda);
       if (socioObjective) fd.append('socioeconomic_objective', socioObjective);
-      if (ongoingStudy)   fd.append('is_ongoing_study', ongoingStudy);
+      if (ongoingStudy) fd.append('is_ongoing_study', ongoingStudy);
       if (publishedStudy) fd.append('is_published_study', publishedStudy);
       files.forEach(f => fd.append('documents', f));
       if (isProposal && endorsementFile) fd.append('endorsement', endorsementFile);
@@ -193,6 +231,81 @@ export default function ProposalCreate() {
   };
 
   const inputStyle = { width: '100%' };
+
+  if (openCalls.loading) return <LoadingSpinner />;
+
+  // Nothing is accepting entries, so there is no window to file against.
+  // Showing the form here would only end in a rejected submission.
+  if (!openCalls.hasOpenCall) {
+    return (
+      <div className="content animate-in">
+        <div className="card empty-state">
+          <i className="fas fa-lock empty-state__icon" />
+          <h3 className="empty-state__title">No call is open right now</h3>
+          <p className="empty-state__description">
+            Submissions are accepted only while the RMEC has a call running. Watch the
+            Call for Proposals page — the form opens here as soon as the next window is
+            published.
+          </p>
+          <Link to="/research/call" className="btn btn--primary" style={{ marginTop: 'var(--space-5)' }}>
+            <i className="fas fa-bullhorn" /> View Call for Proposals
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // Calls are running, but the link didn't say which one this entry is for and
+  // more than one is open. The window sets the type, year and quarter of the
+  // whole entry, so it has to be picked before the form means anything.
+  if (!activeWindow) {
+    return (
+      <div className="content animate-in">
+        <div className="content__header">
+          <div>
+            <h1 className="content__title">Which call are you submitting to?</h1>
+            <p className="content__subtitle">
+              Pick the window this entry belongs to.
+            </p>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          {openCalls.windows.map(w => {
+            const status = deadlineStatus(w.deadline_date, openCalls.today);
+            return (
+              <Link
+                key={`${w.submission_type}-${w.cycle_year}-${w.quarter}`}
+                to={`/research/create?type=${w.submission_type}&cycle_year=${w.cycle_year}&quarter=${w.quarter}`}
+                className="card"
+                style={{
+                  padding: 'var(--space-5)', display: 'flex', alignItems: 'center',
+                  gap: 'var(--space-4)', textDecoration: 'none', color: 'var(--text-primary)',
+                }}
+              >
+                <i className="fas fa-bullhorn" style={{ fontSize: '1.25rem', color: 'var(--color-primary)' }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 600 }}>
+                    {SUBMISSION_TYPES[w.submission_type]} · {QUARTERS[w.quarter]} {w.cycle_year}
+                  </div>
+                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+                    Runs {formatDayRange(w.activity_start, w.activity_end)}
+                    {w.deadline_date && <> · deadline {formatDay(w.deadline_date)}</>}
+                  </div>
+                </div>
+                {status && (
+                  <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: DEADLINE_TONE_COLOR[status.tone], whiteSpace: 'nowrap' }}>
+                    {status.label}
+                  </span>
+                )}
+                <i className="fas fa-chevron-right" style={{ color: 'var(--text-muted)' }} />
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="content animate-in">
@@ -255,277 +368,275 @@ export default function ProposalCreate() {
 
       <form onSubmit={e => handleSubmit(e, 'submit')}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-            <div className="card" style={{ padding: 'var(--space-6)' }}>
-              <div className="form-group">
-                <label className="form-label">Submission Type <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                <select className="form-input" style={inputStyle} value={form.submission_type} onChange={upd('submission_type')}>
-                  {Object.entries(SUBMISSION_TYPES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-                </select>
-              </div>
-
-              <div className="form-row">
-                <div className="form-group">
-                  <label className="form-label">Cycle Year <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                  <select className="form-input" style={inputStyle} value={form.cycle_year} onChange={upd('cycle_year')} required>
-                    {YEAR_OPTIONS.map(y => <option key={y} value={y}>{y}</option>)}
-                  </select>
+          <div className="card" style={{ padding: 'var(--space-6)' }}>
+            {/* The call this entry is filed against. Chosen on the Call page
+                  and fixed from here on: the window decides the submission
+                  type, cycle year and quarter, and the server refuses an entry
+                  filed against any other. The values ride along in `form`
+                  state, which is what handleSubmit builds the FormData from. */}
+            <div style={{
+              display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-4)',
+              padding: 'var(--space-4) var(--space-5)', marginBottom: 'var(--space-5)',
+              background: 'var(--color-primary-light)', border: '1px solid var(--color-primary-border)',
+              borderRadius: 'var(--radius-md)',
+            }}>
+              <i className="fas fa-bullhorn" style={{ fontSize: '1.25rem', color: 'var(--color-primary)' }} />
+              <div style={{ flex: 1, minWidth: '14rem' }}>
+                <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 2 }}>
+                  Submitting to
                 </div>
-                <div className="form-group">
-                  <label className="form-label">Quarter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                  <select className="form-input" style={inputStyle} value={form.quarter} onChange={upd('quarter')} required>
-                    <option value="">Select quarter…</option>
-                    {Object.entries(QUARTERS).map(([q, label]) => {
-                      const call = callsForType.find(c => String(c.quarter) === q);
-                      const suffix = !call ? ' — no call published'
-                        : call.deadline_date ? ` — due ${formatDay(call.deadline_date)}`
-                        : '';
-                      return <option key={q} value={q}>{label}{suffix}</option>;
-                    })}
-                  </select>
+                <div style={{ fontWeight: 600 }}>
+                  {SUBMISSION_TYPES[form.submission_type]} · {QUARTERS[form.quarter]} {form.cycle_year}
                 </div>
-              </div>
-
-              {/* What the selected window actually is. A closed window blocks
-                  submitting (not drafting); a quarter with no published call is
-                  only a warning, since those windows are still usable. */}
-              {form.quarter && (
-                selectedCall ? (
-                  <p className="form-hint" style={{ marginTop: 'calc(-1 * var(--space-2))', marginBottom: 'var(--space-4)' }}>
-                    <i className="fas fa-circle-info" />{' '}
-                    {QUARTERS[form.quarter]} {form.cycle_year} {SUBMISSION_TYPES[form.submission_type]} runs{' '}
-                    {formatDay(selectedCall.activity_start)}
+                {selectedCall && (
+                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+                    Runs {formatDayRange(selectedCall.activity_start, selectedCall.activity_end)}
                     {selectedCall.deadline_date && <> · deadline <strong>{formatDay(selectedCall.deadline_date)}</strong></>}
                     {selectedCallStatus && (
                       <> · <span style={{ color: DEADLINE_TONE_COLOR[selectedCallStatus.tone], fontWeight: 600 }}>{selectedCallStatus.label}</span></>
                     )}
-                    {windowClosed && ' — this window no longer accepts submissions.'}
-                  </p>
-                ) : (
-                  <p className="form-hint" style={{ marginTop: 'calc(-1 * var(--space-2))', marginBottom: 'var(--space-4)', color: 'var(--color-warning)' }}>
-                    <i className="fas fa-triangle-exclamation" />{' '}
-                    No call has been published for this quarter yet — double-check the window before submitting.
-                  </p>
-                )
-              )}
-
-              <div className="form-group">
-                <label className="form-label">Research Title <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                <input className="form-input" style={inputStyle} value={form.title} onChange={upd('title')} required placeholder="Enter the full title of your research" />
-              </div>
-
-            </div>
-
-            {/* Documents */}
-            <div className="card" style={{ padding: 'var(--space-6)' }}>
-              <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
-                {isProposal ? 'R&D Proposal' : 'Paper for In-House Review (MS Word/PDF)'} <span style={{ color: 'var(--color-danger)' }}>*</span>
-              </h3>
-              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                Naming sample: <code>Carnice_CAS_Radiocarbonanalysis</code>
-              </p>
-              <div style={{ border: '2px dashed var(--border-color)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-8)', textAlign: 'center' }}>
-                <i className="fas fa-cloud-arrow-up" style={{ fontSize: '2rem', color: 'var(--text-muted)', display: 'block', marginBottom: 'var(--space-3)' }} />
-                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-3)' }}>
-                  PDF, Word, Excel, PowerPoint — max 10MB each. Required to submit {isProposal ? 'a proposal' : 'a paper'}.
-                </p>
-                <label className="btn btn--ghost btn--sm" style={{ cursor: 'pointer' }}>
-                  <i className="fas fa-folder-open" /> Browse Files
-                  <input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" style={{ display: 'none' }} onChange={e => setFiles(Array.from(e.target.files))} />
-                </label>
-                {files.length > 0 && (
-                  <div style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                    {files.map((f, i) => (
-                      <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
-                        <i className="fas fa-file" style={{ color: 'var(--color-primary)' }} /> {f.name}
-                      </div>
-                    ))}
                   </div>
                 )}
               </div>
+              {openCalls.windows.length > 1 && (
+                <Link to="/research/create" className="btn btn--ghost btn--sm">
+                  <i className="fas fa-rotate" /> Change call
+                </Link>
+              )}
             </div>
 
-            {/* Study dates + status — In-House Review (complete paper) only.
+            <div className="form-group">
+              <label className="form-label">Research Title <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+              <input className="form-input" style={inputStyle} value={form.title} onChange={upd('title')} required placeholder="Enter the full title of your research" />
+            </div>
+
+          </div>
+
+          {/* Documents */}
+          <div className="card" style={{ padding: 'var(--space-6)' }}>
+            <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+              {isProposal ? 'R&D Proposal' : 'Paper for In-House Review (MS Word/PDF)'} <span style={{ color: 'var(--color-danger)' }}>*</span>
+            </h3>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+              Naming sample: <code>Carnice_CAS_Radiocarbonanalysis</code>
+            </p>
+            <div style={{ border: '2px dashed var(--border-color)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-8)', textAlign: 'center' }}>
+              <i className="fas fa-cloud-arrow-up" style={{ fontSize: '2rem', color: 'var(--text-muted)', display: 'block', marginBottom: 'var(--space-3)' }} />
+              <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-3)' }}>
+                PDF, Word, Excel, PowerPoint — max 10MB each. Required to submit {isProposal ? 'a proposal' : 'a paper'}.
+              </p>
+              <label className="btn btn--ghost btn--sm" style={{ cursor: 'pointer' }}>
+                <i className="fas fa-folder-open" /> Browse Files
+                <input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" style={{ display: 'none' }} onChange={e => setFiles(Array.from(e.target.files))} />
+              </label>
+              {files.length > 0 && (
+                <div style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                  {files.map((f, i) => (
+                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                      <i className="fas fa-file" style={{ color: 'var(--color-primary)' }} /> {f.name}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Study dates + status — In-House Review (complete paper) only.
                 UI only for now: On-going?/Published? aren't backed by a
                 column yet, so they aren't sent on submit. */}
-            {!isProposal && (
-              <>
-                <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                  <div>
-                    <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
-                      Start Date of Study <span style={{ color: 'var(--color-danger)' }}>*</span>
-                    </h3>
-                    <input type="date" className="form-input" style={inputStyle} value={form.start_date} onChange={upd('start_date')} />
-                  </div>
+          {!isProposal && (
+            <>
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                <div>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    Start Date of Study <span style={{ color: 'var(--color-danger)' }}>*</span>
+                  </h3>
+                  <input type="date" className="form-input" style={inputStyle} value={form.start_date} onChange={upd('start_date')} />
+                </div>
 
-                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
-                    <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
-                      Completion Date of Study <span style={{ color: 'var(--color-danger)' }}>*</span>
-                    </h3>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                      If on-going, indicate the date today.
-                    </p>
-                    <input type="date" className="form-input" style={inputStyle} value={form.end_date} onChange={upd('end_date')} />
-                  </div>
+                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    Completion Date of Study <span style={{ color: 'var(--color-danger)' }}>*</span>
+                  </h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                    If on-going, indicate the date today.
+                  </p>
+                  <input type="date" className="form-input" style={inputStyle} value={form.end_date} onChange={upd('end_date')} />
+                </div>
 
-                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
-                    <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
-                      On-going? <span style={{ color: 'var(--color-danger)' }}>*</span>
-                    </h3>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                      {['Yes', 'No'].map(v => (
-                        <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                          <input type="radio" name="ongoingStudy" checked={ongoingStudy === v} onChange={() => setOngoingStudy(v)} />
-                          {v}
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
-                    <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
-                      Published? <span style={{ color: 'var(--color-danger)' }}>*</span>
-                    </h3>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                      {['Yes', 'No'].map(v => (
-                        <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                          <input type="radio" name="publishedStudy" checked={publishedStudy === v} onChange={() => setPublishedStudy(v)} />
-                          {v}
-                        </label>
-                      ))}
-                    </div>
+                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    On-going? <span style={{ color: 'var(--color-danger)' }}>*</span>
+                  </h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                    {['Yes', 'No'].map(v => (
+                      <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                        <input type="radio" name="ongoingStudy" checked={ongoingStudy === v} onChange={() => setOngoingStudy(v)} />
+                        {v}
+                      </label>
+                    ))}
                   </div>
                 </div>
 
-                {/* Presenters — Presenter #1 required, more can be added/removed */}
+                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    Published? <span style={{ color: 'var(--color-danger)' }}>*</span>
+                  </h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                    {['Yes', 'No'].map(v => (
+                      <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                        <input type="radio" name="publishedStudy" checked={publishedStudy === v} onChange={() => setPublishedStudy(v)} />
+                        {v}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Presenters — Presenter #1 required, more can be added/removed */}
+              {presenterEntries.map((entry, i) => (
+                <div key={i} className="card" style={{ padding: 'var(--space-6)' }}>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    Presenter #{i + 1} {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
+                  </h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                    Name of Presenter (Surname, First Name, M.I.)
+                  </p>
+                  <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
+                    <select className="form-input" style={inputStyle} value={entry.name} onChange={e => updPresenterName(i, e.target.value)}>
+                      <option value="">Select presenter…</option>
+                      {presenters.map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
+                    </select>
+                    {presenterEntries.length > 1 && (
+                      <button type="button" className="btn btn--ghost btn--icon btn--sm" style={{ color: 'var(--color-danger)' }} onClick={() => removePresenterEntry(i)} title="Remove">
+                        <i className="fas fa-times" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+              <button type="button" className="btn btn--outline btn--sm" onClick={addPresenterEntry} style={{ alignSelf: 'flex-start' }}>
+                <i className="fas fa-plus" /> Add Presenter
+              </button>
+
+              {/* Highest Qualifications — one section per presenter, all in
+                    one card so it grows/shrinks as presenters are added/removed. */}
+              <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                <div>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Highest Qualifications</h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                    *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
+                  </p>
+                </div>
                 {presenterEntries.map((entry, i) => (
-                  <div key={i} className="card" style={{ padding: 'var(--space-6)' }}>
-                    <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
-                      Presenter #{i + 1} {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
-                    </h3>
+                  <div key={i} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                    <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                      Presenter #{i + 1}: Highest Qualifications {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
+                    </h4>
                     <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                      Name of Presenter (Surname, First Name, M.I.)
+                      *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
                     </p>
-                    <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
-                      <select className="form-input" style={inputStyle} value={entry.name} onChange={e => updPresenterName(i, e.target.value)}>
-                        <option value="">Select presenter…</option>
-                        {presenters.map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
-                      </select>
-                      {presenterEntries.length > 1 && (
-                        <button type="button" className="btn btn--ghost btn--icon btn--sm" style={{ color: 'var(--color-danger)' }} onClick={() => removePresenterEntry(i)} title="Remove">
-                          <i className="fas fa-times" />
-                        </button>
-                      )}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                      {QUALIFICATION_OPTIONS.map(q => (
+                        <label key={q} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                          <input type="radio" name={`presenterQualification-${i}`} checked={entry.qualification === q} onChange={() => updPresenterQualification(i, q)} />
+                          {q}
+                        </label>
+                      ))}
                     </div>
                   </div>
                 ))}
-                <button type="button" className="btn btn--outline btn--sm" onClick={addPresenterEntry} style={{ alignSelf: 'flex-start' }}>
-                  <i className="fas fa-plus" /> Add Presenter
-                </button>
+              </div>
 
-                {/* Highest Qualifications — one section per presenter, all in
-                    one card so it grows/shrinks as presenters are added/removed. */}
-                <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                  <div>
-                    <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Highest Qualifications</h3>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+              {/* Area of Specialization/Discipline — same auto-growing card pattern */}
+              <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                <div>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Area of Specialization/Discipline</h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                    *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
+                  </p>
+                </div>
+                {presenterEntries.map((entry, i) => (
+                  <div key={i} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                    <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                      Presenter #{i + 1}: Area of Specialization/Discipline {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
+                    </h4>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
                       *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
                     </p>
-                  </div>
-                  {presenterEntries.map((entry, i) => (
-                    <div key={i} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
-                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-                        Presenter #{i + 1}: Highest Qualifications {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
-                      </h4>
-                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                        *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                        {QUALIFICATION_OPTIONS.map(q => (
-                          <label key={q} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                            <input type="radio" name={`presenterQualification-${i}`} checked={entry.qualification === q} onChange={() => updPresenterQualification(i, q)} />
-                            {q}
-                          </label>
-                        ))}
-                      </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                      {SPECIALIZATION_OPTIONS.map(s => (
+                        <label key={s} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                          <input type="radio" name={`presenterSpecialization-${i}`} checked={entry.specialization === s} onChange={() => updPresenterSpecialization(i, s)} />
+                          {s}
+                        </label>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  </div>
+                ))}
+              </div>
 
-                {/* Area of Specialization/Discipline — same auto-growing card pattern */}
-                <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                  <div>
-                    <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Area of Specialization/Discipline</h3>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+              {/* Age — same auto-growing card pattern */}
+              <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                <div>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Age</h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                    *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
+                  </p>
+                </div>
+                {presenterEntries.map((entry, i) => (
+                  <div key={i} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                    <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                      Presenter #{i + 1}: Age {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
+                    </h4>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
                       *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
                     </p>
+                    <input type="number" className="form-input" style={inputStyle} value={entry.age} onChange={e => updPresenterAge(i, e.target.value)} min={0} />
                   </div>
-                  {presenterEntries.map((entry, i) => (
-                    <div key={i} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
-                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-                        Presenter #{i + 1}: Area of Specialization/Discipline {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
-                      </h4>
-                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                        *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                        {SPECIALIZATION_OPTIONS.map(s => (
-                          <label key={s} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                            <input type="radio" name={`presenterSpecialization-${i}`} checked={entry.specialization === s} onChange={() => updPresenterSpecialization(i, s)} />
-                            {s}
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                ))}
+              </div>
 
-                {/* Age — same auto-growing card pattern */}
-                <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                  <div>
-                    <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Age</h3>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+              {/* Sex — same auto-growing card pattern */}
+              <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                <div>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Sex</h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                    *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
+                  </p>
+                </div>
+                {presenterEntries.map((entry, i) => (
+                  <div key={i} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                    <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                      Presenter #{i + 1}: Sex {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
+                    </h4>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
                       *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
                     </p>
+                    <input className="form-input" style={inputStyle} value={entry.sex} onChange={e => updPresenterSex(i, e.target.value)} />
                   </div>
-                  {presenterEntries.map((entry, i) => (
-                    <div key={i} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
-                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-                        Presenter #{i + 1}: Age {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
-                      </h4>
-                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                        *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                      </p>
-                      <input type="number" className="form-input" style={inputStyle} value={entry.age} onChange={e => updPresenterAge(i, e.target.value)} min={0} />
-                    </div>
-                  ))}
-                </div>
+                ))}
+              </div>
 
-                {/* Sex — same auto-growing card pattern */}
-                <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                  <div>
-                    <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Sex</h3>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                      *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                    </p>
-                  </div>
-                  {presenterEntries.map((entry, i) => (
-                    <div key={i} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
-                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-                        Presenter #{i + 1}: Sex {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
-                      </h4>
-                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                        *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                      </p>
-                      <input className="form-input" style={inputStyle} value={entry.sex} onChange={e => updPresenterSex(i, e.target.value)} />
-                    </div>
-                  ))}
+              {/* Estimated Percentage (%) of Time Spent in R&D — same auto-growing card pattern */}
+              <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                <div>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Estimated Percentage (%) of Time Spent in Research, Innovation, and Development in a Year</h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                    *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)<br />
+                    **Example:<br />
+                    ***A full-time employee working 12/12 months and spending 40/40 hours per week in R&amp;D is: (12/12) x (40/40) x 10 = 100%<br />
+                    ****An employee working 12/12 months and spending 20/40 hours per week in R&amp;D is: (12/12) x (20/40) x 10 = 50%<br />
+                    *****An employee working 6/12 months and spending 40/40 hours per week in R&amp;D is: (6/12) x (40/40) x 10 = 50%<br />
+                    ******An employee working 6/12 months and spending 20/40 hours per week in R&amp;D is: (6/12) x (20/40) x 10 = 30%
+                  </p>
                 </div>
-
-                {/* Estimated Percentage (%) of Time Spent in R&D — same auto-growing card pattern */}
-                <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                  <div>
-                    <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Estimated Percentage (%) of Time Spent in Research, Innovation, and Development in a Year</h3>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                {presenterEntries.map((entry, i) => (
+                  <div key={i} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                    <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                      Presenter #{i + 1}: Estimated Percentage (%) of Time Spent in Research, Innovation, and Development in a Year {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
+                    </h4>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
                       *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)<br />
                       **Example:<br />
                       ***A full-time employee working 12/12 months and spending 40/40 hours per week in R&amp;D is: (12/12) x (40/40) x 10 = 100%<br />
@@ -533,357 +644,335 @@ export default function ProposalCreate() {
                       *****An employee working 6/12 months and spending 40/40 hours per week in R&amp;D is: (6/12) x (40/40) x 10 = 50%<br />
                       ******An employee working 6/12 months and spending 20/40 hours per week in R&amp;D is: (6/12) x (20/40) x 10 = 30%
                     </p>
-                  </div>
-                  {presenterEntries.map((entry, i) => (
-                    <div key={i} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
-                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-                        Presenter #{i + 1}: Estimated Percentage (%) of Time Spent in Research, Innovation, and Development in a Year {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
-                      </h4>
-                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                        *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)<br />
-                        **Example:<br />
-                        ***A full-time employee working 12/12 months and spending 40/40 hours per week in R&amp;D is: (12/12) x (40/40) x 10 = 100%<br />
-                        ****An employee working 12/12 months and spending 20/40 hours per week in R&amp;D is: (12/12) x (20/40) x 10 = 50%<br />
-                        *****An employee working 6/12 months and spending 40/40 hours per week in R&amp;D is: (6/12) x (40/40) x 10 = 50%<br />
-                        ******An employee working 6/12 months and spending 20/40 hours per week in R&amp;D is: (6/12) x (20/40) x 10 = 30%
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                        {TIME_SPENT_OPTIONS.map(t => (
-                          <label key={t} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                            <input type="radio" name={`presenterTimeSpent-${i}`} checked={entry.timeSpent === t} onChange={() => updPresenterTimeSpent(i, t)} />
-                            {t}
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Co-Authors — optional. More can be added/removed. */}
-                {coAuthorEntries.map((entry, i) => (
-                  <div key={i} className="card" style={{ padding: 'var(--space-6)' }}>
-                    <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
-                      Co-Author {i + 1} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(If not one of the Presenter/s)</span>
-                    </h3>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                      (Surname, First Name, M.I.) *Please indicate all authors, including those from outside EVSU and their affiliations.
-                    </p>
-                    <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
-                      <input className="form-input" style={inputStyle} value={entry.name} onChange={e => updCoAuthor(i, e.target.value)} placeholder="Your answer" />
-                      {coAuthorEntries.length > 1 && (
-                        <button type="button" className="btn btn--ghost btn--icon btn--sm" style={{ color: 'var(--color-danger)' }} onClick={() => removeCoAuthorEntry(i)} title="Remove">
-                          <i className="fas fa-times" />
-                        </button>
-                      )}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                      {TIME_SPENT_OPTIONS.map(t => (
+                        <label key={t} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                          <input type="radio" name={`presenterTimeSpent-${i}`} checked={entry.timeSpent === t} onChange={() => updPresenterTimeSpent(i, t)} />
+                          {t}
+                        </label>
+                      ))}
                     </div>
                   </div>
                 ))}
-                <button type="button" className="btn btn--outline btn--sm" onClick={addCoAuthorEntry} style={{ alignSelf: 'flex-start' }}>
-                  <i className="fas fa-plus" /> Add Co-Author
-                </button>
-
-                <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                  {coAuthorEntries.map((entry, i) => (
-                    <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
-                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-                        Co-Author {i + 1} (If not one of the Presenter/s): Highest Qualifications
-                      </h4>
-                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                        *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                        {QUALIFICATION_OPTIONS.map(q => (
-                          <label key={q} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                            <input type="radio" name={`coAuthorQualification-${i}`} checked={entry.qualification === q} onChange={() => updCoAuthorQualification(i, q)} />
-                            {q}
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                  {coAuthorEntries.map((entry, i) => (
-                    <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
-                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-                        Co-Author {i + 1} (If not one of the Presenter/s): Area of Specialization/Discipline
-                      </h4>
-                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                        *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                        {SPECIALIZATION_OPTIONS.map(s => (
-                          <label key={s} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                            <input type="radio" name={`coAuthorSpecialization-${i}`} checked={entry.specialization === s} onChange={() => updCoAuthorSpecialization(i, s)} />
-                            {s}
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                  {coAuthorEntries.map((entry, i) => (
-                    <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
-                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-                        Co-Author {i + 1} (If not one of the Presenter/s): Age
-                      </h4>
-                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                        *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                      </p>
-                      <input type="number" className="form-input" style={inputStyle} value={entry.age} onChange={e => updCoAuthorAge(i, e.target.value)} min={0} placeholder="Your answer" />
-                    </div>
-                  ))}
-                </div>
-
-                <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                  {coAuthorEntries.map((entry, i) => (
-                    <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
-                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-                        Co-Author {i + 1} (If not one of the Presenter/s): Sex
-                      </h4>
-                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                        *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                      </p>
-                      <input className="form-input" style={inputStyle} value={entry.sex} onChange={e => updCoAuthorSex(i, e.target.value)} placeholder="Your answer" />
-                    </div>
-                  ))}
-                </div>
-
-                <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                  {coAuthorEntries.map((entry, i) => (
-                    <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
-                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-                        Co-Author {i + 1} (If not one of the Presenter/s): Estimated Percentage (%) of Time Spent in Research, Innovation, and Development in a Year
-                      </h4>
-                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                        *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)<br />
-                        **Example:<br />
-                        ***A full-time employee working 12/12 months and spending 40/40 hours per week in R&amp;D is: (12/12) x (40/40) x 10 = 100%<br />
-                        ****An employee working 12/12 months and spending 20/40 hours per week in R&amp;D is: (12/12) x (20/40) x 10 = 50%<br />
-                        *****An employee working 6/12 months and spending 40/40 hours per week in R&amp;D is: (6/12) x (40/40) x 10 = 50%<br />
-                        ******An employee working 6/12 months and spending 20/40 hours per week in R&amp;D is: (6/12) x (20/40) x 10 = 30%
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                        {TIME_SPENT_OPTIONS.map(t => (
-                          <label key={t} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                            <input type="radio" name={`coAuthorTimeSpent-${i}`} checked={entry.timeSpent === t} onChange={() => updCoAuthorTimeSpent(i, t)} />
-                            {t}
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-
-            {/* Endorsement — proposals only */}
-            {isProposal && (
-              <div className="card" style={{ padding: 'var(--space-6)' }}>
-                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
-                  Endorsement from College Dean / External Campus Director (PDF) <span style={{ color: 'var(--color-danger)' }}>*</span>
-                </h3>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                  Naming sample: <code>Carnice_CAS_Radiocarbonanalysis_Endorse</code>
-                </p>
-                <div style={{ border: '2px dashed var(--border-color)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-6)', textAlign: 'center' }}>
-                  <label className="btn btn--ghost btn--sm" style={{ cursor: 'pointer' }}>
-                    <i className="fas fa-folder-open" /> Add File
-                    <input type="file" accept=".pdf" style={{ display: 'none' }} onChange={e => setEndorsementFile(e.target.files[0] || null)} />
-                  </label>
-                  {endorsementFile && (
-                    <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
-                      <i className="fas fa-file-pdf" style={{ color: 'var(--color-danger)' }} /> {endorsementFile.name}
-                    </div>
-                  )}
-                </div>
               </div>
-            )}
 
-            {/* Presenter — proposals only */}
-            {isProposal && (
-              <div className="card" style={{ padding: 'var(--space-6)' }}>
-                <h3 className="card__title" style={{ marginBottom: 'var(--space-5)' }}>Presenter</h3>
-
-                <div className="form-group">
-                  <label className="form-label">Name of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                  <select className="form-input" style={inputStyle} value={form.presenter_name} onChange={upd('presenter_name')}>
-                    <option value="">Select presenter…</option>
-                    {presenters.map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Campus of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
-                    {CAMPUS_OPTIONS.map(c => (
-                      <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                        <input type="radio" name="presenter_campus" value={c} checked={form.presenter_campus === c}
-                          onChange={upd('presenter_campus')} />
-                        {c}
-                      </label>
-                    ))}
+              {/* Co-Authors — optional. More can be added/removed. */}
+              {coAuthorEntries.map((entry, i) => (
+                <div key={i} className="card" style={{ padding: 'var(--space-6)' }}>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    Co-Author {i + 1} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(If not one of the Presenter/s)</span>
+                  </h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                    (Surname, First Name, M.I.) *Please indicate all authors, including those from outside EVSU and their affiliations.
+                  </p>
+                  <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
+                    <input className="form-input" style={inputStyle} value={entry.name} onChange={e => updCoAuthor(i, e.target.value)} placeholder="Your answer" />
+                    {coAuthorEntries.length > 1 && (
+                      <button type="button" className="btn btn--ghost btn--icon btn--sm" style={{ color: 'var(--color-danger)' }} onClick={() => removeCoAuthorEntry(i)} title="Remove">
+                        <i className="fas fa-times" />
+                      </button>
+                    )}
                   </div>
                 </div>
+              ))}
+              <button type="button" className="btn btn--outline btn--sm" onClick={addCoAuthorEntry} style={{ alignSelf: 'flex-start' }}>
+                <i className="fas fa-plus" /> Add Co-Author
+              </button>
 
-                <div className="form-group">
-                  <label className="form-label">College of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                  <input className="form-input" style={inputStyle} value={form.presenter_college} onChange={upd('presenter_college')} placeholder="e.g. College of Arts and Sciences" />
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Proponents <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
-                  <textarea className="form-input form-textarea" rows={2} style={inputStyle} value={form.proponents} onChange={upd('proponents')} placeholder="List all proponents involved in this research" />
-                </div>
-              </div>
-            )}
-
-            {/* Sustainable Development Goal — proposals only. Drills down
-                Goal -> Target -> Indicator, one choice at each level. */}
-            {isProposal && (
-              <div className="card" style={{ padding: 'var(--space-6)' }}>
-                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Sustainable Development Goal</h3>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                  Choose 1 that fits best your paper.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginBottom: selectedSdg ? 'var(--space-5)' : 0 }}>
-                  {SDG_LIST.map(s => (
-                    <label key={s.number} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                      <input type="radio" name="sdg" checked={sdgNumber === s.number} onChange={() => selectSdg(s.number)} />
-                      {s.label}
-                    </label>
-                  ))}
-                </div>
-
-                {selectedSdg && (
-                  selectedSdg.targets.length === 0 ? (
-                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                      Target and indicator options for SDG {selectedSdg.number} aren't available yet.
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                {coAuthorEntries.map((entry, i) => (
+                  <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
+                    <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                      Co-Author {i + 1} (If not one of the Presenter/s): Highest Qualifications
+                    </h4>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                      *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
                     </p>
-                  ) : (
-                    <>
-                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)' }}>
-                        SDG {selectedSdg.number} {selectedSdg.label} Description
-                      </h4>
-                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                        (Choose 1 that fit best your Paper)
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: selectedTarget ? 'var(--space-5)' : 0 }}>
-                        {selectedSdg.targets.map(t => (
-                          <label key={t.code} style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                            <input type="radio" name="sdgTarget" style={{ marginTop: 4, flexShrink: 0 }} checked={sdgTargetCode === t.code} onChange={() => selectTarget(t.code)} />
-                            <span>{t.code} {t.text}</span>
-                          </label>
-                        ))}
-                      </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                      {QUALIFICATION_OPTIONS.map(q => (
+                        <label key={q} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                          <input type="radio" name={`coAuthorQualification-${i}`} checked={entry.qualification === q} onChange={() => updCoAuthorQualification(i, q)} />
+                          {q}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
 
-                      {selectedTarget && (
-                        selectedTarget.indicators.length === 0 ? (
-                          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                            Indicator options for target {selectedTarget.code} aren't available yet.
-                          </p>
-                        ) : (
-                          <>
-                            <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)' }}>
-                              SDG {selectedSdg.number} {selectedSdg.label} Indicator
-                            </h4>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                              {selectedTarget.indicators.map(ind => (
-                                <label key={ind.code} style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                                  <input type="radio" name="sdgIndicator" style={{ marginTop: 4, flexShrink: 0 }} checked={sdgIndicator === ind.code} onChange={() => setSdgIndicator(ind.code)} />
-                                  <span>{ind.code} {ind.text}</span>
-                                </label>
-                              ))}
-                            </div>
-                          </>
-                        )
-                      )}
-                    </>
-                  )
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                {coAuthorEntries.map((entry, i) => (
+                  <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
+                    <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                      Co-Author {i + 1} (If not one of the Presenter/s): Area of Specialization/Discipline
+                    </h4>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                      *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
+                    </p>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                      {SPECIALIZATION_OPTIONS.map(s => (
+                        <label key={s} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                          <input type="radio" name={`coAuthorSpecialization-${i}`} checked={entry.specialization === s} onChange={() => updCoAuthorSpecialization(i, s)} />
+                          {s}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                {coAuthorEntries.map((entry, i) => (
+                  <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
+                    <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                      Co-Author {i + 1} (If not one of the Presenter/s): Age
+                    </h4>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                      *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
+                    </p>
+                    <input type="number" className="form-input" style={inputStyle} value={entry.age} onChange={e => updCoAuthorAge(i, e.target.value)} min={0} placeholder="Your answer" />
+                  </div>
+                ))}
+              </div>
+
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                {coAuthorEntries.map((entry, i) => (
+                  <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
+                    <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                      Co-Author {i + 1} (If not one of the Presenter/s): Sex
+                    </h4>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                      *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
+                    </p>
+                    <input className="form-input" style={inputStyle} value={entry.sex} onChange={e => updCoAuthorSex(i, e.target.value)} placeholder="Your answer" />
+                  </div>
+                ))}
+              </div>
+
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                {coAuthorEntries.map((entry, i) => (
+                  <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
+                    <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                      Co-Author {i + 1} (If not one of the Presenter/s): Estimated Percentage (%) of Time Spent in Research, Innovation, and Development in a Year
+                    </h4>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                      *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)<br />
+                      **Example:<br />
+                      ***A full-time employee working 12/12 months and spending 40/40 hours per week in R&amp;D is: (12/12) x (40/40) x 10 = 100%<br />
+                      ****An employee working 12/12 months and spending 20/40 hours per week in R&amp;D is: (12/12) x (20/40) x 10 = 50%<br />
+                      *****An employee working 6/12 months and spending 40/40 hours per week in R&amp;D is: (6/12) x (40/40) x 10 = 50%<br />
+                      ******An employee working 6/12 months and spending 20/40 hours per week in R&amp;D is: (6/12) x (20/40) x 10 = 30%
+                    </p>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                      {TIME_SPENT_OPTIONS.map(t => (
+                        <label key={t} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                          <input type="radio" name={`coAuthorTimeSpent-${i}`} checked={entry.timeSpent === t} onChange={() => updCoAuthorTimeSpent(i, t)} />
+                          {t}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* Endorsement — proposals only */}
+          {isProposal && (
+            <div className="card" style={{ padding: 'var(--space-6)' }}>
+              <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                Endorsement from College Dean / External Campus Director (PDF) <span style={{ color: 'var(--color-danger)' }}>*</span>
+              </h3>
+              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                Naming sample: <code>Carnice_CAS_Radiocarbonanalysis_Endorse</code>
+              </p>
+              <div style={{ border: '2px dashed var(--border-color)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-6)', textAlign: 'center' }}>
+                <label className="btn btn--ghost btn--sm" style={{ cursor: 'pointer' }}>
+                  <i className="fas fa-folder-open" /> Add File
+                  <input type="file" accept=".pdf" style={{ display: 'none' }} onChange={e => setEndorsementFile(e.target.files[0] || null)} />
+                </label>
+                {endorsementFile && (
+                  <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                    <i className="fas fa-file-pdf" style={{ color: 'var(--color-danger)' }} /> {endorsementFile.name}
+                  </div>
                 )}
               </div>
-            )}
+            </div>
+          )}
 
-            {/* Cluster — proposals only */}
-            {isProposal && (
-              <div className="card" style={{ padding: 'var(--space-6)' }}>
-                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Cluster</h3>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                  Indicate which cluster your paper belongs to.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                  {CLUSTER_OPTIONS.map(c => (
+          {/* Presenter — proposals only */}
+          {isProposal && (
+            <div className="card" style={{ padding: 'var(--space-6)' }}>
+              <h3 className="card__title" style={{ marginBottom: 'var(--space-5)' }}>Presenter</h3>
+
+              <div className="form-group">
+                <label className="form-label">Name of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                <select className="form-input" style={inputStyle} value={form.presenter_name} onChange={upd('presenter_name')}>
+                  <option value="">Select presenter…</option>
+                  {presenters.map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Campus of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
+                  {CAMPUS_OPTIONS.map(c => (
                     <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                      <input type="radio" name="cluster" checked={cluster === c} onChange={() => setCluster(c)} />
+                      <input type="radio" name="presenter_campus" value={c} checked={form.presenter_campus === c}
+                        onChange={upd('presenter_campus')} />
                       {c}
                     </label>
                   ))}
                 </div>
               </div>
-            )}
 
-            {/* Priority Agenda — proposals only */}
-            {isProposal && (
-              <div className="card" style={{ padding: 'var(--space-6)' }}>
-                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Priority Agenda</h3>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                  Indicate which EVSU Priority Agenda your paper belongs to.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                  {PRIORITY_AGENDA_OPTIONS.map(a => (
-                    <label key={a} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                      <input type="radio" name="priorityAgenda" checked={priorityAgenda === a} onChange={() => setPriorityAgenda(a)} />
-                      {a}
-                    </label>
-                  ))}
-                </div>
+              <div className="form-group">
+                <label className="form-label">College of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                <input className="form-input" style={inputStyle} value={form.presenter_college} onChange={upd('presenter_college')} placeholder="e.g. College of Arts and Sciences" />
               </div>
-            )}
 
-            {/* Socioeconomic Objective — proposals only */}
-            {isProposal && (
-              <div className="card" style={{ padding: 'var(--space-6)' }}>
-                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Socioeconomic Objective</h3>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                  Socioeconomic objective that your paper contributed to. *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                  {SOCIOECONOMIC_OBJECTIVE_OPTIONS.map(o => (
-                    <label key={o} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                      <input type="radio" name="socioObjective" checked={socioObjective === o} onChange={() => setSocioObjective(o)} />
-                      {o}
-                    </label>
-                  ))}
-                </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label">Proponents <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                <textarea className="form-input form-textarea" rows={2} style={inputStyle} value={form.proponents} onChange={upd('proponents')} placeholder="List all proponents involved in this research" />
               </div>
-            )}
-
-            {/* Action buttons */}
-            <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-              {/* A closed window refuses the submission server-side too
-                  (utils/callWindow.js); drafting stays open so work in
-                  progress survives the cut-off. */}
-              <button type="submit" className="btn btn--primary btn--lg" disabled={saving || windowClosed} style={{ justifyContent: 'center' }}>
-                {saving ? <><i className="fas fa-spinner fa-spin" /> Submitting…</>
-                  : windowClosed ? <><i className="fas fa-lock" /> Submissions Closed</>
-                  : <><i className="fas fa-paper-plane" /> Submit Proposal</>}
-              </button>
-              {windowClosed && (
-                <p className="form-hint" style={{ margin: 0, textAlign: 'center', color: 'var(--color-danger)' }}>
-                  This window closed on {formatDay(selectedCall.deadline_date)}. You can still save a draft,
-                  or pick another quarter above.
-                </p>
-              )}
-              <button type="button" className="btn btn--ghost btn--lg" disabled={saving} style={{ justifyContent: 'center' }} onClick={e => handleSubmit(e, 'draft')}>
-                <i className="fas fa-floppy-disk" /> Save as Draft
-              </button>
-              <button type="button" className="btn btn--ghost btn--lg" onClick={() => navigate('/research')} style={{ justifyContent: 'center' }}>
-                <i className="fas fa-times" /> Cancel
-              </button>
             </div>
+          )}
+
+          {/* Sustainable Development Goal — proposals only. Drills down
+                Goal -> Target -> Indicator, one choice at each level. */}
+          {isProposal && (
+            <div className="card" style={{ padding: 'var(--space-6)' }}>
+              <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Sustainable Development Goal</h3>
+              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+                Choose 1 that fits best your paper.
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginBottom: selectedSdg ? 'var(--space-5)' : 0 }}>
+                {SDG_LIST.map(s => (
+                  <label key={s.number} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                    <input type="radio" name="sdg" checked={sdgNumber === s.number} onChange={() => selectSdg(s.number)} />
+                    {s.label}
+                  </label>
+                ))}
+              </div>
+
+              {selectedSdg && (
+                selectedSdg.targets.length === 0 ? (
+                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                    Target and indicator options for SDG {selectedSdg.number} aren't available yet.
+                  </p>
+                ) : (
+                  <>
+                    <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)' }}>
+                      SDG {selectedSdg.number} {selectedSdg.label} Description
+                    </h4>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                      (Choose 1 that fit best your Paper)
+                    </p>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: selectedTarget ? 'var(--space-5)' : 0 }}>
+                      {selectedSdg.targets.map(t => (
+                        <label key={t.code} style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                          <input type="radio" name="sdgTarget" style={{ marginTop: 4, flexShrink: 0 }} checked={sdgTargetCode === t.code} onChange={() => selectTarget(t.code)} />
+                          <span>{t.code} {t.text}</span>
+                        </label>
+                      ))}
+                    </div>
+
+                    {selectedTarget && (
+                      selectedTarget.indicators.length === 0 ? (
+                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                          Indicator options for target {selectedTarget.code} aren't available yet.
+                        </p>
+                      ) : (
+                        <>
+                          <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)' }}>
+                            SDG {selectedSdg.number} {selectedSdg.label} Indicator
+                          </h4>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                            {selectedTarget.indicators.map(ind => (
+                              <label key={ind.code} style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                                <input type="radio" name="sdgIndicator" style={{ marginTop: 4, flexShrink: 0 }} checked={sdgIndicator === ind.code} onChange={() => setSdgIndicator(ind.code)} />
+                                <span>{ind.code} {ind.text}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </>
+                      )
+                    )}
+                  </>
+                )
+              )}
+            </div>
+          )}
+
+          {/* Cluster — proposals only */}
+          {isProposal && (
+            <div className="card" style={{ padding: 'var(--space-6)' }}>
+              <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Cluster</h3>
+              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+                Indicate which cluster your paper belongs to.
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                {CLUSTER_OPTIONS.map(c => (
+                  <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                    <input type="radio" name="cluster" checked={cluster === c} onChange={() => setCluster(c)} />
+                    {c}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Priority Agenda — proposals only */}
+          {isProposal && (
+            <div className="card" style={{ padding: 'var(--space-6)' }}>
+              <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Priority Agenda</h3>
+              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+                Indicate which EVSU Priority Agenda your paper belongs to.
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                {PRIORITY_AGENDA_OPTIONS.map(a => (
+                  <label key={a} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                    <input type="radio" name="priorityAgenda" checked={priorityAgenda === a} onChange={() => setPriorityAgenda(a)} />
+                    {a}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Socioeconomic Objective — proposals only */}
+          {isProposal && (
+            <div className="card" style={{ padding: 'var(--space-6)' }}>
+              <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Socioeconomic Objective</h3>
+              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+                Socioeconomic objective that your paper contributed to. *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                {SOCIOECONOMIC_OBJECTIVE_OPTIONS.map(o => (
+                  <label key={o} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                    <input type="radio" name="socioObjective" checked={socioObjective === o} onChange={() => setSocioObjective(o)} />
+                    {o}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Action buttons */}
+          <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            {/* The form only renders once it is bound to a running call, so
+                  there is no closed-window case left to guard against here. */}
+            <button type="submit" className="btn btn--primary btn--lg" disabled={saving} style={{ justifyContent: 'center' }}>
+              {saving ? <><i className="fas fa-spinner fa-spin" /> Submitting…</>
+                : <><i className="fas fa-paper-plane" /> Submit Proposal</>}
+            </button>
+            <button type="button" className="btn btn--ghost btn--lg" disabled={saving} style={{ justifyContent: 'center' }} onClick={e => handleSubmit(e, 'draft')}>
+              <i className="fas fa-floppy-disk" /> Save as Draft
+            </button>
+            <button type="button" className="btn btn--ghost btn--lg" onClick={() => navigate('/research')} style={{ justifyContent: 'center' }}>
+              <i className="fas fa-times" /> Cancel
+            </button>
+          </div>
         </div>
       </form>
     </div>

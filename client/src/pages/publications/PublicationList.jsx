@@ -14,6 +14,7 @@ const emptyForm = {
   status: 'ongoing',
   publication_year: new Date().getFullYear(),
   url: '',
+  co_authors: '',
 };
 
 const DISSEMINATION_TYPES = {
@@ -148,6 +149,7 @@ export default function PublicationList() {
       status: p.status || 'ongoing',
       publication_year: p.publication_year || new Date().getFullYear(),
       url: p.url || '',
+      co_authors: p.co_authors || '',
     });
     setFormError('');
     setFormSuccess('');
@@ -194,6 +196,7 @@ export default function PublicationList() {
         status: form.status,
         publication_year: form.publication_year ? parseInt(form.publication_year) : null,
         url: form.url.trim() || undefined,
+        co_authors: form.co_authors.trim() || undefined,
       };
 
       if (modalMode === 'create') {
@@ -312,7 +315,7 @@ export default function PublicationList() {
                 <thead>
                   <tr>
                     <th className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>#</th>
-                    {['Title', 'Index Type', 'Year', 'Status', isFaculty ? 'Author' : isReviewer ? 'Faculty' : '', 'Created', canCreate || isReviewer ? 'Actions' : ''].filter(Boolean).map(h => (
+                    {['Title', isFaculty ? 'Co-Author' : '', 'Index Type', 'Year', 'Status', isReviewer ? 'Faculty' : '', 'Created', canCreate || isReviewer ? 'Actions' : ''].filter(Boolean).map(h => (
                       <th key={h} style={{ paddingLeft: 16, paddingRight: 16 }}>{h}</th>
                     ))}
                   </tr>
@@ -320,13 +323,13 @@ export default function PublicationList() {
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={isFaculty ? 7 : isReviewer ? 8 : 7} style={{ padding: 40, textAlign: 'center' }}>
+                      <td colSpan={isFaculty ? 8 : isReviewer ? 8 : 6} style={{ padding: 40, textAlign: 'center' }}>
                         <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
                       </td>
                     </tr>
                   ) : pubs.length === 0 ? (
                     <tr>
-                      <td colSpan={isFaculty ? 7 : isReviewer ? 8 : 7} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
+                      <td colSpan={isFaculty ? 8 : isReviewer ? 8 : 6} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
                         <i className="fas fa-book" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
                         No publications found
                       </td>
@@ -340,6 +343,11 @@ export default function PublicationList() {
                           {p.title}
                         </a>
                       </td>
+                      {isFaculty && (
+                        <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>
+                          {p.co_authors || '—'}
+                        </td>
+                      )}
                       <td><IndexBadge indexType={p.index_type} /></td>
                       <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>{p.publication_year || '—'}</td>
                       <td><StatusBadge status={p.status} /></td>
@@ -444,6 +452,17 @@ export default function PublicationList() {
                   onChange={handleFormChange('title')}
                   required
                   placeholder="Publication title"
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Co-Author(s)</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={form.co_authors}
+                  onChange={handleFormChange('co_authors')}
+                  placeholder="e.g. Jane Dela Cruz, Mark Santos"
                 />
               </div>
 

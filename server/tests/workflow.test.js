@@ -26,9 +26,47 @@ describe('workflow.canTransition', () => {
     expect(canTransition('complete_paper', 'in_house_review', 'approved')).toBe(true);
   });
 
-  test('terminal stages have no outgoing transitions', () => {
+  test('completed is terminal', () => {
     expect(canTransition('proposal', 'completed', 'ongoing')).toBe(false);
+    expect(canTransition('proposal', 'completed', 'approved')).toBe(false);
+  });
+
+  test('a rejection reopens only to revision, never back into the queue', () => {
+    expect(canTransition('proposal', 'rejected', 'revision')).toBe(true);
     expect(canTransition('proposal', 'rejected', 'submitted')).toBe(false);
+    expect(canTransition('proposal', 'rejected', 'approved')).toBe(false);
+    expect(canTransition('proposal', 'rejected', 'research_hearing')).toBe(false);
+  });
+
+  test('the reopen action resolves to revision for both tracks', () => {
+    expect(resolveTarget('reopen', 'proposal')).toBe('revision');
+    expect(resolveTarget('reopen', 'complete_paper')).toBe('revision');
+  });
+
+  test('a submission can be sent back or rejected before a hearing is convened', () => {
+    expect(canTransition('proposal', 'submitted', 'revision')).toBe(true);
+    expect(canTransition('proposal', 'submitted', 'rejected')).toBe(true);
+  });
+
+  test('approving still requires an actual hearing', () => {
+    expect(canTransition('proposal', 'submitted', 'approved')).toBe(false);
+    expect(canTransition('complete_paper', 'submitted', 'approved')).toBe(false);
+  });
+
+  test('approved work cannot be completed without first going ongoing', () => {
+    expect(canTransition('proposal', 'approved', 'completed')).toBe(false);
+  });
+
+  test('a resubmitted revision may re-enter its own review stage', () => {
+    expect(canTransition('proposal', 'revision', 'research_hearing')).toBe(true);
+    expect(canTransition('complete_paper', 'revision', 'in_house_review')).toBe(true);
+    // ...but never the other track's stage
+    expect(canTransition('proposal', 'revision', 'in_house_review')).toBe(false);
+    expect(canTransition('complete_paper', 'revision', 'research_hearing')).toBe(false);
+  });
+
+  test('a revision from a never-reviewed submission still goes to submitted', () => {
+    expect(canTransition('proposal', 'revision', 'submitted')).toBe(true);
   });
 });
 

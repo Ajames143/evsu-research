@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { STAGE_LABELS } from '../utils/constants.js';
 import {
   Chart as ChartJS,
   ArcElement, Tooltip, Legend,
@@ -116,7 +117,7 @@ const PIE_OPTS = {
 export default function Reports() {
   const [year, setYear] = useState('');
   const [department, setDepartment] = useState('');
-  const [status, setStatus] = useState('');
+  const [stage, setStage] = useState('');
 
   const [stats, setStats] = useState(null);
   const [depts, setDepts] = useState([]);
@@ -131,7 +132,7 @@ export default function Reports() {
     const q = new URLSearchParams();
     if (year) q.set('year', year);
     if (department) q.set('department', department);
-    if (status) q.set('status', status);
+    if (stage) q.set('stage', stage);
     const qs = q.toString() ? '?' + q : '';
 
     Promise.all([
@@ -150,7 +151,7 @@ export default function Reports() {
       })
       .catch(e => setError(e.response?.data?.error || 'Failed to load reports.'))
       .finally(() => setLoading(false));
-  }, [year, department, status]);
+  }, [year, department, stage]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
   useEffect(() => { document.title = 'Reports & Analytics | EVSU RMEIMS'; }, []);
@@ -163,7 +164,7 @@ export default function Reports() {
     const q = new URLSearchParams();
     if (year) q.set('year', year);
     if (department) q.set('department', department);
-    if (status) q.set('status', status);
+    if (stage) q.set('stage', stage);
     const qs = q.toString() ? '?' + q : '';
     window.open(`/api/reports/export-excel${qs}`, '_blank');
   };
@@ -287,21 +288,22 @@ export default function Reports() {
           {/* Status */}
           <div>
             <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#374151', marginBottom: 6 }}>
-              Status
+              Stage
             </label>
             <div style={{ position: 'relative' }}>
               <select
                 className="form-input"
-                value={status}
-                onChange={e => setStatus(e.target.value)}
+                value={stage}
+                onChange={e => setStage(e.target.value)}
                 style={{ appearance: 'none', paddingRight: 32 }}
               >
-                <option value="">All Statuses</option>
+                <option value="">All Stages</option>
                 <option value="draft">Draft</option>
                 <option value="submitted">Submitted</option>
-                <option value="under_review">Under Review</option>
-                <option value="approved">Approved</option>
+                <option value="research_hearing">Research Hearing</option>
+                <option value="in_house_review">In-House Review</option>
                 <option value="revision">Revision</option>
+                <option value="approved">Approved</option>
                 <option value="rejected">Rejected</option>
                 <option value="ongoing">Ongoing</option>
                 <option value="completed">Completed</option>
@@ -529,7 +531,7 @@ export default function Reports() {
                       <td style={{ padding: '12px 16px', fontWeight: 500, color: '#111827' }}>{r.title}</td>
                       <td style={{ padding: '12px 16px', color: '#374151' }}>{r.instructor}</td>
                       <td style={{ padding: '12px 16px', color: '#374151' }}>{r.department}</td>
-                      <td style={{ padding: '12px 16px', color: '#374151', textTransform: 'capitalize' }}>{r.status.replace('_', ' ')}</td>
+                      <td style={{ padding: '12px 16px', color: '#374151', textTransform: 'capitalize' }}>{STAGE_LABELS[r.stage] || r.stage}</td>
                       <td style={{ padding: '12px 16px', color: '#DC2626', fontWeight: 600 }}>{r.days_pending} days</td>
                     </tr>
                   ))}

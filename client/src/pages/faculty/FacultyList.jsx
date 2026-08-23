@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../../api/axios.js';
-import { rowNumber } from '../../utils/helpers.js';
 
 /* ── helpers ── */
 const AVATAR_COLORS = [
@@ -35,69 +34,37 @@ function StatusPill({ active }) {
   );
 }
 
-/* ── Faculty Card ── */
-function FacultyCard({ faculty, number }) {
+/* ── Faculty Row ── */
+function FacultyRow({ faculty }) {
   const fullName = [faculty.first_name, faculty.last_name].filter(Boolean).join(' ');
   const initials = getInitials(fullName);
   const color = avatarColor(fullName);
   const isActive = Boolean(faculty.is_active);
 
   return (
-    <div style={{
-      background: '#fff',
-      border: '1px solid #E5E7EB',
-      borderRadius: 12,
-      padding: '18px 20px',
-      boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
-      display: 'flex',
-      alignItems: 'center',
-      gap: 14,
-      position: 'relative',
-      transition: 'box-shadow 0.2s, transform 0.2s',
-    }}
-      onMouseEnter={e => { e.currentTarget.style.boxShadow = '0 4px 16px rgba(0,0,0,0.10)'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
-      onMouseLeave={e => { e.currentTarget.style.boxShadow = '0 1px 4px rgba(0,0,0,0.05)'; e.currentTarget.style.transform = ''; }}
+    <tr
+      onClick={() => window.location.assign(`/faculty/${faculty.id}`)}
+      style={{ cursor: 'pointer' }}
     >
-      <div style={{
-        width: 44, height: 44, borderRadius: 10,
-        background: color, color: '#fff',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontWeight: 700, fontSize: '0.875rem', flexShrink: 0,
-        userSelect: 'none', letterSpacing: 0.5,
-      }}>
-        {initials}
-      </div>
-      {/* Sequential display number — not the database id */}
-      <div style={{
-        position: 'absolute', top: 8, right: 12,
-        fontSize: '0.7rem', fontWeight: 600, color: '#9CA3AF',
-        fontVariantNumeric: 'tabular-nums',
-      }}>
-        {number}
-      </div>
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontWeight: 700, color: '#111827', fontSize: '0.9375rem', lineHeight: 1.3 }}>
-          {fullName}
-        </div>
-        {faculty.academic_rank && (
-          <div style={{ fontSize: '0.78rem', color: '#6B7280', marginTop: 2 }}>
-            {faculty.academic_rank}
+      <td>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{
+            width: 36, height: 36, borderRadius: 8, flexShrink: 0,
+            background: color, color: '#fff',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontWeight: 700, fontSize: '0.78rem', userSelect: 'none', letterSpacing: 0.5,
+          }}>
+            {initials}
           </div>
-        )}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
-          {faculty.department && (
-            <span style={{
-              background: '#F3F4F6', borderRadius: 6,
-              padding: '2px 8px', fontSize: '0.72rem',
-              color: '#374151', fontWeight: 600,
-            }}>
-              {faculty.department}
-            </span>
-          )}
-          <StatusPill active={isActive} />
+          <span style={{ fontWeight: 700, color: '#111827' }}>{fullName || '—'}</span>
         </div>
-      </div>
-    </div>
+      </td>
+      <td>{faculty.academic_rank || '—'}</td>
+      <td>{faculty.department || '—'}</td>
+      <td>{faculty.campus || '—'}</td>
+      <td>{faculty.email || '—'}</td>
+      <td><StatusPill active={isActive} /></td>
+    </tr>
   );
 }
 
@@ -177,10 +144,24 @@ export default function FacultyList() {
           </div>
         </div>
       ) : (
-        <div className="grid-auto" style={{ '--grid-min': '19rem', gap: 16 }}>
-          {facultyList.map((f, i) => (
-            <FacultyCard key={f.id} faculty={f} number={rowNumber(i)} />
-          ))}
+        <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Academic Rank</th>
+                <th>Department</th>
+                <th>School/Campus</th>
+                <th>Email Address</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {facultyList.map(f => (
+                <FacultyRow key={f.id} faculty={f} />
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

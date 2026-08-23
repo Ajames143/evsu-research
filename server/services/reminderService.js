@@ -198,6 +198,56 @@ async function remindStalledProposals() {
   }
 }
 
+// ── Review assignments ──────────────────────────────────────────────────
+// A seated panel is only useful if it files. These nudge the reviewer, not
+// the proponent, and dedupe through reminder_log like every other type.
+async function remindReviewsDueSoon() {
+  const [rows] = await db.query(
+    `SELECT a.id, a.reviewer_id, a.due_date, a.proposal_id, rp.title AS proposal_title
+       FROM review_assignments a
+       JOIN research_proposals rp ON rp.id = a.proposal_id
+      WHERE a.status = 'pending' AND rp.deleted_at IS NULL
+        AND a.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 2 DAY)`
+  );
+
+  for (const row of rows) {
+    if (await alreadySent('review_due', 'review_assignment', row.id)) continue;
+    await NotificationService.notify({
+      userId: row.reviewer_id,
+      title: 'Review Due Soon',
+      message: `Your review of "${row.proposal_title}" is due ${row.due_date.toISOString().slice(0, 10)}.`,
+      icon: 'fa-clipboard-check',
+      link: '/reviews',
+      category: 'proposal_updates',
+    });
+    await markSent('review_due', 'review_assignment', row.id);
+  }
+}
+
+async function remindOverdueReviews() {
+  const [rows] = await db.query(
+    `SELECT a.id, a.reviewer_id, a.due_date, a.proposal_id, rp.title AS proposal_title,
+            DATEDIFF(CURDATE(), a.due_date) AS days_overdue
+       FROM review_assignments a
+       JOIN research_proposals rp ON rp.id = a.proposal_id
+      WHERE a.status = 'pending' AND rp.deleted_at IS NULL
+        AND a.due_date IS NOT NULL AND a.due_date < CURDATE()`
+  );
+
+  for (const row of rows) {
+    if (await alreadySent('review_overdue', 'review_assignment', row.id)) continue;
+    await NotificationService.notify({
+      userId: row.reviewer_id,
+      title: 'Review Overdue',
+      message: `Your review of "${row.proposal_title}" is ${row.days_overdue} day(s) overdue.`,
+      icon: 'fa-triangle-exclamation',
+      link: '/reviews',
+      category: 'proposal_updates',
+    });
+    await markSent('review_overdue', 'review_assignment', row.id);
+  }
+}
+
 const ReminderService = {
   async runDailyReminders() {
     await remindCallDeadlines();
@@ -205,6 +255,8 @@ const ReminderService = {
     await remindOverdueMilestones();
     await remindStalledEthicsReviews();
     await remindStalledProposals();
+    await remindReviewsDueSoon();
+    await remindOverdueReviews();
   },
 
   start() {

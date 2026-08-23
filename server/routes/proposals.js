@@ -11,12 +11,20 @@ const { auditLog } = require('../middleware/auditLog');
 const { logger } = require('../utils/logger');
 const { strictLimiter } = require('../middleware/rateLimiter');
 const { parseId } = require('../utils/parseId');
-const { findClosedWindow } = require('../utils/callWindow');
+const { findInactiveWindow } = require('../utils/callWindow');
 const EmailService = require('../services/emailService');
 const NotificationService = require('../services/notificationService');
 const { SUBMISSION_TYPES, STAGE_STATUS, resolveTarget, canTransition, SDG_NUMBERS } = require('../constants/workflow');
 
 router.use(verifyToken);
+
+// Multer has already written the uploads to disk by the time a handler runs,
+// so a request rejected after that point has to clean up after itself.
+function discardUploads(files = []) {
+  for (const file of files) {
+    try { fs.unlinkSync(file.path); } catch { /* already gone */ }
+  }
+}
 
 // Email admins/coordinators when a proposal is (re)submitted for review.
 // In-app notification is handled separately via NotificationService so it
@@ -316,6 +324,79 @@ router.get('/meta/presenters', async (_req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// GET /api/proposals/documents?type=proposal|complete_paper — every submitted
+// file of one type, alongside the submitter's full faculty profile. Backs the
+// "Proposal Files" / "Complete Paper Files" pages reached from the sidebar
+// dropdown. Admin/coordinator see every researcher's files; everyone else is
+// scoped to their own (mirrors GET / above). Declared before GET /:id so
+// "documents" isn't captured as an id.
+router.get('/documents', async (req, res, next) => {
+  try {
+    const docType = req.query.type;
+    if (!['proposal', 'complete_paper'].includes(docType)) {
+      return res.status(400).json({ error: 'type must be "proposal" or "complete_paper".' });
+    }
+    const page     = Math.max(1, parseInt(req.query.page) || 1);
+    const perPage  = Math.min(parseInt(req.query.per_page) || 20, 100);
+    const offset   = (page - 1) * perPage;
+    const search     = req.query.search     || null;
+    const department = req.query.department || null;
+
+    const conditions = ['pd.doc_type = ?', 'rp.deleted_at IS NULL'];
+    const params = [docType];
+    if (isScoped(req.user)) {
+      conditions.push('rp.instructor_id = ?');
+      params.push(scopedInstructorId(req.user));
+    }
+    if (search) {
+      conditions.push('(rp.title LIKE ? OR CONCAT(f.first_name," ",f.last_name) LIKE ? OR pd.file_name LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+    if (department) { conditions.push('d.name = ?'); params.push(department); }
+    const where = 'WHERE ' + conditions.join(' AND ');
+
+    const [[{ total }]] = await db.query(
+      `SELECT COUNT(*) AS total
+         FROM proposal_documents pd
+         JOIN research_proposals rp ON rp.id = pd.proposal_id
+         JOIN faculty f ON f.id = rp.instructor_id
+         JOIN departments d ON d.id = f.department_id
+        ${where}`, params
+    );
+
+    const [rows] = await db.query(
+      `SELECT pd.id AS document_id, pd.file_name, pd.file_path, pd.file_size, pd.file_type, pd.created_at AS uploaded_at,
+              rp.id AS proposal_id, rp.title, rp.submission_type, rp.stage, rp.status, rp.cycle_year, rp.quarter,
+              f.id AS faculty_id, f.first_name, f.middle_name, f.last_name, f.photo,
+              f.academic_rank, f.employee_id, f.highest_degree, f.specialization,
+              COALESCE(f.campus, d.campus) AS campus,
+              d.name AS department, d.college, u.email,
+              (SELECT GROUP_CONCAT(sa.name ORDER BY sa.sort_order SEPARATOR ', ')
+                 FROM submission_authors sa
+                WHERE sa.proposal_id = rp.id AND sa.author_role = 'co') AS co_authors
+         FROM proposal_documents pd
+         JOIN research_proposals rp ON rp.id = pd.proposal_id
+         JOIN faculty f ON f.id = rp.instructor_id
+         JOIN departments d ON d.id = f.department_id
+         LEFT JOIN users u ON u.id = f.user_id
+        ${where}
+        ORDER BY pd.created_at DESC
+        LIMIT ? OFFSET ?`,
+      [...params, perPage, offset]
+    );
+
+    const [deptRows] = await db.query(
+      'SELECT DISTINCT d.name FROM departments d JOIN faculty i ON i.department_id = d.id ORDER BY d.name'
+    );
+
+    res.json({
+      data: rows,
+      meta: { total, page, per_page: perPage, last_page: Math.ceil(total / perPage) },
+      departments: deptRows.map(r => r.name),
+    });
+  } catch (err) { next(err); }
+});
+
 // GET /api/proposals/:id
 router.get('/:id', async (req, res, next) => {
   try {
@@ -439,11 +520,20 @@ router.post('/', requireRole('faculty'), strictLimiter,
     const endorsementFile = req.files?.endorsement?.[0] || null;
     const allFiles = endorsementFile ? [...documentFiles, endorsementFile] : documentFiles;
 
+    // The submission form only opens while a call is actually running, so an
+    // entry can't be started for a window the RMEC hasn't published or has
+    // already closed. Checked here as well as on the client because the
+    // client's copy of the calendar is only a hint.
+    const inactive = await findInactiveWindow(cycleYear, quarterNum, submissionType);
+    if (inactive) {
+      discardUploads(allFiles);
+      return res.status(422).json({ error: inactive.message, reason: inactive.reason });
+    }
+
     // Validate file magic bytes (reject spoofed MIME types)
     for (const file of allFiles) {
       if (!validateMagicBytes(file.path, file.mimetype)) {
-        // Remove the invalid file
-        try { fs.unlinkSync(file.path); } catch { /* ignore */ }
+        discardUploads(allFiles);
         logger.warn('File upload rejected — magic byte mismatch', { filename: file.originalname, mimetype: file.mimetype });
         return res.status(400).json({ error: `File "${file.originalname}" has invalid content. Upload rejected.` });
       }
@@ -502,13 +592,12 @@ router.post('/', requireRole('faculty'), strictLimiter,
 
       let finalStatus = 'draft';
       if (submitAction === 'submit') {
-        // The call window closes itself on the published deadline. Drafting is
-        // still allowed afterwards — only handing the entry in is refused, so
-        // work already in progress isn't destroyed by the cut-off.
-        const closed = await findClosedWindow(cycleYear, quarterNum, submissionType, conn);
-        if (closed) {
+        // Re-checked inside the transaction: the window was open when the
+        // request arrived, but a deadline can pass mid-request.
+        const stillInactive = await findInactiveWindow(cycleYear, quarterNum, submissionType, conn);
+        if (stillInactive) {
           await conn.rollback(); conn.release();
-          return res.status(422).json({ error: closed.message });
+          return res.status(422).json({ error: stillInactive.message, reason: stillInactive.reason });
         }
 
         const missing = await findMissingForSubmission(conn, proposalId);
@@ -646,11 +735,15 @@ router.patch('/:id/submit', requireRole('faculty'), auditLog('submit', 'proposal
     const id = parseId(req, res);
     if (id === null) return;
 
+    // Set inside the transaction, read by the notification block after it.
+    let targetStage;
+    let targetStatus;
+
     const conn = await db.getConnection();
     await conn.beginTransaction();
     try {
       const [existing] = await conn.query(
-        'SELECT id, instructor_id, status, cycle_year, quarter, submission_type FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
+        'SELECT id, instructor_id, status, stage, cycle_year, quarter, submission_type FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
         [id]
       );
       if (!existing.length) { await conn.rollback(); conn.release(); return res.status(404).json({ error: 'Proposal not found.' }); }
@@ -663,14 +756,16 @@ router.patch('/:id/submit', requireRole('faculty'), auditLog('submit', 'proposal
         return res.status(409).json({ error: `Proposal cannot be submitted while status is "${existing[0].status}".` });
       }
 
-      // Same cut-off as POST /proposals — a draft started before the deadline
-      // can't be handed in after it either.
-      const closed = await findClosedWindow(
+      // Same gate as POST /proposals — a draft started while the call was
+      // running can't be handed in once that window has closed, and a draft
+      // left over from a window that was never published can't be handed in
+      // at all.
+      const inactiveWindow = await findInactiveWindow(
         existing[0].cycle_year, existing[0].quarter, existing[0].submission_type, conn
       );
-      if (closed) {
+      if (inactiveWindow) {
         await conn.rollback(); conn.release();
-        return res.status(422).json({ error: closed.message });
+        return res.status(422).json({ error: inactiveWindow.message, reason: inactiveWindow.reason });
       }
 
       const missing = await findMissingForSubmission(conn, id);
@@ -679,22 +774,43 @@ router.patch('/:id/submit', requireRole('faculty'), auditLog('submit', 'proposal
         return res.status(422).json({ error: 'Proposal is not ready to submit.', missing });
       }
 
+      // A revision that was sent back mid-hearing re-enters that same review
+      // stage, so the reviewer picks it up where they left off instead of
+      // having to press Start Review a second time. Anything else (a fresh
+      // draft, or a revision requested before a hearing was ever convened)
+      // lands on plain 'submitted'.
+      targetStage = 'submitted';
+      if (existing[0].stage === 'revision') {
+        const [[lastRevise]] = await conn.query(
+          `SELECT stage FROM reviews
+             WHERE proposal_id = ? AND decision = 'revise'
+             ORDER BY created_at DESC, id DESC LIMIT 1`,
+          [id]
+        );
+        const from = lastRevise?.stage;
+        if ((from === 'research_hearing' || from === 'in_house_review') &&
+            canTransition(existing[0].submission_type, 'revision', from)) {
+          targetStage = from;
+        }
+      }
+      targetStatus = STAGE_STATUS[targetStage];
+
       await conn.query(
-        `UPDATE research_proposals SET status='submitted', stage='submitted', stage_changed_at=NOW(), submitted_at=NOW(), updated_at=NOW()
+        `UPDATE research_proposals SET status=?, stage=?, stage_changed_at=NOW(), submitted_at=NOW(), updated_at=NOW()
          WHERE id=? AND deleted_at IS NULL`,
-        [id]
+        [targetStatus, targetStage, id]
       );
       await conn.commit(); conn.release();
     } catch (e) { await conn.rollback(); conn.release(); throw e; }
 
     res.locals.auditEntityId = id;
-    res.locals.auditNewValues = { status: 'submitted' };
+    res.locals.auditNewValues = { status: targetStatus, stage: targetStage };
 
     await NotificationService.notifyReviewersNewSubmission(id);
     await emailManagersOfSubmission(id, req.user.instructor_id);
     // Same live-refresh signal POST /proposals sends, so monitoring dashboards
     // pick up re-submissions too.
-    NotificationService.emitToMonitors('proposal_updated', { id, status: 'submitted', stage: 'submitted' });
+    NotificationService.emitToMonitors('proposal_updated', { id, status: targetStatus, stage: targetStage });
 
     res.json({ message: 'Proposal submitted for review.' });
   } catch (err) { next(err); }
@@ -731,7 +847,9 @@ router.patch('/:id/status', requireRole('admin', 'coordinator'), auditLog('statu
       const approvedAt = action === 'approve' ? new Date() : null;
       const completedAt = action === 'completed' ? new Date() : null;
 
-      if (['approve','revise','reject'].includes(action)) {
+      // Reopening is a decision like any other and is recorded as one, so the
+      // proposal's own history shows who reversed the rejection and why.
+      if (['approve','revise','reject','reopen'].includes(action)) {
         await conn.query(
           'INSERT INTO reviews(proposal_id,reviewer_id,decision,stage,comments,created_at) VALUES(?,?,?,?,?,NOW())',
           [id, req.user.id, action, proposal.stage, comments || `${action} by coordinator`]

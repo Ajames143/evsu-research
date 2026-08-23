@@ -20,6 +20,7 @@ const ProposalList      = lazy(() => import('./pages/proposals/ProposalList.jsx'
 const ProposalDetail    = lazy(() => import('./pages/proposals/ProposalDetail.jsx'));
 const ProposalCreate    = lazy(() => import('./pages/proposals/ProposalCreate.jsx'));
 const ProposalEdit      = lazy(() => import('./pages/proposals/ProposalEdit.jsx'));
+const SubmittedFiles    = lazy(() => import('./pages/proposals/SubmittedFiles.jsx'));
 const FacultyList       = lazy(() => import('./pages/faculty/FacultyList.jsx'));
 const FacultyProfile    = lazy(() => import('./pages/faculty/FacultyProfile.jsx'));
 const FacultyCreate     = lazy(() => import('./pages/faculty/FacultyCreate.jsx'));
@@ -81,6 +82,7 @@ export default function App() {
 
             <Route path="research"            element={<ProposalList />} />
             <Route path="research/call"       element={<CallForProposals />} />
+            <Route path="research/files/:type" element={<ProtectedRoute roles={['admin', 'coordinator', 'faculty']}><SubmittedFiles /></ProtectedRoute>} />
             <Route path="research/create"     element={<ProtectedRoute roles={['faculty']}><ProposalCreate /></ProtectedRoute>} />
             <Route path="research/:id"        element={<ProposalDetail />} />
             <Route path="research/:id/edit"   element={<ProtectedRoute roles={['faculty', 'admin', 'coordinator']}><ProposalEdit /></ProtectedRoute>} />
@@ -89,7 +91,8 @@ export default function App() {
             <Route path="faculty/create" element={<ProtectedRoute roles={['admin']}><FacultyCreate /></ProtectedRoute>} />
             <Route path="faculty/:id"    element={<FacultyProfile />} />
 
-            <Route path="reviews"       element={<ProtectedRoute roles={['admin','coordinator']}><Reviews /></ProtectedRoute>} />
+            {/* Not chair-only: a director or mentor with an assignment scores it here. */}
+            <Route path="reviews"       element={<ProtectedRoute><Reviews /></ProtectedRoute>} />
             {/* Open to every role: Staff and Director read them, and both the
                 pages and the API withhold the write actions from those roles. */}
             <Route path="progress"      element={<Progress />} />

@@ -4,6 +4,8 @@ import { useToast } from '../components/ui/Toast.jsx';
 import { getInitials, avatarColor } from '../utils/helpers.js';
 import api from '../api/axios.js';
 import { ACADEMIC_RANKS, CAMPUS_OPTIONS } from '../utils/constants.js';
+import { useAuth } from '../contexts/AuthContext.jsx';
+import RubricEditor from '../components/reviews/RubricEditor.jsx';
 
 /* ── Design-system-aware input ── */
 const Input = ({ value, onChange, disabled, readOnly, type = 'text', placeholder }) => (
@@ -114,6 +116,11 @@ function Toggle({ checked, onChange, disabled }) {
 
 /* ── Main Component ── */
 export default function Settings() {
+  // Rubrics decide how every submission is scored, so administering them is
+  // an admin act, not a coordinator one. Named apart from the `user` this
+  // page already binds to the /settings payload further down.
+  const { user: authUser } = useAuth();
+  const isAdmin = authUser?.role === 'admin';
   const { data, loading, refetch } = useFetch('/settings');
   const toast = useToast();
   const photoRef = useRef();
@@ -274,10 +281,21 @@ export default function Settings() {
           <NavItem icon="fa-user" label="Profile" active={activeTab === 'profile'} onClick={() => setActiveTab('profile')} />
           <NavItem icon="fa-lock" label="Security" active={activeTab === 'security'} onClick={() => setActiveTab('security')} />
           <NavItem icon="fa-bell" label="Notifications" active={activeTab === 'notifications'} onClick={() => setActiveTab('notifications')} />
+          {isAdmin && (
+            <NavItem icon="fa-list-check" label="Review Rubrics" active={activeTab === 'rubrics'} onClick={() => setActiveTab('rubrics')} />
+          )}
         </div>
 
         {/* ── Right content ── */}
         <div>
+
+          {/* ── REVIEW RUBRICS TAB ── */}
+          {activeTab === 'rubrics' && isAdmin && (
+            <Section title="Review Rubrics" icon="fa-list-check" iconBg="var(--color-primary-light)" iconColor="var(--color-primary)">
+              <RubricEditor />
+            </Section>
+          )}
+
 
           {/* ── PROFILE TAB ── */}
           {activeTab === 'profile' && (<>

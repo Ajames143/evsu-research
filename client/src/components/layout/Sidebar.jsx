@@ -1,17 +1,29 @@
-import { useEffect } from 'react';
-import { NavLink } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useSocket } from '../../contexts/SocketContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
 
 export default function Sidebar({ collapsed, mobileOpen }) {
   const { user } = useAuth();
+  const location = useLocation();
   const role = user?.role; // 'admin' | 'coordinator' | 'faculty' | 'staff' | 'director'
 
   const isAdmin = role === 'admin';
   const isCoordinator = role === 'coordinator';
   const isManager = isAdmin || isCoordinator;
   const isFaculty = role === 'faculty';
+  // Admin/coordinator see every researcher's files; faculty see the same
+  // dropdown but the API scopes it to their own submissions (routes/proposals.js).
+  const showFilesLinks = isManager || isFaculty;
+
+  // The "Call for Proposals/Complete Papers" item expands into the calendar
+  // plus the submitted-files views — start open when the user is already on
+  // one of those pages.
+  const onCallSection = location.pathname.startsWith('/research/call') || location.pathname.startsWith('/research/files');
+  const [callOpen, setCallOpen] = useState(onCallSection);
+  useEffect(() => { if (onCallSection) setCallOpen(true); }, [onCallSection]);
+
   const canViewReports = isManager || role === 'staff' || role === 'director';
 
   // Fetch unread notification count for badge
@@ -26,7 +38,14 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   // see at a glance whether anything needs their attention without opening
   // the Reviews page first.
   const { data: reviewData, refetch: refetchReviews } = useFetch(isManager ? '/reviews' : null);
-  const pendingReviewCount = reviewData?.counts?.all_count || 0;
+
+  // A director or mentor is not a manager but can still be seated on a panel,
+  // so the link has to follow the assignment rather than the role.
+  const { data: myAssignmentData } = useFetch(isManager ? null : '/reviews/my-assignments?status=pending');
+  const myPendingReviews = myAssignmentData?.assignments?.length || 0;
+
+  const pendingReviewCount = isManager ? (reviewData?.counts?.all_count || 0) : myPendingReviews;
+  const showReviewsLink = isManager || myPendingReviews > 0;
 
   // Pending ethics protocols, same idea as the Reviews badge above.
   const { data: ethicsData, refetch: refetchEthics } = useFetch(isManager ? '/ethics?status=pending&per_page=1' : null);
@@ -58,17 +77,40 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             <span className="sidebar__link-text">Research</span>
           </NavLink>
 
-          <NavLink to="/research/call" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon"><i className="fas fa-bullhorn" /></span>
-            <span className="sidebar__link-text">Call for Proposals/Complete Papers</span>
-          </NavLink>
+          {showFilesLinks ? (
+            <div className="sidebar__group">
+              <button
+                type="button"
+                className={`sidebar__link sidebar__link--toggle ${onCallSection ? 'active' : ''}`}
+                onClick={() => setCallOpen(o => !o)}
+                aria-expanded={callOpen}
+              >
+                <span className="sidebar__link-icon"><i className="fas fa-bullhorn" /></span>
+                <span className="sidebar__link-text">Call for Proposals/Complete Papers</span>
+                <i className={`fas fa-chevron-${callOpen ? 'up' : 'down'}`} style={{ fontSize: '0.7rem', marginLeft: 'auto' }} />
+              </button>
 
-          {/* Quick action — skips the list page for the faculty member's most
-              common task instead of "Proposals" then hunting for the button */}
-          {isFaculty && (
-            <NavLink to="/research/create" className={({ isActive }) => `sidebar__link sidebar__link--accent ${isActive ? 'active' : ''}`}>
-              <span className="sidebar__link-icon"><i className="fas fa-plus-circle" /></span>
-              <span className="sidebar__link-text">Submission</span>
+              {callOpen && (
+                <div className="sidebar__subnav">
+                  <NavLink to="/research/call" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                    <span className="sidebar__link-icon"><i className="fas fa-calendar-alt" /></span>
+                    <span className="sidebar__link-text">Calendar</span>
+                  </NavLink>
+                  <NavLink to="/research/files/proposal" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                    <span className="sidebar__link-icon"><i className="fas fa-file-lines" /></span>
+                    <span className="sidebar__link-text">Proposals</span>
+                  </NavLink>
+                  <NavLink to="/research/files/complete_paper" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                    <span className="sidebar__link-icon"><i className="fas fa-file-circle-check" /></span>
+                    <span className="sidebar__link-text">Completed Papers</span>
+                  </NavLink>
+                </div>
+              )}
+            </div>
+          ) : (
+            <NavLink to="/research/call" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+              <span className="sidebar__link-icon"><i className="fas fa-bullhorn" /></span>
+              <span className="sidebar__link-text">Call for Proposals/Complete Papers</span>
             </NavLink>
           )}
 
@@ -108,12 +150,14 @@ export default function Sidebar({ collapsed, mobileOpen }) {
           </NavLink>
         </div>
 
-        {/* ── Management (Admin + Coordinator, plus read-only for Staff/Director) ── */}
-        {canViewReports && (
+        {/* ── Management (Admin + Coordinator, plus read-only for Staff/Director).
+             Also opens for a mentor seated on a review panel, whose only item
+             here is Reviews. ── */}
+        {(canViewReports || showReviewsLink) && (
           <div className="sidebar__section">
             <div className="sidebar__section-title">Management</div>
 
-            {isManager && (
+            {showReviewsLink && (
               <NavLink to="/reviews" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
                 <span className="sidebar__link-icon"><i className="fas fa-clipboard-check" /></span>
                 <span className="sidebar__link-text">Reviews</span>
@@ -125,10 +169,12 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               </NavLink>
             )}
 
-            <NavLink to="/reports" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-              <span className="sidebar__link-icon"><i className="fas fa-chart-bar" /></span>
-              <span className="sidebar__link-text">Reports</span>
-            </NavLink>
+            {canViewReports && (
+              <NavLink to="/reports" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><i className="fas fa-chart-bar" /></span>
+                <span className="sidebar__link-text">Reports</span>
+              </NavLink>
+            )}
 
             {isAdmin && (
               <NavLink to="/categories" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>

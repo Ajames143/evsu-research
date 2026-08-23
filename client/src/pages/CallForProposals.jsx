@@ -67,11 +67,14 @@ function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate
   const submitUrl = `/research/create?type=${type}&cycle_year=${year}&quarter=${quarter}`;
   const status = deadlineStatus(schedule?.deadline_date, today);
   const closed = status?.tone === 'closed';
+  // Filing needs a published call that hasn't closed — a quarter nobody has
+  // called for is refused by the API just as firmly as a lapsed deadline.
+  const windowOpen = Boolean(schedule?.is_published) && !closed;
 
   // A spanned cell shows the quarter's shared value; an unspanned one shows
   // this row's own (or an em dash when the window isn't scheduled).
-  const deadline     = span?.deadline ? shared?.deadline_date : schedule?.deadline_date;
-  const campuses     = span?.campus      ? shared?.host_campuses     : schedule?.host_campuses;
+  const deadline = span?.deadline ? shared?.deadline_date : schedule?.deadline_date;
+  const campuses = span?.campus ? shared?.host_campuses : schedule?.host_campuses;
   const institutions = span?.institution ? shared?.host_institutions : schedule?.host_institutions;
   const sharedStatus = deadlineStatus(shared?.deadline_date, today);
 
@@ -156,16 +159,22 @@ function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate
       <td>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', justifyContent: 'flex-end' }}>
           {isFaculty && (
-            // The window closes itself on the deadline: the API refuses the
-            // submission too (utils/callWindow.js), so this button reflects the
-            // rule rather than being the rule.
+            // This is the way into the submission form: the window picked here
+            // is what the form is filed against and is fixed from there on.
+            // The API applies the same rule (utils/callWindow.js), so the
+            // button reflects it rather than being it.
             <button
-              className={`btn btn--sm ${closed ? 'btn--ghost' : 'btn--primary'}`}
+              className={`btn btn--sm ${windowOpen ? 'btn--primary' : 'btn--ghost'}`}
               onClick={() => navigate(submitUrl)}
-              disabled={closed}
-              title={closed ? `Submissions closed on ${formatDay(schedule.deadline_date)}.` : undefined}
+              disabled={!windowOpen}
+              title={
+                closed ? `Submissions closed on ${formatDay(schedule.deadline_date)}.`
+                  : !windowOpen ? 'No call has been published for this window yet.'
+                  : undefined
+              }
             >
-              <i className={`fas ${closed ? 'fa-lock' : 'fa-paper-plane'}`} /> {closed ? 'Closed' : 'Submit'}
+              <i className={`fas ${windowOpen ? 'fa-paper-plane' : 'fa-lock'}`} />{' '}
+              {closed ? 'Closed' : windowOpen ? 'Submit' : 'No Call'}
             </button>
           )}
           {isManager && pendingCount > 0 && (
@@ -246,10 +255,10 @@ function CalendarTable({ years, quarters, byYearQuarter, today, role, navigate, 
               quarter, label, byType, published, shared,
               rows: published ? types.length : 1,
               span: {
-                deadline:    complete && !!shared.deadline_date,
-                campus:      complete && !!shared.host_campuses,
+                deadline: complete && !!shared.deadline_date,
+                campus: complete && !!shared.host_campuses,
                 institution: complete && !!shared.host_institutions,
-                rows:        types.length,
+                rows: types.length,
               },
             };
           });
@@ -353,8 +362,8 @@ function sharedFacts(list) {
     return first.length && list.every(s => key(s) === key(list[0])) ? first : null;
   };
   return {
-    deadline_date:     agreed('deadline_date'),
-    host_campuses:     agreedList('host_campuses'),
+    deadline_date: agreed('deadline_date'),
+    host_campuses: agreedList('host_campuses'),
     host_institutions: agreedList('host_institutions'),
   };
 }
@@ -441,12 +450,12 @@ function ScheduleModal({ open, onClose, target, schedules, onSaved }) {
       quarter: String(s.quarter),
       submission_type: s.submission_type,
       activity_start: s.activity_start || '',
-      activity_end:    s.activity_end || '',
-      deadline_date:   s.deadline_date || '',
-      host_campuses:     s.host_campuses || [],
+      activity_end: s.activity_end || '',
+      deadline_date: s.deadline_date || '',
+      host_campuses: s.host_campuses || [],
       host_institutions: s.host_institutions || [],
-      notes:           s.notes || '',
-      is_published:    !!s.is_published,
+      notes: s.notes || '',
+      is_published: !!s.is_published,
       // Opened from the header there is no quarter or activity yet; the two
       // selects below choose them. A row's Edit already knows both.
     } : {
@@ -474,15 +483,15 @@ function ScheduleModal({ open, onClose, target, schedules, onSaved }) {
     setForm(f => ({
       ...f,
       activity_start: picked?.activity_start || '',
-      activity_end:   picked?.activity_end || '',
-      deadline_date:  picked?.deadline_date || '',
-      host_campuses:     picked?.host_campuses || [],
+      activity_end: picked?.activity_end || '',
+      deadline_date: picked?.deadline_date || '',
+      host_campuses: picked?.host_campuses || [],
       host_institutions: picked?.host_institutions || [],
-      notes:          picked?.notes || '',
-      is_published:   picked ? !!picked.is_published : true,
+      notes: picked?.notes || '',
+      is_published: picked ? !!picked.is_published : true,
     }));
-  // Only when the *chosen window* changes — not on every keystroke.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Only when the *chosen window* changes — not on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, choosing, pickedId, form.cycle_year, form.quarter, form.submission_type]);
 
   if (!target) return null;
@@ -547,7 +556,7 @@ function ScheduleModal({ open, onClose, target, schedules, onSaved }) {
                 onChange={upd('cycle_year')}
                 required
               />
-              <small className="form-hint">A year with no calendar yet gets one as soon as you save.</small>
+
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="quarter">Quarter *</label>
@@ -720,11 +729,11 @@ export default function CallForProposals() {
   }, [confirmDelete, refetch, toast]);
 
   const SUBTITLES = {
-    faculty:     'Submission windows, deadlines and forms for each quarter — pick a category to submit your research proposal or complete paper.',
-    admin:       'Publish the quarterly calendar and jump straight to what needs review.',
+    faculty: 'Submission windows, deadlines and forms for each quarter — pick a category to submit your research proposal or complete paper.',
+    admin: 'Publish the quarterly calendar and jump straight to what needs review.',
     coordinator: 'Publish the quarterly calendar and jump straight to what needs review.',
-    staff:       'Quarterly submission windows and volume across each category.',
-    director:    'Quarterly submission windows and volume across each category.',
+    staff: 'Quarterly submission windows and volume across each category.',
+    director: 'Quarterly submission windows and volume across each category.',
   };
 
   return (

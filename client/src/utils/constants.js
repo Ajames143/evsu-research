@@ -50,6 +50,23 @@ export function parseIndexTypes(value) {
   return String(value || '').split(',').map(v => v.trim()).filter(Boolean);
 }
 
+/**
+ * Roles that see institution-wide figures rather than only their own records.
+ * Mirrors server/utils/scope.js OVERSIGHT_ROLES.
+ */
+export const OVERSIGHT_ROLES = ['admin', 'coordinator', 'staff', 'director'];
+
+/**
+ * Two-series chart colors. Validated for colorblind separation and 3:1 contrast
+ * against the white card surface — the darker brand maroon (--color-primary)
+ * fails the contrast band when used as a fill, so bars use these steps instead.
+ */
+export const CHART_SERIES = {
+  primary: '#A81D25',
+  success: '#0F9D63',
+  track:   '#EDE9E2',
+};
+
 export const ROLE_LABELS = {
   admin:       'Administrator',
   coordinator: 'Research Coordinator',
@@ -243,7 +260,22 @@ export const STATUS_ACTIONS = [
   { key: 'reject',    label: 'Reject',            icon: 'fa-times',          className: 'btn--danger'  },
   { key: 'ongoing',   label: 'Mark Ongoing',      icon: 'fa-spinner',        className: 'btn--primary' },
   { key: 'completed', label: 'Mark Completed',    icon: 'fa-flag-checkered', className: 'btn--success' },
+  { key: 'reopen',    label: 'Reopen',            icon: 'fa-folder-open',    className: 'btn--warning' },
 ];
+
+// Advisory recommendation an individual reviewer records on a score sheet.
+// Distinct from a panel decision — a recommendation moves nothing.
+export const REVIEW_RECOMMENDATIONS = {
+  approve: { label: 'Recommend approval', color: 'var(--color-success)', icon: 'fa-check' },
+  revise:  { label: 'Recommend revision', color: 'var(--color-warning)', icon: 'fa-rotate-left' },
+  reject:  { label: 'Recommend rejection', color: 'var(--color-danger)', icon: 'fa-times' },
+};
+
+export const ASSIGNMENT_STATUS = {
+  pending:   { label: 'Awaiting your review', color: 'var(--color-warning)' },
+  submitted: { label: 'Submitted',            color: 'var(--color-success)' },
+  declined:  { label: 'Declined',             color: 'var(--text-muted)' },
+};
 
 export const PERMISSIONS = {
   admin:       ['*'],

@@ -6,6 +6,7 @@ const { auditLog } = require('../middleware/auditLog');
 const { parseId } = require('../utils/parseId');
 const { isManager } = require('../utils/scope');
 const { SUBMISSION_TYPES } = require('../constants/workflow');
+const { listOpenWindows } = require('../utils/callWindow');
 const NotificationService = require('../services/notificationService');
 const { logger } = require('../utils/logger');
 
@@ -107,6 +108,20 @@ const nullable = (v) => {
   const s = typeof v === 'string' ? v.trim() : v;
   return s === '' || s === undefined ? null : s;
 };
+
+// GET /api/call-schedules/open — the windows accepting entries right now.
+// The submission form asks this before it renders: with nothing open there is
+// no valid window to file against, so the form doesn't open at all. Declared
+// ahead of the generic list route so 'open' is never read as a filter value.
+router.get('/open', async (req, res, next) => {
+  try {
+    const windows = await listOpenWindows();
+    // The server's own date, so every client counts down from the same clock
+    // the deadline is enforced against.
+    const [[{ today }]] = await db.query("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today");
+    res.json({ windows, today });
+  } catch (err) { next(err); }
+});
 
 // GET /api/call-schedules?cycle_year=&quarter=&submission_type=
 // The published calendar. Everyone authenticated may read it; only managers

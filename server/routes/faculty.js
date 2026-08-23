@@ -55,6 +55,7 @@ router.get('/', async (req, res, next) => {
       `SELECT f.id, f.first_name, f.last_name, f.employee_id, f.academic_rank,
               f.specialization, f.photo, f.created_at,
               d.name AS department, d.college, u.email,
+              COALESCE(f.campus, d.campus) AS campus,
               -- Account standing: active only when the linked user row is
               -- enabled and not soft-deleted (no user row ⇒ NULL ⇒ inactive)
               (u.is_active = 1 AND u.deleted_at IS NULL) AS is_active,
@@ -117,7 +118,18 @@ router.get('/:id', async (req, res, next) => {
       [facultyId]
     );
 
-    res.json({ faculty: rows[0], proposals, publications });
+    const [completePapers] = await db.query(
+      `SELECT rp.id, rp.title, rp.status, rp.cycle_year, rp.quarter,
+              (SELECT GROUP_CONCAT(sa.name ORDER BY sa.sort_order SEPARATOR ', ')
+                 FROM submission_authors sa
+                WHERE sa.proposal_id = rp.id AND sa.author_role = 'co') AS co_authors
+       FROM research_proposals rp
+       WHERE rp.instructor_id = ? AND rp.deleted_at IS NULL AND rp.submission_type = 'complete_paper'
+       ORDER BY rp.cycle_year DESC, rp.quarter DESC, rp.created_at DESC`,
+      [facultyId]
+    );
+
+    res.json({ faculty: rows[0], proposals, publications, completePapers });
   } catch (err) { next(err); }
 });
 
