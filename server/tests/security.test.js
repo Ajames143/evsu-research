@@ -76,12 +76,10 @@ describe('audit log redaction', () => {
 
 /**
  * Spreadsheet formula injection in the Excel export (audit finding A-12).
- * safeCell is module-private, so it is re-derived from source here rather than
- * exported purely for the test.
+ * safeCell lives with the workbook renderer that uses it.
  */
 describe('Excel export cell escaping', () => {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'routes', 'reports.js'), 'utf8');
-  const safeCell = new Function('return ' + src.match(/function safeCell\(value\) \{[\s\S]*?\n\}/)[0].replace('function safeCell', 'function'))();
+  const { safeCell } = require('../infrastructure/reportWorkbook');
 
   it.each(['=1+1', '+cmd|calc', '-2+3', '@SUM(A1)'])('neutralises a cell starting with %s', (value) => {
     expect(safeCell(value)).toBe(`'${value}`);
