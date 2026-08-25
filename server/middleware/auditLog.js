@@ -1,4 +1,4 @@
-const db = require('../config/db');
+const auditRepository = require('../repositories/auditRepository');
 const { logger } = require('../utils/logger');
 
 /**
@@ -58,21 +58,16 @@ const auditLog = (action, entity) => {
           try { return JSON.stringify(redact(val)); } catch { return null; }
         };
 
-        db.query(
-          `INSERT INTO audit_log 
-           (user_id, action, entity, entity_id, old_values, new_values, ip_address, user_agent, created_at) 
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
-          [
-            userId,
-            effAction,
-            entity,
-            entityId,
-            safeStringify(oldValues),
-            safeStringify(newValues),
-            ip,
-            userAgent
-          ]
-        ).catch(err => {
+        auditRepository.create({
+          userId,
+          action: effAction,
+          entity,
+          entityId,
+          oldValues: safeStringify(oldValues),
+          newValues: safeStringify(newValues),
+          ip,
+          userAgent,
+        }).catch(err => {
           logger.error('Failed to write audit log', { error: err.message, action, entity });
         });
       }

@@ -6,6 +6,19 @@ class AuditRepository extends BaseRepository {
     super('audit_log');
   }
 
+  /**
+   * Append one entry. Values arrive already serialised and redacted — this
+   * layer writes what it is handed.
+   */
+  create({ userId, action, entity, entityId, oldValues, newValues, ip, userAgent }) {
+    return this.run(
+      `INSERT INTO audit_log
+           (user_id, action, entity, entity_id, old_values, new_values, ip_address, user_agent, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+      [userId, action, entity, entityId, oldValues, newValues, ip, userAgent]
+    );
+  }
+
   count(where, params) {
     return this.value(`SELECT COUNT(*) AS total FROM audit_log a ${where}`, params);
   }

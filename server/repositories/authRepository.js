@@ -6,6 +6,23 @@ class AuthRepository extends BaseRepository {
     super('users');
   }
 
+  /**
+   * The account fields every request re-checks behind a JWT. Role, is_active
+   * and deleted_at are frozen into a 7-day token at login, so they have to be
+   * read live for account lifecycle changes to reach an open session.
+   */
+  findSessionUser(userId) {
+    return this.row(
+      'SELECT id, role, position, is_active, deleted_at, token_version FROM users WHERE id = ?',
+      [userId]
+    );
+  }
+
+  /** Invalidates every JWT already issued to this user. */
+  bumpTokenVersion(userId) {
+    return this.run('UPDATE users SET token_version = token_version + 1 WHERE id = ?', [userId]);
+  }
+
   /** Failed sign-ins for this address inside the lockout window. */
   async countRecentFailures(email, withinMinutes) {
     const row = await this.row(

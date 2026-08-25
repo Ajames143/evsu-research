@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const db  = require('../config/db');
+const authRepository = require('../repositories/authRepository');
 
 /**
  * How long a verified user record stays cached, in milliseconds.
@@ -31,11 +31,7 @@ async function loadUser(userId) {
   const cached = userCache.get(userId);
   if (cached && Date.now() - cached.at < USER_CACHE_TTL_MS) return cached.row;
 
-  const [rows] = await db.query(
-    'SELECT id, role, position, is_active, deleted_at, token_version FROM users WHERE id = ?',
-    [userId]
-  );
-  const row = rows[0] || null;
+  const row = (await authRepository.findSessionUser(userId)) || null;
   userCache.set(userId, { at: Date.now(), row });
   return row;
 }
@@ -46,7 +42,7 @@ async function loadUser(userId) {
  * password change.
  */
 async function revokeSessions(userId) {
-  await db.query('UPDATE users SET token_version = token_version + 1 WHERE id = ?', [userId]);
+  await authRepository.bumpTokenVersion(userId);
   invalidateUser(userId);
 }
 
