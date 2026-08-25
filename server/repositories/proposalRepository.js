@@ -1,15 +1,19 @@
 const { BaseRepository } = require('../data/BaseRepository');
 
 /**
- * research_proposals — the system's central aggregate.
+ * research_proposals — the system's central aggregate, plus the tables that
+ * hang directly off a submission: authors, documents, SDG tags, the
+ * multi-select classification, and the DOST survey entries.
  *
- * Shared by the modules that hang off a proposal (budget, outcomes,
- * dissemination, ethics …) as well as the proposal workflow itself.
+ * Shared by the proposal workflow itself and by the modules that attach to a
+ * proposal (budget, outcomes, dissemination, ethics …).
  */
 class ProposalRepository extends BaseRepository {
   constructor() {
     super('research_proposals');
   }
+
+  // ── Shared lookups ────────────────────────────────────────────────────────
 
   /** The proposal id, only if this researcher owns it and it is not deleted. */
   findOwned(proposalId, instructorId) {
@@ -34,6 +38,497 @@ class ProposalRepository extends BaseRepository {
          JOIN faculty i ON rp.instructor_id = i.id
         WHERE rp.id = ? AND rp.deleted_at IS NULL`,
       [proposalId]
+    );
+  }
+
+  // ── List ──────────────────────────────────────────────────────────────────
+
+  count(where, params) {
+    return this.value(
+      `SELECT COUNT(*) AS total FROM research_proposals rp
+       JOIN faculty i ON rp.instructor_id = i.id
+       JOIN departments d ON i.department_id  = d.id
+       ${where}`,
+      params
+    );
+  }
+
+  findPage(where, params, { perPage, offset }) {
+    return this.rows(
+      `SELECT rp.id, rp.title, rp.submission_type, rp.cycle_year, rp.quarter,
+              rp.status, rp.stage, rp.progress_percent, rp.budget,
+              rp.submitted_at, rp.created_at,
+              i.first_name, i.last_name, i.photo,
+              d.name AS department
+       FROM research_proposals rp
+       JOIN faculty i ON rp.instructor_id = i.id
+       JOIN departments d ON i.department_id  = d.id
+       ${where} ORDER BY rp.created_at DESC LIMIT ? OFFSET ?`,
+      [...params, perPage, offset]
+    );
+  }
+
+  countsByStatus(where, params) {
+    return this.rows(
+      `SELECT rp.status, COUNT(*) AS cnt FROM research_proposals rp ${where} GROUP BY rp.status`,
+      params
+    );
+  }
+
+  countsByStage(where, params) {
+    return this.rows(
+      `SELECT rp.stage, COUNT(*) AS cnt FROM research_proposals rp ${where} GROUP BY rp.stage`,
+      params
+    );
+  }
+
+  departmentNames() {
+    return this.rows(
+      'SELECT DISTINCT d.name FROM departments d JOIN faculty i ON i.department_id = d.id ORDER BY d.name'
+    );
+  }
+
+  /** The roster behind the "Name of Presenter" dropdown. */
+  presenterNames() {
+    return this.rows('SELECT id, name FROM presenter_names ORDER BY name');
+  }
+
+  // ── Submitted files ───────────────────────────────────────────────────────
+
+  countDocuments(where, params) {
+    return this.value(
+      `SELECT COUNT(*) AS total
+         FROM proposal_documents pd
+         JOIN research_proposals rp ON rp.id = pd.proposal_id
+         JOIN faculty f ON f.id = rp.instructor_id
+         JOIN departments d ON d.id = f.department_id
+        ${where}`,
+      params
+    );
+  }
+
+  findDocumentPage(where, params, { perPage, offset }) {
+    return this.rows(
+      `SELECT pd.id AS document_id, pd.file_name, pd.file_path, pd.file_size, pd.file_type, pd.created_at AS uploaded_at,
+              rp.id AS proposal_id, rp.title, rp.submission_type, rp.stage, rp.status, rp.cycle_year, rp.quarter,
+              f.id AS faculty_id, f.first_name, f.middle_name, f.last_name, f.photo,
+              f.academic_rank, f.employee_id, f.highest_degree, f.specialization,
+              COALESCE(f.campus, d.campus) AS campus,
+              d.name AS department, d.college, u.email,
+              (SELECT GROUP_CONCAT(sa.name ORDER BY sa.sort_order SEPARATOR ', ')
+                 FROM submission_authors sa
+                WHERE sa.proposal_id = rp.id AND sa.author_role = 'co') AS co_authors
+         FROM proposal_documents pd
+         JOIN research_proposals rp ON rp.id = pd.proposal_id
+         JOIN faculty f ON f.id = rp.instructor_id
+         JOIN departments d ON d.id = f.department_id
+         LEFT JOIN users u ON u.id = f.user_id
+        ${where}
+        ORDER BY pd.created_at DESC
+        LIMIT ? OFFSET ?`,
+      [...params, perPage, offset]
+    );
+  }
+
+  // ── Detail ────────────────────────────────────────────────────────────────
+
+  findDetail(proposalId) {
+    return this.row(
+      `SELECT rp.*, i.first_name, i.last_name, i.academic_rank AS rank, d.name AS department, u.email, u.id AS author_user_id
+       FROM research_proposals rp
+       JOIN faculty i ON rp.instructor_id = i.id
+       JOIN departments d ON i.department_id  = d.id
+       LEFT JOIN users u ON u.id = i.user_id
+       WHERE rp.id = ? AND rp.deleted_at IS NULL`,
+      [proposalId]
+    );
+  }
+
+  findAuthorship(proposalId, instructorId) {
+    return this.row(
+      'SELECT id FROM submission_authors WHERE proposal_id = ? AND instructor_id = ?',
+      [proposalId, instructorId]
+    );
+  }
+
+  findDocuments(proposalId) {
+    return this.rows('SELECT * FROM proposal_documents WHERE proposal_id = ? ORDER BY created_at DESC', [proposalId]);
+  }
+
+  findAuthors(proposalId) {
+    return this.rows('SELECT * FROM submission_authors WHERE proposal_id = ? ORDER BY sort_order', [proposalId]);
+  }
+
+  findProgress(proposalId) {
+    return this.rows('SELECT * FROM progress_updates WHERE proposal_id = ? ORDER BY created_at DESC', [proposalId]);
+  }
+
+  findReviews(proposalId) {
+    return this.rows(
+      `SELECT r.*, CONCAT(COALESCE(i.first_name,''), ' ', COALESCE(i.last_name,'')) AS reviewer_name
+       FROM reviews r JOIN users u ON r.reviewer_id = u.id
+       LEFT JOIN faculty i ON u.id = i.user_id
+       WHERE r.proposal_id = ? ORDER BY r.created_at DESC`,
+      [proposalId]
+    );
+  }
+
+  findSdgs(proposalId) {
+    return this.rows(
+      'SELECT sdg_number, target_code, indicator_code FROM proposal_sdgs WHERE proposal_id = ? ORDER BY sdg_number',
+      [proposalId]
+    );
+  }
+
+  findDostEntries(proposalId) {
+    return this.rows(
+      'SELECT * FROM proposal_dost_entries WHERE proposal_id = ? ORDER BY entry_role, sort_order',
+      [proposalId]
+    );
+  }
+
+  /**
+   * Full multi-select classification (migration 044). Joined rather than read
+   * from the mirror columns so a proposal with several clusters or SDGs comes
+   * back with all of them, and deactivated options still resolve — a retired
+   * option stays readable on the proposals that picked it while it was live.
+   */
+  findSelectedOptions(proposalId) {
+    return this.rows(
+      `SELECT o.id, o.list_key, o.code, o.label, o.parent_id, o.is_active
+         FROM proposal_form_options p
+         JOIN form_options o ON o.id = p.option_id
+        WHERE p.proposal_id = ?
+        ORDER BY o.list_key, o.sort_order, o.id`,
+      [proposalId]
+    );
+  }
+
+  findIndicators(proposalId) {
+    return this.rows('SELECT * FROM proposal_indicators WHERE proposal_id = ? AND deleted_at IS NULL', [proposalId]);
+  }
+
+  findMilestones(proposalId) {
+    return this.rows(
+      'SELECT * FROM proposal_milestones WHERE proposal_id = ? AND deleted_at IS NULL ORDER BY due_date',
+      [proposalId]
+    );
+  }
+
+  findBudgetLines(proposalId) {
+    return this.rows('SELECT * FROM proposal_budget_lines WHERE proposal_id = ? AND deleted_at IS NULL', [proposalId]);
+  }
+
+  findExpenditures(proposalId) {
+    return this.rows('SELECT * FROM proposal_expenditures WHERE proposal_id = ? AND deleted_at IS NULL', [proposalId]);
+  }
+
+  findEthics(proposalId) {
+    return this.rows('SELECT * FROM proposal_ethics_reviews WHERE proposal_id = ?', [proposalId]);
+  }
+
+  findDissemination(proposalId) {
+    return this.rows('SELECT * FROM dissemination_records WHERE proposal_id = ? AND deleted_at IS NULL', [proposalId]);
+  }
+
+  // ── Create ────────────────────────────────────────────────────────────────
+
+  /** Always inserted as a draft; the submit gate decides whether to advance it. */
+  async create(values, conn) {
+    const result = await this.run(
+      `INSERT INTO research_proposals
+       (instructor_id,submission_type,cycle_year,quarter,presenter_name,presenter_campus,presenter_college,proponents,
+        title,abstract,objectives,methodology,expected_output,
+        budget,funding_source,start_date,end_date,
+        research_cluster,priority_agenda,socioeconomic_objective,
+        is_ongoing_study,is_published_study,status,stage,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft','draft',NOW(),NOW())`,
+      [
+        values.instructorId, values.submissionType, values.cycleYear, values.quarter,
+        values.presenterName, values.presenterCampus, values.presenterCollege, values.proponents,
+        values.title, values.abstract, values.objectives, values.methodology,
+        values.expectedOutput, values.budget, values.fundingSource,
+        values.startDate, values.endDate,
+        values.researchCluster, values.priorityAgenda, values.socioeconomicObjective,
+        values.isOngoingStudy, values.isPublishedStudy,
+      ],
+      conn
+    );
+    return result.insertId;
+  }
+
+  findOwnerIdentity(instructorId, conn) {
+    return this.row(
+      `SELECT CONCAT(i.first_name,' ',i.last_name) AS name, u.email
+         FROM faculty i LEFT JOIN users u ON u.id = i.user_id WHERE i.id = ?`,
+      [instructorId],
+      conn
+    );
+  }
+
+  insertAuthor(proposalId, author, conn) {
+    return this.run(
+      `INSERT INTO submission_authors
+       (proposal_id, instructor_id, name, email, author_role, affiliation, sort_order, is_external)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      [proposalId, author.instructor_id, author.name, author.email, author.author_role,
+       author.affiliation, author.sort_order, author.is_external],
+      conn
+    );
+  }
+
+  insertDocument(proposalId, { docType, file }, conn) {
+    return this.run(
+      'INSERT INTO proposal_documents(proposal_id,doc_type,file_name,file_path,file_size,file_type,created_at) VALUES(?,?,?,?,?,?,NOW())',
+      [proposalId, docType, file.originalname, `uploads/proposals/${file.filename}`, file.size, file.mimetype],
+      conn
+    );
+  }
+
+  // ── The submit gate ───────────────────────────────────────────────────────
+
+  findSubmissionReadiness(proposalId, conn) {
+    return this.row(
+      `SELECT rp.title, rp.submission_type, rp.cycle_year, rp.quarter,
+              rp.presenter_name, rp.presenter_campus, rp.presenter_college,
+              i.first_name, i.last_name, i.department_id
+         FROM research_proposals rp
+         JOIN faculty i ON i.id = rp.instructor_id
+        WHERE rp.id = ?`,
+      [proposalId],
+      conn
+    );
+  }
+
+  async countLeadAuthors(proposalId, conn) {
+    const row = await this.row(
+      `SELECT COUNT(*) AS leadCount FROM submission_authors WHERE proposal_id = ? AND author_role = 'lead'`,
+      [proposalId],
+      conn
+    );
+    return Number(row.leadCount);
+  }
+
+  async countDocumentsOfType(proposalId, docType, conn) {
+    const row = await this.row(
+      'SELECT COUNT(*) AS docCount FROM proposal_documents WHERE proposal_id = ? AND doc_type = ?',
+      [proposalId, docType],
+      conn
+    );
+    return Number(row.docCount);
+  }
+
+  markSubmitted(proposalId, conn) {
+    return this.run(
+      `UPDATE research_proposals SET status='submitted', stage='submitted', stage_changed_at=NOW(), submitted_at=NOW(), updated_at=NOW() WHERE id=?`,
+      [proposalId],
+      conn
+    );
+  }
+
+  // ── Update ────────────────────────────────────────────────────────────────
+
+  findEditable(proposalId) {
+    return this.row(
+      'SELECT id, instructor_id, status FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
+      [proposalId]
+    );
+  }
+
+  update(proposalId, setClauses, params, conn) {
+    return this.run(
+      `UPDATE research_proposals SET ${setClauses.join(',')} WHERE id=? AND deleted_at IS NULL`,
+      [...params, proposalId],
+      conn
+    );
+  }
+
+  // ── Resubmission ──────────────────────────────────────────────────────────
+
+  findForSubmit(proposalId, conn) {
+    return this.row(
+      'SELECT id, instructor_id, status, stage, cycle_year, quarter, submission_type FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
+      [proposalId],
+      conn
+    );
+  }
+
+  /** The stage the most recent "revise" decision was taken at. */
+  findLastRevisionStage(proposalId, conn) {
+    return this.row(
+      `SELECT stage FROM reviews
+         WHERE proposal_id = ? AND decision = 'revise'
+         ORDER BY created_at DESC, id DESC LIMIT 1`,
+      [proposalId],
+      conn
+    );
+  }
+
+  applySubmission(proposalId, { status, stage }, conn) {
+    return this.run(
+      `UPDATE research_proposals SET status=?, stage=?, stage_changed_at=NOW(), submitted_at=NOW(), updated_at=NOW()
+       WHERE id=? AND deleted_at IS NULL`,
+      [status, stage, proposalId],
+      conn
+    );
+  }
+
+  // ── Stage changes ─────────────────────────────────────────────────────────
+
+  findStage(proposalId, conn) {
+    return this.row(
+      'SELECT submission_type, stage FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
+      [proposalId],
+      conn
+    );
+  }
+
+  /**
+   * Reopening is a decision like any other and is recorded as one, so the
+   * proposal's own history shows who reversed the rejection and why.
+   */
+  recordDecision({ proposalId, reviewerId, action, stage, comments }, conn) {
+    return this.run(
+      'INSERT INTO reviews(proposal_id,reviewer_id,decision,stage,comments,created_at) VALUES(?,?,?,?,?,NOW())',
+      [proposalId, reviewerId, action, stage, comments],
+      conn
+    );
+  }
+
+  applyStageChange(proposalId, { status, stage, approvedAt, completedAt }, conn) {
+    return this.run(
+      `UPDATE research_proposals SET status=?, stage=?, stage_changed_at=NOW(),
+       approved_at=CASE WHEN ? IS NOT NULL THEN ? ELSE approved_at END,
+       completed_at=CASE WHEN ? IS NOT NULL THEN ? ELSE completed_at END,
+       updated_at=NOW() WHERE id=? AND deleted_at IS NULL`,
+      [status, stage, approvedAt, approvedAt, completedAt, completedAt, proposalId],
+      conn
+    );
+  }
+
+  /** The proponent's contact details, for the status-change notification. */
+  findProponentContact(proposalId) {
+    return this.row(
+      `SELECT rp.title, i.user_id, u.email,
+              CONCAT(i.first_name,' ',i.last_name) AS full_name
+         FROM research_proposals rp
+         JOIN faculty i ON rp.instructor_id = i.id
+         JOIN users u ON i.user_id = u.id
+        WHERE rp.id = ?`,
+      [proposalId]
+    );
+  }
+
+  softDelete(proposalId) {
+    return this.run('UPDATE research_proposals SET deleted_at=NOW() WHERE id=?', [proposalId]);
+  }
+
+  // ── Notification targets ──────────────────────────────────────────────────
+
+  findManagerContacts() {
+    return this.rows(
+      `SELECT u.email, i.first_name, i.last_name
+         FROM users u
+         LEFT JOIN faculty i ON i.user_id = u.id
+        WHERE u.role IN ('admin','coordinator') AND u.is_active = 1`
+    );
+  }
+
+  findTitle(proposalId) {
+    return this.row('SELECT title FROM research_proposals WHERE id = ?', [proposalId]);
+  }
+
+  findProponentName(instructorId) {
+    return this.row(
+      `SELECT CONCAT(i.first_name,' ',i.last_name) AS full_name FROM faculty i WHERE i.id = ?`,
+      [instructorId]
+    );
+  }
+
+  // ── Classification (SDGs, form options, DOST survey) ──────────────────────
+
+  clearSdgs(proposalId, conn) {
+    return this.run('DELETE FROM proposal_sdgs WHERE proposal_id = ?', [proposalId], conn);
+  }
+
+  insertSdg(proposalId, { number, target, indicator }, conn) {
+    return this.run(
+      'INSERT INTO proposal_sdgs (proposal_id, sdg_number, target_code, indicator_code) VALUES (?, ?, ?, ?)',
+      [proposalId, number, target, indicator],
+      conn
+    );
+  }
+
+  clearFormOptions(proposalId, listKey, conn) {
+    return this.run(
+      'DELETE FROM proposal_form_options WHERE proposal_id = ? AND list_key = ?',
+      [proposalId, listKey],
+      conn
+    );
+  }
+
+  findValidOptionIds(listKey, ids, conn) {
+    return this.rows(
+      'SELECT id FROM form_options WHERE list_key = ? AND id IN (?)',
+      [listKey, ids],
+      conn
+    );
+  }
+
+  linkFormOption(proposalId, optionId, listKey, conn) {
+    return this.run(
+      'INSERT IGNORE INTO proposal_form_options (proposal_id, option_id, list_key) VALUES (?, ?, ?)',
+      [proposalId, optionId, listKey],
+      conn
+    );
+  }
+
+  findFirstSelectedLabel(proposalId, listKey, conn) {
+    return this.row(
+      `SELECT o.label FROM proposal_form_options p
+         JOIN form_options o ON o.id = p.option_id
+        WHERE p.proposal_id = ? AND p.list_key = ?
+        ORDER BY o.sort_order, o.id LIMIT 1`,
+      [proposalId, listKey],
+      conn
+    );
+  }
+
+  setMirrorColumn(proposalId, column, label, conn) {
+    return this.run(
+      `UPDATE research_proposals SET ${column} = ? WHERE id = ?`,
+      [label, proposalId],
+      conn
+    );
+  }
+
+  findSelectedSdgOptions(proposalId, conn) {
+    return this.rows(
+      `SELECT o.id, o.list_key, o.code, o.parent_id FROM proposal_form_options p
+         JOIN form_options o ON o.id = p.option_id
+        WHERE p.proposal_id = ? AND p.list_key IN ('sdg_goal', 'sdg_target', 'sdg_indicator')
+        ORDER BY o.sort_order, o.id`,
+      [proposalId],
+      conn
+    );
+  }
+
+  clearDostEntries(proposalId, entryRole, conn) {
+    return this.run(
+      'DELETE FROM proposal_dost_entries WHERE proposal_id = ? AND entry_role = ?',
+      [proposalId, entryRole],
+      conn
+    );
+  }
+
+  insertDostEntry(proposalId, entryRole, entry, conn) {
+    return this.run(
+      `INSERT INTO proposal_dost_entries
+       (proposal_id, entry_role, sort_order, name, qualification, specialization, age, sex, time_spent_percent, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,NOW())`,
+      [proposalId, entryRole, entry.sortOrder, entry.name, entry.qualification,
+       entry.specialization, entry.age, entry.sex, entry.timeSpentPercent],
+      conn
     );
   }
 }

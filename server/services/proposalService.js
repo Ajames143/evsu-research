@@ -1,0 +1,620 @@
+const proposals = require('../repositories/proposalRepository');
+const NotificationService = require('./notificationService');
+const EmailService = require('./emailService');
+const {
+  setSdgs, applyFormOptions, setDostEntries,
+} = require('./proposalClassificationService');
+const { withTransaction } = require('../data/transaction');
+const { validateMagicBytes } = require('../middleware/upload');
+const { removeFile } = require('../infrastructure/fileStore');
+const { parsePagination, buildMeta } = require('../core/pagination');
+const { AppError, BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
+const { isScoped, scopedInstructorId } = require('../utils/scope');
+const { findInactiveWindow } = require('../utils/callWindow');
+const { ensureReferenceCode } = require('../utils/referenceCode');
+const { logger } = require('../utils/logger');
+const { SUBMISSION_TYPES, STAGE_STATUS, resolveTarget, canTransition } = require('../constants/workflow');
+const {
+  MAX_TITLE_LENGTH, EDITABLE_STATUSES, DECISION_ACTIONS,
+  sanitize, yesNo, normalizeAuthors,
+} = require('../domain/proposal');
+
+const DOCUMENT_TYPES = ['proposal', 'complete_paper'];
+
+/** The review stages a revision can re-enter directly. */
+const RESUMABLE_STAGES = ['research_hearing', 'in_house_review'];
+
+/**
+ * Multer has already written the uploads to disk by the time a use case runs,
+ * so a request rejected after that point has to clean up after itself.
+ */
+function discardUploads(files = []) {
+  for (const file of files) removeFile(file.path);
+}
+
+/** A declared PDF whose bytes say otherwise is refused before anything is stored. */
+function assertFilesMatchType(files) {
+  for (const file of files) {
+    if (validateMagicBytes(file.path, file.mimetype)) continue;
+    logger.warn('File upload rejected — magic byte mismatch', {
+      filename: file.originalname, mimetype: file.mimetype,
+    });
+    throw new BadRequestError(`File "${file.originalname}" has invalid content. Upload rejected.`);
+  }
+}
+
+/** A closed or unpublished call window blocks the submission. */
+async function assertWindowOpen(cycleYear, quarter, submissionType, conn) {
+  const inactive = await findInactiveWindow(cycleYear, quarter, submissionType, conn);
+  if (inactive) {
+    throw new AppError(inactive.message, 422, { payload: { reason: inactive.reason } });
+  }
+}
+
+/**
+ * The "Submit" gate: Record Profile, Quarter, Author, Title, Proposal/Complete
+ * Paper file — plus, for proposals specifically, the Research Hearing fields
+ * from the EVSU R&D Proposal Submission form (Presenter, Campus, College,
+ * Endorsement PDF).
+ *
+ * Runs inside the caller's transaction so a failed submit can be rolled back
+ * without persisting a half-valid record. Returns the missing requirement keys
+ * (empty = ready to submit).
+ */
+async function findMissingForSubmission(conn, proposalId) {
+  const row = await proposals.findSubmissionReadiness(proposalId, conn);
+  if (!row) return ['record'];
+
+  const missing = [];
+  if (!row.first_name || !row.last_name || !row.department_id) missing.push('profile');
+  if (!row.cycle_year || !row.quarter) missing.push('quarter');
+  if (!row.title?.trim()) missing.push('title');
+
+  if (!await proposals.countLeadAuthors(proposalId, conn)) missing.push('author');
+  if (!await proposals.countDocumentsOfType(proposalId, row.submission_type, conn)) missing.push('documents');
+
+  if (row.submission_type === 'proposal') {
+    if (!row.presenter_name?.trim())    missing.push('presenter_name');
+    if (!row.presenter_campus?.trim())  missing.push('presenter_campus');
+    if (!row.presenter_college?.trim()) missing.push('presenter_college');
+
+    if (!await proposals.countDocumentsOfType(proposalId, 'endorsement', conn)) missing.push('endorsement');
+  }
+
+  return missing;
+}
+
+/** Refuses a submit that is not ready, naming what is missing. */
+function assertReadyToSubmit(missing) {
+  if (missing.length) {
+    throw new AppError('Proposal is not ready to submit.', 422, { payload: { missing } });
+  }
+}
+
+/**
+ * Email admins/coordinators when a proposal is (re)submitted for review.
+ *
+ * The in-app notification is handled separately via NotificationService so it
+ * respects each recipient's notification preferences.
+ */
+async function emailManagersOfSubmission(proposalId, instructorId) {
+  try {
+    const managers = await proposals.findManagerContacts();
+    const proposal = await proposals.findTitle(proposalId);
+    const proponent = await proposals.findProponentName(instructorId);
+    const proposerName = proponent?.full_name || 'An instructor';
+
+    for (const manager of managers) {
+      EmailService.newProposalSubmitted({
+        toEmail: manager.email,
+        toName:  [manager.first_name, manager.last_name].filter(Boolean).join(' '),
+        proposerName,
+        proposalTitle: proposal?.title || 'Untitled',
+        proposalId,
+      }).catch(() => {});
+    }
+  } catch { /* non-fatal */ }
+}
+
+/** Everything that happens once a submission enters the review queue. */
+async function announceSubmission(proposalId, instructorId, { status, stage }) {
+  await NotificationService.notifyReviewersNewSubmission(proposalId);
+  await emailManagersOfSubmission(proposalId, instructorId);
+  // Live refresh signal for admin/coordinator/director monitoring dashboards.
+  NotificationService.emitToMonitors('proposal_updated', { id: proposalId, status, stage });
+}
+
+const ProposalService = {
+  async list(user, query) {
+    const pagination = parsePagination(query, { defaultPerPage: 15, maxPerPage: 100 });
+
+    const conditions = ['rp.deleted_at IS NULL'];
+    const params = [];
+
+    if (isScoped(user)) {
+      conditions.push('rp.instructor_id = ?');
+      params.push(scopedInstructorId(user));
+    }
+
+    if (query.stage) {
+      // Supports a single stage or a comma-separated list (the "All" chip on
+      // the client means "all stages with a visible chip", not literally every
+      // stage in the table).
+      const stages = query.stage.split(',').map(s => s.trim()).filter(Boolean);
+      if (stages.length === 1) {
+        conditions.push('rp.stage = ?');
+        params.push(stages[0]);
+      } else if (stages.length > 1) {
+        conditions.push(`rp.stage IN (${stages.map(() => '?').join(',')})`);
+        params.push(...stages);
+      }
+    } else if (query.status) {
+      // "pending_review" maps to submitted — proposals waiting to be picked up.
+      conditions.push('rp.status = ?');
+      params.push(query.status === 'pending_review' ? 'submitted' : query.status);
+    }
+
+    if (query.submission_type) { conditions.push('rp.submission_type = ?'); params.push(query.submission_type); }
+    if (query.cycle_year)      { conditions.push('rp.cycle_year = ?');      params.push(query.cycle_year); }
+    if (query.quarter)         { conditions.push('rp.quarter = ?');         params.push(query.quarter); }
+    if (query.search)          { conditions.push('rp.title LIKE ?');        params.push(`%${query.search}%`); }
+    if (query.department)      { conditions.push('d.name = ?');             params.push(query.department); }
+
+    const where = `WHERE ${conditions.join(' AND ')}`;
+
+    const total = await proposals.count(where, params);
+    const rows  = await proposals.findPage(where, params, pagination);
+
+    // Chip counts are unfiltered, but still scoped by role.
+    const chipParams = [];
+    let chipWhere = 'WHERE rp.deleted_at IS NULL';
+    if (isScoped(user)) {
+      chipWhere += ' AND rp.instructor_id = ?';
+      chipParams.push(scopedInstructorId(user));
+    }
+
+    const statusCounts = await proposals.countsByStatus(chipWhere, chipParams);
+    const stageCounts  = await proposals.countsByStage(chipWhere, chipParams);
+    const departments  = await proposals.departmentNames();
+
+    return {
+      data: rows,
+      meta: buildMeta(total, pagination),
+      status_counts: statusCounts,
+      stage_counts: stageCounts,
+      departments: departments.map(r => r.name),
+    };
+  },
+
+  listPresenters() {
+    return proposals.presenterNames();
+  },
+
+  /**
+   * Every submitted file of one type, alongside the submitter's full faculty
+   * profile. Managers see every researcher's files; everyone else is scoped to
+   * their own, mirroring list().
+   */
+  async listDocuments(user, query) {
+    const docType = query.type;
+    if (!DOCUMENT_TYPES.includes(docType)) {
+      throw new BadRequestError('type must be "proposal" or "complete_paper".');
+    }
+
+    const pagination = parsePagination(query);
+
+    const conditions = ['pd.doc_type = ?', 'rp.deleted_at IS NULL'];
+    const params = [docType];
+
+    if (isScoped(user)) {
+      conditions.push('rp.instructor_id = ?');
+      params.push(scopedInstructorId(user));
+    }
+    if (query.search) {
+      conditions.push('(rp.title LIKE ? OR CONCAT(f.first_name," ",f.last_name) LIKE ? OR pd.file_name LIKE ?)');
+      const like = `%${query.search}%`;
+      params.push(like, like, like);
+    }
+    if (query.department) { conditions.push('d.name = ?'); params.push(query.department); }
+
+    const where = `WHERE ${conditions.join(' AND ')}`;
+
+    const total       = await proposals.countDocuments(where, params);
+    const rows        = await proposals.findDocumentPage(where, params, pagination);
+    const departments = await proposals.departmentNames();
+
+    return {
+      data: rows,
+      meta: buildMeta(total, pagination),
+      departments: departments.map(r => r.name),
+    };
+  },
+
+  /** A proposal and everything attached to it. */
+  async find(proposalId, user) {
+    const proposal = await proposals.findDetail(proposalId);
+    if (!proposal) throw new NotFoundError('Proposal not found.');
+
+    // Faculty may only view their own proposals, or ones they are a listed
+    // author on.
+    if (user.role === 'faculty' && proposal.instructor_id !== user.instructor_id) {
+      const authorship = await proposals.findAuthorship(proposalId, user.instructor_id);
+      if (!authorship) throw new ForbiddenError('Access denied.');
+    }
+
+    const documents    = await proposals.findDocuments(proposalId);
+    const authors      = await proposals.findAuthors(proposalId);
+    const progress     = await proposals.findProgress(proposalId);
+    const reviews      = await proposals.findReviews(proposalId);
+    const sdgRows      = await proposals.findSdgs(proposalId);
+    const dostRows     = await proposals.findDostEntries(proposalId);
+    const optionRows   = await proposals.findSelectedOptions(proposalId);
+    const indicators   = await proposals.findIndicators(proposalId);
+    const milestones   = await proposals.findMilestones(proposalId);
+    const budgetLines  = await proposals.findBudgetLines(proposalId);
+    const expenditures = await proposals.findExpenditures(proposalId);
+    const ethicsRows   = await proposals.findEthics(proposalId);
+    const dissemination = await proposals.findDissemination(proposalId);
+
+    return {
+      proposal, documents, authors, progress_updates: progress, reviews,
+      sdgs: sdgRows.map(r => r.sdg_number),
+      sdg_details: sdgRows,
+      form_options: optionRows,
+      presenter_entries: dostRows.filter(r => r.entry_role === 'presenter'),
+      co_author_entries: dostRows.filter(r => r.entry_role === 'co_author'),
+      indicators, milestones, budget_lines: budgetLines, expenditures,
+      ethics: ethicsRows[0] || { proposal_id: proposalId, status: 'not_submitted' },
+      dissemination,
+    };
+  },
+
+  /**
+   * Create a submission, optionally handing it in straight away.
+   *
+   * The record is always inserted as a draft and the submit gate decides
+   * whether to advance it, so a failed submit rolls back without persisting a
+   * half-valid submitted record.
+   */
+  async create(body, files, user) {
+    const { instructor_id: instructorId } = user;
+    if (!instructorId) throw new ForbiddenError('Instructor profile required.');
+
+    const documentFiles   = files?.documents || [];
+    const endorsementFile = files?.endorsement?.[0] || null;
+    const allFiles = endorsementFile ? [...documentFiles, endorsementFile] : documentFiles;
+
+    try {
+      const title = sanitize(body.title);
+      if (!title) throw new BadRequestError('Title is required.');
+
+      const submissionType = SUBMISSION_TYPES.includes(body.submission_type) ? body.submission_type : 'proposal';
+      const cycleYear = body.cycle_year ? parseInt(body.cycle_year, 10) : null;
+      const quarter   = body.quarter    ? parseInt(body.quarter, 10)    : null;
+      if (quarter !== null && (quarter < 1 || quarter > 4)) {
+        throw new BadRequestError('Quarter must be between 1 and 4.');
+      }
+
+      // The submission form only opens while a call is actually running, so an
+      // entry can't be started for a window the RMEC hasn't published or has
+      // already closed. Checked here as well as on the client because the
+      // client's copy of the calendar is only a hint.
+      await assertWindowOpen(cycleYear, quarter, submissionType);
+      assertFilesMatchType(allFiles);
+
+      const result = await withTransaction(async (conn) => {
+        const proposalId = await proposals.create({
+          instructorId,
+          submissionType,
+          cycleYear,
+          quarter,
+          presenterName:    sanitize(body.presenter_name)?.trim() || null,
+          presenterCampus:  sanitize(body.presenter_campus)?.trim() || null,
+          presenterCollege: sanitize(body.presenter_college)?.trim() || null,
+          proponents:       sanitize(body.proponents)?.trim() || null,
+          title,
+          // Abstract/Objectives/Methodology were removed from the create form's
+          // UI (the EVSU forms don't ask for them) but remain NOT NULL columns,
+          // so they default to '' rather than being required of the client.
+          abstract:    body.abstract || '',
+          objectives:  body.objectives || '',
+          methodology: body.methodology || '',
+          expectedOutput: body.expected_output || null,
+          budget:         body.budget || 0,
+          fundingSource:  body.funding_source || null,
+          startDate:      body.start_date || null,
+          endDate:        body.end_date || null,
+          // Agenda classifications from the In-House Review form. These were
+          // rendered as required-looking radio groups and then thrown away on
+          // submit — no FormData entry, no column (audit finding A-10).
+          researchCluster:        sanitize(body.research_cluster)?.trim() || null,
+          priorityAgenda:         sanitize(body.priority_agenda)?.trim() || null,
+          socioeconomicObjective: sanitize(body.socioeconomic_objective)?.trim() || null,
+          isOngoingStudy:   yesNo(body.is_ongoing_study),
+          isPublishedStudy: yesNo(body.is_published_study),
+        }, conn);
+
+        const owner = await proposals.findOwnerIdentity(instructorId, conn);
+        const authors = normalizeAuthors(body.authors, {
+          instructor_id: instructorId,
+          name: owner?.name || '',
+          email: owner?.email || null,
+        });
+        for (const author of authors) await proposals.insertAuthor(proposalId, author, conn);
+
+        // The multi-select classification lists win when the client sends them;
+        // `sdgs` remains the fallback for any caller still posting the old
+        // single goal/target/indicator drill-down.
+        const appliedFormOptions = await applyFormOptions(conn, proposalId, body);
+        if (!appliedFormOptions) await setSdgs(conn, proposalId, body.sdgs);
+
+        if (submissionType === 'complete_paper') {
+          await setDostEntries(conn, proposalId, 'presenter', body.presenter_entries);
+          await setDostEntries(conn, proposalId, 'co_author', body.co_author_entries);
+        }
+
+        for (const file of documentFiles) {
+          await proposals.insertDocument(proposalId, { docType: submissionType, file }, conn);
+        }
+        if (endorsementFile) {
+          await proposals.insertDocument(proposalId, { docType: 'endorsement', file: endorsementFile }, conn);
+        }
+
+        let status = 'draft';
+        if (body.action === 'submit') {
+          // Re-checked inside the transaction: the window was open when the
+          // request arrived, but a deadline can pass mid-request.
+          await assertWindowOpen(cycleYear, quarter, submissionType, conn);
+          assertReadyToSubmit(await findMissingForSubmission(conn, proposalId));
+
+          await proposals.markSubmitted(proposalId, conn);
+          // The cycle is guaranteed known by the gate above, so this is the
+          // first moment the submission can be given its citable reference code.
+          await ensureReferenceCode(conn, proposalId);
+          status = 'submitted';
+        }
+
+        return { proposalId, status, title, budget: body.budget, submissionType };
+      });
+
+      if (result.status === 'submitted') {
+        await announceSubmission(result.proposalId, instructorId, {
+          status: result.status, stage: result.status,
+        });
+      }
+
+      return {
+        id: result.proposalId,
+        message: result.status === 'submitted' ? 'Proposal submitted!' : 'Draft saved.',
+        audit: {
+          title: result.title,
+          status: result.status,
+          budget: result.budget,
+          submission_type: result.submissionType,
+        },
+      };
+    } catch (err) {
+      discardUploads(allFiles);
+      throw err;
+    }
+  },
+
+  /**
+   * Update a proposal.
+   *
+   * Staff and Director are oversight roles: they read proposals, they do not
+   * rewrite them — the route's role guard is what keeps them out, because the
+   * ownership checks here only apply to faculty.
+   */
+  async update(proposalId, body, user) {
+    const existing = await proposals.findEditable(proposalId);
+    if (!existing) throw new NotFoundError('Proposal not found.');
+
+    if (user.role === 'faculty') {
+      if (existing.instructor_id !== user.instructor_id) {
+        throw new ForbiddenError('You can only edit your own proposals.');
+      }
+      if (!EDITABLE_STATUSES.includes(existing.status)) {
+        throw new AppError(`Proposal cannot be edited while status is "${existing.status}".`, 409);
+      }
+    }
+
+    const {
+      title, abstract, objectives, methodology, expected_output, budget,
+      funding_source, start_date, end_date,
+      presenter_name, presenter_campus, presenter_college, proponents,
+    } = body;
+
+    // Title is the only field the create form guarantees. Abstract, objectives
+    // and methodology were dropped from the EVSU forms and are stored as '' on
+    // create, so requiring them here made every newly created proposal
+    // un-editable until the user filled in fields nothing had asked for.
+    if (!title?.trim()) throw new BadRequestError('Title is required.');
+    if (title.length > MAX_TITLE_LENGTH) {
+      throw new BadRequestError(`Title must be ${MAX_TITLE_LENGTH} characters or less.`);
+    }
+
+    const budgetNum = parseFloat(budget);
+    if (budget !== undefined && budget !== '' && (Number.isNaN(budgetNum) || budgetNum < 0)) {
+      throw new BadRequestError('Budget must be a non-negative number.');
+    }
+
+    // Cycle/quarter are optional here — editing them doesn't require re-submission.
+    const cycleYear = body.cycle_year !== undefined ? (body.cycle_year ? parseInt(body.cycle_year, 10) : null) : undefined;
+    const quarter   = body.quarter    !== undefined ? (body.quarter    ? parseInt(body.quarter, 10)    : null) : undefined;
+    if (quarter != null && (quarter < 1 || quarter > 4)) {
+      throw new BadRequestError('Quarter must be between 1 and 4.');
+    }
+
+    const setClauses = [
+      'title=?', 'abstract=?', 'objectives=?', 'methodology=?', 'expected_output=?',
+      'budget=?', 'funding_source=?', 'start_date=?', 'end_date=?', 'updated_at=NOW()',
+    ];
+    const setParams = [
+      title.trim(), (abstract || '').trim(), (objectives || '').trim(), (methodology || '').trim(),
+      expected_output?.trim() || null,
+      Number.isNaN(budgetNum) ? 0 : budgetNum, funding_source?.trim() || null,
+      start_date || null, end_date || null,
+    ];
+
+    const addIfPresent = (field, column, value) => {
+      if (body[field] === undefined) return;
+      setClauses.push(`${column}=?`);
+      setParams.push(value);
+    };
+
+    if (cycleYear !== undefined) { setClauses.push('cycle_year=?'); setParams.push(cycleYear); }
+    if (quarter   !== undefined) { setClauses.push('quarter=?');    setParams.push(quarter); }
+
+    addIfPresent('presenter_name',    'presenter_name',    presenter_name?.trim() || null);
+    addIfPresent('presenter_campus',  'presenter_campus',  presenter_campus?.trim() || null);
+    addIfPresent('presenter_college', 'presenter_college', presenter_college?.trim() || null);
+    addIfPresent('proponents',        'proponents',        proponents?.trim() || null);
+    addIfPresent('research_cluster',        'research_cluster',        body.research_cluster?.trim() || null);
+    addIfPresent('priority_agenda',         'priority_agenda',         body.priority_agenda?.trim() || null);
+    addIfPresent('socioeconomic_objective', 'socioeconomic_objective', body.socioeconomic_objective?.trim() || null);
+    addIfPresent('is_ongoing_study',   'is_ongoing_study',   yesNo(body.is_ongoing_study));
+    addIfPresent('is_published_study', 'is_published_study', yesNo(body.is_published_study));
+
+    await withTransaction(async (conn) => {
+      await proposals.update(proposalId, setClauses, setParams, conn);
+      // Runs after the UPDATE above so the mirrors it rewrites (see
+      // syncFormOptionMirrors) aren't clobbered by the legacy
+      // research_cluster / priority_agenda / socioeconomic_objective values
+      // this request may also have carried.
+      const appliedFormOptions = await applyFormOptions(conn, proposalId, body);
+      if (!appliedFormOptions && body.sdgs !== undefined) await setSdgs(conn, proposalId, body.sdgs);
+      if (body.presenter_entries !== undefined) await setDostEntries(conn, proposalId, 'presenter', body.presenter_entries);
+      if (body.co_author_entries !== undefined) await setDostEntries(conn, proposalId, 'co_author', body.co_author_entries);
+    });
+
+    return {
+      title: title.trim(),
+      abstract: (abstract || '').trim(),
+      objectives: (objectives || '').trim(),
+      methodology: (methodology || '').trim(),
+      expected_output: expected_output?.trim() || null,
+      budget: Number.isNaN(budgetNum) ? 0 : budgetNum,
+      funding_source: funding_source?.trim() || null,
+      start_date: start_date || null,
+      end_date: end_date || null,
+    };
+  },
+
+  /**
+   * (Re)submit a draft or revision-requested proposal. This is the only way a
+   * proposal moves out of 'draft'/'revision' back into the review queue.
+   */
+  async submit(proposalId, user) {
+    const outcome = await withTransaction(async (conn) => {
+      const existing = await proposals.findForSubmit(proposalId, conn);
+      if (!existing) throw new NotFoundError('Proposal not found.');
+      if (existing.instructor_id !== user.instructor_id) {
+        throw new ForbiddenError('You can only submit your own proposals.');
+      }
+      if (!EDITABLE_STATUSES.includes(existing.status)) {
+        throw new AppError(`Proposal cannot be submitted while status is "${existing.status}".`, 409);
+      }
+
+      // Same gate as create() — a draft started while the call was running
+      // can't be handed in once that window has closed, and a draft left over
+      // from a window that was never published can't be handed in at all.
+      await assertWindowOpen(existing.cycle_year, existing.quarter, existing.submission_type, conn);
+      assertReadyToSubmit(await findMissingForSubmission(conn, proposalId));
+
+      // A revision sent back mid-hearing re-enters that same review stage, so
+      // the reviewer picks it up where they left off instead of having to press
+      // Start Review a second time. Anything else (a fresh draft, or a revision
+      // requested before a hearing was ever convened) lands on 'submitted'.
+      let stage = 'submitted';
+      if (existing.stage === 'revision') {
+        const lastRevise = await proposals.findLastRevisionStage(proposalId, conn);
+        const from = lastRevise?.stage;
+        if (RESUMABLE_STAGES.includes(from) && canTransition(existing.submission_type, 'revision', from)) {
+          stage = from;
+        }
+      }
+      const status = STAGE_STATUS[stage];
+
+      await proposals.applySubmission(proposalId, { status, stage }, conn);
+      // No-op for a resubmitted revision, which already carries the code it was
+      // first numbered with — a submission keeps one identity across the loop.
+      await ensureReferenceCode(conn, proposalId);
+
+      return { status, stage };
+    });
+
+    await announceSubmission(proposalId, user.instructor_id, outcome);
+    return outcome;
+  },
+
+  /**
+   * Advance a proposal's workflow stage.
+   *
+   * Every move is checked against the transition table in constants/workflow.js
+   * — 'completed' can only be reached from 'ongoing', and the review stage an
+   * action resolves to (Research Hearing vs In-House Review) depends on the
+   * proposal's submission_type.
+   */
+  async changeStage(proposalId, { action, comments }, user) {
+    const outcome = await withTransaction(async (conn) => {
+      const proposal = await proposals.findStage(proposalId, conn);
+      if (!proposal) throw new NotFoundError('Proposal not found.');
+
+      const targetStage = resolveTarget(action, proposal.submission_type);
+      if (!targetStage) throw new BadRequestError('Invalid action.');
+      if (!canTransition(proposal.submission_type, proposal.stage, targetStage)) {
+        throw new AppError(`Cannot move from "${proposal.stage}" to "${targetStage}".`, 409);
+      }
+
+      const status      = STAGE_STATUS[targetStage];
+      const approvedAt  = action === 'approve'   ? new Date() : null;
+      const completedAt = action === 'completed' ? new Date() : null;
+
+      if (DECISION_ACTIONS.includes(action)) {
+        await proposals.recordDecision({
+          proposalId,
+          reviewerId: user.id,
+          action,
+          stage: proposal.stage,
+          comments: comments || `${action} by coordinator`,
+        }, conn);
+      }
+
+      await proposals.applyStageChange(proposalId, {
+        status, stage: targetStage, approvedAt, completedAt,
+      }, conn);
+
+      return { status, stage: targetStage };
+    });
+
+    // Live refresh signal for admin/coordinator/director monitoring dashboards.
+    NotificationService.emitToMonitors('proposal_updated', {
+      id: proposalId, status: outcome.status, stage: outcome.stage,
+    });
+
+    const proponent = await proposals.findProponentContact(proposalId);
+    if (proponent) {
+      // In-app notification (respects the instructor's notification prefs).
+      await NotificationService.notifyProposalStatusChange(proposalId, action);
+      // Email is non-blocking: a mail failure must not fail the stage change.
+      EmailService.proposalStatusChanged({
+        toEmail: proponent.email,
+        toName:  proponent.full_name,
+        proposalTitle: proponent.title,
+        proposalId,
+        status: outcome.status,
+      }).catch(() => {});
+    }
+
+    return { ...outcome, action };
+  },
+
+  remove(proposalId) {
+    return proposals.softDelete(proposalId);
+  },
+
+  findMissingForSubmission,
+};
+
+module.exports = ProposalService;
