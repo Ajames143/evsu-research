@@ -230,70 +230,105 @@ export default function Policies() {
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-          {policies.map(p => (
-            <div key={p.id} className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', gap: 'var(--space-3)', minWidth: 0, flex: 1 }}>
-                  <div style={{
-                    width: 38, height: 38, borderRadius: 10, flexShrink: 0,
-                    background: 'var(--bg-tertiary)', color: 'var(--color-primary)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  }}>
-                    <i className={`fas ${TYPE_ICONS[p.doc_type] || 'fa-gavel'}`} />
-                  </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                      {p.policy_number && (
-                        <span style={{ color: 'var(--text-muted)', marginRight: 6 }}>{p.policy_number}</span>
-                      )}
-                      {p.title}
-                    </div>
-                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
-                      {POLICY_TYPES[p.doc_type] || p.doc_type}
-                      {p.version && ` · v${p.version}`}
-                      {p.issuing_office && ` · ${p.issuing_office}`}
-                      {p.effective_date && ` · Effective ${formatDate(p.effective_date)}`}
-                    </div>
-                    {p.description && (
-                      <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 'var(--space-2) 0 0' }}>
-                        {p.description}
-                      </p>
-                    )}
-                    {p.supersedes_title && (
-                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }}>
-                        <i className="fas fa-rotate-left" /> Supersedes “{p.supersedes_title}”
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="table" style={{ minWidth: 860 }}>
+              <thead>
+                <tr>
+                  <th style={{ paddingLeft: 20, paddingRight: 8, width: 36 }}>#</th>
+                  <th style={{ paddingLeft: 8 }}>Policy No.</th>
+                  <th>Title</th>
+                  <th>Type</th>
+                  <th>Issuing Office</th>
+                  <th>Effective Date</th>
+                  <th>Version</th>
+                  <th>Status</th>
+                  {(isManager || canDelete) && <th style={{ width: 90 }}>Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {policies.map((p, i) => (
+                  <tr key={p.id}>
+                    <td style={{ paddingLeft: 20, paddingRight: 8, color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}>
+                      {i + 1}
+                    </td>
+                    <td style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                      {p.policy_number || '—'}
+                    </td>
+                    <td style={{ maxWidth: 340 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{
+                          width: 28, height: 28, borderRadius: 8, flexShrink: 0,
+                          background: 'var(--bg-tertiary)', color: 'var(--color-primary)',
+                          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                          fontSize: 'var(--text-xs)',
+                        }}>
+                          <i className={`fas ${TYPE_ICONS[p.doc_type] || 'fa-gavel'}`} />
+                        </span>
+                        <div>
+                          <div style={{ fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.3 }}>{p.title}</div>
+                          {p.supersedes_title && (
+                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                              <i className="fas fa-rotate-left" style={{ marginRight: 3 }} />
+                              Supersedes "{p.supersedes_title}"
+                            </div>
+                          )}
+                          {p.description && (
+                            <div style={{
+                              fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 3,
+                              maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                            }} title={p.description}>
+                              {p.description}
+                            </div>
+                          )}
+                        </div>
                       </div>
+                    </td>
+                    <td style={{ whiteSpace: 'nowrap', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+                      {POLICY_TYPES[p.doc_type] || p.doc_type}
+                    </td>
+                    <td style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', maxWidth: 200 }}>
+                      {p.issuing_office || '—'}
+                    </td>
+                    <td style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                      {p.effective_date ? formatDate(p.effective_date) : '—'}
+                    </td>
+                    <td style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                      {p.version ? `v${p.version}` : '—'}
+                    </td>
+                    <td><StatusBadge status={p.status} /></td>
+                    {(isManager || canDelete) && (
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          {p.file_path && (
+                            <a href={`/${p.file_path}`} target="_blank" rel="noreferrer"
+                               className="btn btn--ghost btn--icon btn--sm" title={p.file_name || 'Download'}>
+                              <i className="fas fa-file-arrow-down" />
+                            </a>
+                          )}
+                          {isManager && (
+                            <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(p)}>
+                              <i className="fas fa-pen" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              className="btn btn--ghost btn--icon btn--sm"
+                              title="Delete"
+                              style={{ color: 'var(--color-danger)' }}
+                              onClick={() => setConfirmTarget(p)}
+                            >
+                              <i className="fas fa-trash-alt" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     )}
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                  <StatusBadge status={p.status} />
-                  {p.file_path && (
-                    <a href={`/${p.file_path}`} target="_blank" rel="noreferrer" className="btn btn--ghost btn--sm" title={p.file_name}>
-                      <i className="fas fa-file-arrow-down" /> Document
-                    </a>
-                  )}
-                  {isManager && (
-                    <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(p)}>
-                      <i className="fas fa-pen" />
-                    </button>
-                  )}
-                  {canDelete && (
-                    <button
-                      className="btn btn--ghost btn--icon btn--sm"
-                      title="Delete"
-                      style={{ color: 'var(--color-danger)' }}
-                      onClick={() => setConfirmTarget(p)}
-                    >
-                      <i className="fas fa-trash-alt" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

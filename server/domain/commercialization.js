@@ -1,0 +1,35 @@
+const { createFieldSchema } = require('./fieldSchema');
+
+/** Commercialization vocabulary and the columns a client may write. */
+const VALID_STAGES        = ['prototype', 'pilot', 'market_ready', 'launched', 'scaled', 'discontinued'];
+const VALID_PARTNER_TYPES = ['industry', 'lgu', 'ngo', 'academic', 'government', 'cooperative'];
+
+const ENUM_FIELDS = {
+  stage:        VALID_STAGES,
+  partner_type: VALID_PARTNER_TYPES,
+};
+
+const TEXT_FIELDS  = ['product_name', 'description', 'market', 'partner_name', 'remarks'];
+const DATE_FIELDS  = ['launch_date'];
+const MONEY_FIELDS = ['revenue_to_date'];
+const INT_FIELDS   = ['units_sold', 'readiness_level', 'proposal_id', 'tech_transfer_id'];
+
+const WRITABLE = [...TEXT_FIELDS, ...DATE_FIELDS, ...MONEY_FIELDS, ...INT_FIELDS, ...Object.keys(ENUM_FIELDS)];
+
+const schema = createFieldSchema({
+  enums: ENUM_FIELDS,
+  dates: DATE_FIELDS,
+  money: MONEY_FIELDS,
+  ints:  INT_FIELDS,
+  ranges: {
+    // TRL is a 1–9 scale; anything else is a data-entry slip, not a reading.
+    readiness_level: { min: 1, max: 9, message: 'Readiness level must be between 1 and 9.' },
+  },
+});
+
+module.exports = {
+  VALID_STAGES,
+  VALID_PARTNER_TYPES,
+  WRITABLE,
+  schema,
+};

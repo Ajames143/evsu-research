@@ -1,0 +1,46 @@
+const { createFieldSchema } = require('./fieldSchema');
+
+/**
+ * Technology transfer vocabulary and the columns a client may write.
+ *
+ * Driving both the INSERT and the PATCH off one table keeps the two from
+ * drifting.
+ */
+const VALID_STAGES        = ['disclosure', 'ip_filed', 'ip_granted', 'licensed', 'deployed', 'adopted'];
+const VALID_IP_TYPES      = ['patent', 'utility_model', 'industrial_design', 'copyright', 'trademark', 'trade_secret'];
+const VALID_MODES         = ['license', 'assignment', 'joint_venture', 'mou', 'non_commercial_adoption'];
+const VALID_PARTNER_TYPES = ['industry', 'lgu', 'ngo', 'academic', 'government', 'cooperative'];
+const VALID_STATUSES      = ['active', 'completed', 'terminated'];
+
+const ENUM_FIELDS = {
+  stage:         VALID_STAGES,
+  ip_type:       VALID_IP_TYPES,
+  transfer_mode: VALID_MODES,
+  partner_type:  VALID_PARTNER_TYPES,
+  status:        VALID_STATUSES,
+};
+
+const TEXT_FIELDS = [
+  'title', 'description', 'ip_application_no', 'ip_registration_no',
+  'partner_name', 'agreement_ref', 'remarks',
+];
+
+const DATE_FIELDS = ['ip_filing_date', 'ip_grant_date', 'agreement_date', 'agreement_end_date'];
+
+const WRITABLE = [...TEXT_FIELDS, ...DATE_FIELDS, ...Object.keys(ENUM_FIELDS), 'proposal_id'];
+
+const schema = createFieldSchema({
+  enums: ENUM_FIELDS,
+  dates: DATE_FIELDS,
+  ints:  ['proposal_id'],
+});
+
+module.exports = {
+  VALID_STAGES,
+  VALID_IP_TYPES,
+  VALID_MODES,
+  VALID_PARTNER_TYPES,
+  VALID_STATUSES,
+  WRITABLE,
+  schema,
+};

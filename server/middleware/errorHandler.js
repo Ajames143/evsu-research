@@ -1,15 +1,35 @@
 const { logger } = require('../utils/logger');
+const { AppError } = require('../core/AppError');
 
+/**
+ * Single exit point for every failed request.
+ *
+ * Handlers and services throw typed errors (see core/AppError.js); this is the
+ * only place that turns one into a status code and a body. Operational errors
+ * (`expose`) carry a message written for the caller and are returned verbatim.
+ * Anything else is an unexpected failure: still masked in production, still
+ * logged with full context.
+ */
 // eslint-disable-next-line no-unused-vars
 const errorHandler = (err, req, res, _next) => {
-  // Log the full error with context
-  logger.error(err.message, {
-    stack:   err.stack,
-    method:  req.method,
-    path:    req.originalUrl,
-    ip:      req.ip,
-    userId:  req.user?.id || null,
-  });
+  const context = {
+    stack:  err.stack,
+    method: req.method,
+    path:   req.originalUrl,
+    ip:     req.ip,
+    userId: req.user?.id || null,
+  };
+
+  // Expected, caller-facing failures are not incidents — log them as warnings
+  // so the error stream stays a signal of things actually going wrong.
+  if (err instanceof AppError && err.expose) {
+    logger.warn(err.message, context);
+    const body = { error: err.message };
+    if (err.details) body.details = err.details;
+    return res.status(err.status).json(body);
+  }
+
+  logger.error(err.message, context);
 
   if (err.code === 'LIMIT_FILE_SIZE') {
     return res.status(400).json({ error: 'File too large. Maximum allowed size is 10 MB.' });

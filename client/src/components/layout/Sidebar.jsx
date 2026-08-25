@@ -38,6 +38,13 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   const [plansOpen, setPlansOpen] = useState(onPlansSection);
   useEffect(() => { if (onPlansSection) setPlansOpen(true); }, [onPlansSection]);
 
+  // Compliance group: Outcomes, Budget, Ethics
+  const onComplianceSection = location.pathname.startsWith('/outcomes')
+    || location.pathname.startsWith('/budget')
+    || location.pathname.startsWith('/ethics');
+  const [complianceOpen, setComplianceOpen] = useState(onComplianceSection);
+  useEffect(() => { if (onComplianceSection) setComplianceOpen(true); }, [onComplianceSection]);
+
   const canViewReports = isManager || role === 'staff' || role === 'director';
 
   // Fetch unread notification count for badge
@@ -168,25 +175,42 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             )}
           </div>
 
-          <NavLink to="/outcomes" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon"><i className="fas fa-bullseye" /></span>
-            <span className="sidebar__link-text">Outcomes</span>
-          </NavLink>
+          <div className="sidebar__group">
+            <button
+              type="button"
+              className={`sidebar__link sidebar__link--toggle ${onComplianceSection ? 'active' : ''}`}
+              onClick={() => setComplianceOpen(o => !o)}
+              aria-expanded={complianceOpen}
+            >
+              <span className="sidebar__link-icon"><i className="fas fa-shield-halved" /></span>
+              <span className="sidebar__link-text">Compliance</span>
+              <i className={`fas fa-chevron-${complianceOpen ? 'up' : 'down'}`} style={{ fontSize: '0.7rem', marginLeft: 'auto' }} />
+            </button>
 
-          <NavLink to="/budget" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon"><i className="fas fa-wallet" /></span>
-            <span className="sidebar__link-text">Budget</span>
-          </NavLink>
+            {complianceOpen && (
+              <div className="sidebar__subnav">
+                <NavLink to="/outcomes" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-bullseye" /></span>
+                  <span className="sidebar__link-text">Outcomes</span>
+                </NavLink>
 
-          <NavLink to="/ethics" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon"><i className="fas fa-balance-scale" /></span>
-            <span className="sidebar__link-text">Ethics</span>
-            {isManager && pendingEthicsCount > 0 && (
-              <span className="sidebar__link-badge" title={`${pendingEthicsCount} protocol${pendingEthicsCount === 1 ? '' : 's'} awaiting review`}>
-                {pendingEthicsCount > 99 ? '99+' : pendingEthicsCount}
-              </span>
+                <NavLink to="/budget" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-wallet" /></span>
+                  <span className="sidebar__link-text">Budget</span>
+                </NavLink>
+
+                <NavLink to="/ethics" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-balance-scale" /></span>
+                  <span className="sidebar__link-text">Ethics</span>
+                  {isManager && pendingEthicsCount > 0 && (
+                    <span className="sidebar__link-badge" title={`${pendingEthicsCount} protocol${pendingEthicsCount === 1 ? '' : 's'} awaiting review`}>
+                      {pendingEthicsCount > 99 ? '99+' : pendingEthicsCount}
+                    </span>
+                  )}
+                </NavLink>
+              </div>
             )}
-          </NavLink>
+          </div>
         </div>
 
         {/* ── Management (Admin + Coordinator, plus read-only for Staff/Director).

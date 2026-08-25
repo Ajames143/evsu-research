@@ -1,15 +1,10 @@
 const router = require('express').Router();
 const { verifyToken } = require('../middleware/auth');
 const { requireRole } = require('../middleware/roles');
+const ReminderController = require('../controllers/reminderController');
 
 router.use(verifyToken, requireRole('admin'));
 
-// POST /api/reminders/run — manually trigger the daily reminder job (ops/QA)
-router.post('/run', async (req, res, next) => {
-  try {
-    await require('../services/reminderService').runDailyReminders();
-    res.json({ message: 'Reminder job ran.' });
-  } catch (err) { next(err); }
-});
+router.post('/run', ReminderController.run);
 
 module.exports = router;

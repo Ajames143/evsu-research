@@ -1,0 +1,79 @@
+const records = require('../repositories/commercializationRepository');
+const { resolveOwnerInstructorId, assertMayModify } = require('./recordOwnership');
+const { parsePagination, buildMeta } = require('../core/pagination');
+const { buildPatch } = require('../core/sqlPatch');
+const { BadRequestError, NotFoundError } = require('../core/AppError');
+const { isScoped, scopedInstructorId } = require('../utils/scope');
+const { VALID_STAGES, WRITABLE, schema } = require('../domain/commercialization');
+
+const NOT_FOUND = 'Commercialization record not found.';
+
+const CommercializationService = {
+  async list(user, query) {
+    const pagination = parsePagination(query);
+
+    let where = 'WHERE c.deleted_at IS NULL';
+    const params = [];
+
+    if (isScoped(user)) {
+      where += ' AND c.instructor_id = ?';
+      params.push(scopedInstructorId(user));
+    }
+    if (query.proposal_id) {
+      where += ' AND c.proposal_id = ?';
+      params.push(query.proposal_id);
+    }
+    if (query.stage && VALID_STAGES.includes(query.stage)) {
+      where += ' AND c.stage = ?';
+      params.push(query.stage);
+    }
+    if (query.search) {
+      where += ' AND (c.product_name LIKE ? OR c.partner_name LIKE ?)';
+      params.push(`%${query.search}%`, `%${query.search}%`);
+    }
+
+    const total = await records.count(where, params);
+    const rows  = await records.findPage(where, params, pagination);
+
+    return { data: rows, meta: buildMeta(total, pagination) };
+  },
+
+  async create(body, user) {
+    if (!body.product_name || !String(body.product_name).trim()) {
+      throw new BadRequestError('Product name is required.');
+    }
+
+    const instructorId = resolveOwnerInstructorId(user, body);
+
+    const values = schema.normalizeAll(WRITABLE, body);
+    values.stage = values.stage || 'prototype';
+
+    const id = await records.create(instructorId, WRITABLE, values);
+    return { id, audit: { product_name: values.product_name, stage: values.stage } };
+  },
+
+  async update(id, body, user) {
+    const row = await records.findLiveForWrite(id);
+    if (!row) throw new NotFoundError(NOT_FOUND);
+    assertMayModify(user, row, 'You can only edit your own commercialization records.');
+
+    if (body.product_name !== undefined && !String(body.product_name).trim()) {
+      throw new BadRequestError('Product name cannot be empty.');
+    }
+
+    const patch = buildPatch(schema.normalizePresent(WRITABLE, body));
+    if (patch.isEmpty) throw new BadRequestError('Nothing to update.');
+
+    await records.patch(id, patch);
+    return { oldValues: { stage: row.stage } };
+  },
+
+  async remove(id, user) {
+    const row = await records.findLiveForWrite(id);
+    if (!row) throw new NotFoundError(NOT_FOUND);
+    assertMayModify(user, row, 'You can only delete your own commercialization records.');
+    await records.softDelete(id);
+  },
+};
+
+module.exports = CommercializationService;

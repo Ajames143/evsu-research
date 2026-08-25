@@ -35,4 +35,22 @@ function isManager(user) {
   return MANAGER_ROLES.includes(user?.role);
 }
 
-module.exports = { OVERSIGHT_ROLES, MANAGER_ROLES, isScoped, scopedInstructorId, isManager };
+/**
+ * True when the user may edit or delete a record that carries an
+ * `instructor_id`: managers may touch any of them, everyone else only their own.
+ *
+ * The record modules each spelled this out as their own `mayModify` helper;
+ * one definition keeps them from drifting apart.
+ */
+function canModifyRecord(user, row) {
+  return isManager(user) || row?.instructor_id === user?.instructor_id;
+}
+
+module.exports = {
+  OVERSIGHT_ROLES,
+  MANAGER_ROLES,
+  isScoped,
+  scopedInstructorId,
+  isManager,
+  canModifyRecord,
+};

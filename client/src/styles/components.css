@@ -550,6 +550,12 @@ input[type="password"]::-webkit-credentials-auto-fill-button { display: none !im
 .badge--completed    { background: #F0EAF8; color: #6040A0; border: 1px solid #C8B0E0; }
 .badge--sm           { padding: 2px 8px; font-size: var(--text-xs); }
 
+/* Semantic badges (progress completion states) */
+.badge--success { background: var(--color-success-light); color: var(--color-success); border: 1px solid rgba(78,138,110,0.25); }
+.badge--info    { background: var(--color-info-light);    color: var(--color-info);    border: 1px solid rgba(74,127,160,0.25); }
+.badge--warning { background: var(--color-warning-light); color: var(--color-warning); border: 1px solid rgba(176,112,48,0.25); }
+.badge--danger  { background: var(--color-danger-light);  color: var(--color-danger);  border: 1px solid rgba(184,80,80,0.25); }
+
 /* Role badges */
 .badge--admin       { background: var(--color-danger-light);  color: var(--color-danger); }
 .badge--coordinator { background: var(--color-warning-light); color: var(--color-warning); }
@@ -2226,4 +2232,229 @@ input[type="password"]::-webkit-credentials-auto-fill-button { display: none !im
   .funnel__row     { grid-template-columns: 4.5rem 1fr 1.75rem 2.5rem; gap: var(--space-2); }
   .dept-chart__row { grid-template-columns: 3.5rem 1fr 2.75rem; gap: var(--space-2); }
   .rank-list__stats { gap: var(--space-2); }
+}
+
+/* ============================================================
+   PROGRESS PAGE — premium redesign
+   ============================================================ */
+
+/* ── Summary stat strip ─────────────────────────────────────────────── */
+.progress-stats-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+.progress-stat-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5) var(--space-6);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  box-shadow: var(--shadow-xs);
+  transition: box-shadow var(--transition-base), transform var(--transition-base);
+}
+.progress-stat-card:hover {
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+.progress-stat-card__icon {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--stat-color, var(--color-primary)) 12%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--stat-color, var(--color-primary));
+  font-size: var(--text-lg);
+  flex-shrink: 0;
+}
+
+.progress-stat-card__value {
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  color: var(--text-primary);
+  font-family: var(--font-heading);
+  line-height: 1;
+  margin-bottom: 3px;
+}
+
+.progress-stat-card__label {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* ── Add-update form panel ──────────────────────────────────────────── */
+.progress-form-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  margin-bottom: var(--space-6);
+  overflow: hidden;
+  animation: slideDown 0.22s ease-out;
+}
+
+@keyframes slideDown {
+  from { opacity: 0; transform: translateY(-10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.progress-form-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-6);
+  background: var(--color-primary-light);
+  border-bottom: 1px solid var(--border-color);
+  font-weight: 700;
+  font-family: var(--font-heading);
+  font-size: var(--text-md);
+  color: var(--text-primary);
+}
+
+.progress-form-panel__body {
+  padding: var(--space-6);
+}
+
+/* ── Update card ─────────────────────────────────────────────────────── */
+.progress-update-card {
+  position: relative;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-xs);
+  transition: box-shadow var(--transition-base), transform var(--transition-base),
+              border-color var(--transition-base);
+}
+.progress-update-card:hover {
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+  border-color: var(--border-color-hover);
+}
+
+/* Coloured left accent bar */
+.progress-update-card__inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-6);
+}
+
+.progress-update-card__content {
+  flex: 1;
+  min-width: 0;
+}
+
+.progress-update-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.progress-update-card__milestone {
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0 0 4px;
+  font-family: var(--font-heading);
+  line-height: 1.3;
+}
+
+.progress-update-card__meta {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.progress-update-card__dot {
+  display: inline-block;
+  width: 3px; height: 3px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+/* Thin progress bar inside card */
+.progress-update-card__bar-wrap {
+  height: 5px;
+  background: var(--border-color-subtle);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  margin-bottom: var(--space-3);
+}
+
+.progress-update-card__bar-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  transition: width 0.6s ease-out;
+}
+
+/* Remarks toggle */
+.progress-update-card__toggle {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-size: var(--text-xs);
+  color: var(--color-primary);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  transition: color var(--transition-fast);
+}
+.progress-update-card__toggle:hover { color: var(--color-primary-hover); }
+
+.progress-update-card__remarks {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  background: var(--bg-input);
+  border: 1px solid var(--border-color-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  line-height: 1.55;
+  animation: fadeIn 0.18s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* ── Responsive tweaks ──────────────────────────────────────────────── */
+@media (max-width: 560px) {
+  .progress-update-card__inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-4) var(--space-4) calc(var(--space-4) + 4px);
+  }
+
+  .progress-update-card__top {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .progress-stats-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }

@@ -1,0 +1,63 @@
+const { BaseRepository } = require('../data/BaseRepository');
+
+/** Technology transfer cases (tech_transfers). */
+class TechTransferRepository extends BaseRepository {
+  constructor() {
+    super('tech_transfers');
+  }
+
+  count(where, params) {
+    return this.value(`SELECT COUNT(*) AS total FROM tech_transfers t ${where}`, params);
+  }
+
+  findPage(where, params, { perPage, offset }) {
+    return this.rows(
+      `SELECT t.*, i.first_name, i.last_name, rp.title AS proposal_title
+       FROM tech_transfers t
+       JOIN faculty i ON t.instructor_id = i.id
+       LEFT JOIN research_proposals rp ON t.proposal_id = rp.id
+       ${where}
+       ORDER BY t.updated_at DESC, t.id DESC
+       LIMIT ? OFFSET ?`,
+      [...params, perPage, offset]
+    );
+  }
+
+  findDetail(id) {
+    return this.row(
+      `SELECT t.*, i.first_name, i.last_name, rp.title AS proposal_title
+       FROM tech_transfers t
+       JOIN faculty i ON t.instructor_id = i.id
+       LEFT JOIN research_proposals rp ON t.proposal_id = rp.id
+       WHERE t.id = ? AND t.deleted_at IS NULL`,
+      [id]
+    );
+  }
+
+  findLiveForWrite(id) {
+    return this.row(
+      'SELECT instructor_id, stage FROM tech_transfers WHERE id = ? AND deleted_at IS NULL',
+      [id]
+    );
+  }
+
+  async create(instructorId, columns, values) {
+    const allColumns = ['instructor_id', ...columns];
+    const result = await this.run(
+      `INSERT INTO tech_transfers (${allColumns.join(', ')})
+       VALUES (${allColumns.map(() => '?').join(', ')})`,
+      [instructorId, ...columns.map(key => values[key])]
+    );
+    return result.insertId;
+  }
+
+  patch(id, { clause, params }) {
+    return this.run(`UPDATE tech_transfers SET ${clause} WHERE id = ?`, [...params, id]);
+  }
+
+  softDelete(id) {
+    return this.run('UPDATE tech_transfers SET deleted_at = NOW(), updated_at = NOW() WHERE id = ?', [id]);
+  }
+}
+
+module.exports = new TechTransferRepository();

@@ -1,0 +1,99 @@
+const { BaseRepository } = require('../data/BaseRepository');
+
+/** User accounts and the faculty profile some of them carry. */
+class UserRepository extends BaseRepository {
+  constructor() {
+    super('users');
+  }
+
+  count(where, params) {
+    return this.value(
+      `SELECT COUNT(*) AS total FROM users u
+       LEFT JOIN faculty i ON u.id = i.user_id ${where}`,
+      params
+    );
+  }
+
+  findPage(where, params, { perPage, offset }) {
+    return this.rows(
+      `SELECT u.id, u.email, u.role, u.position, u.is_active, u.last_login, u.created_at,
+              i.id AS faculty_id,
+              i.first_name, i.last_name, i.photo, i.department_id, i.is_mentor,
+              i.academic_rank, i.campus, d.name AS department
+       FROM users u
+       LEFT JOIN faculty i ON u.id = i.user_id
+       LEFT JOIN departments d ON i.department_id = d.id
+       ${where} ORDER BY u.created_at DESC LIMIT ? OFFSET ?`,
+      [...params, perPage, offset]
+    );
+  }
+
+  /** Account totals across the whole system, unaffected by the list filters. */
+  stats() {
+    return this.row(`
+      SELECT COUNT(*) AS total,
+             SUM(is_active = 1) AS active,
+             SUM(is_active = 0) AS inactive
+      FROM users WHERE deleted_at IS NULL
+    `);
+  }
+
+  findByEmail(email) {
+    return this.row('SELECT id FROM users WHERE email = ?', [email]);
+  }
+
+  findOtherWithEmail(email, userId) {
+    return this.row('SELECT id FROM users WHERE email = ? AND id != ?', [email, userId]);
+  }
+
+  findRoleAndEmail(userId) {
+    return this.row('SELECT role, email FROM users WHERE id = ?', [userId]);
+  }
+
+  async createAccount({ email, passwordHash, role, position }, conn) {
+    const result = await this.run(
+      'INSERT INTO users(email,password,role,position,is_active,created_at,updated_at) VALUES(?,?,?,?,1,NOW(),NOW())',
+      [email, passwordHash, role, position],
+      conn
+    );
+    return result.insertId;
+  }
+
+  updateAccount(userId, sets, params) {
+    return this.run(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...params, userId]);
+  }
+
+  toggleActive(userId) {
+    return this.run('UPDATE users SET is_active = NOT is_active, updated_at=NOW() WHERE id=?', [userId]);
+  }
+
+  softDelete(userId) {
+    return this.run('UPDATE users SET deleted_at=NOW(), updated_at=NOW() WHERE id=?', [userId]);
+  }
+
+  // ── The faculty profile attached to an account ────────────────────────────
+
+  findProfileByUser(userId) {
+    return this.row('SELECT user_id FROM faculty WHERE user_id = ?', [userId]);
+  }
+
+  createProfile({ userId, departmentId, firstName, lastName, isMentor, academicRank, campus }) {
+    return this.run(
+      `INSERT INTO faculty(user_id, department_id, first_name, last_name, is_mentor,
+                           academic_rank, campus, created_at, updated_at)
+       VALUES(?,?,?,?,?,?,?,NOW(),NOW())`,
+      [userId, departmentId, firstName, lastName, isMentor, academicRank, campus]
+    );
+  }
+
+  updateProfile({ userId, departmentId, firstName, lastName, isMentor, academicRank, campus }) {
+    return this.run(
+      `UPDATE faculty SET first_name = ?, last_name = ?, department_id = ?, is_mentor = ?,
+              academic_rank = ?, campus = ?, updated_at = NOW()
+       WHERE user_id = ?`,
+      [firstName, lastName, departmentId, isMentor, academicRank, campus, userId]
+    );
+  }
+}
+
+module.exports = new UserRepository();

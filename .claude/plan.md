@@ -4,7 +4,7 @@
 
 | # | Task | Status |
 |---|---|---|
-| 1 | Project setup: README, .kilo config, agents, commands, skills | Completed |
+| 1 | Project setup: README, .claude config, agents, commands, skills | Completed |
 | 2 | Frontend: React SPA with Vite, React Router, Axios | Completed |
 | 3 | Backend: Express API with MySQL, JWT auth, multer uploads | Completed |
 | 4 | Proposal CRUD with status tracking (7 statuses) | Completed |

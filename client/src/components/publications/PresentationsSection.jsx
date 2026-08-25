@@ -301,80 +301,111 @@ export default function PresentationsSection({ user }) {
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-          {records.map(rec => {
-            const onFile = Object.fromEntries((rec.documents || []).map(d => [d.doc_type, d]));
-            return (
-              <div key={rec.id} className="card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                      {rec.url ? (
-                        <a href={rec.url} target="_blank" rel="noopener noreferrer">{rec.title}</a>
-                      ) : rec.title}
-                    </div>
-                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
-                      {rec.first_name} {rec.last_name}
-                      {rec.event_date && ` · Presented ${formatDate(rec.event_date)}`}
-                    </div>
-                    {rec.venue_or_outlet && (
-                      <div style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--space-2)' }}>
-                        <i className="fas fa-building-columns" style={{ color: 'var(--text-muted)' }} />{' '}
-                        <strong>{rec.venue_or_outlet}</strong>
-                        {rec.organizer && ` · organized by ${rec.organizer}`}
-                      </div>
-                    )}
-                    {rec.description && (
-                      <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 'var(--space-2) 0 0' }}>
-                        {rec.description}
-                      </p>
-                    )}
-
-                    {/* All four slots always show, so a missing certificate is
-                        as visible as a filed one — unless the whole packet was
-                        filed as one PDF, which stands for all four. */}
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginTop: 'var(--space-3)' }}>
-                      {(onFile[COMBINED_KEY] ? [COMBINED_KEY] : DOC_KEYS).map(k => {
-                        const doc = onFile[k];
-                        return doc ? (
-                          <a key={k} href={`/${doc.file_path}`} target="_blank" rel="noreferrer"
-                             className="btn btn--ghost btn--sm" title={doc.file_name}>
-                            <i className="fas fa-file-pdf" style={{ color: 'var(--color-danger)' }} />{' '}
-                            {presentationDocLabel(k)}
-                          </a>
-                        ) : (
-                          <span key={k} style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 6,
-                            padding: '4px 10px', borderRadius: 6,
-                            fontSize: 'var(--text-xs)', color: 'var(--text-muted)',
-                            background: 'var(--bg-tertiary)',
-                          }}>
-                            <i className="fas fa-file-circle-xmark" /> {presentationDocLabel(k)}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                    <TypeBadge type={rec.presentation_type} />
-                    {mayModify(rec) && (
-                      <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
-                        <i className="fas fa-pen" />
-                      </button>
-                    )}
-                    {mayModify(rec) && (
-                      <button className="btn btn--ghost btn--icon btn--sm" title="Delete"
-                              style={{ color: 'var(--color-danger)' }}
-                              onClick={() => setConfirmTarget(rec)}>
-                        <i className="fas fa-trash-alt" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="table" style={{ minWidth: 960 }}>
+              <thead>
+                <tr>
+                  <th style={{ paddingLeft: 20, paddingRight: 8, width: 36 }}>#</th>
+                  <th>Title</th>
+                  <th>Level</th>
+                  <th>Conference</th>
+                  <th>Organizer</th>
+                  <th>Date</th>
+                  <th>Documents</th>
+                  {canWrite && <th style={{ width: 80 }}>Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {records.map((rec, i) => {
+                  const onFile = Object.fromEntries((rec.documents || []).map(d => [d.doc_type, d]));
+                  const docKeys = onFile[COMBINED_KEY] ? [COMBINED_KEY] : DOC_KEYS;
+                  return (
+                    <tr key={rec.id}>
+                      <td style={{ paddingLeft: 20, paddingRight: 8, color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}>
+                        {i + 1}
+                      </td>
+                      <td style={{ maxWidth: 280 }}>
+                        <div style={{ fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.3 }}>
+                          {rec.url ? (
+                            <a href={rec.url} target="_blank" rel="noopener noreferrer"
+                               style={{ color: 'var(--color-primary)' }}>
+                              {rec.title}
+                            </a>
+                          ) : rec.title}
+                        </div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                          {rec.first_name} {rec.last_name}
+                        </div>
+                        {rec.description && (
+                          <div style={{
+                            fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 3,
+                            maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                          }} title={rec.description}>
+                            {rec.description}
+                          </div>
+                        )}
+                      </td>
+                      <td><TypeBadge type={rec.presentation_type} /></td>
+                      <td style={{ fontSize: 'var(--text-sm)', maxWidth: 220 }}>
+                        {rec.venue_or_outlet ? (
+                          <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{rec.venue_or_outlet}</span>
+                        ) : '—'}
+                      </td>
+                      <td style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', maxWidth: 160 }}>
+                        {rec.organizer || '—'}
+                      </td>
+                      <td style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                        {rec.event_date ? formatDate(rec.event_date) : '—'}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                          {docKeys.map(k => {
+                            const doc = onFile[k];
+                            return doc ? (
+                              <a key={k} href={`/${doc.file_path}`} target="_blank" rel="noreferrer"
+                                 className="btn btn--ghost btn--icon btn--sm" title={presentationDocLabel(k)}
+                                 style={{ color: 'var(--color-danger)' }}>
+                                <i className="fas fa-file-pdf" />
+                              </a>
+                            ) : (
+                              <span key={k} title={`Missing: ${presentationDocLabel(k)}`}
+                                    style={{
+                                      width: 28, height: 28, display: 'inline-flex',
+                                      alignItems: 'center', justifyContent: 'center',
+                                      borderRadius: 6, fontSize: 'var(--text-xs)',
+                                      color: 'var(--text-muted)', background: 'var(--bg-tertiary)',
+                                    }}>
+                                <i className="fas fa-file-circle-xmark" />
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </td>
+                      {canWrite && (
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                            {mayModify(rec) && (
+                              <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
+                                <i className="fas fa-pen" />
+                              </button>
+                            )}
+                            {mayModify(rec) && (
+                              <button className="btn btn--ghost btn--icon btn--sm" title="Delete"
+                                      style={{ color: 'var(--color-danger)' }}
+                                      onClick={() => setConfirmTarget(rec)}>
+                                <i className="fas fa-trash-alt" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

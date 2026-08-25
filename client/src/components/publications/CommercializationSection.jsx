@@ -157,78 +157,96 @@ export default function CommercializationSection({ user }) {
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-          {records.map(rec => (
-            <div key={rec.id} className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{rec.product_name}</div>
-                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
-                    {rec.first_name} {rec.last_name}
-                    {rec.readiness_level && ` · TRL ${rec.readiness_level}`}
-                    {rec.market && ` · ${rec.market}`}
-                    {rec.launch_date && ` · Launched ${formatDate(rec.launch_date)}`}
-                  </div>
-                  {rec.tech_transfer_title && (
-                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
-                      <i className="fas fa-lightbulb" /> From transfer: {rec.tech_transfer_title}
-                    </div>
-                  )}
-                  {rec.proposal_title && (
-                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
-                      <i className="fas fa-file-alt" /> {rec.proposal_title}
-                    </div>
-                  )}
-                  {rec.description && (
-                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 'var(--space-2) 0 0' }}>
-                      {rec.description}
-                    </p>
-                  )}
-                  {rec.partner_name && (
-                    <div style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--space-2)' }}>
-                      <i className="fas fa-handshake" style={{ color: 'var(--text-muted)' }} />{' '}
-                      <strong>{rec.partner_name}</strong>
-                      {rec.partner_type && ` (${PARTNER_TYPES[rec.partner_type] || rec.partner_type})`}
-                    </div>
-                  )}
-                  {(rec.revenue_to_date != null || rec.units_sold != null) && (
-                    <div style={{ display: 'flex', gap: 'var(--space-5)', marginTop: 'var(--space-3)' }}>
-                      {rec.revenue_to_date != null && (
-                        <div>
-                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Revenue to date</div>
-                          <div style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                            {formatBudget(rec.revenue_to_date)}
-                          </div>
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="table" style={{ minWidth: 940 }}>
+              <thead>
+                <tr>
+                  <th style={{ paddingLeft: 20, paddingRight: 8, width: 36 }}>#</th>
+                  <th>Product / Service</th>
+                  <th>Stage</th>
+                  <th style={{ width: 50 }}>TRL</th>
+                  <th>Market</th>
+                  <th>Partner</th>
+                  <th>Launch</th>
+                  <th>Revenue</th>
+                  <th>Units</th>
+                  {canWrite && <th style={{ width: 80 }}>Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {records.map((rec, i) => (
+                  <tr key={rec.id}>
+                    <td style={{ paddingLeft: 20, paddingRight: 8, color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}>
+                      {i + 1}
+                    </td>
+                    <td style={{ maxWidth: 260 }}>
+                      <div style={{ fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.3 }}>{rec.product_name}</div>
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                        {rec.first_name} {rec.last_name}
+                      </div>
+                      {rec.tech_transfer_title && (
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                          <i className="fas fa-lightbulb" style={{ marginRight: 3 }} />{rec.tech_transfer_title}
                         </div>
                       )}
-                      {rec.units_sold != null && (
-                        <div>
-                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Units sold</div>
-                          <div style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{rec.units_sold}</div>
+                      {rec.proposal_title && (
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                          <i className="fas fa-file-alt" style={{ marginRight: 3 }} />{rec.proposal_title}
                         </div>
                       )}
-                    </div>
-                  )}
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                  <StageBadge stage={rec.stage} />
-                  {mayModify(rec) && (
-                    <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
-                      <i className="fas fa-pen" />
-                    </button>
-                  )}
-                  {mayModify(rec) && (
-                    <button className="btn btn--ghost btn--icon btn--sm" title="Delete"
-                            style={{ color: 'var(--color-danger)' }}
-                            onClick={() => setConfirmTarget(rec)}>
-                      <i className="fas fa-trash-alt" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
+                    </td>
+                    <td><StageBadge stage={rec.stage} /></td>
+                    <td style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', textAlign: 'center' }}>
+                      {rec.readiness_level != null ? `TRL ${rec.readiness_level}` : '—'}
+                    </td>
+                    <td style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', maxWidth: 160 }}>
+                      {rec.market || '—'}
+                    </td>
+                    <td style={{ fontSize: 'var(--text-sm)', maxWidth: 140 }}>
+                      {rec.partner_name ? (
+                        <>
+                          <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{rec.partner_name}</div>
+                          {rec.partner_type && (
+                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                              {PARTNER_TYPES[rec.partner_type] || rec.partner_type}
+                            </div>
+                          )}
+                        </>
+                      ) : '—'}
+                    </td>
+                    <td style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                      {rec.launch_date ? formatDate(rec.launch_date) : '—'}
+                    </td>
+                    <td style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                      {rec.revenue_to_date != null ? formatBudget(rec.revenue_to_date) : '—'}
+                    </td>
+                    <td style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', textAlign: 'center' }}>
+                      {rec.units_sold != null ? rec.units_sold.toLocaleString() : '—'}
+                    </td>
+                    {canWrite && (
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          {mayModify(rec) && (
+                            <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
+                              <i className="fas fa-pen" />
+                            </button>
+                          )}
+                          {mayModify(rec) && (
+                            <button className="btn btn--ghost btn--icon btn--sm" title="Delete"
+                                    style={{ color: 'var(--color-danger)' }}
+                                    onClick={() => setConfirmTarget(rec)}>
+                              <i className="fas fa-trash-alt" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

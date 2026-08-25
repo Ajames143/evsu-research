@@ -1,0 +1,158 @@
+const bcrypt = require('bcrypt');
+const jwt    = require('jsonwebtoken');
+const path   = require('path');
+const settings = require('../repositories/settingsRepository');
+const { revokeSessions } = require('../middleware/auth');
+const { validateMagicBytes } = require('../middleware/upload');
+const { PHOTO_DIR } = require('../middleware/photoUpload');
+const { removeFile } = require('../infrastructure/fileStore');
+const { BadRequestError, NotFoundError } = require('../core/AppError');
+const { validatePassword } = require('../utils/password');
+const { CAMPUS_OPTIONS, ACADEMIC_RANKS } = require('../constants/workflow');
+
+/** bcrypt work factor, matching the rest of the system. */
+const BCRYPT_ROUNDS = 12;
+
+const MAX_NAME_LENGTH = 100;
+const MAX_BIO_LENGTH  = 300;
+
+const SettingsService = {
+  /** Everything the settings screen shows about the signed-in user. */
+  async profile(userId) {
+    const account = await settings.findAccount(userId);
+    const faculty = await settings.findProfile(userId);
+    const prefs   = await settings.findNotificationPrefs(userId);
+
+    return {
+      // The photo lives on faculty, not users — merged in for the client's convenience.
+      user: account ? { ...account, photo: faculty?.photo || null } : null,
+      faculty: faculty || null,
+      notification_prefs: prefs || null,
+    };
+  },
+
+  async updateProfile(userId, body) {
+    const { first_name, last_name, academic_rank, campus, bio,
+            google_scholar_url, orcid, scopus_url } = body;
+
+    if (!first_name || !last_name) throw new BadRequestError('First and last name are required.');
+    if (first_name.trim().length > MAX_NAME_LENGTH || last_name.trim().length > MAX_NAME_LENGTH) {
+      throw new BadRequestError(`Name fields must be ${MAX_NAME_LENGTH} characters or less.`);
+    }
+
+    const sets   = ['first_name=?', 'last_name=?', 'bio=?', 'updated_at=NOW()'];
+    const params = [first_name.trim(), last_name.trim(), (bio || '').substring(0, MAX_BIO_LENGTH)];
+
+    // Rank is a fixed roster — reject anything off it so the value stays
+    // consistent with what the admin-side faculty form writes.
+    if (academic_rank !== undefined) {
+      if (academic_rank && !ACADEMIC_RANKS.includes(academic_rank)) {
+        throw new BadRequestError('Invalid academic rank selection.');
+      }
+      sets.push('academic_rank=?');
+      params.push(academic_rank || null);
+    }
+
+    // Campus is a fixed roster — reject anything off it so the column stays
+    // comparable with the presenter_campus values recorded on proposals.
+    if (campus !== undefined) {
+      if (campus && !CAMPUS_OPTIONS.includes(campus)) {
+        throw new BadRequestError('Invalid campus selection.');
+      }
+      sets.push('campus=?');
+      params.push(campus || null);
+    }
+
+    if (google_scholar_url !== undefined) {
+      sets.push('google_scholar_url=?');
+      params.push(google_scholar_url ? google_scholar_url.substring(0, 255) : null);
+    }
+    if (orcid !== undefined) {
+      sets.push('orcid=?');
+      params.push(orcid ? orcid.substring(0, 50) : null);
+    }
+    if (scopus_url !== undefined) {
+      sets.push('scopus_url=?');
+      params.push(scopus_url ? scopus_url.substring(0, 255) : null);
+    }
+
+    const result = await settings.updateProfile(userId, sets, params);
+
+    // The profile lives on `faculty`. A user without that row matched zero rows
+    // and still got "Profile updated successfully." back.
+    if (result.affectedRows === 0) {
+      throw new NotFoundError('No profile record found for your account. Ask an administrator to create one.');
+    }
+  },
+
+  /**
+   * Replace the profile photo. The old file is removed once the new one is
+   * accepted, so a rejected upload never costs the user their current picture.
+   */
+  async replacePhoto(userId, file) {
+    if (!file) throw new BadRequestError('No photo file provided.');
+
+    if (!validateMagicBytes(file.path, file.mimetype)) {
+      throw new BadRequestError('File content does not match its type. Upload rejected.');
+    }
+
+    // The photo lives on faculty, not users. A user without a faculty record
+    // (an admin with no profile, say) has nowhere to store one.
+    const existing = await settings.findPhoto(userId);
+    if (!existing) throw new BadRequestError('Only users with a faculty profile can upload a photo.');
+
+    if (existing.photo) removeFile(path.join(PHOTO_DIR, existing.photo));
+
+    await settings.setPhoto(userId, file.filename);
+    return file.filename;
+  },
+
+  /**
+   * Change the password, then end every other session opened under the old one.
+   *
+   * Returns a freshly signed token for the tab that made the change, so the
+   * user is not logged out of the one they are actively using.
+   */
+  async changePassword(user, { current_password, new_password, new_password_confirm }) {
+    if (!current_password || !new_password || !new_password_confirm) {
+      throw new BadRequestError('All password fields are required.');
+    }
+
+    const passwordError = validatePassword(new_password);
+    if (passwordError) throw new BadRequestError(passwordError);
+    if (new_password !== new_password_confirm) throw new BadRequestError('New passwords do not match.');
+
+    const account = await settings.findPasswordHash(user.id);
+    if (!account || !(await bcrypt.compare(current_password, account.password))) {
+      throw new BadRequestError('Current password is incorrect.');
+    }
+
+    await settings.setPassword(user.id, await bcrypt.hash(new_password, BCRYPT_ROUNDS));
+    await revokeSessions(user.id);
+
+    const tokenVersion = await settings.findTokenVersion(user.id);
+    const { iat: _iat, exp: _exp, ...claims } = user;
+
+    return jwt.sign(
+      { ...claims, tv: tokenVersion },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+    );
+  },
+
+  saveNotificationPrefs(userId, body) {
+    const {
+      proposal_updates   = true,
+      progress_reminders = true,
+      announcements      = true,
+    } = body;
+
+    return settings.saveNotificationPrefs(userId, {
+      proposalUpdates:   proposal_updates ? 1 : 0,
+      progressReminders: progress_reminders ? 1 : 0,
+      announcements:     announcements ? 1 : 0,
+    });
+  },
+};
+
+module.exports = SettingsService;

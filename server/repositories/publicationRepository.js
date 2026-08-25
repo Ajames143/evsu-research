@@ -1,0 +1,89 @@
+const { BaseRepository } = require('../data/BaseRepository');
+
+/* Linked co-authors, joined onto every row that goes out to the client. */
+const CO_AUTHOR_SELECT = `
+  (SELECT GROUP_CONCAT(CONCAT(cf.first_name, ' ', cf.last_name)
+                       ORDER BY cf.last_name, cf.first_name SEPARATOR ', ')
+     FROM publication_co_authors pca JOIN faculty cf ON cf.id = pca.faculty_id
+    WHERE pca.publication_id = p.id) AS co_author_names,
+  (SELECT GROUP_CONCAT(pca.faculty_id ORDER BY cf.last_name, cf.first_name)
+     FROM publication_co_authors pca JOIN faculty cf ON cf.id = pca.faculty_id
+    WHERE pca.publication_id = p.id) AS co_author_ids`;
+
+/** Publications and their linked co-authors. */
+class PublicationRepository extends BaseRepository {
+  constructor() {
+    super('publications');
+  }
+
+  count(where, params) {
+    return this.value(`SELECT COUNT(*) AS total FROM publications p ${where}`, params);
+  }
+
+  findPage(where, params, { perPage, offset }) {
+    return this.rows(
+      `SELECT p.*, i.first_name, i.last_name, d.name AS department,
+              ${CO_AUTHOR_SELECT}
+       FROM publications p
+       JOIN faculty i ON p.instructor_id = i.id
+       JOIN departments d ON i.department_id = d.id
+       ${where}
+       ORDER BY p.publication_year DESC, p.created_at DESC
+       LIMIT ? OFFSET ?`,
+      [...params, perPage, offset]
+    );
+  }
+
+  findLiveOwner(pubId) {
+    return this.row('SELECT instructor_id FROM publications WHERE id = ? AND deleted_at IS NULL', [pubId]);
+  }
+
+  findOwner(pubId) {
+    return this.row('SELECT instructor_id FROM publications WHERE id = ?', [pubId]);
+  }
+
+  async create({ instructorId, coAuthors, title, publicationType, typeFields, indexTypes, status, publicationYear, url }) {
+    const result = await this.run(
+      `INSERT INTO publications
+         (instructor_id, co_authors, title, publication_type, journal_name, volume_no, issue_no,
+          publisher, isbn, index_type, status, publication_year, url, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+      [instructorId, coAuthors, title, publicationType,
+       typeFields.journal_name, typeFields.volume_no, typeFields.issue_no,
+       typeFields.publisher, typeFields.isbn,
+       indexTypes, status, publicationYear, url]
+    );
+    return result.insertId;
+  }
+
+  patch(pubId, { clause, params }) {
+    return this.run(`UPDATE publications SET ${clause} WHERE id = ?`, [...params, pubId]);
+  }
+
+  softDelete(pubId) {
+    return this.run('UPDATE publications SET deleted_at = NOW(), updated_at = NOW() WHERE id = ?', [pubId]);
+  }
+
+  /** Reject ids that name no faculty rather than surfacing an FK error as a 500. */
+  async allFacultyExist(ids) {
+    if (!ids.length) return true;
+    const rows = await this.rows(
+      `SELECT id FROM faculty WHERE id IN (${ids.map(() => '?').join(',')})`, ids
+    );
+    return rows.length === ids.length;
+  }
+
+  /** Replace a publication's linked co-authors with exactly `ids`. */
+  async setCoAuthors(pubId, ids) {
+    await this.run('DELETE FROM publication_co_authors WHERE publication_id = ?', [pubId]);
+    if (!ids.length) return;
+    await this.run(
+      `INSERT INTO publication_co_authors (publication_id, faculty_id)
+       VALUES ${ids.map(() => '(?, ?)').join(', ')}`,
+      ids.flatMap(id => [pubId, id])
+    );
+  }
+}
+
+module.exports = new PublicationRepository();
+module.exports.CO_AUTHOR_SELECT = CO_AUTHOR_SELECT;
