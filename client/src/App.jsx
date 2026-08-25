@@ -32,6 +32,8 @@ const Ethics            = lazy(() => import('./pages/Ethics.jsx'));
 const Policies          = lazy(() => import('./pages/Policies.jsx'));
 const TechTransfer      = lazy(() => import('./pages/TechTransfer.jsx'));
 const PublicationList   = lazy(() => import('./pages/publications/PublicationList.jsx'));
+const Presentations     = lazy(() => import('./pages/publications/Presentations.jsx'));
+const Commercialization = lazy(() => import('./pages/publications/Commercialization.jsx'));
 const Reports           = lazy(() => import('./pages/Reports.jsx'));
 const Notifications     = lazy(() => import('./pages/Notifications.jsx'));
 const Categories        = lazy(() => import('./pages/Categories.jsx'));
@@ -41,6 +43,7 @@ const AuditLog          = lazy(() => import('./pages/AuditLog.jsx'));
 const Settings          = lazy(() => import('./pages/Settings.jsx'));
 const Forbidden         = lazy(() => import('./pages/Forbidden.jsx'));
 const ChatPage          = lazy(() => import('./pages/ChatPage.jsx'));
+const Monitoring        = lazy(() => import('./pages/Monitoring.jsx'));
 
 // ── Protected Route wrapper ───────────────────────────────────────────────────
 function ProtectedRoute({ children, roles }) {
@@ -111,12 +114,15 @@ export default function App() {
                 their own cases and withholds writes from staff/director. */}
             <Route path="tech-transfer" element={<TechTransfer />} />
             <Route path="publications"  element={<PublicationList />} />
+            <Route path="presentations" element={<Presentations />} />
+            <Route path="commercialization" element={<Commercialization />} />
             <Route path="reports"       element={<ProtectedRoute roles={['admin','coordinator','staff','director']}><Reports /></ProtectedRoute>} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="categories"    element={<ProtectedRoute roles={['admin']}><Categories /></ProtectedRoute>} />
             <Route path="form-options"  element={<ProtectedRoute roles={['admin']}><FormOptions /></ProtectedRoute>} />
             <Route path="users"         element={<ProtectedRoute roles={['admin']}><UserManagement /></ProtectedRoute>} />
             <Route path="audit"         element={<ProtectedRoute roles={['admin']}><AuditLog /></ProtectedRoute>} />
+            <Route path="monitoring"    element={<ProtectedRoute roles={['admin']}><Monitoring /></ProtectedRoute>} />
             <Route path="settings"      element={<Settings />} />
             <Route path="chat"          element={<ChatPage />} />
             <Route path="403"           element={<Forbidden />} />

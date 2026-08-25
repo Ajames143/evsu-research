@@ -4,8 +4,6 @@ import api from '../../api/axios.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
-import CommercializationSection from '../../components/publications/CommercializationSection.jsx';
-import PresentationsSection from '../../components/publications/PresentationsSection.jsx';
 import { PUBLICATION_TYPES, PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
 import { rowNumber } from '../../utils/helpers.js';
 
@@ -38,26 +36,6 @@ const TYPE_FIELDS = {
   journal_article: ['journal_name', 'volume_no', 'issue_no'],
   book_chapter: ['publisher'],
   book: ['publisher', 'isbn'],
-};
-
-/**
- * Conference presentations moved to their own tab (PresentationsSection) once
- * they grew fields and documents of their own, so the generic dissemination
- * form no longer offers the type and the list filters it out.
- */
-const DISSEMINATION_TYPES = {
-  patent: 'Patent / IP',
-  citation: 'Citation',
-  media_coverage: 'Media Coverage',
-};
-
-const emptyDisseminationForm = {
-  type: 'patent',
-  title: '',
-  venue_or_outlet: '',
-  event_date: '',
-  url: '',
-  description: '',
 };
 
 /**
@@ -381,8 +359,6 @@ export default function PublicationList() {
   const isReviewer = ['admin', 'coordinator'].includes(user?.role);
   const canCreate = isFaculty;
 
-  const [tab, setTab] = useState('publications');
-
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -559,41 +535,17 @@ export default function PublicationList() {
       {/* Header */}
       <div className="content__header">
         <div>
-          <h1 className="content__title">Research Outputs</h1>
-          <p className="content__subtitle">Track your publications, conference presentations, dissemination activities, and commercialized outputs.</p>
+          <h1 className="content__title">Publication</h1>
+          <p className="content__subtitle">Track your journal articles, books, and book chapters.</p>
         </div>
-        {tab === 'publications' && canCreate && (
+        {canCreate && (
           <button className="btn btn--primary" onClick={openCreateModal}>
             <i className="fas fa-plus" /> Add Publication
           </button>
         )}
       </div>
 
-      <div className="tabs">
-        <button className={`tabs__item${tab === 'publications' ? ' active' : ''}`} onClick={() => setTab('publications')}>
-          Publications
-        </button>
-        <button className={`tabs__item${tab === 'presentations' ? ' active' : ''}`} onClick={() => setTab('presentations')}>
-          Presentations
-        </button>
-        <button className={`tabs__item${tab === 'dissemination' ? ' active' : ''}`} onClick={() => setTab('dissemination')}>
-          Dissemination
-        </button>
-        <button className={`tabs__item${tab === 'commercialization' ? ' active' : ''}`} onClick={() => setTab('commercialization')}>
-          Commercialization
-        </button>
-      </div>
-
-      {tab === 'presentations' ? (
-        <PresentationsSection user={user} />
-      ) : tab === 'dissemination' ? (
-        <DisseminationSection user={user} />
-      ) : tab === 'commercialization' ? (
-        <CommercializationSection user={user} />
-      ) : (
-        <>
-
-          {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
+      {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
 
           {/* Search + Filter */}
           <div className="cluster" style={{ gap: 12, marginBottom: 20 }}>
@@ -996,288 +948,6 @@ export default function PublicationList() {
               </button>
             </div>
           )}
-        </>
-      )}
     </div>
-  );
-}
-
-function DisseminationSection({ user }) {
-  const isFaculty = user?.role === 'faculty';
-  const isReviewer = ['admin', 'coordinator'].includes(user?.role);
-  const canCreate = isFaculty;
-
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  const [form, setForm] = useState(emptyDisseminationForm);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [modalMode, setModalMode] = useState('create');
-  const [selected, setSelected] = useState(null);
-  const [formError, setFormError] = useState('');
-  const [formSuccess, setFormSuccess] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const [confirm, setConfirm] = useState(null);
-  const [actionError, setActionError] = useState('');
-
-  const fetchRecords = useCallback(() => {
-    setLoading(true);
-    setError('');
-    api.get('/dissemination?per_page=100&exclude_type=conference_presentation')
-      .then(r => setData(r.data))
-      .catch(e => setError(e.response?.data?.error || 'Failed to load dissemination records.'))
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => { fetchRecords(); }, [fetchRecords]);
-
-  const records = data?.data || [];
-
-  const resetForm = () => {
-    setForm(emptyDisseminationForm);
-    setFormError('');
-    setFormSuccess('');
-    setSelected(null);
-  };
-
-  const openCreateModal = () => {
-    resetForm();
-    setModalMode('create');
-    setModalOpen(true);
-  };
-
-  const openEditModal = (r) => {
-    setSelected(r);
-    setForm({
-      type: r.type || 'patent',
-      title: r.title || '',
-      venue_or_outlet: r.venue_or_outlet || '',
-      event_date: r.event_date ? r.event_date.slice(0, 10) : '',
-      url: r.url || '',
-      description: r.description || '',
-    });
-    setFormError('');
-    setFormSuccess('');
-    setModalMode('edit');
-    setModalOpen(true);
-  };
-
-  const closeModal = () => {
-    setModalOpen(false);
-    resetForm();
-  };
-
-  const handleFormChange = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
-
-  const handleSubmitForm = async (e) => {
-    e.preventDefault();
-    setFormError('');
-    setFormSuccess('');
-    setSaving(true);
-    try {
-      if (!form.title.trim()) throw new Error('Title is required.');
-
-      const payload = { ...form, title: form.title.trim() };
-
-      if (modalMode === 'create') {
-        await api.post('/dissemination', payload);
-        setFormSuccess('Dissemination record created successfully.');
-      } else if (selected) {
-        await api.patch(`/dissemination/${selected.id}`, payload);
-        setFormSuccess('Dissemination record updated successfully.');
-      }
-      fetchRecords();
-      setTimeout(closeModal, 700);
-    } catch (err) {
-      setFormError(err.response?.data?.error || err.message || 'Failed to save dissemination record.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = (r) => {
-    setActionError('');
-    setConfirm({
-      message: `Delete "${r.title}"?`,
-      danger: true,
-      onConfirm: async () => {
-        setConfirm(null);
-        try {
-          await api.delete(`/dissemination/${r.id}`);
-          fetchRecords();
-        } catch (e) {
-          setActionError(e.response?.data?.error || 'Failed to delete dissemination record.');
-        }
-      },
-    });
-  };
-
-  return (
-    <>
-      {canCreate && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
-          <button className="btn btn--primary" onClick={openCreateModal}>
-            <i className="fas fa-plus" /> Add Record
-          </button>
-        </div>
-      )}
-
-      {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
-
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div style={{ overflowX: 'auto' }}>
-          <table className="table" style={{ minWidth: 900 }}>
-            <thead>
-              <tr>
-                <th className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>#</th>
-                {['Title', 'Type', 'Venue / Outlet', 'Date', isReviewer ? 'Faculty' : '', canCreate || isReviewer ? 'Actions' : ''].filter(Boolean).map(h => (
-                  <th key={h} style={{ paddingLeft: 16, paddingRight: 16 }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={7} style={{ padding: 40, textAlign: 'center' }}>
-                    <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
-                  </td>
-                </tr>
-              ) : records.length === 0 ? (
-                <tr>
-                  <td colSpan={7} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
-                    <i className="fas fa-bullhorn" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
-                    No dissemination records found
-                  </td>
-                </tr>
-              ) : records.map((r, i) => (
-                <tr key={r.id}>
-                  <td className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>{i + 1}</td>
-                  <td style={{ paddingLeft: 16, paddingRight: 16, maxWidth: 300 }}>
-                    {r.url ? (
-                      <a href={r.url} target="_blank" rel="noopener noreferrer" style={{ color: '#0891B2', textDecoration: 'none' }}>{r.title}</a>
-                    ) : r.title}
-                  </td>
-                  <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>{DISSEMINATION_TYPES[r.type] || r.type}</td>
-                  <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>{r.venue_or_outlet || '—'}</td>
-                  <td style={{ color: '#6B7280', fontSize: '0.875rem', whiteSpace: 'nowrap' }}>{fmtDate(r.event_date)}</td>
-                  {isReviewer && (
-                    <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>{displayName(r)}</td>
-                  )}
-                  {(canCreate || isReviewer) && (
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <button className="btn btn--ghost btn--icon btn--sm" title="Edit" style={{ border: 'none', color: '#374151' }} onClick={() => openEditModal(r)}>
-                          <i className="fas fa-pencil" />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(r)}
-                          title="Delete"
-                          style={{
-                            width: 28, height: 28, borderRadius: 6,
-                            border: '1px solid #FCA5A5', background: 'transparent',
-                            color: '#EF4444', cursor: 'pointer',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            fontSize: '0.8rem', transition: 'all 0.15s',
-                          }}
-                          onMouseEnter={e => { e.currentTarget.style.background = '#FEE2E2'; }}
-                          onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
-                        >
-                          <i className="fas fa-trash" />
-                        </button>
-                      </div>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <Modal
-        open={modalOpen}
-        onClose={closeModal}
-        title={modalMode === 'create' ? 'Add Dissemination Record' : 'Edit Dissemination Record'}
-        size="md"
-        footer={(
-          <>
-            <button type="button" className="btn btn--ghost" onClick={closeModal}>Cancel</button>
-            <button type="submit" form="dissemination-form" className="btn btn--primary" disabled={saving}>
-              {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : (modalMode === 'create' ? 'Create' : 'Save')}
-            </button>
-          </>
-        )}
-      >
-        <form id="dissemination-form" onSubmit={handleSubmitForm}>
-          <FlashMessage type="danger" message={formError} onClose={() => setFormError('')} />
-          <FlashMessage type="success" message={formSuccess} onClose={() => setFormSuccess('')} />
-
-          <div className="form-group">
-            <label className="form-label">Type *</label>
-            <select className="form-input" value={form.type} onChange={handleFormChange('type')}>
-              {Object.entries(DISSEMINATION_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Title *</label>
-            <input type="text" className="form-input" value={form.title} onChange={handleFormChange('title')} required placeholder="Title" />
-          </div>
-
-          <div className="form-row">
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Venue / Outlet</label>
-              <input type="text" className="form-input" value={form.venue_or_outlet} onChange={handleFormChange('venue_or_outlet')} placeholder="e.g. 5th National R&D Conference" />
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Date</label>
-              <input type="date" className="form-input" value={form.event_date} onChange={handleFormChange('event_date')} />
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">URL</label>
-            <input type="url" className="form-input" value={form.url} onChange={handleFormChange('url')} placeholder="https://example.com" />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Description</label>
-            <textarea className="form-input form-textarea" rows={3} value={form.description} onChange={handleFormChange('description')} />
-          </div>
-        </form>
-      </Modal>
-
-      <ConfirmDialog
-        open={!!confirm}
-        onClose={() => setConfirm(null)}
-        onConfirm={() => confirm?.onConfirm()}
-        message={confirm?.message || ''}
-        danger={!!confirm?.danger}
-        confirmText="Delete"
-      />
-
-      {actionError && (
-        <div style={{
-          position: 'fixed', bottom: 24, right: 24, zIndex: 1300,
-          background: '#FEE2E2', color: '#B91C1C',
-          border: '1px solid #FCA5A5',
-          borderRadius: 10, padding: '12px 18px',
-          display: 'flex', alignItems: 'center', gap: 10,
-          boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
-          fontSize: '0.875rem', fontWeight: 500, maxWidth: 360,
-        }}>
-          <i className="fas fa-exclamation-circle" />
-          <span style={{ flex: 1 }}>{actionError}</span>
-          <button
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#B91C1C', padding: 2 }}
-            onClick={() => setActionError('')}
-          >
-            <i className="fas fa-times" />
-          </button>
-        </div>
-      )}
-    </>
   );
 }

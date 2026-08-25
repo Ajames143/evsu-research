@@ -87,6 +87,7 @@ app.use('/api/call-schedules',    require('./routes/callSchedules'));
 app.use('/api/reviews',           require('./routes/reviews'));
 app.use('/api/rubrics',           require('./routes/rubrics'));
 app.use('/api/progress',          require('./routes/progress'));
+app.use('/api/monitoring',        require('./routes/monitoring'));
 app.use('/api/reports',           require('./routes/reports'));
 app.use('/api/notifications',     require('./routes/notifications'));
 app.use('/api/users',             require('./routes/users'));

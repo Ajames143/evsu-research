@@ -28,6 +28,17 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   const callLabel = isFaculty ? 'My Submissions' : 'Call for Proposals/Complete Papers';
   const callIcon = isFaculty ? 'fa-folder-open' : 'fa-bullhorn';
 
+  // Plans group: Policy, Technology Transfer, and the three Research Outputs
+  // tabs (Publication/Commercialization/Presentation) all live under one
+  // dropdown instead of five separate top-level links.
+  const onPlansSection = location.pathname.startsWith('/policies')
+    || location.pathname.startsWith('/tech-transfer')
+    || location.pathname.startsWith('/publications')
+    || location.pathname.startsWith('/commercialization')
+    || location.pathname.startsWith('/presentations');
+  const [plansOpen, setPlansOpen] = useState(onPlansSection);
+  useEffect(() => { if (onPlansSection) setPlansOpen(true); }, [onPlansSection]);
+
   const canViewReports = isManager || role === 'staff' || role === 'director';
 
   // Fetch unread notification count for badge
@@ -130,17 +141,43 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             <span className="sidebar__link-text">Progress</span>
           </NavLink>
 
-          {/* Publications, dissemination/presentations, and commercialization
-              are three tabs on one page — one nav item covers all three. */}
-          <NavLink to="/publications" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon"><i className="fas fa-book" /></span>
-            <span className="sidebar__link-text">Research Outputs</span>
-          </NavLink>
+          <div className="sidebar__group">
+            <button
+              type="button"
+              className={`sidebar__link sidebar__link--toggle ${onPlansSection ? 'active' : ''}`}
+              onClick={() => setPlansOpen(o => !o)}
+              aria-expanded={plansOpen}
+            >
+              <span className="sidebar__link-icon"><i className="fas fa-diagram-project" /></span>
+              <span className="sidebar__link-text">Plans</span>
+              <i className={`fas fa-chevron-${plansOpen ? 'up' : 'down'}`} style={{ fontSize: '0.7rem', marginLeft: 'auto' }} />
+            </button>
 
-          <NavLink to="/tech-transfer" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon"><i className="fas fa-lightbulb" /></span>
-            <span className="sidebar__link-text">Technology Transfer</span>
-          </NavLink>
+            {plansOpen && (
+              <div className="sidebar__subnav">
+                <NavLink to="/policies" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-gavel" /></span>
+                  <span className="sidebar__link-text">Policy</span>
+                </NavLink>
+                <NavLink to="/tech-transfer" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-lightbulb" /></span>
+                  <span className="sidebar__link-text">Technology Transfer</span>
+                </NavLink>
+                <NavLink to="/publications" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-book" /></span>
+                  <span className="sidebar__link-text">Publication</span>
+                </NavLink>
+                <NavLink to="/commercialization" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-store" /></span>
+                  <span className="sidebar__link-text">Commercialization</span>
+                </NavLink>
+                <NavLink to="/presentations" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-chalkboard" /></span>
+                  <span className="sidebar__link-text">Presentation</span>
+                </NavLink>
+              </div>
+            )}
+          </div>
 
           <NavLink to="/outcomes" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
             <span className="sidebar__link-icon"><i className="fas fa-bullseye" /></span>
@@ -161,11 +198,6 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               </span>
             )}
           </NavLink>
-
-          <NavLink to="/policies" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon"><i className="fas fa-gavel" /></span>
-            <span className="sidebar__link-text">Policies</span>
-          </NavLink>
         </div>
 
         {/* ── Management (Admin + Coordinator, plus read-only for Staff/Director).
@@ -184,6 +216,13 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                     {pendingReviewCount > 99 ? '99+' : pendingReviewCount}
                   </span>
                 )}
+              </NavLink>
+            )}
+
+            {isAdmin && (
+              <NavLink to="/monitoring" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><i className="fas fa-chart-line" /></span>
+                <span className="sidebar__link-text">Monitoring &amp; Evaluation</span>
               </NavLink>
             )}
 

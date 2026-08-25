@@ -7,43 +7,60 @@ import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
-import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept for other uses
 import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
 import StageStepper from '../../components/proposals/StageStepper.jsx';
 import PanelSummary from '../../components/reviews/PanelSummary.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
-import { getInitials } from '../../utils/helpers.js';
+import { getInitials, formatDate, formatBudget } from '../../utils/helpers.js';
 import { STATUS_ACTIONS, SUBMISSION_TYPES } from '../../utils/constants.js';
 
-// The two type-specific review stages — a Proposal runs a Research Hearing,
-// a Complete Paper an In-House Review.
+// The two type-specific review stages
 const REVIEW_STAGES = ['research_hearing', 'in_house_review'];
 
+// Stage → hero accent colour (EVSU palette)
+const STAGE_ACCENT = {
+  draft:            { bg: 'rgba(120,120,110,0.1)',  border: '#78786E', label: '#78786E' },
+  submitted:        { bg: 'rgba(74,109,140,0.1)',   border: '#4A6D8C', label: '#4A6D8C' },
+  research_hearing: { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
+  in_house_review:  { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
+  revision:         { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' },
+  approved:         { bg: 'rgba(78,138,110,0.1)',   border: '#4E8A6E', label: '#4E8A6E' },
+  ongoing:          { bg: 'rgba(74,127,160,0.1)',   border: '#4A7FA0', label: '#4A7FA0' },
+  completed:        { bg: 'rgba(124,51,56,0.1)',    border: '#7C3338', label: '#7C3338' },
+  rejected:         { bg: 'rgba(184,80,80,0.1)',    border: '#B85050', label: '#B85050' },
+};
+
+const TABS = [
+  { key: 'overview',  label: 'Overview',  icon: 'fa-info-circle' },
+  { key: 'documents', label: 'Documents', icon: 'fa-paperclip' },
+  { key: 'reviews',   label: 'Reviews',   icon: 'fa-clipboard-check' },
+  { key: 'progress',  label: 'Progress',  icon: 'fa-tasks' },
+];
+
 export default function ProposalDetail() {
-  const { id } = useParams();
-  const { user } = useAuth();
-  const navigate = useNavigate();
+  const { id }       = useParams();
+  const { user }     = useAuth();
+  const navigate     = useNavigate();
   const { data, loading, error, refetch } = useFetch(`/proposals/${id}`);
-  // The review panel for this submission. 403s for anyone not entitled to it,
-  // which useFetch surfaces as an error and the section below simply omits.
   const { data: panelData } = useFetch(`/reviews/${id}/panel`);
 
-  const [modal, setModal] = useState(false);
-  const [action, setAction] = useState('');
-  const [comments, setComments] = useState('');
-  const [flash, setFlash] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const [chatLoading, setChatLoading] = useState(false);
-  const [msgLoading, setMsgLoading] = useState(false);
+  const [activeTab,         setActiveTab]         = useState('overview');
+  const [modal,             setModal]             = useState(false);
+  const [action,            setAction]            = useState('');
+  const [comments,          setComments]          = useState('');
+  const [flash,             setFlash]             = useState(null);
+  const [saving,            setSaving]            = useState(false);
+  const [chatLoading,       setChatLoading]       = useState(false);
+  const [msgLoading,        setMsgLoading]        = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting,        setSubmitting]        = useState(false);
 
-  // ── Team Chat participant selection modal ──────────────────────────────────
-  const [showTeamModal, setShowTeamModal] = useState(false);
-  const [teamUsersList, setTeamUsersList] = useState([]);
-  const [teamUsersLoading, setTeamUsersLoading] = useState(false);
-  const [selectedTeamUserIds, setSelectedTeamUserIds] = useState(new Set());
-  const [teamUserSearch, setTeamUserSearch] = useState('');
+  // ── Team Chat ──────────────────────────────────────────────────────────────
+  const [showTeamModal,        setShowTeamModal]        = useState(false);
+  const [teamUsersList,        setTeamUsersList]        = useState([]);
+  const [teamUsersLoading,     setTeamUsersLoading]     = useState(false);
+  const [selectedTeamUserIds,  setSelectedTeamUserIds]  = useState(new Set());
+  const [teamUserSearch,       setTeamUserSearch]       = useState('');
 
   const handleTeamChatClick = useCallback(async () => {
     setTeamUsersLoading(true);
@@ -51,27 +68,20 @@ export default function ProposalDetail() {
       const { data: chatData } = await api.get('/chat/users');
       const users = chatData.users || [];
       setTeamUsersList(users);
-      // Pre-select the proposal author if known
       const pre = new Set();
-      const currentData = data; // proposal data from useFetch
-      if (currentData?.proposal?.author_user_id) {
-        pre.add(currentData.proposal.author_user_id);
-      }
+      if (data?.proposal?.author_user_id) pre.add(data.proposal.author_user_id);
       setSelectedTeamUserIds(pre);
       setTeamUserSearch('');
       setShowTeamModal(true);
     } catch {
       setFlash({ type: 'danger', msg: 'Could not load users.' });
-    } finally {
-      setTeamUsersLoading(false);
-    }
+    } finally { setTeamUsersLoading(false); }
   }, [data]);
 
   const toggleTeamUser = (uid) => {
     setSelectedTeamUserIds(prev => {
       const next = new Set(prev);
-      if (next.has(uid)) next.delete(uid);
-      else next.add(uid);
+      if (next.has(uid)) next.delete(uid); else next.add(uid);
       return next;
     });
   };
@@ -80,55 +90,64 @@ export default function ProposalDetail() {
     setChatLoading(true);
     try {
       const { data: chatData } = await api.post('/chat/conversations', {
-        type: 'proposal_group',
-        proposalId: id,
+        type: 'proposal_group', proposalId: id,
         participantIds: [...selectedTeamUserIds],
       });
       setShowTeamModal(false);
       navigate(`/chat?conversation=${chatData.conversation.id}`);
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Could not open team chat.' });
-    } finally {
-      setChatLoading(false);
-    }
+    } finally { setChatLoading(false); }
   };
 
   const openDirectMessage = useCallback(async (targetUserId) => {
     if (!targetUserId) return;
     setMsgLoading(true);
     try {
-      const { data } = await api.post('/chat/conversations', { type: 'direct', targetUserId });
-      navigate(`/chat?conversation=${data.conversation.id}`);
+      const { data: d } = await api.post('/chat/conversations', { type: 'direct', targetUserId });
+      navigate(`/chat?conversation=${d.conversation.id}`);
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Could not open chat.' });
-    } finally {
-      setMsgLoading(false);
-    }
+    } finally { setMsgLoading(false); }
   }, [navigate]);
 
+  // ── Early returns ──────────────────────────────────────────────────────────
   if (loading) return <ProposalDetailSkeleton />;
-  if (error) return <div className="alert alert--danger">{error}</div>;
+  if (error)   return <div className="alert alert--danger">{error}</div>;
 
   const { proposal, documents = [], progress_updates = [], reviews = [], form_options = [] } = data || {};
-
-  // The classification sections are multi-select (migration 044), so each is
-  // a list of chips rather than one value. Grouped by list_key here; the
-  // server already returns them in display order.
-  const optionsFor = (listKey) => form_options.filter(o => o.list_key === listKey);
-  const CLASSIFICATION_PANELS = [
-    { listKey: 'sdg_goal',                title: 'SUSTAINABLE DEVELOPMENT GOALS', icon: 'fa-bullseye',    prefix: 'SDG ' },
-    { listKey: 'sdg_target',              title: 'SDG TARGETS',                   icon: 'fa-crosshairs',  prefix: '' },
-    { listKey: 'sdg_indicator',           title: 'SDG INDICATORS',                icon: 'fa-chart-simple', prefix: '' },
-    { listKey: 'cluster',                 title: 'CLUSTER',                       icon: 'fa-layer-group', prefix: '' },
-    { listKey: 'priority_agenda',         title: 'PRIORITY AGENDA',               icon: 'fa-flag',        prefix: '' },
-    { listKey: 'socioeconomic_objective', title: 'SOCIOECONOMIC OBJECTIVE',       icon: 'fa-globe',       prefix: '' },
-  ];
   if (!proposal) return null;
+
+  // ── Derived data ───────────────────────────────────────────────────────────
+  const optionsFor = (listKey) => form_options.filter(o => o.list_key === listKey);
+
+  const CLASSIFICATION_PANELS = [
+    { listKey: 'sdg_goal',                title: 'Sustainable Development Goals', icon: 'fa-bullseye',      prefix: 'SDG ' },
+    { listKey: 'sdg_target',              title: 'SDG Targets',                   icon: 'fa-crosshairs',    prefix: '' },
+    { listKey: 'sdg_indicator',           title: 'SDG Indicators',                icon: 'fa-chart-simple',  prefix: '' },
+    { listKey: 'cluster',                 title: 'Research Cluster',              icon: 'fa-layer-group',   prefix: '' },
+    { listKey: 'priority_agenda',         title: 'Priority Agenda',               icon: 'fa-flag',          prefix: '' },
+    { listKey: 'socioeconomic_objective', title: 'Socioeconomic Objective',       icon: 'fa-globe',         prefix: '' },
+  ];
 
   const canReview = (user?.role === 'admin' || user?.role === 'coordinator') &&
     ['submitted', 'under_review', 'approved', 'ongoing', 'rejected'].includes(proposal.status);
   const reviewStageLabel = proposal.submission_type === 'complete_paper' ? 'In-House Review' : 'Research Hearing';
+  const isOwner = user?.instructor_id === proposal.instructor_id;
 
+  const accent        = STAGE_ACCENT[proposal.stage] || STAGE_ACCENT.draft;
+  const progress      = Number(proposal.progress_percent) || 0;
+  const progressColor = progress === 100
+    ? 'var(--color-success)'
+    : progress >= 60 ? 'var(--color-primary)' : 'var(--color-warning)';
+
+  const tabBadge = {
+    documents: documents.length     || null,
+    reviews:   reviews.length       || null,
+    progress:  progress_updates.length || null,
+  };
+
+  // ── Action handlers ────────────────────────────────────────────────────────
   const openAction = (key) => { setAction(key); setComments(''); setModal(true); };
 
   const submitAction = async () => {
@@ -160,7 +179,7 @@ export default function ProposalDetail() {
       await api.delete(`/proposals/${id}`);
       navigate('/research');
     } catch (err) {
-      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to delete proposal.' });
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to delete.' });
     }
   };
 
@@ -171,269 +190,443 @@ export default function ProposalDetail() {
       setFlash({ type: 'success', msg: 'Proposal submitted for review.' });
       refetch();
     } catch (err) {
-      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to submit proposal.' });
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to submit.' });
     } finally { setSubmitting(false); }
   };
 
+  // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <div className="content animate-in">
-      {flash && <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />}
+    <div className="content animate-in" style={{ paddingTop: 0 }}>
 
-      {/* Header */}
-      <div className="content__header" style={{ flexWrap: 'wrap', gap: 'var(--space-3)' }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>
-            <Link to="/research" className="btn btn--ghost btn--sm"><i className="fas fa-arrow-left" /> Back</Link>
-            <StatusBadge status={proposal.stage} />
-          </div>
-          <h1 className="content__title" style={{ fontSize: 'var(--text-xl)' }}>{proposal.title}</h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-            {SUBMISSION_TYPES[proposal.submission_type] || 'Proposal'}
-            {proposal.cycle_year && proposal.quarter ? ` · ${proposal.cycle_year} Q${proposal.quarter}` : ''}
-            {' '}· By <strong>{proposal.first_name} {proposal.last_name}</strong> · {proposal.department} · Submitted {proposal.submitted_at ? new Date(proposal.submitted_at).toLocaleDateString() : 'N/A'}
-          </p>
+      {/* Flash */}
+      {flash && (
+        <div style={{ position: 'sticky', top: 0, zIndex: 50, marginBottom: 'var(--space-4)' }}>
+          <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />
         </div>
+      )}
 
-        <div className="content__actions" style={{ flexWrap: 'wrap' }}>
-          {/* Team Chat button */}
-          <button
-            className="btn btn--ghost"
-            onClick={handleTeamChatClick}
-            disabled={chatLoading || teamUsersLoading}
-            title="Open team chat for this proposal"
+      {/* ── Hero Header ────────────────────────────────────────────────────── */}
+      <div style={{
+        background: `linear-gradient(135deg, ${accent.bg} 0%, var(--bg-body) 100%)`,
+        borderBottom: `3px solid ${accent.border}`,
+        padding: 'var(--space-5) var(--content-pad-x) var(--space-6)',
+        marginBottom: 'var(--space-5)',
+        marginLeft:  'calc(-1 * var(--content-pad-x))',
+        marginRight: 'calc(-1 * var(--content-pad-x))',
+        marginTop: 0,
+      }}>
+        {/* Breadcrumb */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)' }}>
+          <Link to="/research" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 500, transition: 'color var(--transition-fast)' }}
+            onMouseEnter={e => e.currentTarget.style.color = accent.label}
+            onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}
           >
-            {(chatLoading || teamUsersLoading)
-              ? <i className="fas fa-circle-notch fa-spin" />
-              : <i className="fas fa-comments" />}
-            {' '}Team Chat
-          </button>
-          {/* Direct message the proposal author (admin/coordinator only) */}
-          {(user?.role === 'admin' || user?.role === 'coordinator') && proposal.author_user_id && user?.id !== proposal.author_user_id && (
-            <button
-              className="btn btn--ghost"
-              onClick={() => openDirectMessage(proposal.author_user_id)}
-              disabled={msgLoading}
-              title={`Message ${proposal.first_name} ${proposal.last_name} directly`}
-            >
-              {msgLoading
-                ? <i className="fas fa-circle-notch fa-spin" />
-                : <i className="fas fa-envelope" />}
-              {' '}Message
+            <i className="fas fa-arrow-left" style={{ fontSize: '0.72rem' }} />
+            Research
+          </Link>
+          <i className="fas fa-chevron-right" style={{ fontSize: '0.62rem', color: 'var(--text-disabled)' }} />
+          <span style={{ color: 'var(--text-muted)' }}>{SUBMISSION_TYPES[proposal.submission_type] || 'Proposal'}</span>
+        </div>
+
+        {/* Title row */}
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-5)', flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {/* Badges */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
+              <StatusBadge status={proposal.stage} />
+              {proposal.reference_code && (
+                <span style={{ fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)', fontWeight: 600, padding: '3px 8px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-card)', border: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
+                  {proposal.reference_code}
+                </span>
+              )}
+            </div>
+
+            {/* Title */}
+            <h1 style={{ fontSize: 'clamp(1.1rem, 1.5vw + 0.8rem, 1.5rem)', fontFamily: 'var(--font-heading)', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.3, marginBottom: 'var(--space-3)', maxWidth: '72ch' }}>
+              {proposal.title}
+            </h1>
+
+            {/* Meta pills */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <i className="fas fa-user-circle" style={{ color: accent.label }} />
+                <Link to={`/faculty/${proposal.faculty_id}`} style={{ color: 'var(--text-secondary)', fontWeight: 600, textDecoration: 'none', transition: 'color var(--transition-fast)' }}
+                  onMouseEnter={e => e.currentTarget.style.color = accent.label}
+                  onMouseLeave={e => e.currentTarget.style.color = 'var(--text-secondary)'}
+                >
+                  {proposal.first_name} {proposal.last_name}
+                </Link>
+              </span>
+              {proposal.department && (
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <i className="fas fa-building" />{proposal.department}
+                </span>
+              )}
+              {proposal.cycle_year && (
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <i className="fas fa-calendar" />
+                  {proposal.cycle_year}{proposal.quarter ? ` · Q${proposal.quarter}` : ''}
+                </span>
+              )}
+              {proposal.submitted_at && (
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <i className="fas fa-paper-plane" />
+                  Submitted {formatDate(proposal.submitted_at)}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Action buttons */}
+          <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center', flexShrink: 0 }}>
+            <button className="btn btn--ghost btn--sm" onClick={handleTeamChatClick} disabled={chatLoading || teamUsersLoading}>
+              {(chatLoading || teamUsersLoading) ? <i className="fas fa-circle-notch fa-spin" /> : <i className="fas fa-comments" />}
+              {' '}Team Chat
             </button>
-          )}
-          {/* Edit + Submit for Review — visible to owner for editable statuses */}
-          {user?.instructor_id === proposal.instructor_id && ['draft', 'revision'].includes(proposal.status) && (
-            <>
-              <Link to={`/research/${id}/edit`} className="btn btn--ghost">
-                <i className="fas fa-pen" /> Edit
-              </Link>
-              <button className="btn btn--primary" onClick={handleSubmitForReview} disabled={submitting}>
-                {submitting
-                  ? <><i className="fas fa-spinner fa-spin" /> Submitting…</>
-                  : <><i className="fas fa-paper-plane" /> Submit for Review</>}
+
+            {proposal.author_user_id && user?.id !== proposal.author_user_id && (
+              <button className="btn btn--ghost btn--sm" onClick={() => openDirectMessage(proposal.author_user_id)} disabled={msgLoading}>
+                {msgLoading ? <i className="fas fa-circle-notch fa-spin" /> : <i className="fas fa-comment-dots" />}
+                {' '}Message Author
               </button>
-            </>
-          )}
-          {canReview && proposal.stage === 'submitted' && (
-            <button className="btn btn--primary" onClick={startReview} disabled={saving}>
-              {saving ? <><i className="fas fa-spinner fa-spin" /> Starting…</> : <><i className="fas fa-play" /> Start {reviewStageLabel}</>}
-            </button>
-          )}
-          {canReview && STATUS_ACTIONS.filter(a => {
-            if (a.key === 'ongoing') return proposal.stage === 'approved';
-            if (a.key === 'completed') return proposal.stage === 'ongoing';
-            // Reopening is the one move out of a rejection — it sends the work
-            // back to the proponent as a revision, not back into the queue.
-            if (a.key === 'reopen') return proposal.stage === 'rejected';
-            // Approving requires an actual hearing, but a submission can be
-            // sent back or turned away before one is convened — matching the
-            // transition table in server/constants/workflow.js.
-            if (a.key === 'approve') return REVIEW_STAGES.includes(proposal.stage);
-            return ['revise', 'reject'].includes(a.key) && ['submitted', ...REVIEW_STAGES].includes(proposal.stage);
-          }).map(a => (
-            <button key={a.key} className={`btn ${a.className}`} onClick={() => openAction(a.key)}>
-              <i className={`fas ${a.icon}`} /> {a.label}
-            </button>
-          ))}
-          {user?.role === 'admin' && (
-            <button className="btn btn--danger" onClick={() => setShowDeleteConfirm(true)}><i className="fas fa-trash" /></button>
-          )}
-        </div>
-      </div>
+            )}
 
-      <div className="card" style={{ padding: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
-        <StageStepper submissionType={proposal.submission_type} stage={proposal.stage} />
-      </div>
+            {isOwner && ['draft', 'revision'].includes(proposal.status) && (
+              <>
+                <Link to={`/research/${id}/edit`} className="btn btn--ghost btn--sm">
+                  <i className="fas fa-pen" /> Edit
+                </Link>
+                <button className="btn btn--primary btn--sm" onClick={handleSubmitForReview} disabled={submitting}>
+                  {submitting ? <><i className="fas fa-spinner fa-spin" /> Submitting…</> : <><i className="fas fa-paper-plane" /> Submit for Review</>}
+                </button>
+              </>
+            )}
 
-      <div className="split">
-        {/* Main details */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-          {/* Authors */}
-          <div className="card" style={{ padding: 'var(--space-6)' }}>
-            <h3 className="card__title">
-              <i className="fas fa-user-friends" style={{ marginRight: 8, color: 'var(--text-muted)' }} /> Authors
-            </h3>
-            <div style={{ marginTop: 'var(--space-4)' }}>
-              <AuthorPanel
-                proposalId={proposal.id}
-                readOnly={!(user?.instructor_id === proposal.instructor_id || user?.role === 'admin' || user?.role === 'coordinator')}
-              />
-            </div>
-          </div>
+            {canReview && proposal.stage === 'submitted' && (
+              <button className="btn btn--primary btn--sm" onClick={startReview} disabled={saving}>
+                {saving ? <><i className="fas fa-spinner fa-spin" /> Starting…</> : <><i className="fas fa-play" /> Start {reviewStageLabel}</>}
+              </button>
+            )}
 
-          {/* Documents */}
-          {documents.length > 0 && (
-            <div className="card" style={{ padding: 'var(--space-6)' }}>
-              <h3 className="card__title">Attached Documents</h3>
-              <div style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                {documents.map(d => (
-                  <a key={d.id} href={`/${d.file_path}`} target="_blank" rel="noreferrer"
-                    style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-3)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', textDecoration: 'none', color: 'var(--text-primary)' }}>
-                    <i className="fas fa-file-pdf" style={{ color: 'var(--color-danger)' }} />
-                    <span style={{ flex: 1, fontSize: 'var(--text-sm)' }}>{d.file_name}</span>
-                    <i className="fas fa-download" style={{ color: 'var(--text-muted)' }} />
-                  </a>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Review panel — the shape of the panel and, once decided, what it
-              scored. The API withholds reviewer identities from anyone who is
-              not a chair, so this renders anonymously for the proponent. */}
-          {panelData && panelData.assigned_count > 0 && (
-            <div className="card" style={{ padding: 'var(--space-6)' }}>
-              <h3 className="card__title">
-                <i className="fas fa-users" style={{ marginRight: 8, color: 'var(--text-muted)' }} /> Review Panel
-              </h3>
-              <div style={{ marginTop: 'var(--space-4)' }}>
-                <PanelSummary panel={panelData} />
-              </div>
-            </div>
-          )}
-
-          {/* Review History */}
-          {reviews.length > 0 && (
-            <div className="card" style={{ padding: 'var(--space-6)' }}>
-              <h3 className="card__title">Review History</h3>
-              <div style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                {reviews.map(r => (
-                  <div key={r.id} style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-md)', background: 'var(--bg-card-hover)', borderLeft: `3px solid ${r.decision === 'approve' ? 'var(--color-success)' : r.decision === 'reject' ? 'var(--color-danger)' : 'var(--color-warning)'}` }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-2)' }}>
-                      <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{r.reviewer_name}</span>
-                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{new Date(r.created_at).toLocaleDateString()}</span>
-                    </div>
-                    <p style={{ fontSize: 'var(--text-sm)', margin: 0 }}>{r.comments}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Nothing attached or reviewed yet */}
-          {documents.length === 0 && reviews.length === 0 && (
-            <div className="card" style={{ padding: 'var(--space-5)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-              <i className="fas fa-folder-open" style={{ fontSize: '1.25rem', color: 'var(--text-disabled)' }} />
-              <span>No attached documents or review history yet.</span>
-            </div>
-          )}
-        </div>
-
-        {/* Sidebar info */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-          <div className="card" style={{ padding: 'var(--space-5)' }}>
-            <h4 style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-muted)' }}>DETAILS</h4>
-
-            {/* Progress — shown as a bar rather than a bare percentage */}
-            <div style={{ marginBottom: 'var(--space-4)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-sm)', marginBottom: 6 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Progress</span>
-                <span style={{ fontWeight: 700, color: 'var(--color-primary)' }}>{proposal.progress_percent || 0}%</span>
-              </div>
-              <div style={{ height: 6, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${proposal.progress_percent || 0}%`, background: 'var(--color-primary)', borderRadius: 'var(--radius-full)' }} />
-              </div>
-            </div>
-
-            {/* Only rows that actually have a value — empty fields would just read "—" */}
-            {[
-              { label: 'Start Date', value: proposal.start_date ? new Date(proposal.start_date).toLocaleDateString() : null },
-              { label: 'End Date', value: proposal.end_date ? new Date(proposal.end_date).toLocaleDateString() : null },
-              ...(proposal.submission_type === 'proposal' ? [
-                { label: 'Presenter', value: proposal.presenter_name },
-                { label: 'Campus of Presenter', value: proposal.presenter_campus },
-                { label: 'College of Presenter', value: proposal.presenter_college },
-                { label: 'Proponents', value: proposal.proponents },
-              ] : []),
-            ].filter(item => item.value).map(item => (
-              <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-3)', padding: 'var(--space-2) 0', borderBottom: '1px solid var(--border-color-subtle)', fontSize: 'var(--text-sm)' }}>
-                <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>{item.label}</span>
-                <span style={{ fontWeight: 500, textAlign: 'right' }}>{item.value}</span>
-              </div>
+            {canReview && STATUS_ACTIONS.filter(a => {
+              if (a.key === 'ongoing')   return proposal.stage === 'approved';
+              if (a.key === 'completed') return proposal.stage === 'ongoing';
+              if (a.key === 'reopen')    return proposal.stage === 'rejected';
+              if (a.key === 'approve')   return REVIEW_STAGES.includes(proposal.stage);
+              return ['revise', 'reject'].includes(a.key) && ['submitted', ...REVIEW_STAGES].includes(proposal.stage);
+            }).map(a => (
+              <button key={a.key} className={`btn ${a.className} btn--sm`} onClick={() => openAction(a.key)}>
+                <i className={`fas ${a.icon}`} /> {a.label}
+              </button>
             ))}
+
+            {user?.role === 'admin' && (
+              <button className="btn btn--danger btn--sm" onClick={() => setShowDeleteConfirm(true)} title="Delete">
+                <i className="fas fa-trash" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Stage stepper */}
+        <div style={{ marginTop: 'var(--space-5)' }}>
+          <StageStepper submissionType={proposal.submission_type} stage={proposal.stage} />
+        </div>
+      </div>
+
+      {/* ── Two-column layout ────────────────────────────────────────────────── */}
+      <div className="split" style={{ gap: 'var(--space-5)' }}>
+
+        {/* ── LEFT: Tabbed body ──────────────────────────────────────────────── */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', minWidth: 0 }}>
+
+          {/* Tab bar */}
+          <div style={{ display: 'flex', gap: 4, borderBottom: '2px solid var(--border-color)', overflowX: 'auto' }}>
+            {TABS.map(tab => {
+              const badge    = tabBadge[tab.key];
+              const isActive = activeTab === tab.key;
+              return (
+                <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 7,
+                  padding: '10px 16px', border: 'none', background: 'none', cursor: 'pointer',
+                  fontSize: 'var(--text-sm)', fontWeight: isActive ? 700 : 500,
+                  color: isActive ? accent.label : 'var(--text-muted)',
+                  borderBottom: `2px solid ${isActive ? accent.border : 'transparent'}`,
+                  marginBottom: -2, whiteSpace: 'nowrap',
+                  transition: 'color var(--transition-fast), border-color var(--transition-fast)',
+                }}>
+                  <i className={`fas ${tab.icon}`} style={{ fontSize: '0.78rem' }} />
+                  {tab.label}
+                  {badge > 0 && (
+                    <span style={{
+                      fontSize: '0.67rem', fontWeight: 700, minWidth: 18, textAlign: 'center',
+                      padding: '1px 6px', borderRadius: 'var(--radius-full)',
+                      background: isActive ? accent.border : 'var(--border-color)',
+                      color: isActive ? '#fff' : 'var(--text-muted)',
+                    }}>{badge}</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
-          {/* Classification — one panel per section that has a selection.
-                Long SDG target/indicator text reads better as stacked rows
-                than as chips, so only the short lists get the chip treatment. */}
-          {proposal.submission_type === 'proposal' && CLASSIFICATION_PANELS.map(panel => {
-            const selected = optionsFor(panel.listKey);
-            if (!selected.length) return null;
-            const asChips = panel.listKey !== 'sdg_target' && panel.listKey !== 'sdg_indicator';
-            return (
-              <div key={panel.listKey} className="card" style={{ padding: 'var(--space-5)' }}>
-                <h4 style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-muted)' }}>
-                  <i className={`fas ${panel.icon}`} style={{ marginRight: 6 }} /> {panel.title}
-                </h4>
-                <div style={{ display: 'flex', flexWrap: 'wrap', flexDirection: asChips ? 'row' : 'column', gap: asChips ? 6 : 'var(--space-2)' }}>
-                  {selected.map(o => asChips ? (
-                    <span key={o.id} style={{
-                      fontSize: 'var(--text-xs)', fontWeight: 600, padding: '4px 10px',
-                      borderRadius: 'var(--radius-full)', background: 'var(--color-primary-light)', color: 'var(--color-primary)',
-                    }}>
-                      {o.code ? `${panel.prefix}${o.code} · ` : ''}{o.label}
-                    </span>
-                  ) : (
-                    <span key={o.id} style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
-                      <strong>{o.code}</strong> {o.label}
-                    </span>
-                  ))}
+          {/* ── Overview ──────────────────────────────────────────────────── */}
+          {activeTab === 'overview' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+
+              {/* Authors card */}
+              <div className="card" style={{ padding: 'var(--space-6)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--space-5)' }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 'var(--radius-md)', background: 'var(--color-primary-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <i className="fas fa-user-friends" style={{ color: 'var(--color-primary)', fontSize: '0.9rem' }} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Authors</div>
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Research team members</div>
+                  </div>
+                </div>
+                <AuthorPanel proposalId={proposal.id} readOnly={!(isOwner || user?.role === 'admin' || user?.role === 'coordinator')} />
+              </div>
+
+              {/* Classification panels */}
+              {proposal.submission_type === 'proposal' && CLASSIFICATION_PANELS.map(panel => {
+                const selected = optionsFor(panel.listKey);
+                if (!selected.length) return null;
+                const asChips = panel.listKey !== 'sdg_target' && panel.listKey !== 'sdg_indicator';
+                return (
+                  <div key={panel.listKey} className="card" style={{ padding: 'var(--space-5)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--space-4)' }}>
+                      <div style={{ width: 30, height: 30, borderRadius: 'var(--radius-sm)', background: 'var(--color-accent-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <i className={`fas ${panel.icon}`} style={{ color: 'var(--color-accent)', fontSize: '0.8rem' }} />
+                      </div>
+                      <span style={{ fontWeight: 700, fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{panel.title}</span>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', flexDirection: asChips ? 'row' : 'column', gap: asChips ? 6 : 'var(--space-2)' }}>
+                      {selected.map(o => asChips ? (
+                        <span key={o.id} style={{ fontSize: 'var(--text-xs)', fontWeight: 600, padding: '4px 12px', borderRadius: 'var(--radius-full)', background: 'var(--color-primary-light)', color: 'var(--color-primary)', border: '1px solid var(--color-primary-border)' }}>
+                          {o.code ? `${panel.prefix}${o.code} · ` : ''}{o.label}
+                        </span>
+                      ) : (
+                        <div key={o.id} style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', borderLeft: '3px solid var(--color-accent)' }}>
+                          {o.code && <strong style={{ color: 'var(--text-primary)', marginRight: 6 }}>{o.code}</strong>}
+                          {o.label}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Review Panel */}
+              {panelData && panelData.assigned_count > 0 && (
+                <div className="card" style={{ padding: 'var(--space-6)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--space-5)' }}>
+                    <div style={{ width: 34, height: 34, borderRadius: 'var(--radius-md)', background: 'var(--color-secondary-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <i className="fas fa-users" style={{ color: 'var(--color-secondary)', fontSize: '0.9rem' }} />
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Review Panel</div>
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                        {panelData.assigned_count} reviewer{panelData.assigned_count !== 1 ? 's' : ''} assigned
+                      </div>
+                    </div>
+                  </div>
+                  <PanelSummary panel={panelData} />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ── Documents ────────────────────────────────────────────────── */}
+          {activeTab === 'documents' && (
+            <div className="card" style={{ padding: 'var(--space-6)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--space-5)' }}>
+                <div style={{ width: 34, height: 34, borderRadius: 'var(--radius-md)', background: 'var(--color-danger-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <i className="fas fa-paperclip" style={{ color: 'var(--color-danger)', fontSize: '0.9rem' }} />
+                </div>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Attached Documents</div>
+                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{documents.length} file{documents.length !== 1 ? 's' : ''}</div>
                 </div>
               </div>
-            );
-          })}
-          {/* Progress updates */}
-          {progress_updates.length > 0 && (
-            <div className="card" style={{ padding: 'var(--space-5)' }}>
-              <h4 style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-muted)' }}>PROGRESS UPDATES</h4>
-              {progress_updates.slice(0, 5).map(p => (
-                <div key={p.id} style={{ marginBottom: 'var(--space-3)', paddingBottom: 'var(--space-3)', borderBottom: '1px solid var(--border-color-subtle)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)', marginBottom: 4 }}>
-                    <span style={{ fontWeight: 600 }}>{p.milestone}</span>
-                    <span style={{ color: 'var(--color-primary)', fontWeight: 700 }}>{p.percentage}%</span>
+
+              {documents.length === 0 ? (
+                <EmptyState icon="fa-folder-open" title="No documents yet" body="Documents submitted with this proposal will appear here." />
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                  {documents.map(d => (
+                    <a key={d.id} href={`/${d.file_path}`} target="_blank" rel="noreferrer"
+                      style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', textDecoration: 'none', color: 'var(--text-primary)', background: 'var(--bg-input)', transition: 'all var(--transition-fast)' }}
+                      onMouseEnter={e => { e.currentTarget.style.background = 'var(--color-danger-light)'; e.currentTarget.style.borderColor = 'var(--color-danger)'; }}
+                      onMouseLeave={e => { e.currentTarget.style.background = 'var(--bg-input)'; e.currentTarget.style.borderColor = 'var(--border-color)'; }}
+                    >
+                      <i className="fas fa-file-pdf" style={{ color: 'var(--color-danger)', fontSize: '1.1rem', flexShrink: 0 }} />
+                      <span style={{ flex: 1, fontSize: 'var(--text-sm)', fontWeight: 500 }}>{d.file_name}</span>
+                      <i className="fas fa-arrow-up-right-from-square" style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }} />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ── Reviews ──────────────────────────────────────────────────── */}
+          {activeTab === 'reviews' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+              {reviews.length === 0 ? (
+                <div className="card" style={{ padding: 'var(--space-6)' }}>
+                  <EmptyState icon="fa-clipboard-list" title="No reviews yet" body="Panel reviews and decisions will appear here once the review process begins." />
+                </div>
+              ) : reviews.map(r => {
+                const dc = r.decision === 'approve' ? 'var(--color-success)' : r.decision === 'reject' ? 'var(--color-danger)' : 'var(--color-warning)';
+                const db = r.decision === 'approve' ? 'var(--color-success-light)' : r.decision === 'reject' ? 'var(--color-danger-light)' : 'var(--color-warning-light)';
+                return (
+                  <div key={r.id} className="card" style={{ padding: 'var(--space-5)', borderLeft: `4px solid ${dc}` }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-3)', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                        <div style={{ width: 34, height: 34, borderRadius: '50%', background: `${dc}20`, border: `2px solid ${dc}44`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                          <i className="fas fa-user" style={{ color: dc, fontSize: '0.8rem' }} />
+                        </div>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--text-primary)' }}>{r.reviewer_name || 'Anonymous Reviewer'}</div>
+                          {r.total_score != null && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Score: <strong style={{ color: dc }}>{r.total_score}</strong></div>}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexShrink: 0 }}>
+                        <span style={{ fontSize: 'var(--text-xs)', fontWeight: 700, padding: '3px 10px', borderRadius: 'var(--radius-full)', background: db, color: dc, border: `1px solid ${dc}44`, textTransform: 'capitalize' }}>{r.decision || 'Pending'}</span>
+                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{formatDate(r.created_at)}</span>
+                      </div>
+                    </div>
+                    {r.comments && (
+                      <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6, padding: 'var(--space-3)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', borderLeft: `3px solid ${dc}55` }}>
+                        {r.comments}
+                      </p>
+                    )}
                   </div>
-                  <div style={{ height: 4, background: 'var(--border-color)', borderRadius: 'var(--radius-full)' }}>
-                    <div style={{ height: '100%', width: `${p.percentage}%`, background: 'var(--color-primary)', borderRadius: 'var(--radius-full)' }} />
+                );
+              })}
+            </div>
+          )}
+
+          {/* ── Progress ─────────────────────────────────────────────────── */}
+          {activeTab === 'progress' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+              {progress_updates.length === 0 ? (
+                <div className="card" style={{ padding: 'var(--space-6)' }}>
+                  <EmptyState icon="fa-chart-line" title="No progress updates" body="Milestone updates will appear here as the research progresses." />
+                </div>
+              ) : progress_updates.map((p, idx) => {
+                const pct    = Number(p.percentage) || 0;
+                const pColor = pct === 100 ? 'var(--color-success)' : pct >= 50 ? 'var(--color-primary)' : 'var(--color-warning)';
+                return (
+                  <div key={p.id} className="card" style={{ padding: 'var(--space-5)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-3)' }}>
+                      <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-start' }}>
+                        <div style={{ width: 28, height: 28, borderRadius: '50%', background: `${pColor}22`, border: `2px solid ${pColor}55`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 2 }}>
+                          <span style={{ fontSize: '0.67rem', fontWeight: 800, color: pColor }}>{progress_updates.length - idx}</span>
+                        </div>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--text-primary)', marginBottom: 3 }}>{p.milestone}</div>
+                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{formatDate(p.created_at)}</div>
+                        </div>
+                      </div>
+                      <span style={{ fontSize: '1.25rem', fontWeight: 800, color: pColor, fontFamily: 'var(--font-heading)', flexShrink: 0 }}>{pct}%</span>
+                    </div>
+                    <div style={{ height: 6, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
+                      <div style={{ height: '100%', width: `${pct}%`, background: pColor, borderRadius: 'var(--radius-full)', transition: 'width 0.5s ease' }} />
+                    </div>
+                    {p.remarks && <p style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 0, marginTop: 12 }}>{p.remarks}</p>}
                   </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* ── RIGHT: Sidebar ────────────────────────────────────────────────── */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+
+          {/* Details card */}
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            <div style={{ padding: 'var(--space-4) var(--space-5)', borderBottom: '1px solid var(--border-color)', background: `linear-gradient(135deg, ${accent.bg}, transparent)` }}>
+              <div style={{ fontWeight: 700, fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>Details</div>
+            </div>
+
+            {/* Progress bar */}
+            <div style={{ padding: 'var(--space-4) var(--space-5)', borderBottom: '1px solid var(--border-color-subtle)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Progress</span>
+                <span style={{ fontSize: '1.1rem', fontWeight: 800, color: progressColor, fontFamily: 'var(--font-heading)' }}>{progress}%</span>
+              </div>
+              <div style={{ height: 8, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${progress}%`, background: progressColor, borderRadius: 'var(--radius-full)', transition: 'width 0.7s ease' }} />
+              </div>
+            </div>
+
+            {/* Rows */}
+            <div style={{ padding: 'var(--space-2) 0' }}>
+              {[
+                { icon: 'fa-tag',                 label: 'Type',       value: SUBMISSION_TYPES[proposal.submission_type] },
+                { icon: 'fa-calendar-day',        label: 'Start Date', value: proposal.start_date ? formatDate(proposal.start_date) : null },
+                { icon: 'fa-calendar-check',      label: 'End Date',   value: proposal.end_date   ? formatDate(proposal.end_date)   : null },
+                { icon: 'fa-wallet',              label: 'Budget',     value: proposal.budget ? formatBudget(proposal.budget) : null },
+                { icon: 'fa-map-marker-alt',      label: 'Campus',     value: proposal.presenter_campus || null },
+                ...(proposal.submission_type === 'proposal' ? [
+                  { icon: 'fa-chalkboard-teacher', label: 'Presenter',  value: proposal.presenter_name },
+                  { icon: 'fa-university',         label: 'College',    value: proposal.presenter_college },
+                  { icon: 'fa-users',              label: 'Proponents', value: proposal.proponents },
+                ] : []),
+              ].filter(r => r.value).map(row => (
+                <div key={row.label} style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-3)', padding: 'var(--space-2) var(--space-5)', fontSize: 'var(--text-sm)', transition: 'background var(--transition-fast)' }}
+                  onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
+                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                >
+                  <i className={`fas ${row.icon}`} style={{ color: accent.label, fontSize: '0.72rem', marginTop: 4, width: 14, flexShrink: 0, textAlign: 'center' }} />
+                  <span style={{ color: 'var(--text-muted)', flexShrink: 0, minWidth: 76 }}>{row.label}</span>
+                  <span style={{ fontWeight: 600, color: 'var(--text-primary)', flex: 1, textAlign: 'right', wordBreak: 'break-word' }}>{row.value}</span>
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* Recent milestones */}
+          {progress_updates.length > 0 && (
+            <div className="card" style={{ padding: 'var(--space-4) var(--space-5)' }}>
+              <div style={{ fontWeight: 700, fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 'var(--space-4)' }}>
+                Recent Milestones
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                {progress_updates.slice(0, 4).map(p => {
+                  const pct    = Number(p.percentage) || 0;
+                  const pColor = pct === 100 ? 'var(--color-success)' : pct >= 50 ? 'var(--color-primary)' : 'var(--color-warning)';
+                  return (
+                    <div key={p.id}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)', marginBottom: 4 }}>
+                        <span style={{ fontWeight: 600, color: 'var(--text-primary)', flex: 1, marginRight: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.milestone}</span>
+                        <span style={{ color: pColor, fontWeight: 700, flexShrink: 0 }}>{pct}%</span>
+                      </div>
+                      <div style={{ height: 4, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${pct}%`, background: pColor, borderRadius: 'var(--radius-full)' }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              {progress_updates.length > 4 && (
+                <button className="btn btn--ghost" style={{ width: '100%', marginTop: 'var(--space-3)', fontSize: 'var(--text-xs)' }} onClick={() => setActiveTab('progress')}>
+                  View all {progress_updates.length} updates
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>
 
-      {/* Team Chat — participant selection modal */}
-      <Modal
-        open={showTeamModal}
-        onClose={() => setShowTeamModal(false)}
-        title="Select Team Chat Participants"
+      {/* ── Team Chat modal ──────────────────────────────────────────────────── */}
+      <Modal open={showTeamModal} onClose={() => setShowTeamModal(false)} title="Select Team Chat Participants"
         footer={<>
           <button className="btn btn--ghost" onClick={() => setShowTeamModal(false)}>Cancel</button>
-          <button
-            className="btn btn--primary"
-            onClick={confirmTeamChat}
-            disabled={chatLoading || selectedTeamUserIds.size === 0}
-          >
+          <button className="btn btn--primary" onClick={confirmTeamChat} disabled={chatLoading || selectedTeamUserIds.size === 0}>
             {chatLoading ? <><i className="fas fa-circle-notch fa-spin" /> Creating…</> : <><i className="fas fa-comments" /> Open Team Chat</>}
           </button>
         </>}
@@ -441,88 +634,41 @@ export default function ProposalDetail() {
         <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
           Select who to include in this team chat. You are always included.
         </p>
-
-        {/* Search */}
         <div style={{ position: 'relative', marginBottom: 'var(--space-3)' }}>
           <i className="fas fa-search" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }} />
-          <input
-            type="text"
-            className="form-input"
-            placeholder="Search users…"
-            value={teamUserSearch}
-            onChange={e => setTeamUserSearch(e.target.value)}
-            style={{ paddingLeft: 36 }}
-          />
+          <input type="text" className="form-input" placeholder="Search users…" value={teamUserSearch}
+            onChange={e => setTeamUserSearch(e.target.value)} style={{ paddingLeft: 36 }} />
         </div>
-
-        {/* Selected count */}
         {selectedTeamUserIds.size > 0 && (
           <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-primary)', fontWeight: 600, marginBottom: 'var(--space-2)' }}>
             {selectedTeamUserIds.size} participant{selectedTeamUserIds.size !== 1 ? 's' : ''} selected
           </div>
         )}
-
-        {/* User list */}
         <div style={{ maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
           {teamUsersList
-            .filter(u => {
-              const name = `${u.first_name} ${u.last_name}`.toLowerCase();
-              return name.includes(teamUserSearch.toLowerCase());
-            })
+            .filter(u => `${u.first_name} ${u.last_name}`.toLowerCase().includes(teamUserSearch.toLowerCase()))
             .map(u => {
-              const isAuthor = u.id === proposal.author_user_id;
+              const isAuthor   = u.id === proposal.author_user_id;
               const isSelected = selectedTeamUserIds.has(u.id);
-              const fullName = `${u.first_name} ${u.last_name}`.trim();
               return (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => toggleTeamUser(u.id)}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 12,
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-md)',
-                    border: isSelected ? '2px solid var(--color-primary)' : '2px solid var(--border-color)',
-                    background: isSelected ? 'var(--color-primary-light)' : 'var(--bg-card)',
-                    cursor: 'pointer', textAlign: 'left', width: '100%',
-                    transition: 'all 0.15s',
-                  }}
-                >
-                  {/* Avatar */}
-                  <div style={{
-                    width: 38, height: 38, borderRadius: '50%', flexShrink: 0,
-                    background: isSelected ? 'var(--color-primary)' : 'var(--bg-input)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: 'var(--text-sm)', fontWeight: 700,
-                    color: isSelected ? '#fff' : 'var(--text-muted)',
-                    overflow: 'hidden',
-                  }}>
-                    {u.photo
-                      ? <img src={`/uploads/photos/${u.photo}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      : getInitials(u.first_name, u.last_name)}
+                <button key={u.id} type="button" onClick={() => toggleTeamUser(u.id)} style={{
+                  display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', width: '100%',
+                  borderRadius: 'var(--radius-md)', cursor: 'pointer', textAlign: 'left',
+                  border: `2px solid ${isSelected ? 'var(--color-primary)' : 'var(--border-color)'}`,
+                  background: isSelected ? 'var(--color-primary-light)' : 'var(--bg-card)',
+                  transition: 'all 0.15s',
+                }}>
+                  <div style={{ width: 38, height: 38, borderRadius: '50%', flexShrink: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 'var(--text-sm)', fontWeight: 700, background: isSelected ? 'var(--color-primary)' : 'var(--bg-input)', color: isSelected ? '#fff' : 'var(--text-muted)' }}>
+                    {u.photo ? <img src={`/uploads/photos/${u.photo}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : getInitials(u.first_name, u.last_name)}
                   </div>
-
-                  {/* Info */}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--text-primary)' }}>
-                      {fullName}
-                      {isAuthor && (
-                        <span style={{ marginLeft: 6, fontSize: 'var(--text-xs)', background: 'var(--color-primary)', color: '#fff', borderRadius: 'var(--radius-full)', padding: '1px 7px' }}>
-                          Author
-                        </span>
-                      )}
+                      {u.first_name} {u.last_name}
+                      {isAuthor && <span style={{ marginLeft: 6, fontSize: 'var(--text-xs)', background: 'var(--color-primary)', color: '#fff', borderRadius: 'var(--radius-full)', padding: '1px 7px' }}>Author</span>}
                     </div>
                     <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textTransform: 'capitalize' }}>{u.role}</div>
                   </div>
-
-                  {/* Checkbox indicator */}
-                  <div style={{
-                    width: 20, height: 20, borderRadius: 4, border: '2px solid',
-                    borderColor: isSelected ? 'var(--color-primary)' : 'var(--border-color)',
-                    background: isSelected ? 'var(--color-primary)' : 'transparent',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    flexShrink: 0,
-                  }}>
+                  <div style={{ width: 20, height: 20, borderRadius: 4, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', border: `2px solid ${isSelected ? 'var(--color-primary)' : 'var(--border-color)'}`, background: isSelected ? 'var(--color-primary)' : 'transparent' }}>
                     {isSelected && <i className="fas fa-check" style={{ fontSize: 11, color: '#fff' }} />}
                   </div>
                 </button>
@@ -534,34 +680,41 @@ export default function ProposalDetail() {
         </div>
       </Modal>
 
-      {/* Delete confirmation */}
-      <ConfirmDialog
-        open={showDeleteConfirm}
-        onClose={() => setShowDeleteConfirm(false)}
-        onConfirm={handleDelete}
+      {/* ── Delete confirm ───────────────────────────────────────────────────── */}
+      <ConfirmDialog open={showDeleteConfirm} onClose={() => setShowDeleteConfirm(false)} onConfirm={handleDelete}
         title="Delete this proposal?"
         message="This cannot be undone. The proposal, its documents, and its review history will be permanently removed."
-        confirmText="Delete"
-        danger
-      />
+        confirmText="Delete" danger />
 
-      {/* Review Action Modal */}
+      {/* ── Review action modal ──────────────────────────────────────────────── */}
       <Modal open={modal} onClose={() => setModal(false)} title={STATUS_ACTIONS.find(a => a.key === action)?.label || 'Review'}
         footer={<>
           <button className="btn btn--ghost" onClick={() => setModal(false)}>Cancel</button>
           <button className={`btn ${STATUS_ACTIONS.find(a => a.key === action)?.className}`} onClick={submitAction} disabled={saving || !comments.trim()}>
             {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : 'Confirm'}
           </button>
-        </>}>
+        </>}
+      >
         <p style={{ marginBottom: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
           Proposal: <strong>{proposal.title}</strong>
         </p>
         <div className="form-group">
           <label className="form-label">Comments / Remarks <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-          <textarea className="form-input form-textarea" rows={4} value={comments} onChange={e => setComments(e.target.value)}
-            placeholder="Enter your review comments..." style={{ resize: 'vertical' }} />
+          <textarea className="form-input form-textarea" rows={4} value={comments}
+            onChange={e => setComments(e.target.value)} placeholder="Enter your review comments…" style={{ resize: 'vertical' }} />
         </div>
       </Modal>
+    </div>
+  );
+}
+
+// ── Small helper component ─────────────────────────────────────────────────────
+function EmptyState({ icon, title, body }) {
+  return (
+    <div style={{ textAlign: 'center', padding: 'var(--space-10) var(--space-4)' }}>
+      <i className={`fas ${icon}`} style={{ fontSize: '2.5rem', color: 'var(--text-disabled)', display: 'block', marginBottom: 'var(--space-3)' }} />
+      <div style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>{title}</div>
+      <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>{body}</div>
     </div>
   );
 }

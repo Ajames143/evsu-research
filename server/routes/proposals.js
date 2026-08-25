@@ -12,6 +12,7 @@ const { logger } = require('../utils/logger');
 const { strictLimiter } = require('../middleware/rateLimiter');
 const { parseId } = require('../utils/parseId');
 const { findInactiveWindow } = require('../utils/callWindow');
+const { ensureReferenceCode } = require('../utils/referenceCode');
 const EmailService = require('../services/emailService');
 const NotificationService = require('../services/notificationService');
 const { SUBMISSION_TYPES, STAGE_STATUS, resolveTarget, canTransition, SDG_NUMBERS } = require('../constants/workflow');
@@ -742,6 +743,9 @@ router.post('/', requireRole('faculty'), strictLimiter,
           `UPDATE research_proposals SET status='submitted', stage='submitted', stage_changed_at=NOW(), submitted_at=NOW(), updated_at=NOW() WHERE id=?`,
           [proposalId]
         );
+        // The cycle is guaranteed known by the gate above, so this is the first
+        // moment the submission can be given its citable reference code.
+        await ensureReferenceCode(conn, proposalId);
         finalStatus = 'submitted';
       }
 
@@ -938,6 +942,9 @@ router.patch('/:id/submit', requireRole('faculty'), auditLog('submit', 'proposal
          WHERE id=? AND deleted_at IS NULL`,
         [targetStatus, targetStage, id]
       );
+      // No-op for a resubmitted revision, which already carries the code it was
+      // first numbered with — a submission keeps one identity across the loop.
+      await ensureReferenceCode(conn, id);
       await conn.commit(); conn.release();
     } catch (e) { await conn.rollback(); conn.release(); throw e; }
 
