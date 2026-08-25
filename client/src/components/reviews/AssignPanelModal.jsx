@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import api from '../../api/axios.js';
+import { reviewsApi } from '../../api/reviewsApi';
 import Modal from '../ui/Modal.jsx';
 import { getInitials, avatarColor } from '../../utils/helpers.js';
 
@@ -33,7 +33,7 @@ export default function AssignPanelModal({ open, onClose, proposal, onAssigned }
     setError('');
     setSelected(new Set());
     setSearch('');
-    api.get('/reviews/eligible-reviewers', { params: { proposal_id: proposal.id } })
+    reviewsApi.eligibleReviewers(proposal.id)
       .then(r => setPool(r.data.reviewers || []))
       .catch(e => setError(e.response?.data?.error || 'Could not load the reviewer pool.'))
       .finally(() => setLoading(false));
@@ -59,10 +59,7 @@ export default function AssignPanelModal({ open, onClose, proposal, onAssigned }
     setSaving(true);
     setError('');
     try {
-      await api.post(`/reviews/${proposal.id}/assignments`, {
-        reviewer_ids: [...selected],
-        due_date: dueDate || null,
-      });
+      await reviewsApi.seatPanel(proposal.id, [...selected], dueDate || null);
       onAssigned?.();
       onClose();
     } catch (e) {

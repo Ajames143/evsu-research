@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import api from '../api/axios.js';
+import { authApi } from '../api/authApi';
 
 export default function Register() {
   const navigate = useNavigate();
@@ -21,7 +21,7 @@ export default function Register() {
   const [showConfirmPw, setShowConfirmPw] = useState(false);
 
   useEffect(() => {
-    api.get('/auth/departments').then(r => setDepts(r.data)).catch(() => { });
+    authApi.departments().then(r => setDepts(r.data)).catch(() => { });
   }, []);
 
   const upd = (k) => (e) => setF(f => ({ ...f, [k]: e.target.value }));
@@ -31,7 +31,7 @@ export default function Register() {
     if (!agreed) { setError('You must agree to the Terms of Service and Privacy Policy.'); return; }
     setError(''); setLoading(true);
     try {
-      const res = await api.post('/auth/register', form);
+      const res = await authApi.register(form);
       setSuccess(res.data.message || 'Account created! Redirecting to login…');
       setTimeout(() => navigate('/login'), 2500);
     } catch (err) {

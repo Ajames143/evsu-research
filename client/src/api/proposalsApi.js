@@ -1,0 +1,15 @@
+import api from './axios';
+
+export const proposalsApi = {
+  list: (params) => api.get('/proposals', { params }),
+  presenters: () => api.get('/proposals/meta/presenters'),
+  documents: (params) => api.get('/proposals/documents', { params }),
+  find: (id) => api.get(`/proposals/${id}`),
+  create: (formData) => api.post('/proposals', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
+  update: (id, body) => api.put(`/proposals/${id}`, body),
+  submit: (id) => api.patch(`/proposals/${id}/submit`),
+  changeStatus: (id, action, comments) => api.patch(`/proposals/${id}/status`, { action, comments }),
+  remove: (id) => api.delete(`/proposals/${id}`),
+};
+
+export default proposalsApi;

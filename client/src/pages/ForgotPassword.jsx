@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../api/axios.js';
+import { authApi } from '../api/authApi';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
@@ -13,7 +13,7 @@ export default function ForgotPassword() {
     setError('');
     setLoading(true);
     try {
-      await api.post('/auth/forgot-password', { email });
+      await authApi.forgotPassword(email);
       setSent(true);
     } catch (err) {
       setError(err.response?.data?.error || 'Something went wrong. Please try again.');

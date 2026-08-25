@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFetch } from '../hooks/useFetch.js';
-import api from '../api/axios.js';
+import { ethicsApi } from '../api/ethicsApi';
 import { formatDate } from '../utils/helpers.js';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
@@ -50,7 +50,7 @@ function FacultyEthicsView({ setFlash }) {
     setSelected(proposalId);
     setLoadingRecord(true);
     try {
-      const res = await api.get(`/ethics/${proposalId}`);
+      const res = await ethicsApi.find(proposalId);
       setRecord(res.data);
       setProtocolNumber(res.data.protocol_number || '');
     } catch {
@@ -62,7 +62,7 @@ function FacultyEthicsView({ setFlash }) {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await api.post(`/ethics/${selected}/submit`, { protocol_number: protocolNumber });
+      await ethicsApi.submit(selected, protocolNumber);
       setFlash({ type: 'success', msg: 'Ethics protocol submitted.' });
       loadRecord(selected);
     } catch (err) {
@@ -138,7 +138,7 @@ function ReviewerEthicsView({ setFlash }) {
       return;
     }
     try {
-      await api.patch(`/ethics/${proposalId}/decision`, form);
+      await ethicsApi.decide(proposalId, form);
       setFlash({ type: 'success', msg: 'Ethics decision recorded.' });
       refetch();
     } catch (err) {

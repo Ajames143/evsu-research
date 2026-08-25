@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import api from '../../api/axios.js';
+import { commercializationApi } from '../../api/commercializationApi';
+import { proposalsApi } from '../../api/proposalsApi';
+import { techTransferApi } from '../../api/techTransferApi';
 import Modal from '../ui/Modal.jsx';
 import ConfirmDialog from '../ui/ConfirmDialog.jsx';
 import { formatDate, formatBudget } from '../../utils/helpers.js';
@@ -58,7 +60,7 @@ export default function CommercializationSection({ user }) {
 
   const fetchRecords = useCallback(() => {
     setLoading(true);
-    api.get('/commercialization', { params: { per_page: 100 } })
+    commercializationApi.list({ per_page: 100 })
       .then(r => setRecords(r.data.data || []))
       .catch(e => setError(e.response?.data?.error || 'Failed to load commercialization records.'))
       .finally(() => setLoading(false));
@@ -69,10 +71,10 @@ export default function CommercializationSection({ user }) {
   // Both only feed dropdowns in the form.
   useEffect(() => {
     if (!canWrite) return;
-    api.get('/proposals', { params: { per_page: 200 } })
+    proposalsApi.list({ per_page: 200 })
       .then(r => setProposals(r.data.data || []))
       .catch(() => setProposals([]));
-    api.get('/tech-transfers', { params: { per_page: 100 } })
+    techTransferApi.list({ per_page: 100 })
       .then(r => setTransfers(r.data.data || []))
       .catch(() => setTransfers([]));
   }, [canWrite]);
@@ -106,9 +108,9 @@ export default function CommercializationSection({ user }) {
     setSaving(true);
     try {
       if (editing) {
-        await api.patch(`/commercialization/${editing.id}`, form);
+        await commercializationApi.update(editing.id, form);
       } else {
-        await api.post('/commercialization', form);
+        await commercializationApi.create(form);
       }
       setModalOpen(false);
       fetchRecords();
@@ -120,7 +122,7 @@ export default function CommercializationSection({ user }) {
   const handleDelete = async () => {
     setDeleting(true);
     try {
-      await api.delete(`/commercialization/${confirmTarget.id}`);
+      await commercializationApi.remove(confirmTarget.id);
       setConfirmTarget(null);
       fetchRecords();
     } catch (err) {

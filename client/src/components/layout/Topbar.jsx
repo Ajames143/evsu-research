@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
-import api from '../../api/axios.js';
+import { notificationsApi } from '../../api/notificationsApi';
 import { timeAgo, getInitials } from '../../utils/helpers.js';
 
 const NOTIF_ICON_MAP = {
@@ -51,7 +51,7 @@ export default function Topbar({ collapsed, onToggle }) {
   const markAllRead = async (e) => {
     e.preventDefault();
     try {
-      await api.patch('/notifications/read-all');
+      await notificationsApi.markAllRead();
       refetch();
     } catch { /* transient failure — user can retry */ }
   };

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import api from '../../api/axios.js';
+import { facultyApi } from '../../api/facultyApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { ACADEMIC_RANKS } from '../../utils/constants.js';
 
@@ -16,7 +16,7 @@ export default function FacultyCreate() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api.get('/faculty/meta/departments').then(r => setDepts(r.data)).catch(() => {});
+    facultyApi.departments().then(r => setDepts(r.data)).catch(() => {});
   }, []);
 
   const upd = (k) => (e) => setF(f => ({ ...f, [k]: e.target.value }));
@@ -25,7 +25,7 @@ export default function FacultyCreate() {
     e.preventDefault();
     setError(''); setSaving(true);
     try {
-      await api.post('/faculty', form);
+      await facultyApi.create(form);
       navigate('/faculty');
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to create faculty member.');

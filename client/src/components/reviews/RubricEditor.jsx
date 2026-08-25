@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import api from '../../api/axios.js';
+import { rubricsApi } from '../../api/rubricsApi';
 import { useToast } from '../ui/Toast.jsx';
 import ConfirmDialog from '../ui/ConfirmDialog.jsx';
 import { SUBMISSION_TYPES } from '../../utils/constants.js';
@@ -26,7 +26,7 @@ export default function RubricEditor() {
 
   const load = useCallback(() => {
     setLoading(true);
-    api.get('/rubrics', { params: { submission_type: type } })
+    rubricsApi.list(type)
       .then(r => setRubrics(r.data.rubrics || []))
       .catch(() => toast.error('Could not load the rubrics.'))
       .finally(() => setLoading(false));
@@ -70,8 +70,8 @@ export default function RubricEditor() {
           max_score: Number(c.max_score),
         })),
       };
-      if (editing.id) await api.put(`/rubrics/${editing.id}`, payload);
-      else            await api.post('/rubrics', payload);
+      if (editing.id) await rubricsApi.update(editing.id, payload);
+      else            await rubricsApi.create(payload);
       toast.success('Rubric saved as a draft.');
       setEditing(null);
       load();
@@ -82,7 +82,7 @@ export default function RubricEditor() {
 
   const activate = async (id) => {
     try {
-      await api.post(`/rubrics/${id}/activate`);
+      await rubricsApi.activate(id);
       toast.success('Rubric activated.');
       load();
     } catch (e) {
@@ -92,7 +92,7 @@ export default function RubricEditor() {
 
   const deactivate = async (id) => {
     try {
-      await api.post(`/rubrics/${id}/deactivate`);
+      await rubricsApi.deactivate(id);
       toast.success('Rubric deactivated. This submission type now has no score sheet.');
       load();
     } catch (e) {
@@ -102,7 +102,7 @@ export default function RubricEditor() {
 
   const clone = async (id) => {
     try {
-      const { data } = await api.post(`/rubrics/${id}/clone`);
+      const { data } = await rubricsApi.clone(id);
       toast.success(data.message);
       load();
     } catch (e) {

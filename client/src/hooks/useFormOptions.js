@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import api from '../api/axios.js';
+import { formOptionsApi } from '../api/formOptionsApi';
 import {
   SDG_LIST, CLUSTER_OPTIONS, PRIORITY_AGENDA_OPTIONS, SOCIOECONOMIC_OBJECTIVE_OPTIONS,
 } from '../utils/constants.js';
@@ -27,7 +27,7 @@ export function useFormOptions({ includeInactive = false } = {}) {
 
   const fetchOptions = useCallback(() => {
     setLoading(true);
-    api.get(`/form-options${includeInactive ? '?all=1' : ''}`)
+    formOptionsApi.list(includeInactive)
       .then(res => { setLists(res.data.data?.lists || null); setError(''); })
       .catch(err => setError(err.response?.data?.error || 'Failed to load form options.'))
       .finally(() => setLoading(false));

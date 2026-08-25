@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import api from '../api/axios.js';
+import { policiesApi } from '../api/policiesApi';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import Modal from '../components/ui/Modal.jsx';
@@ -70,7 +70,7 @@ export default function Policies() {
     if (typeFilter) params.doc_type = typeFilter;
     if (statusFilter) params.status = statusFilter;
 
-    api.get('/policies', { params })
+    policiesApi.list(params)
       .then(r => {
         setPolicies(r.data.data?.policies || []);
         setMeta(r.data.meta || null);
@@ -131,10 +131,10 @@ export default function Policies() {
     setSaving(true);
     try {
       if (mode === 'create') {
-        await api.post('/policies', body);
+        await policiesApi.create(body);
         toast.success('Policy created.');
       } else {
-        await api.put(`/policies/${editingId}`, body);
+        await policiesApi.update(editingId, body);
         toast.success('Policy updated.');
       }
       setModalOpen(false);
@@ -147,7 +147,7 @@ export default function Policies() {
   const handleDelete = async () => {
     setDeleting(true);
     try {
-      await api.delete(`/policies/${confirmTarget.id}`);
+      await policiesApi.remove(confirmTarget.id);
       toast.success('Policy deleted.');
       setConfirmTarget(null);
       fetchPolicies();

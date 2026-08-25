@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
-import api from '../api/axios.js';
+import { authApi } from '../api/authApi';
 import TurnstileWidget, { resetTurnstile } from '../components/ui/TurnstileWidget.jsx';
 
 export default function Login() {
@@ -16,7 +16,7 @@ export default function Login() {
 
   // Ask the server whether human verification is switched on for this deployment
   useEffect(() => {
-    api.get('/auth/captcha-config')
+    authApi.captchaConfig()
       .then(res => setCaptcha(res.data))
       .catch(() => setCaptcha({ enabled: false, siteKey: null }));
   }, []);

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import api from '../../api/axios.js';
+import { authorsApi } from '../../api/authorsApi';
 import { useToast } from './Toast.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import { getInitials, avatarColor, rowNumber } from '../../utils/helpers.js';
@@ -25,7 +25,7 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
 
   const fetchList = () => {
     if (!proposalId) { setLoading(false); return; }
-    api.get(`/authors/proposal/${proposalId}`)
+    authorsApi.forProposal(proposalId)
       .then(r => setList(r.data.data?.authors || []))
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -38,7 +38,7 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
     if (!form.name.trim()) { toast.error('Name is required.'); return; }
     setAdding(true);
     try {
-      await api.post(`/authors/proposal/${proposalId}`, form);
+      await authorsApi.add(proposalId, form);
       toast.success('Author added.');
       setForm({ name: '', email: '', affiliation: '' });
       fetchList();
@@ -49,7 +49,7 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
 
   const handleRemove = async (id) => {
     try {
-      await api.delete(`/authors/${id}`);
+      await authorsApi.remove(id);
       toast.success('Removed.');
       setList(l => l.filter(x => x.id !== id));
     } catch (err) {
@@ -60,7 +60,7 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
   const promoteToLead = async (author) => {
     setBusyId(author.id);
     try {
-      await api.patch(`/authors/${author.id}`, { author_role: 'lead' });
+      await authorsApi.promoteToLead(author.id);
       toast.success(`${author.name} is now the lead author.`);
       fetchList();
     } catch (err) {
@@ -75,7 +75,7 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
     [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
     setList(reordered);
     try {
-      await api.put(`/authors/proposal/${proposalId}/order`, { order: reordered.map(a => a.id) });
+      await authorsApi.reorder(proposalId, reordered.map(a => a.id));
     } catch {
       toast.error('Failed to reorder authors.');
       fetchList();

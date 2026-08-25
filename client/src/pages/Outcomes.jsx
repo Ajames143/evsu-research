@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFetch } from '../hooks/useFetch.js';
-import api from '../api/axios.js';
+import { outcomesApi } from '../api/outcomesApi';
 import { formatDate } from '../utils/helpers.js';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
@@ -39,7 +39,7 @@ export default function Outcomes() {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.post('/outcomes/indicators', indicatorForm);
+      await outcomesApi.createIndicator(indicatorForm);
       setFlash({ type: 'success', msg: 'Indicator created.' });
       setShowIndicatorForm(false);
       setIndicatorForm(emptyIndicatorForm);
@@ -53,7 +53,7 @@ export default function Outcomes() {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.post('/outcomes/milestones', milestoneForm);
+      await outcomesApi.createMilestone(milestoneForm);
       setFlash({ type: 'success', msg: 'Milestone created.' });
       setShowMilestoneForm(false);
       setMilestoneForm(emptyMilestoneForm);
@@ -65,7 +65,7 @@ export default function Outcomes() {
 
   const handleMilestoneStatus = async (milestone, status) => {
     try {
-      await api.patch(`/outcomes/milestones/${milestone.id}`, { status });
+      await outcomesApi.updateMilestone(milestone.id, { status });
       refetchMilestones();
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to update milestone.' });
@@ -82,7 +82,7 @@ export default function Outcomes() {
       return;
     }
     try {
-      await api.post(`/outcomes/indicators/${indicatorId}/readings`, reading);
+      await outcomesApi.addReading(indicatorId, reading);
       setFlash({ type: 'success', msg: 'Reading logged.' });
       setReadingForms(f => ({ ...f, [indicatorId]: {} }));
       refetchIndicators();

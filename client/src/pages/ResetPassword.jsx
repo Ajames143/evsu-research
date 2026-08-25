@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import api from '../api/axios.js';
+import { authApi } from '../api/authApi';
 
 function PasswordStrength({ password }) {
   if (!password) return null;
@@ -54,7 +54,7 @@ export default function ResetPassword() {
     if (password !== confirm) { setError('Passwords do not match.'); return; }
     setLoading(true);
     try {
-      await api.post('/auth/reset-password', { token, password });
+      await authApi.resetPassword(token, password);
       setDone(true);
       setTimeout(() => navigate('/login'), 3000);
     } catch (err) {

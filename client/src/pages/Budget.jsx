@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFetch } from '../hooks/useFetch.js';
-import api from '../api/axios.js';
+import { budgetApi } from '../api/budgetApi';
 import { formatDate } from '../utils/helpers.js';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
@@ -39,7 +39,7 @@ export default function Budget() {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.post('/budget/lines', lineForm);
+      await budgetApi.createLine(lineForm);
       setFlash({ type: 'success', msg: 'Budget line created.' });
       setShowLineForm(false);
       setLineForm(emptyLineForm);
@@ -53,7 +53,7 @@ export default function Budget() {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.post('/budget/expenditures', expenseForm);
+      await budgetApi.createExpenditure(expenseForm);
       setFlash({ type: 'success', msg: 'Expenditure recorded — pending approval.' });
       setShowExpenseForm(false);
       setExpenseForm(emptyExpenseForm);
@@ -65,7 +65,7 @@ export default function Budget() {
 
   const handleApproval = async (expenditure, decision) => {
     try {
-      await api.patch(`/budget/expenditures/${expenditure.id}/approve`, { decision });
+      await budgetApi.decideExpenditure(expenditure.id, decision);
       setFlash({ type: 'success', msg: `Expenditure ${decision}.` });
       refetchExpenses();
     } catch (err) {

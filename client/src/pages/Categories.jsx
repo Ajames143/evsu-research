@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import api from '../api/axios.js';
+import { categoriesApi } from '../api/categoriesApi';
 import { useToast } from '../components/ui/Toast.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
@@ -22,7 +22,7 @@ export default function Categories() {
 
   const fetchCategories = useCallback(() => {
     setLoading(true);
-    api.get('/categories?all=1')
+    categoriesApi.list(true)
       .then(r => setCategories(r.data.data?.categories || []))
       .catch(e => setError(e.response?.data?.error || 'Failed to load categories.'))
       .finally(() => setLoading(false));
@@ -60,10 +60,10 @@ export default function Categories() {
     setSaving(true);
     try {
       if (mode === 'create') {
-        await api.post('/categories', form);
+        await categoriesApi.create(form);
         toast.success('Category created.');
       } else {
-        await api.put(`/categories/${editingId}`, form);
+        await categoriesApi.update(editingId, form);
         toast.success('Category updated.');
       }
       setModalOpen(false);
@@ -75,7 +75,7 @@ export default function Categories() {
 
   const toggleActive = async (cat) => {
     try {
-      await api.put(`/categories/${cat.id}`, { is_active: cat.is_active ? 0 : 1 });
+      await categoriesApi.toggleActive(cat);
       toast.success(cat.is_active ? 'Category disabled.' : 'Category enabled.');
       fetchCategories();
     } catch {

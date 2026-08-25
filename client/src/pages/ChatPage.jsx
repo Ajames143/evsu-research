@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useSocket } from '../contexts/SocketContext.jsx';
 import { useAuth } from '../contexts/AuthContext.jsx';
-import api from '../api/axios.js';
+import { chatApi } from '../api/chatApi';
 import ChatBubble from '../components/ui/ChatBubble.jsx';
 import ChatConversationList from '../components/chat/ChatConversationList.jsx';
 import ChatInfoPanel from '../components/chat/ChatInfoPanel.jsx';
@@ -78,7 +78,7 @@ export default function ChatPage() {
   const loadConversations = useCallback(async () => {
     setConvLoading(true);
     try {
-      const { data } = await api.get('/chat/conversations');
+      const { data } = await chatApi.conversations();
       setConversations(data.conversations || []);
       return data.conversations || [];
     } catch { return []; } finally {
@@ -111,7 +111,7 @@ export default function ChatPage() {
   /* ── Load users for new-chat dialog ───────────────────────────── */
   const loadUsers = useCallback(async () => {
     try {
-      const { data } = await api.get('/chat/users');
+      const { data } = await chatApi.users();
       setAllUsers(data.users || []);
     } catch { /* silent */ }
   }, []);
@@ -131,14 +131,14 @@ export default function ChatPage() {
 
     try {
       const [msgRes, partRes] = await Promise.all([
-        api.get(`/chat/conversations/${conv.id}/messages?limit=30`),
-        api.get(`/chat/conversations/${conv.id}/participants`),
+        chatApi.messages(conv.id),
+        chatApi.participants(conv.id),
       ]);
       setMessages(msgRes.data.messages || []);
       setHasMore(msgRes.data.hasMore || false);
       setParticipants(partRes.data.participants || []);
 
-      api.patch(`/chat/conversations/${conv.id}/read`).catch(() => { });
+      chatApi.markRead(conv.id).catch(() => { });
       setConversations((prev) =>
         prev.map((c) => (c.id === conv.id ? { ...c, unread_count: 0 } : c))
       );
@@ -170,9 +170,7 @@ export default function ChatPage() {
     const oldestId = messages[0]?.id;
     const prevScrollHeight = scrollableRef.current?.scrollHeight;
     try {
-      const { data } = await api.get(
-        `/chat/conversations/${selectedConv.id}/messages?limit=30&before=${oldestId}`
-      );
+      const { data } = await chatApi.messages(selectedConv.id, oldestId);
       setMessages((prev) => [...(data.messages || []), ...prev]);
       setHasMore(data.hasMore || false);
       requestAnimationFrame(() => {
@@ -281,11 +279,7 @@ export default function ChatPage() {
         const fd = new FormData();
         fd.append('content', content);
         sentFiles.forEach((f) => fd.append('files', f));
-        const { data } = await api.post(
-          `/chat/conversations/${selectedConv.id}/messages`,
-          fd,
-          { headers: { 'Content-Type': 'multipart/form-data' } }
-        );
+        const { data } = await chatApi.sendMessageWithFiles(selectedConv.id, fd);
         setMessages((prev) => {
           const filtered = prev.filter((m) => !String(m.id).startsWith('opt_'));
           return filtered.some((m) => m.id === data.message?.id)
@@ -297,7 +291,7 @@ export default function ChatPage() {
         if (socket) {
           socket.emit('send_message', { conversationId: selectedConv.id, content });
         } else {
-          await api.post(`/chat/conversations/${selectedConv.id}/messages`, { content });
+          await chatApi.sendMessage(selectedConv.id, content);
         }
       }
     } catch { /* silent */ } finally {
@@ -333,10 +327,7 @@ export default function ChatPage() {
   /* ── Start direct chat ─────────────────────────────────────────── */
   const startDirectChat = async (targetUser) => {
     try {
-      const { data } = await api.post('/chat/conversations', {
-        type: 'direct',
-        targetUserId: targetUser.id,
-      });
+      const { data } = await chatApi.startDirect(targetUser.id);
       setShowNewChat(false);
       await loadConversations();
       openConversation({
@@ -348,7 +339,7 @@ export default function ChatPage() {
 
   /* ── Add participants to group chat ────────────────────────────── */
   const handleAddParticipants = useCallback(async (convId, userIds) => {
-    const { data } = await api.post(`/chat/conversations/${convId}/participants`, { userIds });
+    const { data } = await chatApi.addParticipants(convId, userIds);
     // Immediately update local participants list — no round-trip refetch
     if (data.added?.length > 0) {
       setParticipants(prev => {

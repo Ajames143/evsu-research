@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
-import api from '../../api/axios.js';
+import { chatApi } from '../../api/chatApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept as fallback
 import { FacultyProfileSkeleton } from '../../components/ui/Skeleton.jsx';
@@ -75,7 +75,7 @@ export default function FacultyProfile() {
     if (!targetUserId) return;
     setMsgLoading(true);
     try {
-      const { data: chat } = await api.post('/chat/conversations', { type: 'direct', targetUserId });
+      const { data: chat } = await chatApi.startDirect(targetUserId);
       navigate(`/chat?conversation=${chat.conversation.id}`);
     } catch (err) {
       setMsgError(err.response?.data?.error || 'Could not open chat.');

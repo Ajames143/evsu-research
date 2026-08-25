@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useFetch } from '../hooks/useFetch.js';
 import { useToast } from '../components/ui/Toast.jsx';
 import { getInitials, avatarColor } from '../utils/helpers.js';
-import api from '../api/axios.js';
+import { settingsApi } from '../api/settingsApi';
 import { ACADEMIC_RANKS, CAMPUS_OPTIONS } from '../utils/constants.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import RubricEditor from '../components/reviews/RubricEditor.jsx';
@@ -185,7 +185,7 @@ export default function Settings() {
     e.preventDefault();
     setSavingP(true);
     try {
-      await api.patch('/settings/profile', profile);
+      await settingsApi.updateProfile(profile);
       toast.success('Profile updated successfully.');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to update profile.');
@@ -210,7 +210,7 @@ export default function Settings() {
     try {
       const fd = new FormData();
       fd.append('photo', photoFile);
-      await api.post('/settings/photo', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      await settingsApi.uploadPhoto(fd);
       toast.success('Profile photo updated.');
       setPhotoFile(null);
       refetch();
@@ -232,7 +232,7 @@ export default function Settings() {
     }
     setSavingPw(true);
     try {
-      await api.patch('/settings/password', pwForm);
+      await settingsApi.changePassword(pwForm);
       toast.success('Password changed successfully.');
       setPwForm({ current_password: '', new_password: '', new_password_confirm: '' });
     } catch (err) {
@@ -246,7 +246,7 @@ export default function Settings() {
   const handleNotifSave = async () => {
     setSavingN(true);
     try {
-      await api.patch('/settings/notifications', notifPrefs);
+      await settingsApi.saveNotificationPrefs(notifPrefs);
       toast.success('Notification preferences saved.');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to save preferences.');

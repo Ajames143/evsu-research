@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../../api/axios.js';
+import { facultyApi } from '../../api/facultyApi';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { ACADEMIC_RANKS, CAMPUS_OPTIONS } from '../../utils/constants.js';
 
@@ -50,7 +50,7 @@ function FacultyWorks({ facultyId }) {
 
   useEffect(() => {
     let cancelled = false;
-    api.get(`/faculty/${facultyId}`)
+    facultyApi.find(facultyId)
       .then(r => {
         if (cancelled) return;
         const { proposals = [], completePapers = [] } = r.data || {};
@@ -212,7 +212,7 @@ export default function FacultyList() {
     const params = { per_page: 200 };
     if (q) params.search = q;
     if (dept) params.department = dept;
-    api.get('/faculty', { params })
+    facultyApi.list(params)
       .then(r => setFacultyList(r.data.data ?? []))
       .catch(e => setError(e.response?.data?.error || 'Failed to load faculty.'))
       .finally(() => setLoading(false));
@@ -221,7 +221,7 @@ export default function FacultyList() {
   // Initial load
   useEffect(() => {
     document.title = 'Faculty Lists | EVSU RMEIMS';
-    api.get('/faculty/meta/departments')
+    facultyApi.departments()
       .then(r => setDepartments(r.data ?? []))
       .catch(() => setDepartments([]));
   }, []);

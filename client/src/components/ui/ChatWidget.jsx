@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSocket } from '../../contexts/SocketContext.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
-import api from '../../api/axios.js';
+import { chatApi } from '../../api/chatApi';
 import { getInitials } from '../../utils/helpers.js';
 
 function formatTime(dateStr) {
@@ -169,7 +169,7 @@ export default function ChatWidget() {
   // ── Load conversations ────────────────────────────────────────────────────
   const loadConversations = useCallback(async () => {
     try {
-      const { data } = await api.get('/chat/conversations');
+      const { data } = await chatApi.conversations();
       const convs = data.conversations || [];
       setConversations(convs);
       setTotalUnread(convs.reduce((sum, c) => sum + (c.unread_count || 0), 0));
@@ -248,10 +248,10 @@ export default function ChatWidget() {
     setTypingUsers([]);
     setLoading(true);
     try {
-      const { data } = await api.get(`/chat/conversations/${conv.id}/messages`);
+      const { data } = await chatApi.messages(conv.id);
       setMessages(data.messages || []);
       // Mark as read
-      await api.patch(`/chat/conversations/${conv.id}/read`);
+      await chatApi.markRead(conv.id);
       setConversations(prev => prev.map(c =>
         c.id === conv.id ? { ...c, unread_count: 0 } : c
       ));
@@ -289,7 +289,7 @@ export default function ChatWidget() {
       };
       setMessages(prev => [...prev, optimistic]);
 
-      await api.post(`/chat/conversations/${selected.id}/messages`, { content });
+      await chatApi.sendMessage(selected.id, content);
     } catch { /* silent */ } finally {
       setSending(false);
     }

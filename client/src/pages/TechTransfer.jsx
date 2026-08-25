@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import api from '../api/axios.js';
+import { techTransferApi } from '../api/techTransferApi';
+import { proposalsApi } from '../api/proposalsApi';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import Modal from '../components/ui/Modal.jsx';
@@ -91,7 +92,7 @@ export default function TechTransfer() {
     if (stageFilter) params.stage = stageFilter;
     if (statusFilter) params.status = statusFilter;
 
-    api.get('/tech-transfers', { params })
+    techTransferApi.list(params)
       .then(r => { setRecords(r.data.data || []); setMeta(r.data.meta || null); })
       .catch(e => setError(e.response?.data?.error || 'Failed to load technology transfer records.'))
       .finally(() => setLoading(false));
@@ -104,7 +105,7 @@ export default function TechTransfer() {
   // Only needed to populate the "originating proposal" dropdown in the form.
   useEffect(() => {
     if (!canWrite) return;
-    api.get('/proposals', { params: { per_page: 200 } })
+    proposalsApi.list({ per_page: 200 })
       .then(r => setProposals(r.data.data || []))
       .catch(() => setProposals([]));
   }, [canWrite]);
@@ -145,10 +146,10 @@ export default function TechTransfer() {
     setSaving(true);
     try {
       if (editing) {
-        await api.patch(`/tech-transfers/${editing.id}`, payload);
+        await techTransferApi.update(editing.id, payload);
         toast.success('Technology transfer record updated.');
       } else {
-        await api.post('/tech-transfers', payload);
+        await techTransferApi.create(payload);
         toast.success('Technology transfer record created.');
       }
       setModalOpen(false);
@@ -161,7 +162,7 @@ export default function TechTransfer() {
   const handleDelete = async () => {
     setDeleting(true);
     try {
-      await api.delete(`/tech-transfers/${confirmTarget.id}`);
+      await techTransferApi.remove(confirmTarget.id);
       toast.success('Record deleted.');
       setConfirmTarget(null);
       fetchRecords();

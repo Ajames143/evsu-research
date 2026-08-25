@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import api from '../../api/axios.js';
+import { disseminationApi } from '../../api/disseminationApi';
 import Modal from '../ui/Modal.jsx';
 import ConfirmDialog from '../ui/ConfirmDialog.jsx';
 import { formatDate } from '../../utils/helpers.js';
@@ -145,7 +145,7 @@ export default function PresentationsSection({ user }) {
 
   const fetchRecords = useCallback(() => {
     setLoading(true);
-    api.get('/dissemination', { params: { type: 'conference_presentation', per_page: 100 } })
+    disseminationApi.list({ type: 'conference_presentation', per_page: 100 })
       .then(r => setRecords(r.data.data || []))
       .catch(e => setError(e.response?.data?.error || 'Failed to load conference presentations.'))
       .finally(() => setLoading(false));
@@ -211,9 +211,7 @@ export default function PresentationsSection({ user }) {
 
     const fd = new FormData();
     for (const k of staged) fd.append(k, files[k]);
-    await api.post(`/dissemination/${recordId}/documents`, fd, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
+    await disseminationApi.uploadDocuments(recordId, fd);
   };
 
   const handleSubmit = async (e) => {
@@ -228,10 +226,10 @@ export default function PresentationsSection({ user }) {
 
       let recordId;
       if (editing) {
-        await api.patch(`/dissemination/${editing.id}`, payload);
+        await disseminationApi.update(editing.id, payload);
         recordId = editing.id;
       } else {
-        const r = await api.post('/dissemination', payload);
+        const r = await disseminationApi.create(payload);
         recordId = r.data.id;
       }
       await uploadStaged(recordId);
@@ -251,7 +249,7 @@ export default function PresentationsSection({ user }) {
     if (!editing) return;
     setFormError('');
     try {
-      await api.delete(`/dissemination/${editing.id}/documents/${doc.id}`);
+      await disseminationApi.removeDocument(editing.id, doc.id);
       const documents = (editing.documents || []).filter(d => d.id !== doc.id);
       setEditing({ ...editing, documents });
       fetchRecords();
@@ -263,7 +261,7 @@ export default function PresentationsSection({ user }) {
   const handleDelete = async () => {
     setDeleting(true);
     try {
-      await api.delete(`/dissemination/${confirmTarget.id}`);
+      await disseminationApi.remove(confirmTarget.id);
       setConfirmTarget(null);
       fetchRecords();
     } catch (err) {

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import api from '../api/axios.js';
+import { formOptionsApi } from '../api/formOptionsApi';
 import { useToast } from '../components/ui/Toast.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
@@ -45,7 +45,7 @@ export default function FormOptions() {
 
   const fetchOptions = useCallback(() => {
     setLoading(true);
-    api.get('/form-options?all=1')
+    formOptionsApi.list(true)
       .then(r => setLists(r.data.data?.lists || null))
       .catch(e => setError(e.response?.data?.error || 'Failed to load form options.'))
       .finally(() => setLoading(false));
@@ -101,10 +101,10 @@ export default function FormOptions() {
 
     try {
       if (mode === 'create') {
-        await api.post('/form-options', payload);
+        await formOptionsApi.create(payload);
         toast.success('Option added.');
       } else {
-        await api.put(`/form-options/${editingId}`, payload);
+        await formOptionsApi.update(editingId, payload);
         toast.success('Option updated.');
       }
       setModalOpen(false);
@@ -119,10 +119,10 @@ export default function FormOptions() {
       if (option.is_active) {
         // DELETE deactivates the option and everything nested under it, so
         // the drill-down never offers a child of a hidden parent.
-        await api.delete(`/form-options/${option.id}`);
+        await formOptionsApi.remove(option.id);
         toast.success('Option deactivated.');
       } else {
-        await api.put(`/form-options/${option.id}`, { is_active: 1 });
+        await formOptionsApi.reactivate(option.id);
         toast.success('Option reactivated.');
       }
       fetchOptions();

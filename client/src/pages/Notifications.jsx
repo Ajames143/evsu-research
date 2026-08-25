@@ -30,14 +30,14 @@ export default function Notifications() {
 
   const markRead = async (id) => {
     try {
-      await api.patch(`/notifications/${id}/read`);
+      await notificationsApi.markRead(id);
       refetch();
     } catch { /* transient failure — the item just stays marked unread */ }
   };
 
   const markAllRead = async () => {
     try {
-      await api.patch('/notifications/read-all');
+      await notificationsApi.markAllRead();
       refetch();
     } catch { /* transient failure — user can retry */ }
   };
@@ -48,14 +48,14 @@ export default function Notifications() {
   const open = async (n) => {
     if (!n.link) return;
     if (!n.is_read) {
-      try { await api.patch(`/notifications/${n.id}/read`); } catch { /* navigate anyway */ }
+      try { await notificationsApi.markRead(n.id); } catch { /* navigate anyway */ }
     }
     navigate(n.link);
   };
 
   const deleteNotif = async (id) => {
     try {
-      await api.delete(`/notifications/${id}`);
+      await notificationsApi.remove(id);
       refetch();
     } catch { /* transient failure — item stays in the list */ }
   };
