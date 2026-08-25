@@ -1,0 +1,102 @@
+const { BaseRepository } = require('../data/BaseRepository');
+
+// mysql2 hands DATE columns back as JS Date objects, which JSON-serialize to a
+// UTC timestamp — with the pool's +08:00 timezone that lands on the *previous*
+// calendar day for the client. These are plain calendar dates (no time, no
+// zone), so they are formatted as YYYY-MM-DD in SQL and stay strings end to end.
+const SELECT_COLS = `
+  id, cycle_year, quarter, submission_type,
+  DATE_FORMAT(activity_start, '%Y-%m-%d') AS activity_start,
+  DATE_FORMAT(activity_end,   '%Y-%m-%d') AS activity_end,
+  DATE_FORMAT(deadline_date,  '%Y-%m-%d') AS deadline_date,
+  host, host_campuses, host_institutions, notes, is_published, created_at, updated_at
+`;
+
+/** The call calendar (call_schedules). */
+class CallScheduleRepository extends BaseRepository {
+  constructor() {
+    super('call_schedules');
+  }
+
+  findAll(where, params) {
+    return this.rows(
+      `SELECT ${SELECT_COLS} FROM call_schedules
+       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+       ORDER BY cycle_year, quarter, activity_start`,
+      params
+    );
+  }
+
+  /**
+   * Every year the calendar knows about — lets the page offer exactly the
+   * cycles that exist instead of guessing "this year and next".
+   */
+  distinctYears(publishedOnly) {
+    return this.rows(
+      `SELECT DISTINCT cycle_year FROM call_schedules
+       ${publishedOnly ? 'WHERE is_published = 1' : ''}
+       ORDER BY cycle_year`
+    );
+  }
+
+  /**
+   * The database's own date. The countdown shown next to each deadline is only
+   * meaningful if every client measures it from the same clock, and a
+   * workstation with a wrong date otherwise reports a window as closed while
+   * the server still accepts entries.
+   */
+  today() {
+    return this.value("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today");
+  }
+
+  findWindow(cycleYear, quarter, submissionType) {
+    return this.row(
+      `SELECT ${SELECT_COLS} FROM call_schedules WHERE cycle_year = ? AND quarter = ? AND submission_type = ?`,
+      [cycleYear, quarter, submissionType]
+    );
+  }
+
+  findById(id) {
+    return this.row(`SELECT ${SELECT_COLS} FROM call_schedules WHERE id = ?`, [id]);
+  }
+
+  update(id, values) {
+    return this.run(
+      `UPDATE call_schedules
+       SET activity_start = ?, activity_end = ?, deadline_date = ?,
+           host = ?, host_campuses = ?, host_institutions = ?, notes = ?, is_published = ?
+       WHERE id = ?`,
+      [values.activity_start, values.activity_end, values.deadline_date,
+       values.host, values.host_campuses, values.host_institutions,
+       values.notes, values.is_published, id]
+    );
+  }
+
+  async insert(key, values) {
+    const result = await this.run(
+      `INSERT INTO call_schedules
+         (cycle_year, quarter, submission_type, activity_start, activity_end,
+          deadline_date, host, host_campuses, host_institutions, notes, is_published)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [key.cycle_year, key.quarter, key.submission_type,
+       values.activity_start, values.activity_end, values.deadline_date,
+       values.host, values.host_campuses, values.host_institutions,
+       values.notes, values.is_published]
+    );
+    return result.insertId;
+  }
+
+  remove(id) {
+    return this.run('DELETE FROM call_schedules WHERE id = ?', [id]);
+  }
+
+  /** Everyone a new or changed call is announced to. */
+  findFacultyUserIds() {
+    return this.rows(
+      "SELECT id FROM users WHERE role = 'faculty' AND is_active = 1 AND deleted_at IS NULL"
+    );
+  }
+}
+
+module.exports = new CallScheduleRepository();
+module.exports.SELECT_COLS = SELECT_COLS;
