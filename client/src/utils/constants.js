@@ -448,6 +448,20 @@ export const PRESENTATION_DOC_TYPES = {
   certificate:      'Certificate of Presentation',
 };
 
+// Not everyone files the four separately — a scanned packet is often one PDF.
+// This is that alternative: a single file standing in for all four, kept out of
+// PRESENTATION_DOC_TYPES so the four slots stay four.
+export const PRESENTATION_COMBINED_DOC = {
+  key:   'combined',
+  label: 'All Documents (Single PDF)',
+};
+
+/** Label for any presentation document slot, the combined one included. */
+export const presentationDocLabel = (key) =>
+  key === PRESENTATION_COMBINED_DOC.key
+    ? PRESENTATION_COMBINED_DOC.label
+    : PRESENTATION_DOC_TYPES[key] || key;
+
 export const ETHICS_DECISIONS = [
   { key: 'approved', label: 'Approve', icon: 'fa-check', btnClass: 'btn--success' },
   { key: 'revision_required', label: 'Request Revision', icon: 'fa-rotate-left', btnClass: 'btn--warning' },

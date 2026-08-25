@@ -22,7 +22,16 @@ const PRESENTATION_TYPES = ['regional', 'national', 'international'];
 
 // The four documents a presented paper carries. Ordered as they are asked for
 // on the form, which is also roughly the order they arrive in.
-const PRESENTATION_DOC_TYPES = ['abstract', 'acceptance', 'travel_authority', 'certificate'];
+// 'combined' is the alternative to those four: one scanned packet holding all
+// of them, for filers who never split it apart. It is a slot like any other —
+// the unique key on (record_id, doc_type) keeps it to one file per record.
+const PRESENTATION_DOC_TYPES = ['abstract', 'acceptance', 'travel_authority', 'certificate', 'combined'];
+
+const COMBINED_DOC_TYPE = 'combined';
+
+// A single-file packet is four documents in one, so it gets more room.
+const MAX_DOC_BYTES      = 10 * 1024 * 1024;
+const MAX_COMBINED_BYTES = 25 * 1024 * 1024;
 
 // -- Multer setup for presentation documents ---------------------------------
 // Own destination folder (not uploads/proposals) so fileAccess.js can apply the
@@ -42,7 +51,9 @@ const upload = multer({
     if (file.mimetype === 'application/pdf') return cb(null, true);
     cb(new Error('Invalid file type. Documents must be PDF.'), false);
   },
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
+  // The ceiling is the combined packet's; the per-slot 10 MB rule is enforced
+  // below, once multer has told us which field a file arrived on.
+  limits: { fileSize: MAX_COMBINED_BYTES },
 });
 
 /** Every slot the document form may send, one file each. */
@@ -302,6 +313,16 @@ router.post('/:id/documents', requireRole('faculty', 'admin', 'coordinator'), up
       const uploaded = pickUploaded(req.files);
       if (!uploaded.length)
         return res.status(400).json({ error: 'No documents were uploaded.' });
+
+      for (const [docType, file] of uploaded) {
+        const max = docType === COMBINED_DOC_TYPE ? MAX_COMBINED_BYTES : MAX_DOC_BYTES;
+        if (file.size > max) {
+          discardUploads(req.files);
+          return res.status(400).json({
+            error: `The ${docType.replace('_', ' ')} file exceeds ${Math.round(max / (1024 * 1024))} MB.`,
+          });
+        }
+      }
 
       // A declared PDF that does not start with %PDF is refused before anything
       // reaches the database — the same check the proposal and policy uploads make.

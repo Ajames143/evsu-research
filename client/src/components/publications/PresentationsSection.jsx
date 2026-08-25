@@ -3,7 +3,10 @@ import api from '../../api/axios.js';
 import Modal from '../ui/Modal.jsx';
 import ConfirmDialog from '../ui/ConfirmDialog.jsx';
 import { formatDate } from '../../utils/helpers.js';
-import { PRESENTATION_TYPES, PRESENTATION_TYPE_COLORS, PRESENTATION_DOC_TYPES } from '../../utils/constants.js';
+import {
+  PRESENTATION_TYPES, PRESENTATION_TYPE_COLORS, PRESENTATION_DOC_TYPES,
+  PRESENTATION_COMBINED_DOC, presentationDocLabel,
+} from '../../utils/constants.js';
 
 /**
  * Conference presentations — the "Presentation" leg of Publication,
@@ -30,9 +33,11 @@ const emptyForm = {
 };
 
 const DOC_KEYS = Object.keys(PRESENTATION_DOC_TYPES);
+const COMBINED_KEY = PRESENTATION_COMBINED_DOC.key;
+const ALL_DOC_KEYS = [...DOC_KEYS, COMBINED_KEY];
 
-/** No file staged in any of the four slots. */
-const emptyFiles = () => Object.fromEntries(DOC_KEYS.map(k => [k, null]));
+/** No file staged in any slot. */
+const emptyFiles = () => Object.fromEntries(ALL_DOC_KEYS.map(k => [k, null]));
 
 function TypeBadge({ type }) {
   const style = PRESENTATION_TYPE_COLORS[type] || PRESENTATION_TYPE_COLORS.regional;
@@ -48,15 +53,15 @@ function TypeBadge({ type }) {
 }
 
 /**
- * One of the four document slots inside the form: either the PDF already on
- * file, the one staged for upload, or an empty picker.
+ * One document slot inside the form — one of the four, or the combined packet:
+ * either the PDF already on file, the one staged for upload, or an empty picker.
  */
 function DocumentSlot({ docKey, existing, staged, onStage, onRemoveExisting, disabled }) {
   const inputRef = useRef(null);
 
   return (
     <div className="form-group" style={{ flex: 1, minWidth: 220 }}>
-      <label className="form-label">{PRESENTATION_DOC_TYPES[docKey]}</label>
+      <label className="form-label">{presentationDocLabel(docKey)}</label>
 
       {existing && !staged ? (
         <div style={{
@@ -130,6 +135,8 @@ export default function PresentationsSection({ user }) {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [files, setFiles] = useState(emptyFiles);
+  // 'separate' = the four slots; 'combined' = one PDF holding all four.
+  const [docMode, setDocMode] = useState('separate');
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -149,10 +156,23 @@ export default function PresentationsSection({ user }) {
   const upd = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
   const stageFile = (k, file) => setFiles(f => ({ ...f, [k]: file }));
 
+  /**
+   * Switching arrangements drops whatever was staged under the other one, so a
+   * file picked and then abandoned never rides along with the save.
+   */
+  const selectDocMode = (mode) => {
+    setDocMode(mode);
+    setFiles(f => {
+      const dropped = mode === 'combined' ? DOC_KEYS : [COMBINED_KEY];
+      return { ...f, ...Object.fromEntries(dropped.map(k => [k, null])) };
+    });
+  };
+
   const openCreate = () => {
     setEditing(null);
     setForm(emptyForm);
     setFiles(emptyFiles());
+    setDocMode('separate');
     setFormError('');
     setModalOpen(true);
   };
@@ -170,6 +190,8 @@ export default function PresentationsSection({ user }) {
       description: rec.description || '',
     });
     setFiles(emptyFiles());
+    // Open on whichever arrangement the record was filed under.
+    setDocMode((rec.documents || []).some(d => d.doc_type === COMBINED_KEY) ? 'combined' : 'separate');
     setFormError('');
     setModalOpen(true);
   };
@@ -184,7 +206,7 @@ export default function PresentationsSection({ user }) {
    * first, then the PDFs staged in the form against the id it comes back with.
    */
   const uploadStaged = async (recordId) => {
-    const staged = DOC_KEYS.filter(k => files[k]);
+    const staged = ALL_DOC_KEYS.filter(k => files[k]);
     if (!staged.length) return;
 
     const fd = new FormData();
@@ -309,15 +331,16 @@ export default function PresentationsSection({ user }) {
                     )}
 
                     {/* All four slots always show, so a missing certificate is
-                        as visible as a filed one. */}
+                        as visible as a filed one — unless the whole packet was
+                        filed as one PDF, which stands for all four. */}
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginTop: 'var(--space-3)' }}>
-                      {DOC_KEYS.map(k => {
+                      {(onFile[COMBINED_KEY] ? [COMBINED_KEY] : DOC_KEYS).map(k => {
                         const doc = onFile[k];
                         return doc ? (
                           <a key={k} href={`/${doc.file_path}`} target="_blank" rel="noreferrer"
                              className="btn btn--ghost btn--sm" title={doc.file_name}>
                             <i className="fas fa-file-pdf" style={{ color: 'var(--color-danger)' }} />{' '}
-                            {PRESENTATION_DOC_TYPES[k]}
+                            {presentationDocLabel(k)}
                           </a>
                         ) : (
                           <span key={k} style={{
@@ -326,7 +349,7 @@ export default function PresentationsSection({ user }) {
                             fontSize: 'var(--text-xs)', color: 'var(--text-muted)',
                             background: 'var(--bg-tertiary)',
                           }}>
-                            <i className="fas fa-file-circle-xmark" /> {PRESENTATION_DOC_TYPES[k]}
+                            <i className="fas fa-file-circle-xmark" /> {presentationDocLabel(k)}
                           </span>
                         );
                       })}
@@ -415,22 +438,65 @@ export default function PresentationsSection({ user }) {
           <div style={{ marginTop: 'var(--space-5)' }}>
             <label className="form-label" style={{ fontWeight: 600 }}>Upload Documents</label>
             <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: '0 0 var(--space-3)' }}>
-              PDF only, up to 10 MB each. Uploading over a slot replaces what is on file.
+              PDF only. Uploading over a slot replaces what is on file.
               {!editing && ' Files are attached once the record is created.'}
             </p>
-            <div className="form-row" style={{ flexWrap: 'wrap' }}>
-              {DOC_KEYS.map(k => (
+
+            {/* Separate slots or one packet — the same documents either way. */}
+            <div style={{ display: 'flex', gap: 'var(--space-4)', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
+              {[
+                ['separate', 'Separate files', 'Four PDFs, one per document'],
+                ['combined', 'One combined PDF', 'A single PDF holding all four'],
+              ].map(([mode, label, hint]) => (
+                <label key={mode} style={{
+                  display: 'flex', alignItems: 'flex-start', gap: 'var(--space-2)',
+                  fontSize: 'var(--text-sm)', cursor: saving ? 'default' : 'pointer',
+                }}>
+                  <input type="radio" name="docMode" value={mode} checked={docMode === mode}
+                         disabled={saving} onChange={() => selectDocMode(mode)} style={{ marginTop: 3 }} />
+                  <span>
+                    {label}
+                    <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                      {hint}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+
+            {docMode === 'combined' ? (
+              <div className="form-row" style={{ flexWrap: 'wrap' }}>
                 <DocumentSlot
-                  key={k}
-                  docKey={k}
-                  existing={existingDocs[k]}
-                  staged={files[k]}
+                  docKey={COMBINED_KEY}
+                  existing={existingDocs[COMBINED_KEY]}
+                  staged={files[COMBINED_KEY]}
                   onStage={stageFile}
                   onRemoveExisting={removeExisting}
                   disabled={saving}
                 />
-              ))}
-            </div>
+                <div style={{ flex: 2, minWidth: 220 }} />
+              </div>
+            ) : (
+              <div className="form-row" style={{ flexWrap: 'wrap' }}>
+                {DOC_KEYS.map(k => (
+                  <DocumentSlot
+                    key={k}
+                    docKey={k}
+                    existing={existingDocs[k]}
+                    staged={files[k]}
+                    onStage={stageFile}
+                    onRemoveExisting={removeExisting}
+                    disabled={saving}
+                  />
+                ))}
+              </div>
+            )}
+
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: 'var(--space-3) 0 0' }}>
+              {docMode === 'combined'
+                ? 'Up to 25 MB. Order the pages as abstract, acceptance, authority to travel, then certificate.'
+                : 'Up to 10 MB each.'}
+            </p>
           </div>
         </form>
       </Modal>
