@@ -38,6 +38,20 @@ class UserRepository extends BaseRepository {
     `);
   }
 
+  /**
+   * Live account ids for the given roles — the recipient list behind a
+   * broadcast. Placeholders are generated from the array so the roles stay
+   * parameterised rather than interpolated.
+   */
+  findActiveIdsByRoles(roles) {
+    const placeholders = roles.map(() => '?').join(',');
+    return this.rows(
+      `SELECT id FROM users
+        WHERE role IN (${placeholders}) AND is_active = 1 AND deleted_at IS NULL`,
+      roles
+    );
+  }
+
   findByEmail(email) {
     return this.row('SELECT id FROM users WHERE email = ?', [email]);
   }

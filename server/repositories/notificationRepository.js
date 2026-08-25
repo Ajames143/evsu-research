@@ -6,6 +6,17 @@ class NotificationRepository extends BaseRepository {
     super('notifications');
   }
 
+  /**
+   * Create one inbox row. The caller has already resolved the recipient's
+   * preference for this category — this layer only writes.
+   */
+  create({ userId, title, message, icon, link }) {
+    return this.run(
+      'INSERT INTO notifications(user_id, title, message, icon, link, is_read, created_at) VALUES(?,?,?,?,?,0,NOW())',
+      [userId, title, message, icon, link]
+    );
+  }
+
   countForUser(userId) {
     return this.value('SELECT COUNT(*) AS total FROM notifications WHERE user_id = ?', [userId]);
   }

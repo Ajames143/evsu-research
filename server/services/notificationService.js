@@ -1,5 +1,11 @@
-const db = require('../config/db');
+const notificationRepository = require('../repositories/notificationRepository');
+const settingsRepository = require('../repositories/settingsRepository');
+const proposalRepository = require('../repositories/proposalRepository');
+const userRepository = require('../repositories/userRepository');
 const { logger } = require('../utils/logger');
+
+// Roles that staff the review queue — the audience for a new submission.
+const MONITOR_ROLES = ['admin', 'coordinator', 'director'];
 
 // Columns on user_notification_prefs — whitelisted so `category` can never be
 // used to interpolate an arbitrary column name into SQL.
@@ -43,17 +49,14 @@ const NotificationService = {
   async notify({ userId, title, message, icon = 'fa-bell', link = '', category = null }) {
     try {
       if (category && PREF_COLUMNS.has(category)) {
-        const [[pref]] = await db.query(
-          `SELECT ${category} AS enabled FROM user_notification_prefs WHERE user_id = ?`,
-          [userId]
-        );
-        if (pref && pref.enabled === 0) return null; // user opted out — skip silently
+        // All three toggles come back in one row and the category is picked in
+        // JS, so no column name ever reaches SQL. A user with no saved prefs
+        // row is opted in.
+        const prefs = await settingsRepository.findNotificationPrefs(userId);
+        if (prefs && prefs[category] === 0) return null; // opted out — skip silently
       }
 
-      const [result] = await db.query(
-        'INSERT INTO notifications(user_id, title, message, icon, link, is_read, created_at) VALUES(?,?,?,?,?,0,NOW())',
-        [userId, title, message, icon, link]
-      );
+      const result = await notificationRepository.create({ userId, title, message, icon, link });
 
       const notification = {
         id: result.insertId, user_id: userId, title, message, icon, link,
@@ -97,13 +100,7 @@ const NotificationService = {
     if (!cfg) return;
 
     try {
-      const [[proposal]] = await db.query(
-        `SELECT rp.title, i.user_id
-         FROM research_proposals rp
-         JOIN faculty i ON rp.instructor_id = i.id
-         WHERE rp.id = ?`,
-        [proposalId]
-      );
+      const proposal = await proposalRepository.findWithProponentUser(proposalId);
       if (!proposal) return;
 
       const truncTitle = proposal.title.length > 60
@@ -128,18 +125,10 @@ const NotificationService = {
    */
   async notifyReviewersNewSubmission(proposalId) {
     try {
-      const [[proposal]] = await db.query(
-        `SELECT rp.title, i.first_name, i.last_name
-         FROM research_proposals rp
-         JOIN faculty i ON rp.instructor_id = i.id
-         WHERE rp.id = ?`,
-        [proposalId]
-      );
+      const proposal = await proposalRepository.findWithProponentUser(proposalId);
       if (!proposal) return;
 
-      const [reviewers] = await db.query(
-        "SELECT id FROM users WHERE role IN ('admin','coordinator','director') AND is_active = 1 AND deleted_at IS NULL"
-      );
+      const reviewers = await userRepository.findActiveIdsByRoles(MONITOR_ROLES);
 
       const truncTitle = proposal.title.length > 50
         ? proposal.title.substring(0, 50) + '…'

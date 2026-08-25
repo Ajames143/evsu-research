@@ -1,4 +1,4 @@
-const db  = require('../config/db');
+const chatRepository = require('../repositories/chatRepository');
 const xss = require('xss');
 
 /**
@@ -76,11 +76,8 @@ function registerHandlers(io, socket) {
     if (!conversationId) return;
     try {
       // Verify this user is actually a participant
-      const [rows] = await db.query(
-        'SELECT id FROM conversation_participants WHERE conversation_id = ? AND user_id = ?',
-        [conversationId, userId]
-      );
-      if (rows.length === 0) {
+      const participation = await chatRepository.findParticipation(conversationId, userId);
+      if (!participation) {
         socket.emit('error', { message: 'You are not a participant of this conversation.' });
         return;
       }
@@ -107,11 +104,8 @@ function registerHandlers(io, socket) {
 
     try {
       // Verify participation
-      const [part] = await db.query(
-        'SELECT id FROM conversation_participants WHERE conversation_id = ? AND user_id = ?',
-        [conversationId, userId]
-      );
-      if (part.length === 0) {
+      const participation = await chatRepository.findParticipation(conversationId, userId);
+      if (!participation) {
         socket.emit('error', { message: 'Not a participant.' });
         return;
       }
@@ -124,24 +118,15 @@ function registerHandlers(io, socket) {
       });
 
       // Insert message
-      const [result] = await db.query(
-        'INSERT INTO messages (conversation_id, sender_id, content) VALUES (?, ?, ?)',
-        [conversationId, userId, sanitized]
-      );
-      const messageId = result.insertId;
+      const messageId = await chatRepository.createMessage({
+        convId: conversationId, senderId: userId, content: sanitized,
+      });
 
       // Touch conversation updated_at so it sorts to top in list
-      await db.query('UPDATE conversations SET updated_at = NOW() WHERE id = ?', [conversationId]);
+      await chatRepository.touchConversation(conversationId);
 
       // Fetch the saved message with sender info
-      const [[message]] = await db.query(
-        `SELECT m.*, COALESCE(i.first_name, u.role) AS first_name, i.last_name, i.photo
-         FROM messages m
-         JOIN users u ON u.id = m.sender_id
-         LEFT JOIN faculty i ON u.id = i.user_id
-         WHERE m.id = ?`,
-        [messageId]
-      );
+      const message = await chatRepository.findMessageWithSender(messageId);
 
       // Broadcast to everyone in the room (including sender)
       io.to(`conv_${conversationId}`).emit('new_message', {
@@ -160,11 +145,8 @@ function registerHandlers(io, socket) {
   socket.on('typing', async ({ conversationId }) => {
     if (!conversationId) return;
     try {
-      const [rows] = await db.query(
-        'SELECT id FROM conversation_participants WHERE conversation_id = ? AND user_id = ?',
-        [conversationId, userId]
-      );
-      if (rows.length === 0) return; // silently drop — don't leak existence
+      const participation = await chatRepository.findParticipation(conversationId, userId);
+      if (!participation) return; // silently drop — don't leak existence
       socket.to(`conv_${conversationId}`).emit('user_typing', {
         conversationId,
         userId,
@@ -176,11 +158,8 @@ function registerHandlers(io, socket) {
   socket.on('stop_typing', async ({ conversationId }) => {
     if (!conversationId) return;
     try {
-      const [rows] = await db.query(
-        'SELECT id FROM conversation_participants WHERE conversation_id = ? AND user_id = ?',
-        [conversationId, userId]
-      );
-      if (rows.length === 0) return;
+      const participation = await chatRepository.findParticipation(conversationId, userId);
+      if (!participation) return;
       socket.to(`conv_${conversationId}`).emit('user_stop_typing', {
         conversationId,
         userId,
@@ -192,10 +171,7 @@ function registerHandlers(io, socket) {
   socket.on('mark_read', async ({ conversationId }) => {
     if (!conversationId) return;
     try {
-      await db.query(
-        'UPDATE conversation_participants SET last_read_at = NOW() WHERE conversation_id = ? AND user_id = ?',
-        [conversationId, userId]
-      );
+      await chatRepository.markRead(conversationId, userId);
     } catch { /* silent */ }
   });
 }

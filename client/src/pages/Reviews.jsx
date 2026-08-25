@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useFetch }   from '../hooks/useFetch.js';
 import { useAuth }    from '../contexts/AuthContext.jsx';
-import api            from '../api/axios.js';
+import { reviewsApi } from '../api/reviewsApi';
 import StatusBadge    from '../components/ui/StatusBadge.jsx';
 import Modal          from '../components/ui/Modal.jsx';
 import FlashMessage   from '../components/ui/FlashMessage.jsx';
@@ -78,7 +78,7 @@ function MyAssignments({ onFlash }) {
     setSheet(null);
     setSheetLoading(true);
     try {
-      const { data: d } = await api.get(`/reviews/assignments/${id}`);
+      const { data: d } = await reviewsApi.scoreSheet(id);
       setSheet(d);
     } catch (e) {
       onFlash({ type: 'danger', msg: e.response?.data?.error || 'Could not open that review.' });
@@ -89,7 +89,7 @@ function MyAssignments({ onFlash }) {
   const submitSheet = async (payload) => {
     setSaving(true);
     try {
-      const { data: d } = await api.post(`/reviews/assignments/${sheetFor}/submit`, payload);
+      const { data: d } = await reviewsApi.submitScoreSheet(sheetFor, payload);
       onFlash({ type: 'success', msg: `Review submitted — ${d.total_score}%.` });
       setSheetFor(null);
       refetch();
@@ -100,7 +100,7 @@ function MyAssignments({ onFlash }) {
 
   const submitDecline = async () => {
     try {
-      await api.post(`/reviews/assignments/${declineFor}/decline`, { coi_remarks: declineReason });
+      await reviewsApi.decline(declineFor, declineReason);
       onFlash({ type: 'success', msg: 'Assignment declined.' });
       setDeclineFor(null);
       setDeclineReason('');
@@ -247,7 +247,7 @@ function PanelManagement({ onFlash }) {
 
   const loadPanel = useCallback(async (proposalId) => {
     try {
-      const { data: d } = await api.get(`/reviews/${proposalId}/panel`);
+      const { data: d } = await reviewsApi.panel(proposalId);
       setPanel(d);
       setNeedsOverride(d.quorum_met === false);
     } catch { setPanel(null); }
@@ -259,7 +259,7 @@ function PanelManagement({ onFlash }) {
 
   const handleMarkReviewing = async (id) => {
     try {
-      await api.patch(`/reviews/${id}/mark`);
+      await reviewsApi.startReview(id);
       refetch();
     } catch (err) {
       onFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to start the review.' });
@@ -278,7 +278,7 @@ function PanelManagement({ onFlash }) {
     if (!comments.trim()) return;
     setSaving(true);
     try {
-      await api.post(`/reviews/${decisionFor.id}/decision`, {
+      await reviewsApi.decide(decisionFor.id, {
         decision,
         comments,
         override_reason: overrideReason.trim() || undefined,

@@ -7,7 +7,7 @@ import {
   PointElement, LineElement, Filler, Title,
 } from 'chart.js';
 import { Bar, Line, Pie } from 'react-chartjs-2';
-import api from '../api/axios.js';
+import { reportsApi } from '../api/reportsApi';
 import html2pdf from 'html2pdf.js';
 
 ChartJS.register(
@@ -136,11 +136,11 @@ export default function Reports() {
     const qs = q.toString() ? '?' + q : '';
 
     Promise.all([
-      api.get(`/reports/stats${qs}`),
-      api.get(`/reports/by-department${qs}`),
-      api.get(`/reports/monthly-trend${year ? `?year=${year}` : ''}`),
-      api.get('/reports/budget-distribution'),
-      api.get(`/reports/turnaround${qs}`),
+      reportsApi.stats(Object.fromEntries(q)),
+      reportsApi.byDepartment(Object.fromEntries(q)),
+      reportsApi.monthlyTrend(year ? { year } : {}),
+      reportsApi.budgetDistribution(),
+      reportsApi.turnaround(Object.fromEntries(q)),
     ])
       .then(([s, d, t, b, ta]) => {
         setStats(s.data);
@@ -166,7 +166,7 @@ export default function Reports() {
     if (department) q.set('department', department);
     if (stage) q.set('stage', stage);
     const qs = q.toString() ? '?' + q : '';
-    window.open(`/api/reports/export-excel${qs}`, '_blank');
+    window.open(reportsApi.exportExcelUrl(Object.fromEntries(q)), '_blank');
   };
 
   const handleExportPdf = () => {

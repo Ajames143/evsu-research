@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useFetch } from '../hooks/useFetch.js';
-import api          from '../api/axios.js';
 import { formatDate } from '../utils/helpers.js';
 import { NotificationsSkeleton } from '../components/ui/Skeleton.jsx';
 

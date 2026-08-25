@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useFetch }      from '../hooks/useFetch.js';
-import api               from '../api/axios.js';
+import { progressApi } from '../api/progressApi';
 import { formatDate }    from '../utils/helpers.js';
 import FlashMessage      from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
@@ -146,7 +146,7 @@ export default function Progress() {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.post('/progress', form);
+      await progressApi.add(form);
       setFlash({ type: 'success', msg: 'Progress update saved.' });
       setShowForm(false);
       setF({ proposal_id: '', milestone: '', percentage: '', remarks: '' });

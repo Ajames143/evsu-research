@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import api from '../api/axios.js';
+import { callSchedulesApi } from '../api/callSchedulesApi';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFetch } from '../hooks/useFetch.js';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
@@ -543,7 +543,7 @@ function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
     if (outdated) { setError(outdated); return; }
     setSaving(true);
     try {
-      await api.put('/call-schedules', {
+      await callSchedulesApi.save({
         ...form,
         is_published: form.is_published ? 1 : 0,
       });
@@ -756,7 +756,7 @@ export default function CallForProposals() {
     if (!confirmDelete) return;
     setDeleting(true);
     try {
-      await api.delete(`/call-schedules/${confirmDelete.id}`);
+      await callSchedulesApi.remove(confirmDelete.id);
       toast.success('Schedule removed.');
       refetch();
     } catch (err) {

@@ -1,5 +1,6 @@
 const cron = require('node-cron');
-const db = require('../config/db');
+const reminderRepository = require('../repositories/reminderRepository');
+const userRepository = require('../repositories/userRepository');
 const NotificationService = require('./notificationService');
 const { logger } = require('../utils/logger');
 
@@ -9,38 +10,29 @@ const STAGE_LABELS = {
   ongoing: 'Ongoing', completed: 'Completed', rejected: 'Rejected',
 };
 
+// Who hears about work that has stopped moving.
+const MANAGER_ROLES = ['admin', 'coordinator'];
+
+// How long something sits before it is worth escalating to a manager.
+const ETHICS_PENDING_DAYS = 14;
+const STAGE_STALLED_DAYS = 30;
+const MILESTONE_ESCALATION_DAYS = 14;
+
 async function fetchManagerIds() {
-  const [rows] = await db.query(
-    "SELECT id FROM users WHERE role IN ('admin','coordinator') AND is_active = 1 AND deleted_at IS NULL"
-  );
+  const rows = await userRepository.findActiveIdsByRoles(MANAGER_ROLES);
   return rows.map(r => r.id);
 }
 
-async function alreadySent(reminderType, entityType, entityId) {
-  const [existing] = await db.query(
-    'SELECT id FROM reminder_log WHERE reminder_type = ? AND entity_type = ? AND entity_id = ? AND reminder_date = CURDATE()',
-    [reminderType, entityType, entityId]
-  );
-  return existing.length > 0;
+function alreadySent(reminderType, entityType, entityId) {
+  return reminderRepository.findSentToday(reminderType, entityType, entityId);
 }
 
-async function markSent(reminderType, entityType, entityId) {
-  await db.query(
-    'INSERT IGNORE INTO reminder_log (reminder_type, entity_type, entity_id, reminder_date) VALUES (?, ?, ?, CURDATE())',
-    [reminderType, entityType, entityId]
-  );
+function markSent(reminderType, entityType, entityId) {
+  return reminderRepository.markSent(reminderType, entityType, entityId);
 }
 
 async function remindMilestonesDueSoon() {
-  const [rows] = await db.query(
-    `SELECT pm.id, pm.title, pm.due_date, pm.proposal_id, rp.title AS proposal_title, u.id AS user_id
-     FROM proposal_milestones pm
-     JOIN research_proposals rp ON pm.proposal_id = rp.id
-     JOIN faculty i ON rp.instructor_id = i.id
-     JOIN users u ON i.user_id = u.id
-     WHERE pm.status != 'done' AND pm.deleted_at IS NULL
-       AND pm.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 3 DAY)`
-  );
+  const rows = await reminderRepository.findMilestonesDueSoon();
 
   for (const row of rows) {
     if (await alreadySent('milestone_upcoming', 'milestone', row.id)) continue;
@@ -57,15 +49,7 @@ async function remindMilestonesDueSoon() {
 }
 
 async function remindOverdueMilestones() {
-  const [rows] = await db.query(
-    `SELECT pm.id, pm.title, pm.due_date, pm.proposal_id, rp.title AS proposal_title, u.id AS user_id,
-            DATEDIFF(CURDATE(), pm.due_date) AS days_overdue
-     FROM proposal_milestones pm
-     JOIN research_proposals rp ON pm.proposal_id = rp.id
-     JOIN faculty i ON rp.instructor_id = i.id
-     JOIN users u ON i.user_id = u.id
-     WHERE pm.status != 'done' AND pm.deleted_at IS NULL AND pm.due_date < CURDATE()`
-  );
+  const rows = await reminderRepository.findOverdueMilestones();
 
   const managerIds = await fetchManagerIds();
 
@@ -81,7 +65,7 @@ async function remindOverdueMilestones() {
       category: 'progress_reminders',
     });
 
-    if (row.days_overdue >= 14) {
+    if (row.days_overdue >= MILESTONE_ESCALATION_DAYS) {
       await NotificationService.notifyBulk(managerIds, {
         title: 'Milestone Significantly Overdue',
         message: `"${row.title}" on "${row.proposal_title}" is ${row.days_overdue} days overdue.`,
@@ -106,33 +90,13 @@ const QUARTER_LABELS = { 1: '1st Quarter', 2: '2nd Quarter', 3: '3rd Quarter', 4
 const CALL_REMINDER_DAYS = [14, 7, 3, 1, 0];
 
 async function remindCallDeadlines() {
-  const [schedules] = await db.query(
-    `SELECT id, cycle_year, quarter, submission_type,
-            DATE_FORMAT(deadline_date, '%Y-%m-%d') AS deadline_date,
-            DATEDIFF(deadline_date, CURDATE()) AS days_left
-     FROM call_schedules
-     WHERE is_published = 1 AND deadline_date IS NOT NULL
-       AND DATEDIFF(deadline_date, CURDATE()) IN (?)`,
-    [CALL_REMINDER_DAYS]
-  );
+  const schedules = await reminderRepository.findCallsAtCountdown(CALL_REMINDER_DAYS);
 
   for (const cs of schedules) {
     if (await alreadySent('call_deadline_upcoming', 'call_schedule', cs.id)) continue;
 
-    // Only faculty who have nothing in this window yet. A draft doesn't count:
-    // it isn't submitted, so its owner still needs the nudge.
-    const [recipients] = await db.query(
-      `SELECT u.id
-       FROM faculty i
-       JOIN users u ON i.user_id = u.id
-       WHERE u.role = 'faculty' AND u.is_active = 1 AND u.deleted_at IS NULL
-         AND NOT EXISTS (
-           SELECT 1 FROM research_proposals rp
-           WHERE rp.instructor_id = i.id AND rp.deleted_at IS NULL
-             AND rp.cycle_year = ? AND rp.quarter = ? AND rp.submission_type = ?
-             AND rp.stage <> 'draft'
-         )`,
-      [cs.cycle_year, cs.quarter, cs.submission_type]
+    const recipients = await reminderRepository.findFacultyWithoutSubmission(
+      cs.cycle_year, cs.quarter, cs.submission_type
     );
 
     const window = `${QUARTER_LABELS[cs.quarter]} ${cs.cycle_year} ${SUBMISSION_TYPE_LABELS[cs.submission_type] || cs.submission_type}`;
@@ -153,12 +117,7 @@ async function remindCallDeadlines() {
 }
 
 async function remindStalledEthicsReviews() {
-  const [rows] = await db.query(
-    `SELECT per.proposal_id, rp.title, DATEDIFF(CURDATE(), per.submission_date) AS days_pending
-     FROM proposal_ethics_reviews per
-     JOIN research_proposals rp ON per.proposal_id = rp.id
-     WHERE per.status = 'pending' AND DATEDIFF(CURDATE(), per.submission_date) >= 14`
-  );
+  const rows = await reminderRepository.findStalledEthicsReviews(ETHICS_PENDING_DAYS);
 
   const managerIds = await fetchManagerIds();
 
@@ -176,12 +135,7 @@ async function remindStalledEthicsReviews() {
 }
 
 async function remindStalledProposals() {
-  const [rows] = await db.query(
-    `SELECT id, title, stage, DATEDIFF(CURDATE(), stage_changed_at) AS days_in_stage
-     FROM research_proposals
-     WHERE stage NOT IN ('draft', 'completed', 'rejected') AND deleted_at IS NULL
-       AND stage_changed_at IS NOT NULL AND DATEDIFF(CURDATE(), stage_changed_at) >= 30`
-  );
+  const rows = await reminderRepository.findStalledProposals(STAGE_STALLED_DAYS);
 
   const managerIds = await fetchManagerIds();
 
@@ -202,13 +156,7 @@ async function remindStalledProposals() {
 // A seated panel is only useful if it files. These nudge the reviewer, not
 // the proponent, and dedupe through reminder_log like every other type.
 async function remindReviewsDueSoon() {
-  const [rows] = await db.query(
-    `SELECT a.id, a.reviewer_id, a.due_date, a.proposal_id, rp.title AS proposal_title
-       FROM review_assignments a
-       JOIN research_proposals rp ON rp.id = a.proposal_id
-      WHERE a.status = 'pending' AND rp.deleted_at IS NULL
-        AND a.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 2 DAY)`
-  );
+  const rows = await reminderRepository.findReviewsDueSoon();
 
   for (const row of rows) {
     if (await alreadySent('review_due', 'review_assignment', row.id)) continue;
@@ -225,14 +173,7 @@ async function remindReviewsDueSoon() {
 }
 
 async function remindOverdueReviews() {
-  const [rows] = await db.query(
-    `SELECT a.id, a.reviewer_id, a.due_date, a.proposal_id, rp.title AS proposal_title,
-            DATEDIFF(CURDATE(), a.due_date) AS days_overdue
-       FROM review_assignments a
-       JOIN research_proposals rp ON rp.id = a.proposal_id
-      WHERE a.status = 'pending' AND rp.deleted_at IS NULL
-        AND a.due_date IS NOT NULL AND a.due_date < CURDATE()`
-  );
+  const rows = await reminderRepository.findOverdueReviews();
 
   for (const row of rows) {
     if (await alreadySent('review_overdue', 'review_assignment', row.id)) continue;

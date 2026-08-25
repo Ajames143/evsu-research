@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import api from '../../api/axios.js';
+import { categoriesApi } from '../../api/categoriesApi';
 
 /**
  * CategorySelector
@@ -13,7 +13,7 @@ export default function CategorySelector({ selected = [], onChange, max = 3 }) {
   const [loading, setLoading]       = useState(true);
 
   useEffect(() => {
-    api.get('/categories')
+    categoriesApi.list()
       .then(r => setCategories(r.data.data?.categories || []))
       .catch(() => {})
       .finally(() => setLoading(false));
