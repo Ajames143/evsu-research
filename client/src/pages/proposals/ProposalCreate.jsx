@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
-import api from '../../api/axios.js';
+import { proposalsApi } from '../../api/proposalsApi';
 import { useFetch } from '../../hooks/useFetch.js';
 import { useOpenCalls } from '../../hooks/useOpenCalls.js';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx';
@@ -117,7 +117,7 @@ export default function ProposalCreate() {
   const removeCoAuthorEntry = (i) => setCoAuthorEntries(list => list.filter((_, idx) => idx !== i));
 
   useEffect(() => {
-    api.get('/proposals/meta/presenters').then(r => setPresenters(r.data)).catch(() => { });
+    proposalsApi.presenters().then(r => setPresenters(r.data)).catch(() => { });
   }, []);
 
   const isProposal = form.submission_type === 'proposal';
@@ -201,7 +201,7 @@ export default function ProposalCreate() {
       files.forEach(f => fd.append('documents', f));
       if (isProposal && endorsementFile) fd.append('endorsement', endorsementFile);
 
-      const res = await api.post('/proposals', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const res = await proposalsApi.create(fd);
       const newId = res.data.id;
 
       toast.success(action === 'submit' ? 'Proposal submitted!' : 'Draft saved.');

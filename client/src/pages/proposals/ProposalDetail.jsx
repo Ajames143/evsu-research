@@ -2,7 +2,8 @@ import { useState, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
-import api from '../../api/axios.js';
+import { proposalsApi } from '../../api/proposalsApi';
+import { chatApi } from '../../api/chatApi';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
@@ -65,7 +66,7 @@ export default function ProposalDetail() {
   const handleTeamChatClick = useCallback(async () => {
     setTeamUsersLoading(true);
     try {
-      const { data: chatData } = await api.get('/chat/users');
+      const { data: chatData } = await chatApi.users();
       const users = chatData.users || [];
       setTeamUsersList(users);
       const pre = new Set();
@@ -89,10 +90,7 @@ export default function ProposalDetail() {
   const confirmTeamChat = async () => {
     setChatLoading(true);
     try {
-      const { data: chatData } = await api.post('/chat/conversations', {
-        type: 'proposal_group', proposalId: id,
-        participantIds: [...selectedTeamUserIds],
-      });
+      const { data: chatData } = await chatApi.startGroup(id, [...selectedTeamUserIds]);
       setShowTeamModal(false);
       navigate(`/chat?conversation=${chatData.conversation.id}`);
     } catch (err) {
@@ -104,7 +102,7 @@ export default function ProposalDetail() {
     if (!targetUserId) return;
     setMsgLoading(true);
     try {
-      const { data: d } = await api.post('/chat/conversations', { type: 'direct', targetUserId });
+      const { data: d } = await chatApi.startDirect(targetUserId);
       navigate(`/chat?conversation=${d.conversation.id}`);
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Could not open chat.' });
@@ -154,7 +152,7 @@ export default function ProposalDetail() {
     if (!comments.trim()) return;
     setSaving(true);
     try {
-      await api.patch(`/proposals/${id}/status`, { action, comments });
+      await proposalsApi.changeStatus(id, action, comments);
       setFlash({ type: 'success', msg: 'Status updated successfully.' });
       setModal(false);
       refetch();
@@ -166,7 +164,7 @@ export default function ProposalDetail() {
   const startReview = async () => {
     setSaving(true);
     try {
-      await api.patch(`/proposals/${id}/status`, { action: 'start_review' });
+      await proposalsApi.changeStatus(id, 'start_review');
       setFlash({ type: 'success', msg: `Moved to ${reviewStageLabel}.` });
       refetch();
     } catch (err) {
@@ -176,7 +174,7 @@ export default function ProposalDetail() {
 
   const handleDelete = async () => {
     try {
-      await api.delete(`/proposals/${id}`);
+      await proposalsApi.remove(id);
       navigate('/research');
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to delete.' });
@@ -186,7 +184,7 @@ export default function ProposalDetail() {
   const handleSubmitForReview = async () => {
     setSubmitting(true);
     try {
-      await api.patch(`/proposals/${id}/submit`);
+      await proposalsApi.submit(id);
       setFlash({ type: 'success', msg: 'Proposal submitted for review.' });
       refetch();
     } catch (err) {

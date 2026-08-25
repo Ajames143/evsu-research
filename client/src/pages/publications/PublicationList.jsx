@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../contexts/AuthContext.jsx';
-import api from '../../api/axios.js';
+import { facultyApi } from '../../api/facultyApi';
+import { publicationsApi } from '../../api/publicationsApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
@@ -161,7 +162,7 @@ function CoAuthorPicker({ value, onChange, excludeId }) {
     const q = query.trim();
     setSearching(true);
     const t = setTimeout(() => {
-      api.get('/faculty', { params: { ...(q ? { search: q } : {}), per_page: 50 } })
+      facultyApi.list({ ...(q ? { search: q } : {}), per_page: 50 })
         .then(r => setResults(r.data?.data || []))
         .catch(() => setResults([]))
         .finally(() => setSearching(false));
@@ -393,7 +394,7 @@ export default function PublicationList() {
     if (status) q.set('status', status);
     if (typeFilter) q.set('type', typeFilter);
 
-    api.get(`/publications?${q}`)
+    publicationsApi.list(Object.fromEntries(q))
       .then(r => setData(r.data))
       .catch(e => setError(e.response?.data?.error || 'Failed to load publications.'))
       .finally(() => setLoading(false));
@@ -498,10 +499,10 @@ export default function PublicationList() {
         payload[f] = form[f].trim() || null;
 
       if (modalMode === 'create') {
-        await api.post('/publications', payload);
+        await publicationsApi.create(payload);
         setFormSuccess('Publication created successfully.');
       } else if (selectedPub) {
-        await api.patch(`/publications/${selectedPub.id}`, payload);
+        await publicationsApi.update(selectedPub.id, payload);
         setFormSuccess('Publication updated successfully.');
       }
       fetchPublications();
@@ -521,7 +522,7 @@ export default function PublicationList() {
       onConfirm: async () => {
         setConfirm(null);
         try {
-          await api.delete(`/publications/${p.id}`);
+          await publicationsApi.remove(p.id);
           fetchPublications();
         } catch (e) {
           setActionError(e.response?.data?.error || 'Failed to delete publication.');

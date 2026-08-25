@@ -3,7 +3,7 @@ import { useParams, Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { getInitials, avatarColor, timeAgo, rowNumber } from '../../utils/helpers.js';
-import api from '../../api/axios.js';
+import { proposalsApi } from '../../api/proposalsApi';
 
 const TYPE_META = {
   proposal: { title: 'Proposals', icon: 'fa-file-lines' },
@@ -144,7 +144,7 @@ export default function SubmittedFiles() {
     const params = new URLSearchParams({ type, page });
     if (debouncedSearch) params.set('search', debouncedSearch);
     if (department) params.set('department', department);
-    api.get(`/proposals/documents?${params}`)
+    proposalsApi.documents(Object.fromEntries(params))
       .then(r => setData(r.data))
       .catch(e => setError(e.response?.data?.error || 'Failed to load submitted files.'))
       .finally(() => setLoading(false));

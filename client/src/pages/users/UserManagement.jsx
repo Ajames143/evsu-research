@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
-import api from '../../api/axios.js';
+import { usersApi } from '../../api/usersApi';
+import { authApi } from '../../api/authApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
@@ -150,7 +151,7 @@ export default function UserManagement() {
   }, [search]);
 
   useEffect(() => {
-    api.get('/auth/departments')
+    authApi.departments()
       .then(r => setDepartments(r.data))
       .catch(() => {});
   }, []);
@@ -158,12 +159,12 @@ export default function UserManagement() {
   // ── fetchUsers declared FIRST so it can be called by handleSubmitForm ────
   const fetchUsers = useCallback(() => {
     setLoading(true); setError('');
-    const q = new URLSearchParams({ page, per_page: 20 });
-    if (debSearch) q.set('search', debSearch);
-    if (role)      q.set('role', role);
-    if (status)    q.set('status', status);
+    const params = { page, per_page: 20 };
+    if (debSearch) params.search = debSearch;
+    if (role)      params.role = role;
+    if (status)    params.status = status;
 
-    api.get(`/users?${q}`)
+    usersApi.list(params)
       .then(r => setData(r.data))
       .catch(e => setError(e.response?.data?.error || 'Failed to load users.'))
       .finally(() => setLoading(false));
@@ -277,10 +278,10 @@ export default function UserManagement() {
 
       // ── Submit ─────────────────────────────────────────────────────────────
       if (modalMode === 'create') {
-        await api.post('/users', payload);
+        await usersApi.create(payload);
         setFormSuccess('User created successfully.');
       } else if (selectedUser) {
-        await api.patch(`/users/${selectedUser.id}`, payload);
+        await usersApi.update(selectedUser.id, payload);
         setFormSuccess('User updated successfully.');
       }
       fetchUsers();
@@ -301,7 +302,7 @@ export default function UserManagement() {
       onConfirm: async () => {
         setConfirm(null);
         try {
-          await api.patch(`/users/${u.id}/toggle`);
+          await usersApi.toggleActive(u.id);
           fetchUsers();
         } catch (e) {
           setActionError(e.response?.data?.error || 'Failed to update user status.');
@@ -318,7 +319,7 @@ export default function UserManagement() {
       onConfirm: async () => {
         setConfirm(null);
         try {
-          await api.delete(`/users/${u.id}`);
+          await usersApi.remove(u.id);
           fetchUsers();
         } catch (e) {
           setActionError(e.response?.data?.error || 'Failed to delete user.');

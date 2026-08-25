@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
-import api from '../../api/axios.js';
+import { proposalsApi } from '../../api/proposalsApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
@@ -98,9 +98,9 @@ export default function ProposalEdit() {
     e.preventDefault();
     setError(''); setMissing([]); setSaving(true);
     try {
-      await api.put(`/proposals/${id}`, { ...form, ...classification });
+      await proposalsApi.update(id, { ...form, ...classification });
       if (thenSubmitForReview) {
-        await api.patch(`/proposals/${id}/submit`);
+        await proposalsApi.submit(id);
         toast.success('Proposal saved and submitted for review.');
       } else {
         toast.success('Proposal updated successfully.');

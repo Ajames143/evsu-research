@@ -5,7 +5,7 @@ import NewSubmissionButton from '../../components/proposals/NewSubmissionButton.
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { getInitials, timeAgo, formatBudget, avatarColor, rowNumber } from '../../utils/helpers.js';
 import { STAGE_FILTER_CHIPS, SUBMISSION_TYPES, QUARTERS } from '../../utils/constants.js';
-import api from '../../api/axios.js';
+import { proposalsApi } from '../../api/proposalsApi';
 
 const TYPE_TABS = [
   { key: '',                label: 'All' },
@@ -70,7 +70,7 @@ export default function ProposalList() {
     if (cycleYear) params.set('cycle_year', cycleYear);
     if (quarter) params.set('quarter', quarter);
 
-    api.get(`/proposals?${params}`)
+    proposalsApi.list(Object.fromEntries(params))
       .then(r => setData(r.data))
       .catch(e => setError(e.response?.data?.error || 'Failed to load proposals.'))
       .finally(() => setLoading(false));
