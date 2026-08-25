@@ -26,6 +26,7 @@ const errorHandler = (err, req, res, _next) => {
     logger.warn(err.message, context);
     const body = { error: err.message };
     if (err.details) body.details = err.details;
+    if (err.payload) Object.assign(body, err.payload);
     return res.status(err.status).json(body);
   }
 

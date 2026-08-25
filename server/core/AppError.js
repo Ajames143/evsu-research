@@ -10,11 +10,22 @@
  * unexposed and are masked in production, exactly as before.
  */
 class AppError extends Error {
-  constructor(message, status = 500, { details = null, expose = status < 500 } = {}) {
+  /**
+   * @param {string} message
+   * @param {number} status
+   * @param {object} [options]
+   * @param {object} [options.details] — validation detail, rendered as `details`
+   * @param {object} [options.payload] — extra top-level fields on the response
+   *   body, for the handful of endpoints whose clients branch on more than the
+   *   message (a rubric's `reason: 'in_use'`, say)
+   * @param {boolean} [options.expose] — whether the message is safe to return
+   */
+  constructor(message, status = 500, { details = null, payload = null, expose = status < 500 } = {}) {
     super(message);
     this.name    = this.constructor.name;
     this.status  = status;
     this.details = details;
+    this.payload = payload;
     this.expose  = expose;
     Error.captureStackTrace?.(this, this.constructor);
   }
