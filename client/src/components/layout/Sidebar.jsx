@@ -17,12 +17,16 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   // dropdown but the API scopes it to their own submissions (routes/proposals.js).
   const showFilesLinks = isManager || isFaculty;
 
-  // The "Call for Proposals/Complete Papers" item expands into the calendar
-  // plus the submitted-files views — start open when the user is already on
-  // one of those pages.
+  // The call/files item expands into the calendar plus the submitted-files
+  // views — start open when the user is already on one of those pages.
+  // Faculty only ever see their own submissions in there, so the
+  // manager-facing "Call for Proposals/Complete Papers" wording is swapped out.
   const onCallSection = location.pathname.startsWith('/research/call') || location.pathname.startsWith('/research/files');
   const [callOpen, setCallOpen] = useState(onCallSection);
   useEffect(() => { if (onCallSection) setCallOpen(true); }, [onCallSection]);
+
+  const callLabel = isFaculty ? 'My Submissions' : 'Call for Proposals/Complete Papers';
+  const callIcon = isFaculty ? 'fa-folder-open' : 'fa-bullhorn';
 
   const canViewReports = isManager || role === 'staff' || role === 'director';
 
@@ -85,8 +89,8 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                 onClick={() => setCallOpen(o => !o)}
                 aria-expanded={callOpen}
               >
-                <span className="sidebar__link-icon"><i className="fas fa-bullhorn" /></span>
-                <span className="sidebar__link-text">Call for Proposals/Complete Papers</span>
+                <span className="sidebar__link-icon"><i className={`fas ${callIcon}`} /></span>
+                <span className="sidebar__link-text">{callLabel}</span>
                 <i className={`fas fa-chevron-${callOpen ? 'up' : 'down'}`} style={{ fontSize: '0.7rem', marginLeft: 'auto' }} />
               </button>
 
@@ -94,15 +98,15 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                 <div className="sidebar__subnav">
                   <NavLink to="/research/call" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
                     <span className="sidebar__link-icon"><i className="fas fa-calendar-alt" /></span>
-                    <span className="sidebar__link-text">Calendar</span>
+                    <span className="sidebar__link-text">{isFaculty ? 'Call for Proposals' : 'Calendar'}</span>
                   </NavLink>
                   <NavLink to="/research/files/proposal" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
                     <span className="sidebar__link-icon"><i className="fas fa-file-lines" /></span>
-                    <span className="sidebar__link-text">Proposals</span>
+                    <span className="sidebar__link-text">{isFaculty ? 'My Proposals' : 'Proposals'}</span>
                   </NavLink>
                   <NavLink to="/research/files/complete_paper" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
                     <span className="sidebar__link-icon"><i className="fas fa-file-circle-check" /></span>
-                    <span className="sidebar__link-text">Completed Papers</span>
+                    <span className="sidebar__link-text">{isFaculty ? 'My Completed Papers' : 'Completed Papers'}</span>
                   </NavLink>
                 </div>
               )}
@@ -114,19 +118,28 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             </NavLink>
           )}
 
-          <NavLink to="/faculty" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon"><i className="fas fa-chalkboard-teacher" /></span>
-            <span className="sidebar__link-text">Faculty</span>
-          </NavLink>
+          {isAdmin && (
+            <NavLink to="/faculty" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+              <span className="sidebar__link-icon"><i className="fas fa-chalkboard-teacher" /></span>
+              <span className="sidebar__link-text">Faculty</span>
+            </NavLink>
+          )}
 
           <NavLink to="/progress" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
             <span className="sidebar__link-icon"><i className="fas fa-tasks" /></span>
             <span className="sidebar__link-text">Progress</span>
           </NavLink>
 
+          {/* Publications, dissemination/presentations, and commercialization
+              are three tabs on one page — one nav item covers all three. */}
           <NavLink to="/publications" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
             <span className="sidebar__link-icon"><i className="fas fa-book" /></span>
-            <span className="sidebar__link-text">Publications</span>
+            <span className="sidebar__link-text">Research Outputs</span>
+          </NavLink>
+
+          <NavLink to="/tech-transfer" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><i className="fas fa-lightbulb" /></span>
+            <span className="sidebar__link-text">Technology Transfer</span>
           </NavLink>
 
           <NavLink to="/outcomes" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
@@ -147,6 +160,11 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                 {pendingEthicsCount > 99 ? '99+' : pendingEthicsCount}
               </span>
             )}
+          </NavLink>
+
+          <NavLink to="/policies" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><i className="fas fa-gavel" /></span>
+            <span className="sidebar__link-text">Policies</span>
           </NavLink>
         </div>
 
@@ -180,6 +198,13 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               <NavLink to="/categories" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
                 <span className="sidebar__link-icon"><i className="fas fa-tags" /></span>
                 <span className="sidebar__link-text">Categories</span>
+              </NavLink>
+            )}
+
+            {isAdmin && (
+              <NavLink to="/form-options" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><i className="fas fa-list-check" /></span>
+                <span className="sidebar__link-text">Form Options</span>
               </NavLink>
             )}
           </div>

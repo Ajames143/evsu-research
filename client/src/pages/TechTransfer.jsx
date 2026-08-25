@@ -1,0 +1,434 @@
+import { useState, useEffect, useCallback } from 'react';
+import api from '../api/axios.js';
+import { useAuth } from '../contexts/AuthContext.jsx';
+import { useToast } from '../components/ui/Toast.jsx';
+import Modal from '../components/ui/Modal.jsx';
+import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
+import FlashMessage from '../components/ui/FlashMessage.jsx';
+import Pagination from '../components/ui/Pagination.jsx';
+import { formatDate } from '../utils/helpers.js';
+import {
+  TECH_TRANSFER_STAGES, TECH_TRANSFER_STAGE_ORDER, IP_TYPES, TRANSFER_MODES,
+  PARTNER_TYPES, TECH_TRANSFER_STATUS, TECH_TRANSFER_STATUS_COLORS,
+} from '../utils/constants.js';
+
+const emptyForm = {
+  title: '', description: '', proposal_id: '', stage: 'disclosure', status: 'active',
+  ip_type: '', ip_application_no: '', ip_registration_no: '', ip_filing_date: '', ip_grant_date: '',
+  transfer_mode: '', partner_name: '', partner_type: '',
+  agreement_ref: '', agreement_date: '', agreement_end_date: '', remarks: '',
+};
+
+function StatusBadge({ status }) {
+  const style = TECH_TRANSFER_STATUS_COLORS[status] || TECH_TRANSFER_STATUS_COLORS.active;
+  return (
+    <span style={{
+      background: style.bg, color: style.color,
+      padding: '3px 10px', borderRadius: 999,
+      fontSize: 'var(--text-xs)', fontWeight: 600, whiteSpace: 'nowrap',
+    }}>
+      {TECH_TRANSFER_STATUS[status] || status}
+    </span>
+  );
+}
+
+/**
+ * The pipeline as a row of dots, filled up to the case's current stage. Reading
+ * "where is this one now" off a badge alone means knowing the order by heart.
+ */
+function StageTrack({ stage }) {
+  const reached = TECH_TRANSFER_STAGE_ORDER.indexOf(stage);
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+      {TECH_TRANSFER_STAGE_ORDER.map((s, i) => (
+        <span
+          key={s}
+          title={TECH_TRANSFER_STAGES[s]}
+          style={{
+            fontSize: 'var(--text-xs)',
+            fontWeight: i === reached ? 700 : 500,
+            color: i <= reached ? 'var(--color-primary)' : 'var(--text-muted)',
+            opacity: i <= reached ? 1 : 0.5,
+          }}
+        >
+          {TECH_TRANSFER_STAGES[s]}{i < TECH_TRANSFER_STAGE_ORDER.length - 1 && ' ›'}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export default function TechTransfer() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const canWrite = ['admin', 'coordinator', 'faculty'].includes(user?.role);
+  const isManager = ['admin', 'coordinator'].includes(user?.role);
+
+  const [records, setRecords] = useState([]);
+  const [meta, setMeta] = useState(null);
+  const [proposals, setProposals] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [stageFilter, setStageFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(emptyForm);
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const [confirmTarget, setConfirmTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchRecords = useCallback(() => {
+    setLoading(true);
+    const params = { page, per_page: 20 };
+    if (search) params.search = search;
+    if (stageFilter) params.stage = stageFilter;
+    if (statusFilter) params.status = statusFilter;
+
+    api.get('/tech-transfers', { params })
+      .then(r => { setRecords(r.data.data || []); setMeta(r.data.meta || null); })
+      .catch(e => setError(e.response?.data?.error || 'Failed to load technology transfer records.'))
+      .finally(() => setLoading(false));
+  }, [page, search, stageFilter, statusFilter]);
+
+  useEffect(() => { fetchRecords(); }, [fetchRecords]);
+  useEffect(() => { document.title = 'Technology Transfer | EVSU RMEIMS'; }, []);
+  useEffect(() => { setPage(1); }, [search, stageFilter, statusFilter]);
+
+  // Only needed to populate the "originating proposal" dropdown in the form.
+  useEffect(() => {
+    if (!canWrite) return;
+    api.get('/proposals', { params: { per_page: 200 } })
+      .then(r => setProposals(r.data.data || []))
+      .catch(() => setProposals([]));
+  }, [canWrite]);
+
+  const upd = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm(emptyForm);
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  const openEdit = (rec) => {
+    setEditing(rec);
+    setForm({
+      ...emptyForm,
+      ...Object.fromEntries(Object.keys(emptyForm).map(k => [k, rec[k] ?? ''])),
+      // <input type="date"> only accepts YYYY-MM-DD, so trim the time the API sends.
+      ip_filing_date:     rec.ip_filing_date ? rec.ip_filing_date.slice(0, 10) : '',
+      ip_grant_date:      rec.ip_grant_date ? rec.ip_grant_date.slice(0, 10) : '',
+      agreement_date:     rec.agreement_date ? rec.agreement_date.slice(0, 10) : '',
+      agreement_end_date: rec.agreement_end_date ? rec.agreement_end_date.slice(0, 10) : '',
+    });
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setFormError('');
+    if (!form.title.trim()) { setFormError('Title is required.'); return; }
+
+    // The API treats an omitted key as "leave alone" and an empty string as
+    // "clear", so send every field — a cleared partner has to actually clear.
+    const payload = { ...form };
+
+    setSaving(true);
+    try {
+      if (editing) {
+        await api.patch(`/tech-transfers/${editing.id}`, payload);
+        toast.success('Technology transfer record updated.');
+      } else {
+        await api.post('/tech-transfers', payload);
+        toast.success('Technology transfer record created.');
+      }
+      setModalOpen(false);
+      fetchRecords();
+    } catch (err) {
+      setFormError(err.response?.data?.error || 'Failed to save record.');
+    } finally { setSaving(false); }
+  };
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      await api.delete(`/tech-transfers/${confirmTarget.id}`);
+      toast.success('Record deleted.');
+      setConfirmTarget(null);
+      fetchRecords();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to delete record.');
+    } finally { setDeleting(false); }
+  };
+
+  const mayModify = (rec) => isManager || rec.instructor_id === user?.instructor_id;
+
+  return (
+    <div className="content animate-in">
+      <div className="content__header">
+        <div>
+          <h1 className="content__title">Technology Transfer</h1>
+          <p className="content__subtitle">
+            Track disclosures, IP filings, and the partners research technologies are transferred to.
+          </p>
+        </div>
+        {canWrite && (
+          <div className="content__actions">
+            <button className="btn btn--primary" onClick={openCreate}>
+              <i className="fas fa-plus" /> New Case
+            </button>
+          </div>
+        )}
+      </div>
+
+      <FlashMessage type="danger" message={error} onClose={() => setError('')} />
+
+      {/* ── Filters ── */}
+      <div className="card" style={{ marginBottom: 'var(--space-4)' }}>
+        <div className="form-row" style={{ marginBottom: 0 }}>
+          <div className="form-group" style={{ flex: 2, marginBottom: 0 }}>
+            <label className="form-label">Search</label>
+            <input className="form-input" value={search} onChange={(e) => setSearch(e.target.value)}
+                   placeholder="Technology or partner name" />
+          </div>
+          <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
+            <label className="form-label">Stage</label>
+            <select className="form-select" value={stageFilter} onChange={(e) => setStageFilter(e.target.value)}>
+              <option value="">All stages</option>
+              {Object.entries(TECH_TRANSFER_STAGES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+          <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
+            <label className="form-label">Status</label>
+            <select className="form-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <option value="">All statuses</option>
+              {Object.entries(TECH_TRANSFER_STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Cases ── */}
+      {loading ? (
+        <div className="card" style={{ padding: 'var(--space-8)', textAlign: 'center' }}>
+          <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
+        </div>
+      ) : records.length === 0 ? (
+        <div className="card">
+          <div className="empty-state">
+            <i className="fas fa-lightbulb empty-state__icon" />
+            <h3 className="empty-state__title">No technology transfer cases</h3>
+            <p className="empty-state__body">
+              {canWrite
+                ? 'Start with a disclosure — the IP filing and the partner can be filled in as the case moves.'
+                : 'Nothing has been disclosed yet, or nothing matches your filters.'}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          {records.map(rec => (
+            <div key={rec.id} className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{rec.title}</div>
+                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                    {rec.first_name} {rec.last_name}
+                    {rec.ip_type && ` · ${IP_TYPES[rec.ip_type] || rec.ip_type}`}
+                    {rec.ip_application_no && ` · App. ${rec.ip_application_no}`}
+                    {rec.ip_registration_no && ` · Reg. ${rec.ip_registration_no}`}
+                  </div>
+                  {rec.proposal_title && (
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                      <i className="fas fa-file-alt" /> {rec.proposal_title}
+                    </div>
+                  )}
+                  {rec.description && (
+                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 'var(--space-2) 0 0' }}>
+                      {rec.description}
+                    </p>
+                  )}
+                  {rec.partner_name && (
+                    <div style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--space-2)' }}>
+                      <i className="fas fa-handshake" style={{ color: 'var(--text-muted)' }} />{' '}
+                      <strong>{rec.partner_name}</strong>
+                      {rec.partner_type && ` (${PARTNER_TYPES[rec.partner_type] || rec.partner_type})`}
+                      {rec.transfer_mode && ` — ${TRANSFER_MODES[rec.transfer_mode] || rec.transfer_mode}`}
+                      {rec.agreement_date && ` · ${formatDate(rec.agreement_date)}`}
+                    </div>
+                  )}
+                  <div style={{ marginTop: 'var(--space-3)' }}>
+                    <StageTrack stage={rec.stage} />
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                  <StatusBadge status={rec.status} />
+                  {mayModify(rec) && (
+                    <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
+                      <i className="fas fa-pen" />
+                    </button>
+                  )}
+                  {mayModify(rec) && (
+                    <button className="btn btn--ghost btn--icon btn--sm" title="Delete"
+                            style={{ color: 'var(--color-danger)' }}
+                            onClick={() => setConfirmTarget(rec)}>
+                      <i className="fas fa-trash-alt" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Pagination meta={meta} onPageChange={setPage} />
+
+      {/* ── Create / edit ── */}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? 'Edit Technology Transfer Case' : 'New Technology Transfer Case'}
+        size="lg"
+        footer={<>
+          <button className="btn btn--ghost" onClick={() => setModalOpen(false)}>Cancel</button>
+          <button type="submit" form="tt-form" className="btn btn--primary" disabled={saving}>
+            {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : (editing ? 'Save Changes' : 'Create')}
+          </button>
+        </>}
+      >
+        <form id="tt-form" onSubmit={handleSubmit}>
+          <FlashMessage type="danger" message={formError} onClose={() => setFormError('')} />
+
+          <div className="form-group">
+            <label className="form-label">Technology / Title *</label>
+            <input className="form-input" value={form.title} onChange={upd('title')} required
+                   placeholder="e.g. Low-cost Soil Moisture Sensor" />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Description</label>
+            <textarea className="form-input" rows={3} value={form.description} onChange={upd('description')} />
+          </div>
+
+          <div className="form-row">
+            <div className="form-group" style={{ flex: 2 }}>
+              <label className="form-label">Originating Proposal</label>
+              <select className="form-select" value={form.proposal_id} onChange={upd('proposal_id')}>
+                <option value="">— None —</option>
+                {proposals.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+              </select>
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Stage</label>
+              <select className="form-select" value={form.stage} onChange={upd('stage')}>
+                {Object.entries(TECH_TRANSFER_STAGES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Status</label>
+              <select className="form-select" value={form.status} onChange={upd('status')}>
+                {Object.entries(TECH_TRANSFER_STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <h4 style={{ margin: 'var(--space-4) 0 var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+            Intellectual Property
+          </h4>
+          <div className="form-row">
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">IP Type</label>
+              <select className="form-select" value={form.ip_type} onChange={upd('ip_type')}>
+                <option value="">— None —</option>
+                {Object.entries(IP_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Application No.</label>
+              <input className="form-input" value={form.ip_application_no} onChange={upd('ip_application_no')} />
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Registration No.</label>
+              <input className="form-input" value={form.ip_registration_no} onChange={upd('ip_registration_no')} />
+            </div>
+          </div>
+          <div className="form-row">
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Filing Date</label>
+              <input type="date" className="form-input" value={form.ip_filing_date} onChange={upd('ip_filing_date')} />
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Grant Date</label>
+              <input type="date" className="form-input" value={form.ip_grant_date} onChange={upd('ip_grant_date')} />
+            </div>
+          </div>
+
+          <h4 style={{ margin: 'var(--space-4) 0 var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+            Transfer &amp; Partner
+          </h4>
+          <div className="form-row">
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Transfer Mode</label>
+              <select className="form-select" value={form.transfer_mode} onChange={upd('transfer_mode')}>
+                <option value="">— None —</option>
+                {Object.entries(TRANSFER_MODES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Partner</label>
+              <input className="form-input" value={form.partner_name} onChange={upd('partner_name')} />
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Partner Type</label>
+              <select className="form-select" value={form.partner_type} onChange={upd('partner_type')}>
+                <option value="">— None —</option>
+                {Object.entries(PARTNER_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="form-row">
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Agreement Ref.</label>
+              <input className="form-input" value={form.agreement_ref} onChange={upd('agreement_ref')} />
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Agreement Date</label>
+              <input type="date" className="form-input" value={form.agreement_date} onChange={upd('agreement_date')} />
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Agreement Ends</label>
+              <input type="date" className="form-input" value={form.agreement_end_date} onChange={upd('agreement_end_date')} />
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Remarks</label>
+            <textarea className="form-input" rows={2} value={form.remarks} onChange={upd('remarks')} />
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={!!confirmTarget}
+        onClose={() => setConfirmTarget(null)}
+        onConfirm={handleDelete}
+        title="Delete Case?"
+        message={`"${confirmTarget?.title || ''}" will be removed from the technology transfer register.`}
+        confirmText="Delete"
+        loading={deleting}
+        danger
+      />
+    </div>
+  );
+}

@@ -119,6 +119,9 @@ router.get('/open', async (req, res, next) => {
     // The server's own date, so every client counts down from the same clock
     // the deadline is enforced against.
     const [[{ today }]] = await db.query("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today");
+    // Whether a call is open changes with the clock and with every publish, and
+    // a stale hit here closes the submission form for a window that is running.
+    res.set('Cache-Control', 'no-store');
     res.json({ windows, today });
   } catch (err) { next(err); }
 });
@@ -244,6 +247,22 @@ router.put('/', requireRole('admin', 'coordinator'), auditLog('update', 'call_sc
       `SELECT ${SELECT_COLS} FROM call_schedules WHERE cycle_year = ? AND quarter = ? AND submission_type = ?`,
       [cycle_year, quarter, submission_type]
     );
+
+    // A date that has already lapsed is a data-entry slip: the window it
+    // describes can never open. A value the stored row already carries is left
+    // alone, so an old window's host or notes stay editable.
+    const [[{ today }]] = await db.query("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today");
+    const prev = existing[0] || null;
+    const stale = [
+      ['activity_start', 'The schedule start date'],
+      ['activity_end',   'The schedule end date'],
+      ['deadline_date',  'The submission deadline'],
+    ].find(([f]) => values[f] && values[f] !== (prev ? prev[f] : null) && values[f] < today);
+    if (stale) {
+      return res.status(400).json({
+        error: `${stale[1]} (${values[stale[0]]}) has already passed. Pick ${today} or later.`,
+      });
+    }
 
     if (existing.length) {
       await db.query(

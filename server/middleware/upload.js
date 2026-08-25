@@ -3,7 +3,9 @@ const path   = require('path');
 const fs     = require('fs');
 const { v4: uuidv4 } = require('uuid');
 
-const UPLOAD_DIR = path.join(__dirname, '..', process.env.UPLOAD_PATH || 'uploads', 'proposals');
+// path.resolve (not join) so UPLOAD_PATH may also be an absolute directory —
+// the packaged desktop app points it at a writable folder outside the install.
+const UPLOAD_DIR = path.resolve(__dirname, '..', process.env.UPLOAD_PATH || 'uploads', 'proposals');
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {

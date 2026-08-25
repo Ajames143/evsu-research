@@ -3,6 +3,10 @@ const path = require('path');
 
 const isDev = process.env.NODE_ENV !== 'production';
 
+// path.resolve so LOG_DIR may be absolute — the packaged desktop app writes its
+// logs under the user's app-data folder, since the install dir is read-only.
+const LOG_DIR = path.resolve(__dirname, '..', process.env.LOG_DIR || 'logs');
+
 const logger = createLogger({
   level: isDev ? 'debug' : 'info',
   format: format.combine(
@@ -18,8 +22,8 @@ const logger = createLogger({
   transports: [
     new transports.Console(),
     ...(isDev ? [] : [
-      new transports.File({ filename: path.join(__dirname, '..', 'logs', 'error.log'), level: 'error', maxsize: 5242880, maxFiles: 5 }),
-      new transports.File({ filename: path.join(__dirname, '..', 'logs', 'combined.log'), maxsize: 5242880, maxFiles: 5 }),
+      new transports.File({ filename: path.join(LOG_DIR, 'error.log'), level: 'error', maxsize: 5242880, maxFiles: 5 }),
+      new transports.File({ filename: path.join(LOG_DIR, 'combined.log'), maxsize: 5242880, maxFiles: 5 }),
     ]),
   ],
   defaultMeta: { service: 'evsu-research-api' },

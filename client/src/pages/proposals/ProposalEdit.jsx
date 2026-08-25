@@ -7,10 +7,16 @@ import { useToast } from '../../components/ui/Toast.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
-import {
-  QUARTERS, SDG_LIST, CAMPUS_OPTIONS,
-  CLUSTER_OPTIONS, PRIORITY_AGENDA_OPTIONS, SOCIOECONOMIC_OBJECTIVE_OPTIONS,
-} from '../../utils/constants.js';
+import { QUARTERS, CAMPUS_OPTIONS } from '../../utils/constants.js';
+import { useFormOptions } from '../../hooks/useFormOptions.js';
+import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
+
+// Mirrors ProposalCreate: the six classification lists as one state object,
+// so unticking an SDG goal can drop its targets and indicators in one go.
+const EMPTY_CLASSIFICATION = {
+  sdg_goal_ids: [], sdg_target_ids: [], sdg_indicator_ids: [],
+  cluster_ids: [], priority_agenda_ids: [], socioeconomic_objective_ids: [],
+};
 
 const MISSING_LABELS = {
   profile:            'Complete your researcher profile (name and department).',
@@ -44,20 +50,13 @@ export default function ProposalEdit() {
   const [saving,  setSaving]  = useState(false);
   const [loaded,  setLoaded]  = useState(false);
 
-  // SDG drill-down + agenda fields — UI only for now, not yet submitted to
-  // the backend (only SDG 1's targets/indicators are known so far).
-  const [sdgNumber,     setSdgNumber]     = useState(null);
-  const [sdgTargetCode, setSdgTargetCode] = useState(null);
-  const [sdgIndicator,  setSdgIndicator]  = useState(null);
-  const [cluster,        setCluster]        = useState('');
-  const [priorityAgenda, setPriorityAgenda] = useState('');
-  const [socioObjective, setSocioObjective] = useState('');
+  // SDG drill-down + agenda fields — multi-select, backed by the
+  // admin-editable form_options catalogue and saved with the rest of the form.
+  const { lists: optionLists } = useFormOptions();
+  const [classification, setClassification] = useState(EMPTY_CLASSIFICATION);
+  const setClassificationField = (field, ids) => setClassification(c => ({ ...c, [field]: ids }));
 
   const isProposal = data?.proposal?.submission_type === 'proposal';
-  const selectedSdg = SDG_LIST.find(s => s.number === sdgNumber) || null;
-  const selectedTarget = selectedSdg?.targets.find(t => t.code === sdgTargetCode) || null;
-  const selectSdg = (number) => { setSdgNumber(number); setSdgTargetCode(null); setSdgIndicator(null); };
-  const selectTarget = (code) => { setSdgTargetCode(code); setSdgIndicator(null); };
 
   // Pre-populate form from fetched proposal
   useEffect(() => {
@@ -80,16 +79,15 @@ export default function ProposalEdit() {
         presenter_college:  p.presenter_college || '',
         proponents:         p.proponents || '',
       });
-      setCluster(p.research_cluster || '');
-      setPriorityAgenda(p.priority_agenda || '');
-      setSocioObjective(p.socioeconomic_objective || '');
-
-      const sdg = data.sdg_details?.[0];
-      if (sdg) {
-        setSdgNumber(sdg.sdg_number);
-        setSdgTargetCode(sdg.target_code || null);
-        setSdgIndicator(sdg.indicator_code || null);
+      // Every saved selection, from the junction table the detail endpoint
+      // returns as form_options. Options an admin has since deactivated come
+      // back too, so editing an old proposal doesn't silently drop them.
+      const selected = { ...EMPTY_CLASSIFICATION };
+      for (const option of data.form_options || []) {
+        const field = `${option.list_key}_ids`;
+        if (selected[field]) selected[field] = [...selected[field], option.id];
       }
+      setClassification(selected);
       setLoaded(true);
     }
   }, [data, loaded]);
@@ -100,15 +98,7 @@ export default function ProposalEdit() {
     e.preventDefault();
     setError(''); setMissing([]); setSaving(true);
     try {
-      await api.put(`/proposals/${id}`, {
-        ...form,
-        research_cluster:        cluster,
-        priority_agenda:         priorityAgenda,
-        socioeconomic_objective: socioObjective,
-        sdgs: sdgNumber
-          ? [{ number: sdgNumber, target_code: sdgTargetCode || null, indicator_code: sdgIndicator || null }]
-          : [],
-      });
+      await api.put(`/proposals/${id}`, { ...form, ...classification });
       if (thenSubmitForReview) {
         await api.patch(`/proposals/${id}/submit`);
         toast.success('Proposal saved and submitted for review.');
@@ -258,124 +248,16 @@ export default function ProposalEdit() {
               </div>
             )}
 
-            {/* Sustainable Development Goal — proposals only. Drills down
-                Goal -> Target -> Indicator, one choice at each level. */}
+            {/* The four classification sections — SDG (Goal -> Target ->
+                  Indicator), Cluster, Priority Agenda and Socioeconomic
+                  Objective. Same component the submission form renders, so
+                  editing offers exactly the options and rules it did. */}
             {isProposal && (
-              <div className="card" style={{ padding: 'var(--space-6)' }}>
-                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Sustainable Development Goal</h3>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                  Choose 1 that fits best your paper.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginBottom: selectedSdg ? 'var(--space-5)' : 0 }}>
-                  {SDG_LIST.map(s => (
-                    <label key={s.number} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                      <input type="radio" name="sdg" checked={sdgNumber === s.number} onChange={() => selectSdg(s.number)} />
-                      {s.label}
-                    </label>
-                  ))}
-                </div>
-
-                {selectedSdg && (
-                  selectedSdg.targets.length === 0 ? (
-                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                      Target and indicator options for SDG {selectedSdg.number} aren't available yet.
-                    </p>
-                  ) : (
-                    <>
-                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)' }}>
-                        SDG {selectedSdg.number} {selectedSdg.label} Description
-                      </h4>
-                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                        (Choose 1 that fit best your Paper)
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: selectedTarget ? 'var(--space-5)' : 0 }}>
-                        {selectedSdg.targets.map(t => (
-                          <label key={t.code} style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                            <input type="radio" name="sdgTarget" style={{ marginTop: 4, flexShrink: 0 }} checked={sdgTargetCode === t.code} onChange={() => selectTarget(t.code)} />
-                            <span>{t.code} {t.text}</span>
-                          </label>
-                        ))}
-                      </div>
-
-                      {selectedTarget && (
-                        selectedTarget.indicators.length === 0 ? (
-                          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                            Indicator options for target {selectedTarget.code} aren't available yet.
-                          </p>
-                        ) : (
-                          <>
-                            <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)' }}>
-                              SDG {selectedSdg.number} {selectedSdg.label} Indicator
-                            </h4>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                              {selectedTarget.indicators.map(ind => (
-                                <label key={ind.code} style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                                  <input type="radio" name="sdgIndicator" style={{ marginTop: 4, flexShrink: 0 }} checked={sdgIndicator === ind.code} onChange={() => setSdgIndicator(ind.code)} />
-                                  <span>{ind.code} {ind.text}</span>
-                                </label>
-                              ))}
-                            </div>
-                          </>
-                        )
-                      )}
-                    </>
-                  )
-                )}
-              </div>
-            )}
-
-            {/* Cluster — proposals only */}
-            {isProposal && (
-              <div className="card" style={{ padding: 'var(--space-6)' }}>
-                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Cluster</h3>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                  Indicate which cluster your paper belongs to.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                  {CLUSTER_OPTIONS.map(c => (
-                    <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                      <input type="radio" name="cluster" checked={cluster === c} onChange={() => setCluster(c)} />
-                      {c}
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Priority Agenda — proposals only */}
-            {isProposal && (
-              <div className="card" style={{ padding: 'var(--space-6)' }}>
-                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Priority Agenda</h3>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                  Indicate which EVSU Priority Agenda your paper belongs to.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                  {PRIORITY_AGENDA_OPTIONS.map(a => (
-                    <label key={a} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                      <input type="radio" name="priorityAgenda" checked={priorityAgenda === a} onChange={() => setPriorityAgenda(a)} />
-                      {a}
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Socioeconomic Objective — proposals only */}
-            {isProposal && (
-              <div className="card" style={{ padding: 'var(--space-6)' }}>
-                <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Socioeconomic Objective</h3>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                  Socioeconomic objective that your paper contributed to. *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                  {SOCIOECONOMIC_OBJECTIVE_OPTIONS.map(o => (
-                    <label key={o} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                      <input type="radio" name="socioObjective" checked={socioObjective === o} onChange={() => setSocioObjective(o)} />
-                      {o}
-                    </label>
-                  ))}
-                </div>
-              </div>
+              <ClassificationSections
+                lists={optionLists}
+                selection={classification}
+                onChange={setClassificationField}
+              />
             )}
 
             {/* Existing Documents */}

@@ -9,7 +9,7 @@ const { verifyToken } = require('../middleware/auth');
 const { validateMagicBytes } = require('../middleware/upload');
 
 // ── Multer setup for chat file attachments ────────────────────────────────────
-const chatUploadsDir = path.join(__dirname, '..', 'uploads', 'chat');
+const chatUploadsDir = path.resolve(__dirname, '..', process.env.UPLOAD_PATH || 'uploads', 'chat');
 if (!fs.existsSync(chatUploadsDir)) fs.mkdirSync(chatUploadsDir, { recursive: true });
 
 const ALLOWED_CHAT_MIMES = [

@@ -138,6 +138,121 @@ async function setSdgs(conn, proposalId, rawSdgs) {
   }
 }
 
+// ── Admin-managed classification lists (migration 044) ──────────────────
+//
+// SDG goal/target/indicator, Cluster, Priority Agenda and Socioeconomic
+// Objective are now multi-select checkboxes backed by the editable
+// form_options catalogue, so a proposal's answer to each is a set of option
+// ids rather than one string. FORM_OPTION_FIELDS maps the request field the
+// client sends to the list it selects from.
+const FORM_OPTION_FIELDS = {
+  sdg_goal_ids:                  'sdg_goal',
+  sdg_target_ids:                'sdg_target',
+  sdg_indicator_ids:             'sdg_indicator',
+  cluster_ids:                   'cluster',
+  priority_agenda_ids:           'priority_agenda',
+  socioeconomic_objective_ids:   'socioeconomic_objective',
+};
+
+// The single-value columns each multi-select list still mirrors into, so
+// reports and dashboard analytics that read one column keep working.
+const LEGACY_MIRROR_COLUMNS = {
+  cluster:                 'research_cluster',
+  priority_agenda:         'priority_agenda',
+  socioeconomic_objective: 'socioeconomic_objective',
+};
+
+// Replaces a proposal's selections for one list with exactly the given ids.
+// Ids that aren't actually rows of that list are dropped rather than
+// erroring — same forgiving contract as setSdgs, since these are optional.
+async function setFormOptions(conn, proposalId, listKey, rawIds) {
+  let ids = [];
+  try {
+    const parsed = typeof rawIds === 'string' ? JSON.parse(rawIds) : rawIds;
+    if (Array.isArray(parsed)) {
+      ids = [...new Set(parsed.map(v => parseInt(v, 10)).filter(Number.isInteger))];
+    }
+  } catch { /* malformed input selects nothing */ }
+
+  await conn.query(
+    'DELETE FROM proposal_form_options WHERE proposal_id = ? AND list_key = ?',
+    [proposalId, listKey]
+  );
+  if (!ids.length) return;
+
+  const [valid] = await conn.query(
+    'SELECT id FROM form_options WHERE list_key = ? AND id IN (?)', [listKey, ids]
+  );
+  for (const row of valid) {
+    await conn.query(
+      'INSERT IGNORE INTO proposal_form_options (proposal_id, option_id, list_key) VALUES (?, ?, ?)',
+      [proposalId, row.id, listKey]
+    );
+  }
+}
+
+// Rewrites the pre-044 single-value homes from the junction table, so the
+// two never drift: research_cluster / priority_agenda /
+// socioeconomic_objective take the first selected label, and proposal_sdgs
+// gets one row per selected goal carrying that goal's selected target and
+// indicator. Nothing outside this function writes those any more.
+async function syncFormOptionMirrors(conn, proposalId) {
+  for (const [listKey, column] of Object.entries(LEGACY_MIRROR_COLUMNS)) {
+    const [[first]] = await conn.query(
+      `SELECT o.label FROM proposal_form_options p
+         JOIN form_options o ON o.id = p.option_id
+        WHERE p.proposal_id = ? AND p.list_key = ?
+        ORDER BY o.sort_order, o.id LIMIT 1`,
+      [proposalId, listKey]
+    );
+    await conn.query(
+      `UPDATE research_proposals SET ${column} = ? WHERE id = ?`,
+      [first ? first.label : null, proposalId]
+    );
+  }
+
+  const [selected] = await conn.query(
+    `SELECT o.id, o.list_key, o.code, o.parent_id FROM proposal_form_options p
+       JOIN form_options o ON o.id = p.option_id
+      WHERE p.proposal_id = ? AND p.list_key IN ('sdg_goal', 'sdg_target', 'sdg_indicator')
+      ORDER BY o.sort_order, o.id`,
+    [proposalId]
+  );
+
+  const goals      = selected.filter(o => o.list_key === 'sdg_goal');
+  const targets    = selected.filter(o => o.list_key === 'sdg_target');
+  const indicators = selected.filter(o => o.list_key === 'sdg_indicator');
+
+  await conn.query('DELETE FROM proposal_sdgs WHERE proposal_id = ?', [proposalId]);
+  for (const goal of goals) {
+    const number = parseInt(goal.code, 10);
+    if (!SDG_NUMBERS.includes(number)) continue;
+    // proposal_sdgs is keyed (proposal_id, sdg_number) and so holds one
+    // target/indicator per goal. With several ticked it mirrors the first;
+    // proposal_form_options is where the full set lives.
+    const target    = targets.find(t => t.parent_id === goal.id) || null;
+    const indicator = target ? (indicators.find(i => i.parent_id === target.id) || null) : null;
+    await conn.query(
+      'INSERT INTO proposal_sdgs (proposal_id, sdg_number, target_code, indicator_code) VALUES (?, ?, ?, ?)',
+      [proposalId, number, target ? target.code : null, indicator ? indicator.code : null]
+    );
+  }
+}
+
+// Applies whichever of the six lists the request actually carried, then
+// re-derives the mirrors. Returns true when something was touched, so
+// callers can leave a proposal's classification alone on a partial update.
+async function applyFormOptions(conn, proposalId, body) {
+  const present = Object.entries(FORM_OPTION_FIELDS).filter(([field]) => body[field] !== undefined);
+  if (!present.length) return false;
+
+  for (const [field, listKey] of present) {
+    await setFormOptions(conn, proposalId, listKey, body[field]);
+  }
+  await syncFormOptionMirrors(conn, proposalId);
+  return true;
+}
+
 // Replaces a proposal's Presenter/Co-Author DOST Survey entries (Highest
 // Qualifications, Area of Specialization/Discipline, Age, Sex, Estimated %
 // of Time Spent in R&D) for the given role. In-House Review only — Proposal
@@ -441,6 +556,19 @@ router.get('/:id', async (req, res, next) => {
     const [dostRows] = await db.query(
       'SELECT * FROM proposal_dost_entries WHERE proposal_id = ? ORDER BY entry_role, sort_order', [id]
     );
+    // Full multi-select classification (migration 044). Joined rather than
+    // read from the mirror columns so a proposal with several clusters or
+    // SDGs comes back with all of them, and deactivated options still
+    // resolve — a retired option stays readable on the proposals that
+    // picked it while it was live.
+    const [optionRows] = await db.query(
+      `SELECT o.id, o.list_key, o.code, o.label, o.parent_id, o.is_active
+         FROM proposal_form_options p
+         JOIN form_options o ON o.id = p.option_id
+        WHERE p.proposal_id = ?
+        ORDER BY o.list_key, o.sort_order, o.id`,
+      [id]
+    );
     const [indicators]    = await db.query('SELECT * FROM proposal_indicators WHERE proposal_id = ? AND deleted_at IS NULL', [id]);
     const [milestones]    = await db.query('SELECT * FROM proposal_milestones WHERE proposal_id = ? AND deleted_at IS NULL ORDER BY due_date', [id]);
     const [budgetLines]   = await db.query('SELECT * FROM proposal_budget_lines WHERE proposal_id = ? AND deleted_at IS NULL', [id]);
@@ -452,6 +580,7 @@ router.get('/:id', async (req, res, next) => {
       proposal: rows[0], documents: docs, authors, progress_updates: progress, reviews,
       sdgs: sdgRows.map(r => r.sdg_number),
       sdg_details: sdgRows,
+      form_options: optionRows,
       presenter_entries: dostRows.filter(r => r.entry_role === 'presenter'),
       co_author_entries: dostRows.filter(r => r.entry_role === 'co_author'),
       indicators, milestones, budget_lines: budgetLines, expenditures,
@@ -571,7 +700,11 @@ router.post('/', requireRole('faculty'), strictLimiter,
       const authors = normalizeAuthors(rawAuthors, { instructor_id, name: owner?.name || '', email: owner?.email || null });
       await insertAuthors(conn, proposalId, authors);
 
-      await setSdgs(conn, proposalId, rawSdgs);
+      // The multi-select classification lists win when the client sends
+      // them; `sdgs` remains the fallback for any caller still posting the
+      // old single goal/target/indicator drill-down.
+      const appliedFormOptions = await applyFormOptions(conn, proposalId, req.body);
+      if (!appliedFormOptions) await setSdgs(conn, proposalId, rawSdgs);
       if (submissionType === 'complete_paper') {
         await setDostEntries(conn, proposalId, 'presenter', rawPresenterEntries);
         await setDostEntries(conn, proposalId, 'co_author', rawCoAuthorEntries);
@@ -709,7 +842,12 @@ router.put('/:id', requireRole('faculty', 'admin', 'coordinator'), auditLog('upd
         `UPDATE research_proposals SET ${setClauses.join(',')} WHERE id=? AND deleted_at IS NULL`,
         [...setParams, id]
       );
-      if (rawSdgs !== undefined) await setSdgs(conn, id, rawSdgs);
+      // Runs after the UPDATE above so the mirrors it rewrites (see
+      // syncFormOptionMirrors) aren't clobbered by the legacy
+      // research_cluster / priority_agenda / socioeconomic_objective values
+      // this request may also have carried.
+      const appliedFormOptions = await applyFormOptions(conn, id, req.body);
+      if (!appliedFormOptions && rawSdgs !== undefined) await setSdgs(conn, id, rawSdgs);
       if (rawPresenterEntries !== undefined) await setDostEntries(conn, id, 'presenter', rawPresenterEntries);
       if (rawCoAuthorEntries  !== undefined) await setDostEntries(conn, id, 'co_author', rawCoAuthorEntries);
       await conn.commit();

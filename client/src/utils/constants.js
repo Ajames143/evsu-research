@@ -4,25 +4,37 @@
    ============================================================ */
 
 export const STATUS_LABELS = {
-  draft:        'Draft',
-  submitted:    'Submitted',
+  draft: 'Draft',
+  submitted: 'Submitted',
   under_review: 'Under Review',
-  approved:     'Approved',
-  revision:     'Revision',
-  rejected:     'Rejected',
-  ongoing:      'Ongoing',
-  completed:    'Completed',
+  approved: 'Approved',
+  revision: 'Revision',
+  rejected: 'Rejected',
+  ongoing: 'Ongoing',
+  completed: 'Completed',
 };
 
 export const STATUS_COLORS = {
-  draft:        '#6B7280',
-  submitted:    '#3B82F6',
+  draft: '#6B7280',
+  submitted: '#3B82F6',
   under_review: '#F59E0B',
-  approved:     '#10B981',
-  revision:     '#F97316',
-  rejected:     '#EF4444',
-  ongoing:      '#06B6D4',
-  completed:    '#8B5CF6',
+  approved: '#10B981',
+  revision: '#F97316',
+  rejected: '#EF4444',
+  ongoing: '#06B6D4',
+  completed: '#8B5CF6',
+};
+
+/**
+ * The three shapes a publication can take. Each carries its own
+ * bibliographic fields — journal name / volume / issue for an article,
+ * publisher for a chapter, publisher + ISBN for a book; the form and the API
+ * agree on these keys.
+ */
+export const PUBLICATION_TYPES = {
+  journal_article: 'Journal Article',
+  book_chapter: 'Edited Book Chapter',
+  book: 'Book',
 };
 
 export const PUBLICATION_INDEX_TYPES = {
@@ -64,15 +76,15 @@ export const OVERSIGHT_ROLES = ['admin', 'coordinator', 'staff', 'director'];
 export const CHART_SERIES = {
   primary: '#A81D25',
   success: '#0F9D63',
-  track:   '#EDE9E2',
+  track: '#EDE9E2',
 };
 
 export const ROLE_LABELS = {
-  admin:       'Administrator',
+  admin: 'Administrator',
   coordinator: 'Research Coordinator',
-  faculty:     'Faculty',
-  staff:       'Staff',
-  director:    'Director',
+  faculty: 'Faculty',
+  staff: 'Staff',
+  director: 'Director',
 };
 
 export const ADMIN_POSITION_LABELS = {
@@ -86,22 +98,22 @@ export const AVATAR_COLORS = [
 ];
 
 export const PROPOSAL_FILTER_CHIPS = [
-  { key: '',             label: 'All' },
-  { key: 'draft',        label: 'Draft' },
-  { key: 'submitted',    label: 'Pending Review' },
+  { key: '', label: 'All' },
+  { key: 'draft', label: 'Draft' },
+  { key: 'submitted', label: 'Pending Review' },
   { key: 'under_review', label: 'Under Review' },
-  { key: 'approved',     label: 'Approved' },
-  { key: 'revision',     label: 'Revision' },
-  { key: 'rejected',     label: 'Rejected' },
-  { key: 'ongoing',      label: 'Ongoing' },
-  { key: 'completed',    label: 'Completed' },
+  { key: 'approved', label: 'Approved' },
+  { key: 'revision', label: 'Revision' },
+  { key: 'rejected', label: 'Rejected' },
+  { key: 'ongoing', label: 'Ongoing' },
+  { key: 'completed', label: 'Completed' },
 ];
 
 /* ── Submission workflow (Proposals vs Complete Papers) ──────────────────
    Mirrors server/constants/workflow.js — keep both in sync. */
 
 export const SUBMISSION_TYPES = {
-  proposal:       'Proposal Hearing',
+  proposal: 'Proposal Hearing',
   complete_paper: 'In-House Review',
 };
 
@@ -114,46 +126,46 @@ export const QUARTERS = {
 
 // The one place the Proposal vs Complete Paper tracks diverge.
 export const REVIEW_STAGE_BY_TYPE = {
-  proposal:       'research_hearing',
+  proposal: 'research_hearing',
   complete_paper: 'in_house_review',
 };
 
 export const STAGE_LABELS = {
-  draft:             'Draft',
-  submitted:         'Submitted',
-  research_hearing:  'Research Hearing',
-  in_house_review:   'In-House Review',
-  revision:          'Revision',
-  approved:          'Approved',
-  ongoing:           'Ongoing',
-  completed:         'Completed',
-  rejected:          'Rejected',
+  draft: 'Draft',
+  submitted: 'Submitted',
+  research_hearing: 'Research Hearing',
+  in_house_review: 'In-House Review',
+  revision: 'Revision',
+  approved: 'Approved',
+  ongoing: 'Ongoing',
+  completed: 'Completed',
+  rejected: 'Rejected',
 };
 
 export const STAGE_COLORS = {
-  draft:             '#6B7280',
-  submitted:         '#EF4444',
-  research_hearing:  '#F59E0B',
-  in_house_review:   '#F59E0B',
-  revision:          '#F97316',
-  approved:          '#10B981',
-  ongoing:           '#06B6D4',
-  completed:         '#8B5CF6',
-  rejected:          '#EF4444',
+  draft: '#6B7280',
+  submitted: '#EF4444',
+  research_hearing: '#F59E0B',
+  in_house_review: '#F59E0B',
+  revision: '#F97316',
+  approved: '#10B981',
+  ongoing: '#06B6D4',
+  completed: '#8B5CF6',
+  rejected: '#EF4444',
 };
 
 // Ordered stage stepper per submission type.
 export const PROPOSAL_TRACKS = {
-  proposal:       ['draft', 'submitted', 'research_hearing', 'approved', 'ongoing', 'completed'],
-  complete_paper: ['draft', 'submitted', 'in_house_review',  'approved', 'ongoing', 'completed'],
+  proposal: ['draft', 'submitted', 'research_hearing', 'approved', 'ongoing', 'completed'],
+  complete_paper: ['draft', 'submitted', 'in_house_review', 'approved', 'ongoing', 'completed'],
 };
 
 export const STAGE_FILTER_CHIPS = [
-  { key: '',                label: 'All' },
+  { key: '', label: 'All' },
   { key: 'research_hearing', label: 'Research Hearing' },
-  { key: 'in_house_review',  label: 'In-House Review' },
-  { key: 'ongoing',          label: 'Ongoing' },
-  { key: 'completed',        label: 'Completed' },
+  { key: 'in_house_review', label: 'In-House Review' },
+  { key: 'ongoing', label: 'Ongoing' },
+  { key: 'completed', label: 'Completed' },
 ];
 
 // The 17 UN Sustainable Development Goals, drilling down Goal -> Target ->
@@ -163,24 +175,28 @@ export const STAGE_FILTER_CHIPS = [
 // stay flat fields so existing lookups (e.g. ProposalDetail's SDG chip) keep
 // working unchanged.
 export const SDG_LIST = [
-  { number: 1,  label: 'No Poverty', targets: [
-      { code: '1.1', text: 'By 2030, eradicate extreme poverty for all people everywhere, currently measured as people living on less than $1.25 a day',
-        indicators: [{ code: '1.1.1', text: 'Proportion of the population living below the international poverty line by sex, age, employment status and geographic location (urban/rural)' }] },
+  {
+    number: 1, label: 'No Poverty', targets: [
+      {
+        code: '1.1', text: 'By 2030, eradicate extreme poverty for all people everywhere, currently measured as people living on less than $1.25 a day',
+        indicators: [{ code: '1.1.1', text: 'Proportion of the population living below the international poverty line by sex, age, employment status and geographic location (urban/rural)' }]
+      },
       { code: '1.2', text: 'By 2030, reduce at least by half the proportion of men, women and children of all ages living in poverty in all its dimensions according to national definitions', indicators: [] },
       { code: '1.3', text: 'Implement nationally appropriate social protection systems and measures for all, including floors, and by 2030 achieve substantial coverage of the poor and the vulnerable', indicators: [] },
       { code: '1.4', text: 'By 2030, ensure that all men and women, in particular the poor and the vulnerable, have equal rights to economic resources, as well as access to basic services, ownership and control over land and other forms of property, inheritance, natural resources, appropriate new technology and financial services, including microfinance', indicators: [] },
       { code: '1.5', text: 'By 2030, build the resilience of the poor and those in vulnerable situations and reduce their exposure and vulnerability to climate-related extreme events and other economic, social and environmental shocks and disasters', indicators: [] },
       { code: '1.a', text: 'Ensure significant mobilization of resources from a variety of sources, including through enhanced development cooperation, in order to provide adequate and predictable means for developing countries, in particular least developed countries, to implement programmes and policies to end poverty in all its dimensions', indicators: [] },
       { code: '1.b', text: 'Create sound policy frameworks at the national, regional and international levels, based on pro-poor and gender sensitive development strategies, to support accelerated investment in poverty eradication actions', indicators: [] },
-  ]},
-  { number: 2,  label: 'Zero Hunger', targets: [] },
-  { number: 3,  label: 'Good Health and Well-being', targets: [] },
-  { number: 4,  label: 'Quality Education', targets: [] },
-  { number: 5,  label: 'Gender Equality', targets: [] },
-  { number: 6,  label: 'Clean Water and Sanitation', targets: [] },
-  { number: 7,  label: 'Affordable and Clean Energy', targets: [] },
-  { number: 8,  label: 'Decent Work and Economic Growth', targets: [] },
-  { number: 9,  label: 'Industry, Innovation and Infrastructure', targets: [] },
+    ]
+  },
+  { number: 2, label: 'Zero Hunger', targets: [] },
+  { number: 3, label: 'Good Health and Well-being', targets: [] },
+  { number: 4, label: 'Quality Education', targets: [] },
+  { number: 5, label: 'Gender Equality', targets: [] },
+  { number: 6, label: 'Clean Water and Sanitation', targets: [] },
+  { number: 7, label: 'Affordable and Clean Energy', targets: [] },
+  { number: 8, label: 'Decent Work and Economic Growth', targets: [] },
+  { number: 9, label: 'Industry, Innovation and Infrastructure', targets: [] },
   { number: 10, label: 'Reduced Inequality', targets: [] },
   { number: 11, label: 'Sustainable Cities and Communities', targets: [] },
   { number: 12, label: 'Responsible Consumption and Production', targets: [] },
@@ -193,6 +209,17 @@ export const SDG_LIST = [
 
 // EVSU campuses — mirrors server/constants/workflow.js CAMPUS_OPTIONS.
 export const CAMPUS_OPTIONS = ['Main', 'Burauen', 'Carigara', 'Dulag', 'Ormoc', 'Tanauan'];
+
+// Host schools offered on the call-for-proposals schedule form.
+export const SCHOOL_OPTIONS = [
+  'School of Technology',
+  'School of Arts & Science',
+  'School of Engineering',
+  'School of Education',
+  'School of Architecture & Allied Machine',
+  'School of Accountancy',
+  'School of Management & Entrepreneurship',
+];
 
 // Academic ranks — mirrors server/constants/workflow.js ACADEMIC_RANKS.
 export const ACADEMIC_RANKS = [
@@ -243,57 +270,186 @@ export const SOCIOECONOMIC_OBJECTIVE_OPTIONS = [
 ];
 
 export const REVIEW_FILTERS = [
-  { key: 'all',          label: 'All Pending' },
-  { key: 'submitted',    label: 'Submitted' },
+  { key: 'all', label: 'All Pending' },
+  { key: 'submitted', label: 'Submitted' },
   { key: 'under_review', label: 'Under Review' },
 ];
 
 export const REVIEW_DECISIONS = [
-  { key: 'approve', label: 'Approve',           icon: 'fa-check',        btnClass: 'btn--success' },
-  { key: 'revise',  label: 'Request Revision',  icon: 'fa-rotate-left',  btnClass: 'btn--warning' },
-  { key: 'reject',  label: 'Reject',            icon: 'fa-times',        btnClass: 'btn--danger'  },
+  { key: 'approve', label: 'Approve', icon: 'fa-check', btnClass: 'btn--success' },
+  { key: 'revise', label: 'Request Revision', icon: 'fa-rotate-left', btnClass: 'btn--warning' },
+  { key: 'reject', label: 'Reject', icon: 'fa-times', btnClass: 'btn--danger' },
 ];
 
 export const STATUS_ACTIONS = [
-  { key: 'approve',   label: 'Approve',          icon: 'fa-check',           className: 'btn--success' },
-  { key: 'revise',    label: 'Request Revision',  icon: 'fa-rotate-left',    className: 'btn--warning' },
-  { key: 'reject',    label: 'Reject',            icon: 'fa-times',          className: 'btn--danger'  },
-  { key: 'ongoing',   label: 'Mark Ongoing',      icon: 'fa-spinner',        className: 'btn--primary' },
-  { key: 'completed', label: 'Mark Completed',    icon: 'fa-flag-checkered', className: 'btn--success' },
-  { key: 'reopen',    label: 'Reopen',            icon: 'fa-folder-open',    className: 'btn--warning' },
+  { key: 'approve', label: 'Approve', icon: 'fa-check', className: 'btn--success' },
+  { key: 'revise', label: 'Request Revision', icon: 'fa-rotate-left', className: 'btn--warning' },
+  { key: 'reject', label: 'Reject', icon: 'fa-times', className: 'btn--danger' },
+  { key: 'ongoing', label: 'Mark Ongoing', icon: 'fa-spinner', className: 'btn--primary' },
+  { key: 'completed', label: 'Mark Completed', icon: 'fa-flag-checkered', className: 'btn--success' },
+  { key: 'reopen', label: 'Reopen', icon: 'fa-folder-open', className: 'btn--warning' },
 ];
 
 // Advisory recommendation an individual reviewer records on a score sheet.
 // Distinct from a panel decision — a recommendation moves nothing.
 export const REVIEW_RECOMMENDATIONS = {
   approve: { label: 'Recommend approval', color: 'var(--color-success)', icon: 'fa-check' },
-  revise:  { label: 'Recommend revision', color: 'var(--color-warning)', icon: 'fa-rotate-left' },
-  reject:  { label: 'Recommend rejection', color: 'var(--color-danger)', icon: 'fa-times' },
+  revise: { label: 'Recommend revision', color: 'var(--color-warning)', icon: 'fa-rotate-left' },
+  reject: { label: 'Recommend rejection', color: 'var(--color-danger)', icon: 'fa-times' },
 };
 
 export const ASSIGNMENT_STATUS = {
-  pending:   { label: 'Awaiting your review', color: 'var(--color-warning)' },
-  submitted: { label: 'Submitted',            color: 'var(--color-success)' },
-  declined:  { label: 'Declined',             color: 'var(--text-muted)' },
+  pending: { label: 'Awaiting your review', color: 'var(--color-warning)' },
+  submitted: { label: 'Submitted', color: 'var(--color-success)' },
+  declined: { label: 'Declined', color: 'var(--text-muted)' },
 };
 
 export const PERMISSIONS = {
-  admin:       ['*'],
+  admin: ['*'],
   coordinator: ['proposals.*', 'reviews.*', 'reports.*', 'faculty.view', 'progress.*', 'publications.*', 'notifications.*', 'settings.*',
-                 'outcomes.*', 'budget.*', 'ethics.*', 'dissemination.*'],
-  faculty:     ['proposals.create', 'proposals.view', 'proposals.edit_own', 'progress.add_own', 'publications.create', 'publications.view', 'publications.edit_own', 'notifications.*', 'settings.*', 'faculty.view',
-                 'outcomes.view', 'outcomes.create_own', 'outcomes.edit_own',
-                 'budget.view_own', 'budget.create_own',
-                 'ethics.view_own', 'ethics.submit_own',
-                 'dissemination.view', 'dissemination.create_own', 'dissemination.edit_own'],
-  staff:       ['proposals.view', 'reports.view', 'faculty.view', 'progress.view', 'publications.view', 'notifications.*', 'settings.*',
-                 'outcomes.view', 'budget.view', 'ethics.view', 'dissemination.view'],
-  director:    ['proposals.view', 'reports.*', 'dashboard.view', 'faculty.view', 'publications.view', 'notifications.*', 'settings.*',
-                 'outcomes.view', 'budget.view', 'ethics.view', 'dissemination.view'],
+    'outcomes.*', 'budget.*', 'ethics.*', 'dissemination.*', 'policies.*',
+    'tech_transfer.*', 'commercialization.*'],
+  faculty: ['proposals.create', 'proposals.view', 'proposals.edit_own', 'progress.add_own', 'publications.create', 'publications.view', 'publications.edit_own', 'notifications.*', 'settings.*', 'faculty.view',
+    'outcomes.view', 'outcomes.create_own', 'outcomes.edit_own',
+    'budget.view_own', 'budget.create_own',
+    'ethics.view_own', 'ethics.submit_own',
+    'dissemination.view', 'dissemination.create_own', 'dissemination.edit_own',
+    'policies.view',
+    'tech_transfer.view_own', 'tech_transfer.create_own', 'tech_transfer.edit_own',
+    'commercialization.view_own', 'commercialization.create_own', 'commercialization.edit_own'],
+  staff: ['proposals.view', 'reports.view', 'faculty.view', 'progress.view', 'publications.view', 'notifications.*', 'settings.*',
+    'outcomes.view', 'budget.view', 'ethics.view', 'dissemination.view', 'policies.view',
+    'tech_transfer.view', 'commercialization.view'],
+  director: ['proposals.view', 'reports.*', 'dashboard.view', 'faculty.view', 'publications.view', 'notifications.*', 'settings.*',
+    'outcomes.view', 'budget.view', 'ethics.view', 'dissemination.view', 'policies.view',
+    'tech_transfer.view', 'commercialization.view'],
+};
+
+// ── Policy register (server/routes/policies.js) ──────────────────────────────
+// Keys must stay in step with DOC_TYPES / STATUSES there — the API rejects
+// anything outside those lists and silently falls back to the default.
+export const POLICY_TYPES = {
+  policy:     'Policy',
+  guideline:  'Guideline',
+  memorandum: 'Memorandum',
+  circular:   'Circular',
+  manual:     'Manual',
+};
+
+export const POLICY_STATUS_LABELS = {
+  draft:      'Draft',
+  active:     'In Effect',
+  superseded: 'Superseded',
+  archived:   'Archived',
+};
+
+export const POLICY_STATUS_COLORS = {
+  draft:      { bg: 'var(--bg-tertiary)',        color: 'var(--text-muted)' },
+  active:     { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  superseded: { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
+  archived:   { bg: 'var(--bg-tertiary)',        color: 'var(--text-muted)' },
+};
+
+// ── Technology transfer (server/routes/techTransfer.js) ──────────────────────
+// The API rejects anything outside these lists rather than defaulting, so keys
+// must stay in step with VALID_STAGES / VALID_IP_TYPES / VALID_MODES there.
+export const TECH_TRANSFER_STAGES = {
+  disclosure: 'Disclosure',
+  ip_filed:   'IP Filed',
+  ip_granted: 'IP Granted',
+  licensed:   'Licensed',
+  deployed:   'Deployed',
+  adopted:    'Adopted',
+};
+
+// Ordered as the pipeline runs, for the stage tracker on the card.
+export const TECH_TRANSFER_STAGE_ORDER = [
+  'disclosure', 'ip_filed', 'ip_granted', 'licensed', 'deployed', 'adopted',
+];
+
+export const IP_TYPES = {
+  patent:            'Patent',
+  utility_model:     'Utility Model',
+  industrial_design: 'Industrial Design',
+  copyright:         'Copyright',
+  trademark:         'Trademark',
+  trade_secret:      'Trade Secret',
+};
+
+export const TRANSFER_MODES = {
+  license:                'License',
+  assignment:             'Assignment',
+  joint_venture:          'Joint Venture',
+  mou:                    'MOU',
+  non_commercial_adoption: 'Non-commercial Adoption',
+};
+
+export const PARTNER_TYPES = {
+  industry:    'Industry',
+  lgu:         'LGU',
+  ngo:         'NGO',
+  academic:    'Academic',
+  government:  'Government',
+  cooperative: 'Cooperative',
+};
+
+export const TECH_TRANSFER_STATUS = {
+  active:     'Active',
+  completed:  'Completed',
+  terminated: 'Terminated',
+};
+
+export const TECH_TRANSFER_STATUS_COLORS = {
+  active:     { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  completed:  { bg: 'var(--bg-tertiary)',         color: 'var(--text-muted)' },
+  terminated: { bg: 'var(--color-danger-light)',  color: 'var(--color-danger)' },
+};
+
+// ── Commercialization (server/routes/commercialization.js) ───────────────────
+export const COMMERCIALIZATION_STAGES = {
+  prototype:    'Prototype',
+  pilot:        'Pilot',
+  market_ready: 'Market Ready',
+  launched:     'Launched',
+  scaled:       'Scaled',
+  discontinued: 'Discontinued',
+};
+
+export const COMMERCIALIZATION_STAGE_COLORS = {
+  prototype:    { bg: 'var(--bg-tertiary)',         color: 'var(--text-muted)' },
+  pilot:        { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
+  market_ready: { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
+  launched:     { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  scaled:       { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  discontinued: { bg: 'var(--color-danger-light)',  color: 'var(--color-danger)' },
+};
+
+// ── Conference presentations (server/routes/dissemination.js) ───────────────
+// The reach of a presentation. Kept in the canonical order rather than
+// alphabetical, so the select reads as a ladder.
+export const PRESENTATION_TYPES = {
+  regional:      'Regional',
+  national:      'National',
+  international: 'International',
+};
+
+export const PRESENTATION_TYPE_COLORS = {
+  regional:      { bg: 'var(--bg-tertiary)',         color: 'var(--text-muted)' },
+  national:      { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
+  international: { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+};
+
+// The four documents a presented paper carries, in the order they are filed.
+// The keys are the multipart field names the upload endpoint expects.
+export const PRESENTATION_DOC_TYPES = {
+  abstract:         'Abstract',
+  acceptance:       'Acceptance',
+  travel_authority: 'Authority to Travel / Approval',
+  certificate:      'Certificate of Presentation',
 };
 
 export const ETHICS_DECISIONS = [
-  { key: 'approved',           label: 'Approve',           icon: 'fa-check',       btnClass: 'btn--success' },
-  { key: 'revision_required',  label: 'Request Revision',  icon: 'fa-rotate-left', btnClass: 'btn--warning' },
-  { key: 'rejected',           label: 'Reject',            icon: 'fa-times',       btnClass: 'btn--danger'  },
+  { key: 'approved', label: 'Approve', icon: 'fa-check', btnClass: 'btn--success' },
+  { key: 'revision_required', label: 'Request Revision', icon: 'fa-rotate-left', btnClass: 'btn--warning' },
+  { key: 'rejected', label: 'Reject', icon: 'fa-times', btnClass: 'btn--danger' },
 ];

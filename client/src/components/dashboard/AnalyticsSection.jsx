@@ -261,11 +261,6 @@ function ResearchersPanel({ rows }) {
     <Panel
       title="Most Active Researchers"
       hint="Ranked by completed studies, then proposals and publications"
-      action={(
-        <Link to="/faculty" className="btn btn--ghost btn--sm">
-          All faculty <i className="fas fa-arrow-right" style={{ fontSize: '0.75rem' }} />
-        </Link>
-      )}
     >
       {rows.length === 0 ? <EmptyNote>No research output recorded yet.</EmptyNote> : (
         <div className="rank-list">

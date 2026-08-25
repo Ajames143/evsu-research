@@ -102,16 +102,31 @@ router.get('/:id', async (req, res, next) => {
     );
     if (!rows.length) return res.status(404).json({ error: 'Faculty member not found.' });
 
+    // The researcher's submissions, each carrying the in-house review activity
+    // published for its own (year, quarter, submission_type) window. The join is
+    // what lets the profile answer "when is this being presented?" — the
+    // schedule lives on the call calendar, never on the submission itself.
     const [proposals] = await db.query(
-      `SELECT rp.id, rp.title, rp.status, rp.progress_percent, rp.created_at
+      `SELECT rp.id, rp.title, rp.submission_type, rp.status, rp.stage,
+              rp.progress_percent, rp.cycle_year, rp.quarter, rp.created_at,
+              DATE_FORMAT(cs.activity_start, '%Y-%m-%d') AS review_start,
+              DATE_FORMAT(cs.activity_end,   '%Y-%m-%d') AS review_end,
+              DATE_FORMAT(cs.deadline_date,  '%Y-%m-%d') AS review_deadline,
+              cs.host AS review_host
        FROM research_proposals rp
+       LEFT JOIN call_schedules cs
+              ON cs.cycle_year      = rp.cycle_year
+             AND cs.quarter         = rp.quarter
+             AND cs.submission_type = rp.submission_type
+             AND cs.is_published    = 1
        WHERE rp.instructor_id = ? AND rp.deleted_at IS NULL
        ORDER BY rp.created_at DESC`,
       [facultyId]
     );
 
     const [publications] = await db.query(
-      `SELECT id, title, index_type, status, publication_year, url, created_at
+      `SELECT id, title, publication_type, journal_name, volume_no, issue_no,
+              publisher, isbn, index_type, status, publication_year, url, created_at
        FROM publications
        WHERE instructor_id = ? AND deleted_at IS NULL
        ORDER BY publication_year DESC, created_at DESC`,
@@ -129,7 +144,20 @@ router.get('/:id', async (req, res, next) => {
       [facultyId]
     );
 
-    res.json({ faculty: rows[0], proposals, publications, completePapers });
+    // External dissemination: papers this researcher presented at conferences
+    // outside the institution. In-house review presentations are not here —
+    // those come off the call schedule joined onto `proposals` above.
+    const [conferences] = await db.query(
+      `SELECT d.id, d.title, d.venue_or_outlet, d.event_date, d.url, d.description,
+              d.proposal_id, d.publication_id, rp.title AS proposal_title
+       FROM dissemination_records d
+       LEFT JOIN research_proposals rp ON rp.id = d.proposal_id
+       WHERE d.instructor_id = ? AND d.type = 'conference_presentation' AND d.deleted_at IS NULL
+       ORDER BY d.event_date DESC, d.created_at DESC`,
+      [facultyId]
+    );
+
+    res.json({ faculty: rows[0], proposals, publications, completePapers, conferences });
   } catch (err) { next(err); }
 });
 

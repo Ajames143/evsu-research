@@ -18,6 +18,12 @@ const db   = require('../config/db');
  *                                   conversation the message belongs to
  *   uploads/photos/<uuid>.<ext>     profile photo — any authenticated user
  *                                   (these are shown in directories and chat)
+ *   uploads/policies/<uuid>.<ext>   policy issuance — any authenticated user
+ *                                   once published; drafts and archived
+ *                                   issuances stay with admin/coordinator
+ *   uploads/presentations/<uuid>    conference-presentation document — the
+ *                                   faculty member who owns the record, or a
+ *                                   manager
  *
  * Anything that resolves to no known row is refused. Failing closed matters more
  * than convenience here: an unrecognised path is either a stale reference or an
@@ -70,6 +76,39 @@ async function canReadChatAttachment(user, storedPath) {
   return part.length > 0;
 }
 
+/**
+ * A published issuance is readable by everyone who is logged in — that is the
+ * point of the register. A draft or an archived one follows the same rule the
+ * policies route applies to the row itself.
+ */
+async function canReadPolicyDocument(user, storedPath) {
+  const [[row]] = await db.query(
+    'SELECT status FROM policies WHERE file_path = ? AND deleted_at IS NULL',
+    [storedPath]
+  );
+  if (!row) return false;
+  if (['active', 'superseded'].includes(row.status)) return true;
+  return ['admin', 'coordinator'].includes(user.role);
+}
+
+/**
+ * A presentation's abstract, acceptance letter, travel authority and
+ * certificate are the faculty member's own paperwork, not a public register —
+ * so unlike a published policy they stay with the owner and the office.
+ */
+async function canReadPresentationDocument(user, storedPath) {
+  const [[row]] = await db.query(
+    `SELECT d.instructor_id
+       FROM presentation_documents pd
+       JOIN dissemination_records d ON d.id = pd.record_id
+      WHERE pd.file_path = ? AND d.deleted_at IS NULL`,
+    [storedPath]
+  );
+  if (!row) return false;
+  if (isManager(user.role)) return true;
+  return !!user.instructor_id && row.instructor_id === user.instructor_id;
+}
+
 async function canReadPhoto(storedFilename) {
   const [rows] = await db.query('SELECT user_id FROM faculty WHERE photo = ? LIMIT 1', [storedFilename]);
   return rows.length > 0;
@@ -105,6 +144,12 @@ async function authorizeFileAccess(req, res, next) {
       allowed = await canReadChatAttachment(req.user, normalized);
     } else if (folder === 'photos') {
       allowed = await canReadPhoto(filename);
+    } else if (folder === 'policies') {
+      // policies.file_path is stored with the "uploads/" prefix.
+      allowed = await canReadPolicyDocument(req.user, `uploads/${normalized}`);
+    } else if (folder === 'presentations') {
+      // presentation_documents.file_path is stored with the "uploads/" prefix.
+      allowed = await canReadPresentationDocument(req.user, `uploads/${normalized}`);
     }
 
     if (!allowed) {

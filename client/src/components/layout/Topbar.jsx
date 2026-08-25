@@ -155,7 +155,7 @@ export default function Topbar({ collapsed, onToggle }) {
             }
           </button>
           <div className={`dropdown__menu ${userOpen ? 'active' : ''}`} id="userMenuDropdown">
-            <Link to={user?.instructor_id ? `/faculty/${user.instructor_id}` : '/faculty'} className="dropdown__item" onClick={() => setUserOpen(false)}>
+            <Link to={user?.instructor_id ? `/faculty/${user.instructor_id}` : '/settings'} className="dropdown__item" onClick={() => setUserOpen(false)}>
               <i className="fas fa-user" /> My Profile
             </Link>
             <Link to="/settings" className="dropdown__item" onClick={() => setUserOpen(false)}>

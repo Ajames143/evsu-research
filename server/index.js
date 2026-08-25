@@ -46,7 +46,8 @@ app.use(helmet({
           mediaSrc:        ["'self'", 'blob:'],
           objectSrc:       ["'none'"],
           frameSrc:        ["'self'", 'https://challenges.cloudflare.com'],
-          upgradeInsecureRequests: [],
+          // The desktop app is served over plain http://localhost — never upgrade there.
+          ...(process.env.SERVE_CLIENT === 'true' ? {} : { upgradeInsecureRequests: [] }),
         },
       }
     : false,   // Disabled in dev — Vite HMR requires unsafe-eval / unsafe-inline
@@ -75,7 +76,7 @@ app.use('/api', apiLimiter);  // Rate limit all API routes
 // deactivated user cannot keep pulling documents with an unexpired token.
 const { verifyToken } = require('./middleware/auth');
 const { authorizeFileAccess } = require('./middleware/fileAccess');
-app.use('/uploads', verifyToken, authorizeFileAccess, express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads', verifyToken, authorizeFileAccess, express.static(path.resolve(__dirname, process.env.UPLOAD_PATH || 'uploads')));
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth',              require('./routes/auth'));
@@ -91,18 +92,39 @@ app.use('/api/notifications',     require('./routes/notifications'));
 app.use('/api/users',             require('./routes/users'));
 app.use('/api/settings',          require('./routes/settings'));
 app.use('/api/categories',        require('./routes/categories'));
+app.use('/api/form-options',      require('./routes/formOptions'));
 app.use('/api/authors',           require('./routes/authors'));
 app.use('/api/chat',              require('./routes/chat'));
 app.use('/api/publications',      require('./routes/publications'));
 app.use('/api/outcomes',          require('./routes/outcomes'));
 app.use('/api/budget',            require('./routes/budget'));
 app.use('/api/ethics',            require('./routes/ethics'));
+app.use('/api/policies',          require('./routes/policies'));
 app.use('/api/dissemination',     require('./routes/dissemination'));
+app.use('/api/tech-transfers',    require('./routes/techTransfer'));
+app.use('/api/commercialization', require('./routes/commercialization'));
 app.use('/api/reminders',         require('./routes/reminders'));
 app.use('/api/audit',             require('./routes/audit'));
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/api/health', (req, res) => res.json({ status: 'ok', ts: new Date() }));
+
+// ── Desktop client hosting ────────────────────────────────────────────────────
+// The packaged desktop app runs the API and the built React SPA on one origin so
+// /api, /uploads and /socket.io stay same-origin and the httpOnly session cookie
+// keeps working without CORS. Off by default — the web/dev setup uses Vite.
+if (process.env.SERVE_CLIENT === 'true') {
+  const clientDist = process.env.CLIENT_DIST_PATH
+    || path.join(__dirname, '..', 'client', 'dist');
+  app.use(express.static(clientDist));
+  // SPA fallback for client-side routes (everything except the API/asset paths).
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    const p = req.path;
+    if (p.startsWith('/api/') || p.startsWith('/uploads/') || p.startsWith('/socket.io/')) return next();
+    res.sendFile(path.join(clientDist, 'index.html'), (err) => { if (err) next(); });
+  });
+}
 
 // ── 404 ───────────────────────────────────────────────────────────────────────
 app.use((req, res) => res.status(404).json({ error: 'Route not found.' }));

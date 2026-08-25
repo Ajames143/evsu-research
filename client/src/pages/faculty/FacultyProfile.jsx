@@ -6,6 +6,7 @@ import api from '../../api/axios.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx'; // kept as fallback
 import { FacultyProfileSkeleton } from '../../components/ui/Skeleton.jsx';
+import ResearchPortfolio from '../../components/faculty/ResearchPortfolio.jsx';
 
 function ContactRow({ icon, label, value }) {
   return (
@@ -86,7 +87,7 @@ export default function FacultyProfile() {
   if (loading) return <FacultyProfileSkeleton />;
   if (error) return <div className="alert alert--danger">{error}</div>;
 
-  const { faculty: instr } = data || {};
+  const { faculty: instr, proposals = [], publications = [], conferences = [] } = data || {};
   if (!instr) return null;
 
   const initials = `${instr.first_name?.[0] || ''}${instr.last_name?.[0] || ''}`.toUpperCase();
@@ -201,6 +202,8 @@ export default function FacultyProfile() {
           )}
         </div>
       </div>
+
+      <ResearchPortfolio proposals={proposals} publications={publications} conferences={conferences} />
     </div>
   );
 }

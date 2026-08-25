@@ -1,0 +1,17 @@
+
+[2026-08-23T03:53:47.294Z] starting — packaged=false root=C:\xampp\htdocs\RMEIMS
+{"level":"info","message":"🚀 EVSU Research API → http://localhost:56438","service":"evsu-research-api","timestamp":"2026-08-23 11:53:50"}
+{"level":"info","message":"🔌 Socket.IO ready on ws://localhost:56438","service":"evsu-research-api","timestamp":"2026-08-23 11:53:50"}
+✅ MySQL connected to EVSU_RMEIMS_DB
+{"duration":14,"ip":"::ffff:127.0.0.1","level":"info","message":"GET /api/health 200 14ms","method":"GET","path":"/api/health","service":"evsu-research-api","status":200,"timestamp":"2026-08-23 11:53:50"}
+{"duration":7,"ip":"::ffff:127.0.0.1","level":"info","message":"GET / 200 7ms","method":"GET","path":"/","service":"evsu-research-api","status":200,"timestamp":"2026-08-23 11:53:50"}
+{"duration":3,"ip":"::ffff:127.0.0.1","level":"info","message":"GET /assets/index-CcD5o4PW.css 200 3ms","method":"GET","path":"/assets/index-CcD5o4PW.css","service":"evsu-research-api","status":200,"timestamp":"2026-08-23 11:53:50"}
+{"duration":7,"ip":"::ffff:127.0.0.1","level":"info","message":"GET /assets/index-RmEM6NgM.js 200 7ms","method":"GET","path":"/assets/index-RmEM6NgM.js","service":"evsu-research-api","status":200,"timestamp":"2026-08-23 11:53:50"}
+{"duration":1,"ip":"::ffff:127.0.0.1","level":"warn","message":"GET /api/auth/me 401 1ms","method":"GET","path":"/api/auth/me","service":"evsu-research-api","status":401,"timestamp":"2026-08-23 11:53:50"}
+{"duration":5,"ip":"::ffff:127.0.0.1","level":"info","message":"GET /login 200 5ms","method":"GET","path":"/login","service":"evsu-research-api","status":200,"timestamp":"2026-08-23 11:53:51"}
+{"duration":2,"ip":"::ffff:127.0.0.1","level":"info","message":"GET /evsu-logo.png 200 2ms","method":"GET","path":"/evsu-logo.png","service":"evsu-research-api","status":200,"timestamp":"2026-08-23 11:53:51"}
+{"duration":2,"ip":"::ffff:127.0.0.1","level":"info","message":"GET /assets/index-RmEM6NgM.js 304 2ms","method":"GET","path":"/assets/index-RmEM6NgM.js","service":"evsu-research-api","status":304,"timestamp":"2026-08-23 11:53:51"}
+{"duration":3,"ip":"::ffff:127.0.0.1","level":"info","message":"GET /assets/index-CcD5o4PW.css 304 3ms","method":"GET","path":"/assets/index-CcD5o4PW.css","service":"evsu-research-api","status":304,"timestamp":"2026-08-23 11:53:51"}
+{"duration":1,"ip":"::ffff:127.0.0.1","level":"info","message":"GET /evsu-logo.png 304 1ms","method":"GET","path":"/evsu-logo.png","service":"evsu-research-api","status":304,"timestamp":"2026-08-23 11:53:51"}
+{"duration":2,"ip":"::ffff:127.0.0.1","level":"info","message":"GET /api/auth/captcha-config 200 2ms","method":"GET","path":"/api/auth/captcha-config","service":"evsu-research-api","status":200,"timestamp":"2026-08-23 11:53:51"}
+{"duration":0,"ip":"::ffff:127.0.0.1","level":"warn","message":"GET /api/auth/me 401 0ms","method":"GET","path":"/api/auth/me","service":"evsu-research-api","status":401,"timestamp":"2026-08-23 11:53:51"}

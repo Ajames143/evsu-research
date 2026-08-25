@@ -10,7 +10,7 @@
   padding: clamp(var(--space-3), 4vw, var(--space-8));
   position: relative;
   isolation: isolate;
-  background: linear-gradient(100deg, #FAF8F4 0%, #F2EAE2 42%, #C79A8E 74%, #8E4046 100%);
+  background: linear-gradient(120deg, #FFFFFF 0%, #FDFDFF 45%, #FAFAFC 100%);
 }
 
 /* Soft radial glows layered over the gradient, behind the card */
@@ -20,8 +20,8 @@
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(55% 50% at 8% 15%, rgba(160, 120, 48, 0.16) 0%, rgba(160, 120, 48, 0) 70%),
-    radial-gradient(60% 55% at 95% 85%, rgba(92, 34, 40, 0.35) 0%, rgba(92, 34, 40, 0) 72%);
+    radial-gradient(55% 50% at 8% 15%, rgba(0, 0, 0, 0.02) 0%, rgba(0, 0, 0, 0) 70%),
+    radial-gradient(60% 55% at 95% 85%, rgba(0, 0, 0, 0.025) 0%, rgba(0, 0, 0, 0) 72%);
   pointer-events: none;
 }
 
@@ -32,7 +32,7 @@
   border: 1px solid var(--border-color);
   border-radius: var(--radius-2xl);
   padding: clamp(var(--space-5), 5vw, var(--space-10)) clamp(var(--space-4), 6vw, 40px);
-  box-shadow: 0 20px 48px rgba(60, 30, 30, 0.18), 0 3px 10px rgba(60, 30, 30, 0.10);
+  box-shadow: 0 20px 48px rgba(20, 20, 30, 0.10), 0 3px 10px rgba(20, 20, 30, 0.06);
 }
 
 .auth-card--register { max-width: min(100%, 520px); }

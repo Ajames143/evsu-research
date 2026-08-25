@@ -10,7 +10,11 @@
     "build": "cd client && npm run build",
     "db:migrate": "cd server && npm run db:migrate",
     "db:migrate:status": "cd server && npm run db:migrate:status",
-    "install:all": "cd server && npm install && cd ../client && npm install"
+    "install:all": "cd server && npm install && cd ../client && npm install",
+    "desktop": "npm run build && cd desktop && npm start",
+    "desktop:start": "cd desktop && npm start",
+    "desktop:pack": "npm run build && cd desktop && npm run pack",
+    "desktop:dist": "npm run build && cd desktop && npm run dist"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

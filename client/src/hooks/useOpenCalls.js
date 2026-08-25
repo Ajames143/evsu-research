@@ -9,13 +9,18 @@ import { useFetch } from './useFetch.js';
  * so the submission form doesn't open either. The server enforces the same
  * rule on every write; this is what lets the UI say so before the round trip.
  *
+ * `hasOpenCall` answers "is a window accepting entries", which is only
+ * meaningful once the lookup succeeded: on `error` it is false because nothing
+ * is known, not because the RMEC closed everything. Callers must check `error`
+ * first, or a dropped request reads as a closed call.
+ *
  * @returns {{
  *   windows: Array, today: string|null, loading: boolean, error: string|null,
- *   hasOpenCall: boolean,
+ *   hasOpenCall: boolean, refetch: () => void,
  * }}
  */
 export function useOpenCalls() {
-  const { data, loading, error } = useFetch('/call-schedules/open');
+  const { data, loading, error, refetch } = useFetch('/call-schedules/open');
   const windows = useMemo(() => data?.windows || [], [data]);
 
   return useMemo(() => ({
@@ -24,5 +29,6 @@ export function useOpenCalls() {
     loading,
     error,
     hasOpenCall: windows.length > 0,
-  }), [windows, data, loading, error]);
+    refetch,
+  }), [windows, data, loading, error, refetch]);
 }

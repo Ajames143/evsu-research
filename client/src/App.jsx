@@ -29,10 +29,13 @@ const Progress          = lazy(() => import('./pages/Progress.jsx'));
 const Outcomes          = lazy(() => import('./pages/Outcomes.jsx'));
 const Budget            = lazy(() => import('./pages/Budget.jsx'));
 const Ethics            = lazy(() => import('./pages/Ethics.jsx'));
+const Policies          = lazy(() => import('./pages/Policies.jsx'));
+const TechTransfer      = lazy(() => import('./pages/TechTransfer.jsx'));
 const PublicationList   = lazy(() => import('./pages/publications/PublicationList.jsx'));
 const Reports           = lazy(() => import('./pages/Reports.jsx'));
 const Notifications     = lazy(() => import('./pages/Notifications.jsx'));
 const Categories        = lazy(() => import('./pages/Categories.jsx'));
+const FormOptions       = lazy(() => import('./pages/FormOptions.jsx'));
 const UserManagement    = lazy(() => import('./pages/users/UserManagement.jsx'));
 const AuditLog          = lazy(() => import('./pages/AuditLog.jsx'));
 const Settings          = lazy(() => import('./pages/Settings.jsx'));
@@ -87,8 +90,10 @@ export default function App() {
             <Route path="research/:id"        element={<ProposalDetail />} />
             <Route path="research/:id/edit"   element={<ProtectedRoute roles={['faculty', 'admin', 'coordinator']}><ProposalEdit /></ProtectedRoute>} />
 
-            <Route path="faculty"        element={<FacultyList />} />
-            <Route path="faculty/create" element={<ProtectedRoute roles={['admin']}><FacultyCreate /></ProtectedRoute>} />
+            {/* The faculty directory index is admin-only; profiles stay
+                reachable from a proposal, the user menu, or user management. */}
+            <Route path="faculty"        element={<ProtectedRoute roles={['admin']}><FacultyList /></ProtectedRoute>} />
+            <Route path="faculty/create" element={<ProtectedRoute roles={['admin', 'coordinator']}><FacultyCreate /></ProtectedRoute>} />
             <Route path="faculty/:id"    element={<FacultyProfile />} />
 
             {/* Not chair-only: a director or mentor with an assignment scores it here. */}
@@ -99,10 +104,17 @@ export default function App() {
             <Route path="outcomes"      element={<Outcomes />} />
             <Route path="budget"        element={<Budget />} />
             <Route path="ethics"        element={<Ethics />} />
+            {/* Every role reads the register; the API withholds drafts and the
+                write actions from anyone but admin/coordinator. */}
+            <Route path="policies"      element={<Policies />} />
+            {/* Same as the other record modules: the API scopes faculty to
+                their own cases and withholds writes from staff/director. */}
+            <Route path="tech-transfer" element={<TechTransfer />} />
             <Route path="publications"  element={<PublicationList />} />
             <Route path="reports"       element={<ProtectedRoute roles={['admin','coordinator','staff','director']}><Reports /></ProtectedRoute>} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="categories"    element={<ProtectedRoute roles={['admin']}><Categories /></ProtectedRoute>} />
+            <Route path="form-options"  element={<ProtectedRoute roles={['admin']}><FormOptions /></ProtectedRoute>} />
             <Route path="users"         element={<ProtectedRoute roles={['admin']}><UserManagement /></ProtectedRoute>} />
             <Route path="audit"         element={<ProtectedRoute roles={['admin']}><AuditLog /></ProtectedRoute>} />
             <Route path="settings"      element={<Settings />} />

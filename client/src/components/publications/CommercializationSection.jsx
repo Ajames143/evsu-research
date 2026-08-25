@@ -1,0 +1,346 @@
+import { useState, useEffect, useCallback } from 'react';
+import api from '../../api/axios.js';
+import Modal from '../ui/Modal.jsx';
+import ConfirmDialog from '../ui/ConfirmDialog.jsx';
+import { formatDate, formatBudget } from '../../utils/helpers.js';
+import {
+  COMMERCIALIZATION_STAGES, COMMERCIALIZATION_STAGE_COLORS, PARTNER_TYPES,
+} from '../../utils/constants.js';
+
+/**
+ * The third tab on the Publications page.
+ *
+ * Publication and Presentation were already covered here — `publications` for
+ * the papers, dissemination_records of type conference_presentation for the
+ * talks — so commercialization joins them as a tab rather than as its own
+ * screen. Technology Transfer is deliberately elsewhere: it is a pipeline the
+ * office manages, not an output a researcher reports.
+ */
+
+const emptyForm = {
+  product_name: '', description: '', proposal_id: '', tech_transfer_id: '',
+  stage: 'prototype', readiness_level: '', market: '',
+  partner_name: '', partner_type: '', launch_date: '',
+  revenue_to_date: '', units_sold: '', remarks: '',
+};
+
+function StageBadge({ stage }) {
+  const style = COMMERCIALIZATION_STAGE_COLORS[stage] || COMMERCIALIZATION_STAGE_COLORS.prototype;
+  return (
+    <span style={{
+      background: style.bg, color: style.color,
+      padding: '3px 10px', borderRadius: 999,
+      fontSize: 'var(--text-xs)', fontWeight: 600, whiteSpace: 'nowrap',
+    }}>
+      {COMMERCIALIZATION_STAGES[stage] || stage}
+    </span>
+  );
+}
+
+export default function CommercializationSection({ user }) {
+  const canWrite = ['admin', 'coordinator', 'faculty'].includes(user?.role);
+  const isManager = ['admin', 'coordinator'].includes(user?.role);
+
+  const [records, setRecords] = useState([]);
+  const [proposals, setProposals] = useState([]);
+  const [transfers, setTransfers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(emptyForm);
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const [confirmTarget, setConfirmTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchRecords = useCallback(() => {
+    setLoading(true);
+    api.get('/commercialization', { params: { per_page: 100 } })
+      .then(r => setRecords(r.data.data || []))
+      .catch(e => setError(e.response?.data?.error || 'Failed to load commercialization records.'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { fetchRecords(); }, [fetchRecords]);
+
+  // Both only feed dropdowns in the form.
+  useEffect(() => {
+    if (!canWrite) return;
+    api.get('/proposals', { params: { per_page: 200 } })
+      .then(r => setProposals(r.data.data || []))
+      .catch(() => setProposals([]));
+    api.get('/tech-transfers', { params: { per_page: 100 } })
+      .then(r => setTransfers(r.data.data || []))
+      .catch(() => setTransfers([]));
+  }, [canWrite]);
+
+  const upd = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm(emptyForm);
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  const openEdit = (rec) => {
+    setEditing(rec);
+    setForm({
+      ...emptyForm,
+      ...Object.fromEntries(Object.keys(emptyForm).map(k => [k, rec[k] ?? ''])),
+      // <input type="date"> only accepts YYYY-MM-DD, so trim the time the API sends.
+      launch_date: rec.launch_date ? rec.launch_date.slice(0, 10) : '',
+    });
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setFormError('');
+    if (!form.product_name.trim()) { setFormError('Product name is required.'); return; }
+
+    setSaving(true);
+    try {
+      if (editing) {
+        await api.patch(`/commercialization/${editing.id}`, form);
+      } else {
+        await api.post('/commercialization', form);
+      }
+      setModalOpen(false);
+      fetchRecords();
+    } catch (err) {
+      setFormError(err.response?.data?.error || 'Failed to save record.');
+    } finally { setSaving(false); }
+  };
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      await api.delete(`/commercialization/${confirmTarget.id}`);
+      setConfirmTarget(null);
+      fetchRecords();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to delete record.');
+    } finally { setDeleting(false); }
+  };
+
+  const mayModify = (rec) => isManager || rec.instructor_id === user?.instructor_id;
+
+  return (
+    <>
+      {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
+
+      {canWrite && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
+          <button className="btn btn--primary" onClick={openCreate}>
+            <i className="fas fa-plus" /> Add Commercialization
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="card" style={{ padding: 'var(--space-8)', textAlign: 'center' }}>
+          <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
+        </div>
+      ) : records.length === 0 ? (
+        <div className="card">
+          <div className="empty-state">
+            <i className="fas fa-store empty-state__icon" />
+            <h3 className="empty-state__title">No commercialization records</h3>
+            <p className="empty-state__body">
+              Record a product once research output reaches a prototype or a market.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          {records.map(rec => (
+            <div key={rec.id} className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{rec.product_name}</div>
+                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                    {rec.first_name} {rec.last_name}
+                    {rec.readiness_level && ` · TRL ${rec.readiness_level}`}
+                    {rec.market && ` · ${rec.market}`}
+                    {rec.launch_date && ` · Launched ${formatDate(rec.launch_date)}`}
+                  </div>
+                  {rec.tech_transfer_title && (
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                      <i className="fas fa-lightbulb" /> From transfer: {rec.tech_transfer_title}
+                    </div>
+                  )}
+                  {rec.proposal_title && (
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                      <i className="fas fa-file-alt" /> {rec.proposal_title}
+                    </div>
+                  )}
+                  {rec.description && (
+                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 'var(--space-2) 0 0' }}>
+                      {rec.description}
+                    </p>
+                  )}
+                  {rec.partner_name && (
+                    <div style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--space-2)' }}>
+                      <i className="fas fa-handshake" style={{ color: 'var(--text-muted)' }} />{' '}
+                      <strong>{rec.partner_name}</strong>
+                      {rec.partner_type && ` (${PARTNER_TYPES[rec.partner_type] || rec.partner_type})`}
+                    </div>
+                  )}
+                  {(rec.revenue_to_date != null || rec.units_sold != null) && (
+                    <div style={{ display: 'flex', gap: 'var(--space-5)', marginTop: 'var(--space-3)' }}>
+                      {rec.revenue_to_date != null && (
+                        <div>
+                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Revenue to date</div>
+                          <div style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                            {formatBudget(rec.revenue_to_date)}
+                          </div>
+                        </div>
+                      )}
+                      {rec.units_sold != null && (
+                        <div>
+                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Units sold</div>
+                          <div style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{rec.units_sold}</div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                  <StageBadge stage={rec.stage} />
+                  {mayModify(rec) && (
+                    <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
+                      <i className="fas fa-pen" />
+                    </button>
+                  )}
+                  {mayModify(rec) && (
+                    <button className="btn btn--ghost btn--icon btn--sm" title="Delete"
+                            style={{ color: 'var(--color-danger)' }}
+                            onClick={() => setConfirmTarget(rec)}>
+                      <i className="fas fa-trash-alt" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? 'Edit Commercialization' : 'Add Commercialization'}
+        size="lg"
+        footer={<>
+          <button className="btn btn--ghost" onClick={() => setModalOpen(false)}>Cancel</button>
+          <button type="submit" form="comm-form" className="btn btn--primary" disabled={saving}>
+            {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : (editing ? 'Save Changes' : 'Create')}
+          </button>
+        </>}
+      >
+        <form id="comm-form" onSubmit={handleSubmit}>
+          {formError && <div className="alert alert--danger" style={{ marginBottom: 16 }}>{formError}</div>}
+
+          <div className="form-group">
+            <label className="form-label">Product / Service Name *</label>
+            <input className="form-input" value={form.product_name} onChange={upd('product_name')} required />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Description</label>
+            <textarea className="form-input" rows={3} value={form.description} onChange={upd('description')} />
+          </div>
+
+          <div className="form-row">
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Stage</label>
+              <select className="form-select" value={form.stage} onChange={upd('stage')}>
+                {Object.entries(COMMERCIALIZATION_STAGES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Readiness Level (TRL 1–9)</label>
+              <input type="number" min="1" max="9" className="form-input"
+                     value={form.readiness_level} onChange={upd('readiness_level')} />
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Launch Date</label>
+              <input type="date" className="form-input" value={form.launch_date} onChange={upd('launch_date')} />
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Originating Proposal</label>
+              <select className="form-select" value={form.proposal_id} onChange={upd('proposal_id')}>
+                <option value="">— None —</option>
+                {proposals.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+              </select>
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Technology Transfer Case</label>
+              <select className="form-select" value={form.tech_transfer_id} onChange={upd('tech_transfer_id')}>
+                <option value="">— None —</option>
+                {transfers.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Market</label>
+              <input className="form-input" value={form.market} onChange={upd('market')}
+                     placeholder="e.g. Smallholder farms, Region VIII" />
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Partner</label>
+              <input className="form-input" value={form.partner_name} onChange={upd('partner_name')} />
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Partner Type</label>
+              <select className="form-select" value={form.partner_type} onChange={upd('partner_type')}>
+                <option value="">— None —</option>
+                {Object.entries(PARTNER_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Revenue to Date (₱)</label>
+              <input type="number" min="0" step="0.01" className="form-input"
+                     value={form.revenue_to_date} onChange={upd('revenue_to_date')} />
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Units Sold</label>
+              <input type="number" min="0" className="form-input"
+                     value={form.units_sold} onChange={upd('units_sold')} />
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Remarks</label>
+            <textarea className="form-input" rows={2} value={form.remarks} onChange={upd('remarks')} />
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={!!confirmTarget}
+        onClose={() => setConfirmTarget(null)}
+        onConfirm={handleDelete}
+        title="Delete Record?"
+        message={`"${confirmTarget?.product_name || ''}" will be removed.`}
+        confirmText="Delete"
+        loading={deleting}
+        danger
+      />
+    </>
+  );
+}

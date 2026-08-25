@@ -8,7 +8,7 @@ import Modal from '../components/ui/Modal.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
-import { SUBMISSION_TYPES, QUARTERS, CAMPUS_OPTIONS } from '../utils/constants.js';
+import { SUBMISSION_TYPES, QUARTERS, CAMPUS_OPTIONS, SCHOOL_OPTIONS } from '../utils/constants.js';
 import { formatDay, formatDayRange, deadlineStatus, DEADLINE_TONE_COLOR } from '../utils/callSchedule.js';
 
 const currentYear = new Date().getFullYear();
@@ -170,7 +170,7 @@ function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate
               title={
                 closed ? `Submissions closed on ${formatDay(schedule.deadline_date)}.`
                   : !windowOpen ? 'No call has been published for this window yet.'
-                  : undefined
+                    : undefined
               }
             >
               <i className={`fas ${windowOpen ? 'fa-paper-plane' : 'fa-lock'}`} />{' '}
@@ -231,7 +231,7 @@ function CalendarTable({ years, quarters, byYearQuarter, today, role, navigate, 
             <th>Dates</th>
             <th>Deadline of Submission</th>
             <th>Host Campus</th>
-            <th>Institution</th>
+            <th>Host School</th>
             <th>Status</th>
             <th style={{ width: 1, whiteSpace: 'nowrap', textAlign: 'right' }}>Actions</th>
           </tr>
@@ -429,6 +429,29 @@ function HostList({ label, items, onChange, options, addLabel, placeholder }) {
   );
 }
 
+/**
+ * The first date in this form that has already lapsed, worded for the manager.
+ * A field keeps whatever the stored row already had — only a date being newly
+ * set (or moved) has to fall on or after today.
+ */
+function outdatedDates(form, existing, todayIso) {
+  const today = todayIso || new Date().toISOString().slice(0, 10);
+  const fields = [
+    ['activity_start', 'The schedule start date'],
+    ['activity_end',   'The schedule end date'],
+    ['deadline_date',  'The submission deadline'],
+  ];
+  for (const [key, label] of fields) {
+    const value = form[key];
+    if (!value) continue;
+    if (value === (existing?.[key] || '')) continue;   // unchanged — leave it be
+    if (value < today) {
+      return `${label} (${formatDay(value)}) has already passed. Pick ${formatDay(today)} or later.`;
+    }
+  }
+  return null;
+}
+
 const emptyForm = {
   cycle_year: String(currentYear), quarter: '', submission_type: 'proposal',
   activity_start: '', activity_end: '', deadline_date: '',
@@ -436,7 +459,7 @@ const emptyForm = {
   notes: '', is_published: true,
 };
 
-function ScheduleModal({ open, onClose, target, schedules, onSaved }) {
+function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
   const toast = useToast();
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
@@ -497,12 +520,27 @@ function ScheduleModal({ open, onClose, target, schedules, onSaved }) {
   if (!target) return null;
   const upd = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
 
+  // The earliest date each picker offers: today, or the row's own stored date
+  // when that is older, so an existing past window still renders its value.
+  const todayIso = today || new Date().toISOString().slice(0, 10);
+  const minFor = (key) => {
+    const stored = picked?.[key] || '';
+    return stored && stored < todayIso ? stored : todayIso;
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     if (!form.cycle_year) { setError('Choose a cycle year.'); return; }
     if (!form.quarter) { setError('Choose a quarter.'); return; }
     if (!form.activity_start) { setError('An activity date is required.'); return; }
+    // A schedule nobody can act on is a data-entry slip, so a date already in
+    // the past is refused here — unless it is the date the row was saved with,
+    // which would otherwise lock a manager out of editing an old window's host
+    // or notes. `today` is the server's CURDATE(), the same clock the deadline
+    // is enforced against.
+    const outdated = outdatedDates(form, picked, today);
+    if (outdated) { setError(outdated); return; }
     setSaving(true);
     try {
       await api.put('/call-schedules', {
@@ -595,19 +633,19 @@ function ScheduleModal({ open, onClose, target, schedules, onSaved }) {
 
         <div className="form-row">
           <div className="form-group">
-            <label className="form-label" htmlFor="activity_start">Activity starts *</label>
-            <input id="activity_start" type="date" className="form-input" value={form.activity_start} onChange={upd('activity_start')} required />
+            <label className="form-label" htmlFor="activity_start">Schedule starts *</label>
+            <input id="activity_start" type="date" className="form-input" min={minFor('activity_start')} value={form.activity_start} onChange={upd('activity_start')} required />
           </div>
           <div className="form-group">
-            <label className="form-label" htmlFor="activity_end">Activity ends</label>
-            <input id="activity_end" type="date" className="form-input" value={form.activity_end} onChange={upd('activity_end')} />
+            <label className="form-label" htmlFor="activity_end">Schedule ends</label>
+            <input id="activity_end" type="date" className="form-input" min={form.activity_start || minFor('activity_end')} value={form.activity_end} onChange={upd('activity_end')} />
             <small className="form-hint">Leave blank for a single-day activity.</small>
           </div>
         </div>
 
         <div className="form-group">
           <label className="form-label" htmlFor="deadline_date">Deadline of submission</label>
-          <input id="deadline_date" type="date" className="form-input" value={form.deadline_date} onChange={upd('deadline_date')} />
+          <input id="deadline_date" type="date" className="form-input" min={minFor('deadline_date')} max={form.activity_start || undefined} value={form.deadline_date} onChange={upd('deadline_date')} />
         </div>
 
         {/* Host, as the two things it actually is. A window can be hosted by
@@ -622,11 +660,12 @@ function ScheduleModal({ open, onClose, target, schedules, onSaved }) {
         />
 
         <HostList
-          label="Host institution"
+          label="Host School"
           items={form.host_institutions}
           onChange={list => setForm(f => ({ ...f, host_institutions: list }))}
-          addLabel="Add institution"
-          placeholder="School of Technology"
+          options={SCHOOL_OPTIONS}
+          addLabel="Add school"
+          placeholder="Select a school…"
         />
 
         {(form.host_campuses.length > 0 || form.host_institutions.length > 0) && (
@@ -788,6 +827,7 @@ export default function CallForProposals() {
             onClose={() => setEditing(null)}
             target={editing}
             schedules={schedules}
+            today={today}
             onSaved={refetch}
           />
           <ConfirmDialog

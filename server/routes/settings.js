@@ -16,7 +16,7 @@ const { validatePassword } = require('../utils/password');
 router.use(verifyToken);
 
 // ── Photo upload multer config ─────────────────────────────────────────────────
-const PHOTO_DIR = path.join(__dirname, '..', process.env.UPLOAD_PATH || 'uploads', 'photos');
+const PHOTO_DIR = path.resolve(__dirname, '..', process.env.UPLOAD_PATH || 'uploads', 'photos');
 
 const photoStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {

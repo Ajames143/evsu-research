@@ -8,10 +8,17 @@ import { formatDayRange } from '../../utils/callSchedule.js';
 import { useToast } from '../../components/ui/Toast.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { formatDay, deadlineStatus, DEADLINE_TONE_COLOR } from '../../utils/callSchedule.js';
-import {
-  SUBMISSION_TYPES, QUARTERS, SDG_LIST, CAMPUS_OPTIONS,
-  CLUSTER_OPTIONS, PRIORITY_AGENDA_OPTIONS, SOCIOECONOMIC_OBJECTIVE_OPTIONS,
-} from '../../utils/constants.js';
+import { SUBMISSION_TYPES, QUARTERS, CAMPUS_OPTIONS, SCHOOL_OPTIONS } from '../../utils/constants.js';
+import { useFormOptions } from '../../hooks/useFormOptions.js';
+import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
+
+// The classification sections' selections, all six lists empty. Held as one
+// object so ClassificationSections can change several at once (unticking an
+// SDG goal also drops its targets and indicators) in a single update.
+const EMPTY_CLASSIFICATION = {
+  sdg_goal_ids: [], sdg_target_ids: [], sdg_indicator_ids: [],
+  cluster_ids: [], priority_agenda_ids: [], socioeconomic_objective_ids: [],
+};
 
 const MISSING_LABELS = {
   profile: 'Complete your researcher profile (name and department).',
@@ -74,16 +81,11 @@ export default function ProposalCreate() {
   const [missing, setMissing] = useState([]);
   const [saving, setSaving] = useState(false);
 
-  // SDG drill-down + agenda fields. These are now submitted (see handleSubmit):
-  // they used to be collected here and silently dropped. Only SDG 1's
-  // targets/indicators are populated in SDG_LIST so far — the goal is always
-  // recorded, the target and indicator whenever the user can pick them.
-  const [sdgNumber, setSdgNumber] = useState(null);
-  const [sdgTargetCode, setSdgTargetCode] = useState(null);
-  const [sdgIndicator, setSdgIndicator] = useState(null);
-  const [cluster, setCluster] = useState('');
-  const [priorityAgenda, setPriorityAgenda] = useState('');
-  const [socioObjective, setSocioObjective] = useState('');
+  // SDG drill-down + agenda fields, all multi-select and all backed by the
+  // admin-editable form_options catalogue rather than hard-coded arrays.
+  const { lists: optionLists } = useFormOptions();
+  const [classification, setClassification] = useState(EMPTY_CLASSIFICATION);
+  const setClassificationField = (field, ids) => setClassification(c => ({ ...c, [field]: ids }));
   const [presenters, setPresenters] = useState([]);
   const [ongoingStudy, setOngoingStudy] = useState('');
   const [publishedStudy, setPublishedStudy] = useState('');
@@ -166,12 +168,6 @@ export default function ProposalCreate() {
     ));
   }, [activeWindow]);
 
-  const selectedSdg = SDG_LIST.find(s => s.number === sdgNumber) || null;
-  const selectedTarget = selectedSdg?.targets.find(t => t.code === sdgTargetCode) || null;
-
-  const selectSdg = (number) => { setSdgNumber(number); setSdgTargetCode(null); setSdgIndicator(null); };
-  const selectTarget = (code) => { setSdgTargetCode(code); setSdgIndicator(null); };
-
   const handleSubmit = async (e, action = 'draft') => {
     e.preventDefault();
     setError(''); setMissing([]); setSaving(true);
@@ -195,21 +191,11 @@ export default function ProposalCreate() {
       // server-side even with an empty roster — no Authors UI here anymore.
       fd.append('authors', JSON.stringify([]));
 
-      // SDG selection, as the goal/target/indicator drill-down the form
-      // collects. Previously never sent, which left proposal_sdgs empty for
-      // every submission despite the table and backend handler existing.
-      if (sdgNumber) {
-        fd.append('sdgs', JSON.stringify([{
-          number: sdgNumber,
-          target_code: sdgTargetCode || null,
-          indicator_code: sdgIndicator || null,
-        }]));
-      }
-
-      // Agenda classifications (In-House Review track).
-      if (cluster) fd.append('research_cluster', cluster);
-      if (priorityAgenda) fd.append('priority_agenda', priorityAgenda);
-      if (socioObjective) fd.append('socioeconomic_objective', socioObjective);
+      // SDG goals/targets/indicators, Cluster, Priority Agenda and
+      // Socioeconomic Objective — each a set of form_options ids. Always
+      // sent, empty lists included, so clearing a section on a redraft
+      // actually clears it server-side.
+      Object.entries(classification).forEach(([field, ids]) => fd.append(field, JSON.stringify(ids)));
       if (ongoingStudy) fd.append('is_ongoing_study', ongoingStudy);
       if (publishedStudy) fd.append('is_published_study', publishedStudy);
       files.forEach(f => fd.append('documents', f));
@@ -233,6 +219,32 @@ export default function ProposalCreate() {
   const inputStyle = { width: '100%' };
 
   if (openCalls.loading) return <LoadingSpinner />;
+
+  // The lookup failed, so we don't know what is open. Saying "no call is open"
+  // here would blame the RMEC for a broken request and leave the user waiting
+  // for a window that is already running — report the failure and offer a retry.
+  if (openCalls.error) {
+    return (
+      <div className="content animate-in">
+        <div className="card empty-state">
+          <i className="fas fa-triangle-exclamation empty-state__icon empty-state__icon--warning" />
+          <h3 className="empty-state__title">Couldn't check the open calls</h3>
+          <p className="empty-state__description">
+            {openCalls.error} The submission form stays closed until we can confirm
+            which call you'd be filing against.
+          </p>
+          <button
+            type="button"
+            className="btn btn--primary"
+            style={{ marginTop: 'var(--space-5)' }}
+            onClick={openCalls.refetch}
+          >
+            <i className="fas fa-rotate-right" /> Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // Nothing is accepting entries, so there is no window to file against.
   // Showing the form here would only end in a rejected submission.
@@ -828,7 +840,10 @@ export default function ProposalCreate() {
 
               <div className="form-group">
                 <label className="form-label">College of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                <input className="form-input" style={inputStyle} value={form.presenter_college} onChange={upd('presenter_college')} placeholder="e.g. College of Arts and Sciences" />
+                <select className="form-input" style={inputStyle} value={form.presenter_college} onChange={upd('presenter_college')}>
+                  <option value="">Select college…</option>
+                  {SCHOOL_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                </select>
               </div>
 
               <div className="form-group" style={{ marginBottom: 0 }}>
@@ -838,124 +853,17 @@ export default function ProposalCreate() {
             </div>
           )}
 
-          {/* Sustainable Development Goal — proposals only. Drills down
-                Goal -> Target -> Indicator, one choice at each level. */}
+          {/* The four classification sections — SDG (Goal -> Target ->
+                Indicator), Cluster, Priority Agenda and Socioeconomic
+                Objective. Proposals only; the In-House Review track does
+                not ask for them. The options come from the admin-editable
+                catalogue, and every section accepts more than one answer. */}
           {isProposal && (
-            <div className="card" style={{ padding: 'var(--space-6)' }}>
-              <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Sustainable Development Goal</h3>
-              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                Choose 1 that fits best your paper.
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginBottom: selectedSdg ? 'var(--space-5)' : 0 }}>
-                {SDG_LIST.map(s => (
-                  <label key={s.number} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                    <input type="radio" name="sdg" checked={sdgNumber === s.number} onChange={() => selectSdg(s.number)} />
-                    {s.label}
-                  </label>
-                ))}
-              </div>
-
-              {selectedSdg && (
-                selectedSdg.targets.length === 0 ? (
-                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                    Target and indicator options for SDG {selectedSdg.number} aren't available yet.
-                  </p>
-                ) : (
-                  <>
-                    <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)' }}>
-                      SDG {selectedSdg.number} {selectedSdg.label} Description
-                    </h4>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                      (Choose 1 that fit best your Paper)
-                    </p>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: selectedTarget ? 'var(--space-5)' : 0 }}>
-                      {selectedSdg.targets.map(t => (
-                        <label key={t.code} style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                          <input type="radio" name="sdgTarget" style={{ marginTop: 4, flexShrink: 0 }} checked={sdgTargetCode === t.code} onChange={() => selectTarget(t.code)} />
-                          <span>{t.code} {t.text}</span>
-                        </label>
-                      ))}
-                    </div>
-
-                    {selectedTarget && (
-                      selectedTarget.indicators.length === 0 ? (
-                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                          Indicator options for target {selectedTarget.code} aren't available yet.
-                        </p>
-                      ) : (
-                        <>
-                          <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)' }}>
-                            SDG {selectedSdg.number} {selectedSdg.label} Indicator
-                          </h4>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                            {selectedTarget.indicators.map(ind => (
-                              <label key={ind.code} style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                                <input type="radio" name="sdgIndicator" style={{ marginTop: 4, flexShrink: 0 }} checked={sdgIndicator === ind.code} onChange={() => setSdgIndicator(ind.code)} />
-                                <span>{ind.code} {ind.text}</span>
-                              </label>
-                            ))}
-                          </div>
-                        </>
-                      )
-                    )}
-                  </>
-                )
-              )}
-            </div>
-          )}
-
-          {/* Cluster — proposals only */}
-          {isProposal && (
-            <div className="card" style={{ padding: 'var(--space-6)' }}>
-              <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Cluster</h3>
-              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                Indicate which cluster your paper belongs to.
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                {CLUSTER_OPTIONS.map(c => (
-                  <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                    <input type="radio" name="cluster" checked={cluster === c} onChange={() => setCluster(c)} />
-                    {c}
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Priority Agenda — proposals only */}
-          {isProposal && (
-            <div className="card" style={{ padding: 'var(--space-6)' }}>
-              <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Priority Agenda</h3>
-              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                Indicate which EVSU Priority Agenda your paper belongs to.
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                {PRIORITY_AGENDA_OPTIONS.map(a => (
-                  <label key={a} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                    <input type="radio" name="priorityAgenda" checked={priorityAgenda === a} onChange={() => setPriorityAgenda(a)} />
-                    {a}
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Socioeconomic Objective — proposals only */}
-          {isProposal && (
-            <div className="card" style={{ padding: 'var(--space-6)' }}>
-              <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Socioeconomic Objective</h3>
-              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                Socioeconomic objective that your paper contributed to. *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                {SOCIOECONOMIC_OBJECTIVE_OPTIONS.map(o => (
-                  <label key={o} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                    <input type="radio" name="socioObjective" checked={socioObjective === o} onChange={() => setSocioObjective(o)} />
-                    {o}
-                  </label>
-                ))}
-              </div>
-            </div>
+            <ClassificationSections
+              lists={optionLists}
+              selection={classification}
+              onChange={setClassificationField}
+            />
           )}
 
           {/* Action buttons */}

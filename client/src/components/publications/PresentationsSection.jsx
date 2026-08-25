@@ -1,0 +1,450 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import api from '../../api/axios.js';
+import Modal from '../ui/Modal.jsx';
+import ConfirmDialog from '../ui/ConfirmDialog.jsx';
+import { formatDate } from '../../utils/helpers.js';
+import { PRESENTATION_TYPES, PRESENTATION_TYPE_COLORS, PRESENTATION_DOC_TYPES } from '../../utils/constants.js';
+
+/**
+ * Conference presentations — the "Presentation" leg of Publication,
+ * Commercialization and Presentation.
+ *
+ * These are dissemination_records of type conference_presentation, which is why
+ * this talks to /dissemination rather than to a route of its own. They are
+ * split out of the Dissemination tab (which keeps patents, citations and media
+ * coverage) because a presentation asks for more than the generic record does:
+ * its reach, its organizer, and the four documents behind it.
+ *
+ * `venue_or_outlet` is the title of the conference — that is what the column
+ * already held for these rows, so it is labelled rather than duplicated.
+ */
+
+const emptyForm = {
+  title: '',
+  presentation_type: 'regional',
+  venue_or_outlet: '',
+  organizer: '',
+  event_date: '',
+  url: '',
+  description: '',
+};
+
+const DOC_KEYS = Object.keys(PRESENTATION_DOC_TYPES);
+
+/** No file staged in any of the four slots. */
+const emptyFiles = () => Object.fromEntries(DOC_KEYS.map(k => [k, null]));
+
+function TypeBadge({ type }) {
+  const style = PRESENTATION_TYPE_COLORS[type] || PRESENTATION_TYPE_COLORS.regional;
+  return (
+    <span style={{
+      background: style.bg, color: style.color,
+      padding: '3px 10px', borderRadius: 999,
+      fontSize: 'var(--text-xs)', fontWeight: 600, whiteSpace: 'nowrap',
+    }}>
+      {PRESENTATION_TYPES[type] || 'Unspecified'}
+    </span>
+  );
+}
+
+/**
+ * One of the four document slots inside the form: either the PDF already on
+ * file, the one staged for upload, or an empty picker.
+ */
+function DocumentSlot({ docKey, existing, staged, onStage, onRemoveExisting, disabled }) {
+  const inputRef = useRef(null);
+
+  return (
+    <div className="form-group" style={{ flex: 1, minWidth: 220 }}>
+      <label className="form-label">{PRESENTATION_DOC_TYPES[docKey]}</label>
+
+      {existing && !staged ? (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
+          border: '1px solid var(--border-color, #E5E7EB)', borderRadius: 8,
+          padding: '8px 10px', fontSize: 'var(--text-sm)',
+        }}>
+          <i className="fas fa-file-pdf" style={{ color: 'var(--color-danger)' }} />
+          <a href={`/${existing.file_path}`} target="_blank" rel="noreferrer"
+             style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+             title={existing.file_name}>
+            {existing.file_name}
+          </a>
+          <button type="button" className="btn btn--ghost btn--icon btn--sm" title="Replace"
+                  disabled={disabled} onClick={() => inputRef.current?.click()}>
+            <i className="fas fa-rotate" />
+          </button>
+          <button type="button" className="btn btn--ghost btn--icon btn--sm" title="Remove"
+                  style={{ color: 'var(--color-danger)' }}
+                  disabled={disabled} onClick={() => onRemoveExisting(existing)}>
+            <i className="fas fa-trash-alt" />
+          </button>
+        </div>
+      ) : staged ? (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
+          border: '1px solid var(--color-success, #16A34A)', borderRadius: 8,
+          padding: '8px 10px', fontSize: 'var(--text-sm)',
+        }}>
+          <i className="fas fa-file-arrow-up" style={{ color: 'var(--color-success)' }} />
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {staged.name}
+          </span>
+          <button type="button" className="btn btn--ghost btn--icon btn--sm" title="Clear"
+                  disabled={disabled} onClick={() => onStage(docKey, null)}>
+            <i className="fas fa-times" />
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="btn btn--ghost btn--sm"
+                style={{ width: '100%', justifyContent: 'center' }}
+                disabled={disabled} onClick={() => inputRef.current?.click()}>
+          <i className="fas fa-upload" /> Upload PDF
+        </button>
+      )}
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          onStage(docKey, e.target.files?.[0] || null);
+          // Clear the input so re-picking the same file still fires onChange.
+          e.target.value = '';
+        }}
+      />
+    </div>
+  );
+}
+
+export default function PresentationsSection({ user }) {
+  const canWrite = ['admin', 'coordinator', 'faculty'].includes(user?.role);
+  const isManager = ['admin', 'coordinator'].includes(user?.role);
+
+  const [records, setRecords] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(emptyForm);
+  const [files, setFiles] = useState(emptyFiles);
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const [confirmTarget, setConfirmTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchRecords = useCallback(() => {
+    setLoading(true);
+    api.get('/dissemination', { params: { type: 'conference_presentation', per_page: 100 } })
+      .then(r => setRecords(r.data.data || []))
+      .catch(e => setError(e.response?.data?.error || 'Failed to load conference presentations.'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { fetchRecords(); }, [fetchRecords]);
+
+  const upd = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
+  const stageFile = (k, file) => setFiles(f => ({ ...f, [k]: file }));
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm(emptyForm);
+    setFiles(emptyFiles());
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  const openEdit = (rec) => {
+    setEditing(rec);
+    setForm({
+      title: rec.title || '',
+      presentation_type: rec.presentation_type || 'regional',
+      venue_or_outlet: rec.venue_or_outlet || '',
+      organizer: rec.organizer || '',
+      // <input type="date"> only accepts YYYY-MM-DD, so trim the time the API sends.
+      event_date: rec.event_date ? rec.event_date.slice(0, 10) : '',
+      url: rec.url || '',
+      description: rec.description || '',
+    });
+    setFiles(emptyFiles());
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  /** The documents already on file for the record being edited, by slot. */
+  const existingDocs = Object.fromEntries(
+    (editing?.documents || []).map(d => [d.doc_type, d])
+  );
+
+  /**
+   * Documents need a record to hang off, so a create is two requests: the row
+   * first, then the PDFs staged in the form against the id it comes back with.
+   */
+  const uploadStaged = async (recordId) => {
+    const staged = DOC_KEYS.filter(k => files[k]);
+    if (!staged.length) return;
+
+    const fd = new FormData();
+    for (const k of staged) fd.append(k, files[k]);
+    await api.post(`/dissemination/${recordId}/documents`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setFormError('');
+    if (!form.title.trim()) { setFormError('Title of the paper is required.'); return; }
+    if (!form.presentation_type) { setFormError('Select a presentation type.'); return; }
+
+    setSaving(true);
+    try {
+      const payload = { ...form, title: form.title.trim(), type: 'conference_presentation' };
+
+      let recordId;
+      if (editing) {
+        await api.patch(`/dissemination/${editing.id}`, payload);
+        recordId = editing.id;
+      } else {
+        const r = await api.post('/dissemination', payload);
+        recordId = r.data.id;
+      }
+      await uploadStaged(recordId);
+
+      setModalOpen(false);
+      fetchRecords();
+    } catch (err) {
+      setFormError(err.response?.data?.error || 'Failed to save presentation.');
+    } finally { setSaving(false); }
+  };
+
+  /**
+   * Removing a document is immediate rather than staged: it is a deletion, and
+   * pretending it could be undone by cancelling the form would be a lie.
+   */
+  const removeExisting = async (doc) => {
+    if (!editing) return;
+    setFormError('');
+    try {
+      await api.delete(`/dissemination/${editing.id}/documents/${doc.id}`);
+      const documents = (editing.documents || []).filter(d => d.id !== doc.id);
+      setEditing({ ...editing, documents });
+      fetchRecords();
+    } catch (err) {
+      setFormError(err.response?.data?.error || 'Failed to remove document.');
+    }
+  };
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      await api.delete(`/dissemination/${confirmTarget.id}`);
+      setConfirmTarget(null);
+      fetchRecords();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to delete presentation.');
+    } finally { setDeleting(false); }
+  };
+
+  const mayModify = (rec) => isManager || rec.instructor_id === user?.instructor_id;
+
+  return (
+    <>
+      {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
+
+      {canWrite && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
+          <button className="btn btn--primary" onClick={openCreate}>
+            <i className="fas fa-plus" /> Add Presentation
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="card" style={{ padding: 'var(--space-8)', textAlign: 'center' }}>
+          <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
+        </div>
+      ) : records.length === 0 ? (
+        <div className="card">
+          <div className="empty-state">
+            <i className="fas fa-microphone-lines empty-state__icon" />
+            <h3 className="empty-state__title">No conference presentations</h3>
+            <p className="empty-state__body">
+              Record a paper once it has been presented, and file the abstract,
+              acceptance, travel authority and certificate against it.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          {records.map(rec => {
+            const onFile = Object.fromEntries((rec.documents || []).map(d => [d.doc_type, d]));
+            return (
+              <div key={rec.id} className="card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {rec.url ? (
+                        <a href={rec.url} target="_blank" rel="noopener noreferrer">{rec.title}</a>
+                      ) : rec.title}
+                    </div>
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                      {rec.first_name} {rec.last_name}
+                      {rec.event_date && ` · Presented ${formatDate(rec.event_date)}`}
+                    </div>
+                    {rec.venue_or_outlet && (
+                      <div style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--space-2)' }}>
+                        <i className="fas fa-building-columns" style={{ color: 'var(--text-muted)' }} />{' '}
+                        <strong>{rec.venue_or_outlet}</strong>
+                        {rec.organizer && ` · organized by ${rec.organizer}`}
+                      </div>
+                    )}
+                    {rec.description && (
+                      <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 'var(--space-2) 0 0' }}>
+                        {rec.description}
+                      </p>
+                    )}
+
+                    {/* All four slots always show, so a missing certificate is
+                        as visible as a filed one. */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginTop: 'var(--space-3)' }}>
+                      {DOC_KEYS.map(k => {
+                        const doc = onFile[k];
+                        return doc ? (
+                          <a key={k} href={`/${doc.file_path}`} target="_blank" rel="noreferrer"
+                             className="btn btn--ghost btn--sm" title={doc.file_name}>
+                            <i className="fas fa-file-pdf" style={{ color: 'var(--color-danger)' }} />{' '}
+                            {PRESENTATION_DOC_TYPES[k]}
+                          </a>
+                        ) : (
+                          <span key={k} style={{
+                            display: 'inline-flex', alignItems: 'center', gap: 6,
+                            padding: '4px 10px', borderRadius: 6,
+                            fontSize: 'var(--text-xs)', color: 'var(--text-muted)',
+                            background: 'var(--bg-tertiary)',
+                          }}>
+                            <i className="fas fa-file-circle-xmark" /> {PRESENTATION_DOC_TYPES[k]}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                    <TypeBadge type={rec.presentation_type} />
+                    {mayModify(rec) && (
+                      <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
+                        <i className="fas fa-pen" />
+                      </button>
+                    )}
+                    {mayModify(rec) && (
+                      <button className="btn btn--ghost btn--icon btn--sm" title="Delete"
+                              style={{ color: 'var(--color-danger)' }}
+                              onClick={() => setConfirmTarget(rec)}>
+                        <i className="fas fa-trash-alt" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? 'Edit Conference Presentation' : 'Add Conference Presentation'}
+        size="lg"
+        footer={<>
+          <button className="btn btn--ghost" onClick={() => setModalOpen(false)}>Cancel</button>
+          <button type="submit" form="presentation-form" className="btn btn--primary" disabled={saving}>
+            {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : (editing ? 'Save Changes' : 'Create')}
+          </button>
+        </>}
+      >
+        <form id="presentation-form" onSubmit={handleSubmit}>
+          {formError && <div className="alert alert--danger" style={{ marginBottom: 16 }}>{formError}</div>}
+
+          <div className="form-group">
+            <label className="form-label">Title of the Paper *</label>
+            <input className="form-input" value={form.title} onChange={upd('title')} required />
+          </div>
+
+          <div className="form-row">
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Type *</label>
+              <select className="form-select" value={form.presentation_type} onChange={upd('presentation_type')}>
+                {Object.entries(PRESENTATION_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Date of Presentation</label>
+              <input type="date" className="form-input" value={form.event_date} onChange={upd('event_date')} />
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Title of the Conference</label>
+              <input className="form-input" value={form.venue_or_outlet} onChange={upd('venue_or_outlet')}
+                     placeholder="e.g. 5th National R&D Conference" />
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Organizer</label>
+              <input className="form-input" value={form.organizer} onChange={upd('organizer')}
+                     placeholder="e.g. DOST Region VIII" />
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">URL</label>
+            <input type="url" className="form-input" value={form.url} onChange={upd('url')}
+                   placeholder="https://example.com" />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Description</label>
+            <textarea className="form-input" rows={3} value={form.description} onChange={upd('description')} />
+          </div>
+
+          <div style={{ marginTop: 'var(--space-5)' }}>
+            <label className="form-label" style={{ fontWeight: 600 }}>Upload Documents</label>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: '0 0 var(--space-3)' }}>
+              PDF only, up to 10 MB each. Uploading over a slot replaces what is on file.
+              {!editing && ' Files are attached once the record is created.'}
+            </p>
+            <div className="form-row" style={{ flexWrap: 'wrap' }}>
+              {DOC_KEYS.map(k => (
+                <DocumentSlot
+                  key={k}
+                  docKey={k}
+                  existing={existingDocs[k]}
+                  staged={files[k]}
+                  onStage={stageFile}
+                  onRemoveExisting={removeExisting}
+                  disabled={saving}
+                />
+              ))}
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={!!confirmTarget}
+        onClose={() => setConfirmTarget(null)}
+        onConfirm={handleDelete}
+        title="Delete Presentation?"
+        message={`"${confirmTarget?.title || ''}" and its uploaded documents will be removed.`}
+        confirmText="Delete"
+        loading={deleting}
+        danger
+      />
+    </>
+  );
+}

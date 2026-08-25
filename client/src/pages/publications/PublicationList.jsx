@@ -4,34 +4,92 @@ import api from '../../api/axios.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
-import { PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
+import CommercializationSection from '../../components/publications/CommercializationSection.jsx';
+import PresentationsSection from '../../components/publications/PresentationsSection.jsx';
+import { PUBLICATION_TYPES, PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
 import { rowNumber } from '../../utils/helpers.js';
 
 const emptyForm = {
   title: '',
+  publication_type: 'journal_article',
+  // Journal Article only
+  journal_name: '',
+  volume_no: '',
+  issue_no: '',
+  // Edited Book Chapter and Book
+  publisher: '',
+  // Book only
+  isbn: '',
   // A list: a paper indexed in both Scopus and Web of Science says so.
   index_types: ['non_indexed'],
   status: 'ongoing',
   publication_year: new Date().getFullYear(),
   url: '',
-  co_authors: '',
+  // Co-authors who hold a faculty account, as [{ id, name }] — see
+  // CoAuthorPicker. Co-authors from outside the institution have no account
+  // to link to, so they are kept as a list of plain names and flattened to
+  // the API's comma-separated `co_authors` string on save.
+  co_author_links: [],
+  external_co_authors: [],
 };
 
+/** Which extra fields each publication type asks for. Mirrors TYPE_FIELDS in server/routes/publications.js. */
+const TYPE_FIELDS = {
+  journal_article: ['journal_name', 'volume_no', 'issue_no'],
+  book_chapter: ['publisher'],
+  book: ['publisher', 'isbn'],
+};
+
+/**
+ * Conference presentations moved to their own tab (PresentationsSection) once
+ * they grew fields and documents of their own, so the generic dissemination
+ * form no longer offers the type and the list filters it out.
+ */
 const DISSEMINATION_TYPES = {
-  conference_presentation: 'Conference Presentation',
   patent: 'Patent / IP',
   citation: 'Citation',
   media_coverage: 'Media Coverage',
 };
 
 const emptyDisseminationForm = {
-  type: 'conference_presentation',
+  type: 'patent',
   title: '',
   venue_or_outlet: '',
   event_date: '',
   url: '',
   description: '',
 };
+
+/**
+ * The API returns the linked co-authors as two parallel comma-separated
+ * lists, both ordered by name, so they zip back into [{ id, name }].
+ */
+function parseCoAuthorLinks(p) {
+  const ids = String(p.co_author_ids || '').split(',').map(s => s.trim()).filter(Boolean);
+  const names = String(p.co_author_names || '').split(',').map(s => s.trim()).filter(Boolean);
+  return ids.map((id, i) => ({ id: Number(id), name: names[i] || `Faculty #${id}` }));
+}
+
+/**
+ * Co-authors from outside the institution are stored as one comma-separated
+ * string (there is no record to link them to); the form edits them as a list.
+ */
+function parseExternalCoAuthors(value) {
+  return String(value || '').split(',').map(s => s.trim()).filter(Boolean);
+}
+
+/**
+ * The one-line citation detail under a title: journal, volume and issue for
+ * an article; publisher (and ISBN for a book) otherwise. Blank when none of
+ * the type's fields were filled in.
+ */
+function sourceLine(p) {
+  if (p.publication_type === 'journal_article') {
+    const vol = [p.volume_no && `Vol. ${p.volume_no}`, p.issue_no && `No. ${p.issue_no}`].filter(Boolean).join(', ');
+    return [p.journal_name, vol].filter(Boolean).join(' · ');
+  }
+  return [p.publisher, p.isbn && `ISBN ${p.isbn}`].filter(Boolean).join(' · ');
+}
 
 function displayName(u) {
   if (u.first_name || u.last_name)
@@ -61,6 +119,249 @@ function IndexBadge({ indexType }) {
   );
 }
 
+function TypeBadge({ type }) {
+  const label = PUBLICATION_TYPES[type] || PUBLICATION_TYPES.journal_article;
+  return (
+    <span style={{
+      background: '#F3F4F6', color: '#374151',
+      padding: '3px 10px', borderRadius: 999,
+      fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap',
+    }}>{label}</span>
+  );
+}
+
+/**
+ * Co-authors who hold a faculty account are picked from the roster instead of
+ * typed, so the publication is linked to their record and shows up in their
+ * own list. The free-text field beside it stays for co-authors from outside
+ * the institution, who have no account to link to.
+ *
+ * Holds [{ id, name }] rather than bare ids so an already-saved co-author
+ * still renders before the roster search that would name them has run.
+ */
+/**
+ * One removable co-author. `tone` separates the two lists at a glance:
+ * teal for a linked faculty account, slate for someone from outside.
+ */
+function CoAuthorChip({ label, onRemove, tone = 'faculty' }) {
+  const c = tone === 'faculty'
+    ? { bg: '#ECFEFF', fg: '#0E7490', border: '#A5F3FC' }
+    : { bg: '#F8FAFC', fg: '#334155', border: '#CBD5E1' };
+  return (
+    <span style={{
+      display: 'inline-flex', alignItems: 'center', gap: 6,
+      background: c.bg, color: c.fg, border: `1px solid ${c.border}`,
+      borderRadius: 999, padding: '3px 6px 3px 10px', fontSize: '0.8125rem', fontWeight: 500,
+    }}>
+      {label}
+      <button
+        type="button"
+        onClick={onRemove}
+        title={`Remove ${label}`}
+        style={{
+          border: 'none', background: 'none', cursor: 'pointer',
+          color: c.fg, padding: 0, lineHeight: 1, fontSize: '0.75rem',
+        }}
+      >
+        <i className="fas fa-times" />
+      </button>
+    </span>
+  );
+}
+
+function CoAuthorPicker({ value, onChange, excludeId }) {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  // The field behaves like a dropdown: focusing it lists faculty right away,
+  // so a co-author can be picked without knowing what to type, and typing
+  // narrows the same list instead of being what reveals it.
+  useEffect(() => {
+    if (!open) return;
+    const q = query.trim();
+    setSearching(true);
+    const t = setTimeout(() => {
+      api.get('/faculty', { params: { ...(q ? { search: q } : {}), per_page: 50 } })
+        .then(r => setResults(r.data?.data || []))
+        .catch(() => setResults([]))
+        .finally(() => setSearching(false));
+    }, q ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [query, open]);
+
+  const add = (f) => {
+    if (!value.some(v => v.id === f.id))
+      onChange([...value, { id: f.id, name: displayName(f) }]);
+    setQuery('');
+    setResults([]);
+    setOpen(false);
+  };
+
+  const remove = (id) => onChange(value.filter(v => v.id !== id));
+
+  const matches = results.filter(f => f.id !== excludeId && !value.some(v => v.id === f.id));
+
+  return (
+    <div>
+      {value.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+          {value.map(v => (
+            <CoAuthorChip key={v.id} label={v.name} onRemove={() => remove(v.id)} />
+          ))}
+        </div>
+      )}
+
+      <div style={{ position: 'relative' }}>
+        <input
+          type="text"
+          className="form-input"
+          value={query}
+          placeholder="Select or search faculty by name, email or department…"
+          style={{ paddingRight: 32 }}
+          onChange={e => { setQuery(e.target.value); setOpen(true); }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+        />
+        <i
+          className="fas fa-chevron-down"
+          onMouseDown={e => { e.preventDefault(); setOpen(o => !o); }}
+          style={{
+            position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
+            color: '#9CA3AF', fontSize: '0.7rem', cursor: 'pointer',
+          }}
+        />
+        {open && (
+          <div style={{
+            position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 20,
+            marginTop: 4, background: '#fff', border: '1px solid #E5E7EB',
+            borderRadius: 8, boxShadow: '0 6px 20px rgba(0,0,0,0.10)',
+            maxHeight: 220, overflowY: 'auto',
+          }}>
+            {searching ? (
+              <div style={{ padding: 12, color: '#9CA3AF', fontSize: '0.8125rem' }}>Searching…</div>
+            ) : matches.length === 0 ? (
+              <div style={{ padding: 12, color: '#9CA3AF', fontSize: '0.8125rem' }}>
+                {query.trim() ? 'No matching faculty' : 'No faculty available'}
+              </div>
+            ) : matches.map(f => (
+              <button
+                key={f.id}
+                type="button"
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => add(f)}
+                style={{
+                  display: 'block', width: '100%', textAlign: 'left',
+                  padding: '8px 12px', border: 'none', background: 'none',
+                  cursor: 'pointer', fontSize: '0.875rem',
+                }}
+                onMouseEnter={e => { e.currentTarget.style.background = '#F9FAFB'; }}
+                onMouseLeave={e => { e.currentTarget.style.background = 'none'; }}
+              >
+                <div style={{ color: '#111827' }}>{displayName(f)}</div>
+                <div style={{ color: '#9CA3AF', fontSize: '0.75rem' }}>{f.department || f.email || ''}</div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div style={{ fontSize: '0.75rem', color: '#9CA3AF', marginTop: 6 }}>
+        Click the field to browse faculty; pick as many co-authors as needed.
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Co-authors from outside the institution, added one at a time. A single
+ * comma-separated line could not be corrected without retyping the rest, and
+ * gave no signal that more than one name was allowed; each name is committed
+ * to its own chip on Enter, Tab, a comma, or when the field loses focus.
+ */
+function ExternalCoAuthorInput({ value, onChange }) {
+  const [draft, setDraft] = useState('');
+
+  // Names are matched case-insensitively so "dela cruz" cannot be added
+  // beside "Dela Cruz", but the spelling the user typed is what is kept.
+  const commit = (raw) => {
+    const name = raw.trim().replace(/,+$/, '').trim();
+    if (!name) return true;
+    const dup = value.some(v => v.toLowerCase() === name.toLowerCase());
+    if (!dup) onChange([...value, name]);
+    setDraft('');
+    return !dup;
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' || e.key === ',' || (e.key === 'Tab' && draft.trim())) {
+      // Enter would submit the surrounding form, and Tab would leave the
+      // field, before the name in the box ever became a chip.
+      e.preventDefault();
+      commit(draft);
+    } else if (e.key === 'Backspace' && !draft && value.length) {
+      onChange(value.slice(0, -1));
+    }
+  };
+
+  // Pasting "Jane Dela Cruz, Mark Santos" adds both rather than one long name.
+  const handlePaste = (e) => {
+    const text = e.clipboardData.getData('text');
+    if (!text.includes(',')) return;
+    e.preventDefault();
+    const names = text.split(',').map(t => t.trim()).filter(Boolean);
+    const seen = new Set(value.map(v => v.toLowerCase()));
+    const added = [];
+    for (const n of names) {
+      if (seen.has(n.toLowerCase())) continue;
+      seen.add(n.toLowerCase());
+      added.push(n);
+    }
+    if (added.length) onChange([...value, ...added]);
+  };
+
+  return (
+    <div>
+      {value.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+          {value.map((name, i) => (
+            <CoAuthorChip
+              key={`${name}-${i}`}
+              label={name}
+              tone="external"
+              onRemove={() => onChange(value.filter((_, j) => j !== i))}
+            />
+          ))}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input
+          type="text"
+          className="form-input"
+          value={draft}
+          placeholder="Co-author outside EVSU, e.g. Jane Dela Cruz"
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
+          onBlur={() => commit(draft)}
+        />
+        <button
+          type="button"
+          className="btn btn--outline"
+          onClick={() => commit(draft)}
+          disabled={!draft.trim()}
+        >
+          <i className="fas fa-plus" /> Add
+        </button>
+      </div>
+      <div style={{ fontSize: '0.75rem', color: '#9CA3AF', marginTop: 6 }}>
+        Press Enter or comma to add another name.
+      </div>
+    </div>
+  );
+}
+
 function StatusBadge({ status }) {
   const style = status === 'completed'
     ? { bg: '#D1FAE5', color: '#065F46' }
@@ -84,6 +385,7 @@ export default function PublicationList() {
 
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
   const [page, setPage] = useState(1);
 
   const [data, setData] = useState(null);
@@ -113,12 +415,13 @@ export default function PublicationList() {
     const q = new URLSearchParams({ page, per_page: 20 });
     if (debSearch) q.set('search', debSearch);
     if (status) q.set('status', status);
+    if (typeFilter) q.set('type', typeFilter);
 
     api.get(`/publications?${q}`)
       .then(r => setData(r.data))
       .catch(e => setError(e.response?.data?.error || 'Failed to load publications.'))
       .finally(() => setLoading(false));
-  }, [page, debSearch, status]);
+  }, [page, debSearch, status, typeFilter]);
 
   useEffect(() => { fetchPublications(); }, [fetchPublications]);
   useEffect(() => { document.title = 'Publications | EVSU RMEIMS'; }, []);
@@ -143,13 +446,20 @@ export default function PublicationList() {
     setSelectedPub(p);
     setForm({
       title: p.title || '',
+      publication_type: p.publication_type || 'journal_article',
+      journal_name: p.journal_name || '',
+      volume_no: p.volume_no || '',
+      issue_no: p.issue_no || '',
+      publisher: p.publisher || '',
+      isbn: p.isbn || '',
       index_types: parseIndexTypes(p.index_type).length
         ? parseIndexTypes(p.index_type)
         : ['non_indexed'],
       status: p.status || 'ongoing',
       publication_year: p.publication_year || new Date().getFullYear(),
       url: p.url || '',
-      co_authors: p.co_authors || '',
+      co_author_links: parseCoAuthorLinks(p),
+      external_co_authors: parseExternalCoAuthors(p.co_authors),
     });
     setFormError('');
     setFormSuccess('');
@@ -189,15 +499,27 @@ export default function PublicationList() {
         throw new Error('Title is required.');
       if (!form.publication_year || form.publication_year < 1900 || form.publication_year > new Date().getFullYear())
         throw new Error('Publication year must be between 1900 and current year.');
+      // The column holds 500 characters and the server truncates silently,
+      // which would cut the last name in half rather than reject the list.
+      const externalCoAuthors = form.external_co_authors.join(', ');
+      if (externalCoAuthors.length > 500)
+        throw new Error('Too many other co-authors — the list must be under 500 characters.');
 
       const payload = {
         title: form.title.trim(),
+        publication_type: form.publication_type,
         index_type: form.index_types,
         status: form.status,
         publication_year: form.publication_year ? parseInt(form.publication_year) : null,
-        url: form.url.trim() || undefined,
-        co_authors: form.co_authors.trim() || undefined,
+        // Sent even when empty: on PATCH an omitted field means "leave as is",
+        // so clearing the box has to travel as an empty string to stick.
+        url: form.url.trim(),
+        co_author_ids: form.co_author_links.map(v => v.id),
+        co_authors: externalCoAuthors,
       };
+      // Only the fields the chosen type owns are sent; the server clears the rest.
+      for (const f of TYPE_FIELDS[form.publication_type] || [])
+        payload[f] = form[f].trim() || null;
 
       if (modalMode === 'create') {
         await api.post('/publications', payload);
@@ -237,8 +559,8 @@ export default function PublicationList() {
       {/* Header */}
       <div className="content__header">
         <div>
-          <h1 className="content__title">Publications</h1>
-          <p className="content__subtitle">Track your research publications and dissemination activities.</p>
+          <h1 className="content__title">Research Outputs</h1>
+          <p className="content__subtitle">Track your publications, conference presentations, dissemination activities, and commercialized outputs.</p>
         </div>
         {tab === 'publications' && canCreate && (
           <button className="btn btn--primary" onClick={openCreateModal}>
@@ -251,13 +573,23 @@ export default function PublicationList() {
         <button className={`tabs__item${tab === 'publications' ? ' active' : ''}`} onClick={() => setTab('publications')}>
           Publications
         </button>
+        <button className={`tabs__item${tab === 'presentations' ? ' active' : ''}`} onClick={() => setTab('presentations')}>
+          Presentations
+        </button>
         <button className={`tabs__item${tab === 'dissemination' ? ' active' : ''}`} onClick={() => setTab('dissemination')}>
           Dissemination
         </button>
+        <button className={`tabs__item${tab === 'commercialization' ? ' active' : ''}`} onClick={() => setTab('commercialization')}>
+          Commercialization
+        </button>
       </div>
 
-      {tab === 'dissemination' ? (
+      {tab === 'presentations' ? (
+        <PresentationsSection user={user} />
+      ) : tab === 'dissemination' ? (
         <DisseminationSection user={user} />
+      ) : tab === 'commercialization' ? (
+        <CommercializationSection user={user} />
       ) : (
         <>
 
@@ -279,6 +611,25 @@ export default function PublicationList() {
                 onChange={e => { setSearch(e.target.value); setPage(1); }}
                 style={{ paddingLeft: 38 }}
               />
+            </div>
+
+            {/* Type filter */}
+            <div className="cluster__grow" style={{ flexBasis: '10rem', maxWidth: '14rem', position: 'relative' }}>
+              <select
+                className="form-input"
+                value={typeFilter}
+                onChange={e => { setTypeFilter(e.target.value); setPage(1); }}
+                style={{ appearance: 'none', paddingRight: 32, minWidth: 130 }}
+              >
+                <option value="">All Types</option>
+                {Object.entries(PUBLICATION_TYPES).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+              <i className="fas fa-chevron-down" style={{
+                position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
+                color: '#9CA3AF', fontSize: '0.7rem', pointerEvents: 'none',
+              }} />
             </div>
 
             {/* Status filter */}
@@ -315,7 +666,7 @@ export default function PublicationList() {
                 <thead>
                   <tr>
                     <th className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>#</th>
-                    {['Title', isFaculty ? 'Co-Author' : '', 'Index Type', 'Year', 'Status', isReviewer ? 'Faculty' : '', 'Created', canCreate || isReviewer ? 'Actions' : ''].filter(Boolean).map(h => (
+                    {['Title', 'Type', 'Co-Author(s)', 'Indexing', 'Year', 'Status', isReviewer ? 'Faculty' : '', 'Created', canCreate || isReviewer ? 'Actions' : ''].filter(Boolean).map(h => (
                       <th key={h} style={{ paddingLeft: 16, paddingRight: 16 }}>{h}</th>
                     ))}
                   </tr>
@@ -323,13 +674,13 @@ export default function PublicationList() {
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={isFaculty ? 8 : isReviewer ? 8 : 6} style={{ padding: 40, textAlign: 'center' }}>
+                      <td colSpan={8 + (isReviewer ? 1 : 0) + (canCreate || isReviewer ? 1 : 0)} style={{ padding: 40, textAlign: 'center' }}>
                         <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
                       </td>
                     </tr>
                   ) : pubs.length === 0 ? (
                     <tr>
-                      <td colSpan={isFaculty ? 8 : isReviewer ? 8 : 6} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
+                      <td colSpan={8 + (isReviewer ? 1 : 0) + (canCreate || isReviewer ? 1 : 0)} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
                         <i className="fas fa-book" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
                         No publications found
                       </td>
@@ -339,15 +690,25 @@ export default function PublicationList() {
                       {/* Sequential display number — not the database id */}
                       <td className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>{rowNumber(i, meta)}</td>
                       <td style={{ paddingLeft: 16, paddingRight: 16, maxWidth: 300 }}>
-                        <a href={p.url} target="_blank" rel="noopener noreferrer" style={{ color: '#0891B2', textDecoration: 'none' }}>
-                          {p.title}
-                        </a>
+                        {/* Only a publication with a URL is a link — without one
+                            the title was still styled as one and went nowhere. */}
+                        {p.url ? (
+                          <a href={p.url} target="_blank" rel="noopener noreferrer" style={{ color: '#0891B2', textDecoration: 'none' }}>
+                            {p.title}
+                          </a>
+                        ) : (
+                          <span style={{ color: '#111827' }}>{p.title}</span>
+                        )}
+                        {/* Where it appeared — whichever of the type's fields were filled in. */}
+                        {sourceLine(p) && (
+                          <div style={{ color: '#9CA3AF', fontSize: '0.75rem', marginTop: 2 }}>{sourceLine(p)}</div>
+                        )}
                       </td>
-                      {isFaculty && (
-                        <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>
-                          {p.co_authors || '—'}
-                        </td>
-                      )}
+                      <td><TypeBadge type={p.publication_type} /></td>
+                      {/* Faculty co-authors first, then anyone from outside. */}
+                      <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>
+                        {[p.co_author_names, p.co_authors].filter(Boolean).join(', ') || '—'}
+                      </td>
                       <td><IndexBadge indexType={p.index_type} /></td>
                       <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>{p.publication_year || '—'}</td>
                       <td><StatusBadge status={p.status} /></td>
@@ -362,7 +723,7 @@ export default function PublicationList() {
                       {(canCreate || isReviewer) && (
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                            {(isFaculty || isReviewer) && (
+                            {(isReviewer || p.instructor_id === user?.instructor_id) && (
                               <button
                                 className="btn btn--ghost btn--icon btn--sm"
                                 title="Edit"
@@ -372,7 +733,7 @@ export default function PublicationList() {
                                 <i className="fas fa-pencil" />
                               </button>
                             )}
-                            {(isFaculty || isReviewer) && (
+                            {(isReviewer || p.instructor_id === user?.instructor_id) && (
                               <button
                                 onClick={() => handleDelete(p)}
                                 title="Delete"
@@ -444,6 +805,26 @@ export default function PublicationList() {
               <FlashMessage type="success" message={formSuccess} onClose={() => setFormSuccess('')} />
 
               <div className="form-group">
+                <label className="form-label">Publication Type *</label>
+                <div style={{ position: 'relative' }}>
+                  <select
+                    className="form-input"
+                    value={form.publication_type}
+                    onChange={handleFormChange('publication_type')}
+                    style={{ appearance: 'none', paddingRight: 32 }}
+                  >
+                    {Object.entries(PUBLICATION_TYPES).map(([k, v]) => (
+                      <option key={k} value={k}>{v}</option>
+                    ))}
+                  </select>
+                  <i className="fas fa-chevron-down" style={{
+                    position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
+                    color: '#9CA3AF', fontSize: '0.7rem', pointerEvents: 'none',
+                  }} />
+                </div>
+              </div>
+
+              <div className="form-group">
                 <label className="form-label">Title *</label>
                 <input
                   type="text"
@@ -451,23 +832,95 @@ export default function PublicationList() {
                   value={form.title}
                   onChange={handleFormChange('title')}
                   required
-                  placeholder="Publication title"
+                  placeholder={form.publication_type === 'journal_article' ? 'Article title' : form.publication_type === 'book_chapter' ? 'Chapter title' : 'Book title'}
+                />
+              </div>
+
+              {/* Journal Article: the article's home in the journal. */}
+              {form.publication_type === 'journal_article' && (
+                <>
+                  <div className="form-group">
+                    <label className="form-label">Journal Name</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={form.journal_name}
+                      onChange={handleFormChange('journal_name')}
+                      placeholder="e.g. Philippine Journal of Science"
+                    />
+                  </div>
+                  <div className="form-row">
+                    <div className="form-group" style={{ flex: 1 }}>
+                      <label className="form-label">Volume No.</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={form.volume_no}
+                        onChange={handleFormChange('volume_no')}
+                        placeholder="e.g. 12"
+                      />
+                    </div>
+                    <div className="form-group" style={{ flex: 1 }}>
+                      <label className="form-label">Issue No.</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={form.issue_no}
+                        onChange={handleFormChange('issue_no')}
+                        placeholder="e.g. 3"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* Edited Book Chapter and Book: who published it. */}
+              {(form.publication_type === 'book_chapter' || form.publication_type === 'book') && (
+                <div className="form-group">
+                  <label className="form-label">Publisher</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={form.publisher}
+                    onChange={handleFormChange('publisher')}
+                    placeholder="e.g. Springer Nature"
+                  />
+                </div>
+              )}
+
+              {/* A standalone book carries an ISBN; a chapter does not. */}
+              {form.publication_type === 'book' && (
+                <div className="form-group">
+                  <label className="form-label">ISBN</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={form.isbn}
+                    onChange={handleFormChange('isbn')}
+                    placeholder="e.g. 978-3-16-148410-0"
+                  />
+                </div>
+              )}
+
+              <div className="form-group">
+                <label className="form-label">Co-Author(s) — Faculty</label>
+                <CoAuthorPicker
+                  value={form.co_author_links}
+                  onChange={links => setForm(f => ({ ...f, co_author_links: links }))}
+                  excludeId={selectedPub ? selectedPub.instructor_id : user?.instructor_id}
                 />
               </div>
 
               <div className="form-group">
-                <label className="form-label">Co-Author(s)</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={form.co_authors}
-                  onChange={handleFormChange('co_authors')}
-                  placeholder="e.g. Jane Dela Cruz, Mark Santos"
+                <label className="form-label">Other Co-Author(s)</label>
+                <ExternalCoAuthorInput
+                  value={form.external_co_authors}
+                  onChange={names => setForm(f => ({ ...f, external_co_authors: names }))}
                 />
               </div>
 
               <div className="form-group">
-                <label className="form-label">Index Type *</label>
+                <label className="form-label">Indexing *</label>
                 <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '4px 0' }}>
                   {Object.entries(PUBLICATION_INDEX_TYPES).map(([k, v]) => (
                     <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.875rem', cursor: 'pointer' }}>
@@ -480,21 +933,12 @@ export default function PublicationList() {
                     </label>
                   ))}
                 </div>
-
+                <div style={{ color: '#9CA3AF', fontSize: '0.75rem', marginTop: 2 }}>
+                  Select all that apply — a paper in both Scopus and Web of Science shows both.
+                </div>
               </div>
 
               <div className="form-row">
-                <div className="form-group" style={{ flex: 1 }}>
-                  <label className="form-label">Status *</label>
-                  <select
-                    className="form-input"
-                    value={form.status}
-                    onChange={handleFormChange('status')}
-                  >
-                    <option value="ongoing">Ongoing</option>
-                    <option value="completed">Completed</option>
-                  </select>
-                </div>
                 <div className="form-group" style={{ flex: 1 }}>
                   <label className="form-label">Publication Year</label>
                   <input
@@ -581,7 +1025,7 @@ function DisseminationSection({ user }) {
   const fetchRecords = useCallback(() => {
     setLoading(true);
     setError('');
-    api.get('/dissemination?per_page=100')
+    api.get('/dissemination?per_page=100&exclude_type=conference_presentation')
       .then(r => setData(r.data))
       .catch(e => setError(e.response?.data?.error || 'Failed to load dissemination records.'))
       .finally(() => setLoading(false));
@@ -607,7 +1051,7 @@ function DisseminationSection({ user }) {
   const openEditModal = (r) => {
     setSelected(r);
     setForm({
-      type: r.type || 'conference_presentation',
+      type: r.type || 'patent',
       title: r.title || '',
       venue_or_outlet: r.venue_or_outlet || '',
       event_date: r.event_date ? r.event_date.slice(0, 10) : '',

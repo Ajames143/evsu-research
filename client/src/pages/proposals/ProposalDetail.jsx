@@ -13,7 +13,7 @@ import StageStepper from '../../components/proposals/StageStepper.jsx';
 import PanelSummary from '../../components/reviews/PanelSummary.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 import { getInitials } from '../../utils/helpers.js';
-import { STATUS_ACTIONS, SUBMISSION_TYPES, SDG_LIST } from '../../utils/constants.js';
+import { STATUS_ACTIONS, SUBMISSION_TYPES } from '../../utils/constants.js';
 
 // The two type-specific review stages — a Proposal runs a Research Hearing,
 // a Complete Paper an In-House Review.
@@ -109,7 +109,20 @@ export default function ProposalDetail() {
   if (loading) return <ProposalDetailSkeleton />;
   if (error) return <div className="alert alert--danger">{error}</div>;
 
-  const { proposal, documents = [], progress_updates = [], reviews = [], sdgs = [] } = data || {};
+  const { proposal, documents = [], progress_updates = [], reviews = [], form_options = [] } = data || {};
+
+  // The classification sections are multi-select (migration 044), so each is
+  // a list of chips rather than one value. Grouped by list_key here; the
+  // server already returns them in display order.
+  const optionsFor = (listKey) => form_options.filter(o => o.list_key === listKey);
+  const CLASSIFICATION_PANELS = [
+    { listKey: 'sdg_goal',                title: 'SUSTAINABLE DEVELOPMENT GOALS', icon: 'fa-bullseye',    prefix: 'SDG ' },
+    { listKey: 'sdg_target',              title: 'SDG TARGETS',                   icon: 'fa-crosshairs',  prefix: '' },
+    { listKey: 'sdg_indicator',           title: 'SDG INDICATORS',                icon: 'fa-chart-simple', prefix: '' },
+    { listKey: 'cluster',                 title: 'CLUSTER',                       icon: 'fa-layer-group', prefix: '' },
+    { listKey: 'priority_agenda',         title: 'PRIORITY AGENDA',               icon: 'fa-flag',        prefix: '' },
+    { listKey: 'socioeconomic_objective', title: 'SOCIOECONOMIC OBJECTIVE',       icon: 'fa-globe',       prefix: '' },
+  ];
   if (!proposal) return null;
 
   const canReview = (user?.role === 'admin' || user?.role === 'coordinator') &&
@@ -360,27 +373,35 @@ export default function ProposalDetail() {
             ))}
           </div>
 
-          {/* Sustainable Development Goals */}
-          {proposal.submission_type === 'proposal' && sdgs.length > 0 && (
-            <div className="card" style={{ padding: 'var(--space-5)' }}>
-              <h4 style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-muted)' }}>
-                <i className="fas fa-bullseye" style={{ marginRight: 6 }} /> SUSTAINABLE DEVELOPMENT GOALS
-              </h4>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {sdgs.map(n => {
-                  const sdg = SDG_LIST.find(s => s.number === n);
-                  return sdg ? (
-                    <span key={n} style={{
+          {/* Classification — one panel per section that has a selection.
+                Long SDG target/indicator text reads better as stacked rows
+                than as chips, so only the short lists get the chip treatment. */}
+          {proposal.submission_type === 'proposal' && CLASSIFICATION_PANELS.map(panel => {
+            const selected = optionsFor(panel.listKey);
+            if (!selected.length) return null;
+            const asChips = panel.listKey !== 'sdg_target' && panel.listKey !== 'sdg_indicator';
+            return (
+              <div key={panel.listKey} className="card" style={{ padding: 'var(--space-5)' }}>
+                <h4 style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-muted)' }}>
+                  <i className={`fas ${panel.icon}`} style={{ marginRight: 6 }} /> {panel.title}
+                </h4>
+                <div style={{ display: 'flex', flexWrap: 'wrap', flexDirection: asChips ? 'row' : 'column', gap: asChips ? 6 : 'var(--space-2)' }}>
+                  {selected.map(o => asChips ? (
+                    <span key={o.id} style={{
                       fontSize: 'var(--text-xs)', fontWeight: 600, padding: '4px 10px',
                       borderRadius: 'var(--radius-full)', background: 'var(--color-primary-light)', color: 'var(--color-primary)',
                     }}>
-                      SDG {sdg.number} · {sdg.label}
+                      {o.code ? `${panel.prefix}${o.code} · ` : ''}{o.label}
                     </span>
-                  ) : null;
-                })}
+                  ) : (
+                    <span key={o.id} style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
+                      <strong>{o.code}</strong> {o.label}
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })}
           {/* Progress updates */}
           {progress_updates.length > 0 && (
             <div className="card" style={{ padding: 'var(--space-5)' }}>
