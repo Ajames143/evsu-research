@@ -93,4 +93,30 @@ describe('SdgAgendaSections', () => {
     const fields = SDG_AGENDAS.map(a => a.field);
     expect(new Set(fields).size).toBe(fields.length);
   });
+
+  it('offers the "choose one" hint only where there is a choice', () => {
+    render(<Harness agenda={noPoverty.agenda} />);
+
+    // Scoped to the indicator card: the agenda's own target card always lists
+    // several targets, so it always carries the hint.
+    const indicatorCard = target => screen.getByText(target.title).closest('.card');
+
+    // 1.1 has a single indicator, 1.2 has two.
+    const [single, multiple] = [noPoverty.targets[0], noPoverty.targets[1]];
+
+    fireEvent.click(screen.getByLabelText(single.value));
+    expect(single.indicators).toHaveLength(1);
+    expect(indicatorCard(single)).not.toHaveTextContent('Choose 1 that fit best');
+
+    fireEvent.click(screen.getByLabelText(multiple.value));
+    expect(multiple.indicators.length).toBeGreaterThan(1);
+    expect(indicatorCard(multiple)).toHaveTextContent('Choose 1 that fit best');
+  });
+
+  it('states each target once, so no two share a stored value', () => {
+    SDG_AGENDAS.forEach(agenda => {
+      const values = agenda.targets.map(t => t.value);
+      expect(new Set(values).size).toBe(values.length);
+    });
+  });
 });

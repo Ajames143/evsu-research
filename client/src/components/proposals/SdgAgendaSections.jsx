@@ -11,13 +11,16 @@ const CHOOSE_ONE_HINT = '(Choose 1 that fit best your Paper)';
 /**
  * One card of the URDEA section: a heading, a helper line and a single-answer
  * radio group whose options are long sentences, hence the top-aligned radios.
+ *
+ * The "choose one" hint only earns its place when there is in fact a choice to
+ * make, so it follows the option count rather than being set per card.
  */
-function RadioCard({ title, prompt, multi, name, options, value, onChange }) {
+function RadioCard({ title, prompt, name, options, value, onChange }) {
   return (
     <div className="card" style={CARD_STYLE}>
       <div style={HEADER_STYLE}>
         <h3 className="card__title">{title}</h3>
-        <p>{prompt}{multi && <><br />{CHOOSE_ONE_HINT}</>}</p>
+        <p>{prompt}{options.length > 1 && <><br />{CHOOSE_ONE_HINT}</>}</p>
       </div>
 
       <div style={OPTIONS_STYLE}>
@@ -58,7 +61,6 @@ export default function SdgAgendaSections({ agenda, selection, onChange }) {
       <RadioCard
         title={active.title}
         prompt={active.prompt}
-        multi={active.multi}
         name={`${active.field}_target`}
         options={active.targets.map(t => t.value)}
         value={target}
@@ -70,7 +72,6 @@ export default function SdgAgendaSections({ agenda, selection, onChange }) {
         <RadioCard
           title={activeTarget.title}
           prompt={activeTarget.prompt}
-          multi={activeTarget.multi}
           name={`${active.field}_indicator`}
           options={activeTarget.indicators}
           value={indicator}
