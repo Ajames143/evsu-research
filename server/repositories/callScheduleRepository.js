@@ -90,6 +90,40 @@ class CallScheduleRepository extends BaseRepository {
     return this.run('DELETE FROM call_schedules WHERE id = ?', [id]);
   }
 
+  /**
+   * The published call governing one (year, quarter, type) window, with how
+   * far past its deadline today is. Used to decide whether a submission is
+   * still allowed in.
+   */
+  findPublishedWindow(cycleYear, quarter, submissionType, conn) {
+    return this.rows(
+      `SELECT DATE_FORMAT(deadline_date, '%Y-%m-%d') AS deadline_date,
+            DATEDIFF(CURDATE(), deadline_date) AS days_past
+     FROM call_schedules
+     WHERE cycle_year = ? AND quarter = ? AND submission_type = ?
+       AND is_published = 1`,
+      [cycleYear, quarter, submissionType],
+      conn
+    );
+  }
+
+  /** Published calls whose deadline has not passed, soonest first. */
+  findOpenWindows(conn) {
+    return this.rows(
+      `SELECT id, cycle_year, quarter, submission_type,
+            DATE_FORMAT(activity_start, '%Y-%m-%d') AS activity_start,
+            DATE_FORMAT(activity_end,   '%Y-%m-%d') AS activity_end,
+            DATE_FORMAT(deadline_date,  '%Y-%m-%d') AS deadline_date,
+            host, host_institutions, host_campuses, notes
+       FROM call_schedules
+      WHERE is_published = 1
+        AND (deadline_date IS NULL OR DATEDIFF(CURDATE(), deadline_date) <= 0)
+      ORDER BY deadline_date IS NULL, deadline_date ASC, cycle_year ASC, quarter ASC`,
+      undefined,
+      conn
+    );
+  }
+
   /** Everyone a new or changed call is announced to. */
   findFacultyUserIds() {
     return this.rows(

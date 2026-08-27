@@ -1,4 +1,5 @@
-const db = require('../config/db');
+const reviewRepository = require('../repositories/reviewRepository');
+const rubricRepository = require('../repositories/rubricRepository');
 
 /**
  * Shared logic for the scored evaluation instrument (docs/review-rubric-spec.md).
@@ -17,10 +18,8 @@ const DEFAULT_SETTINGS = {
 };
 
 /** The review settings, falling back to the documented defaults when unset. */
-async function reviewSettings(conn = db) {
-  const [rows] = await conn.query(
-    "SELECT setting_key, setting_value FROM system_settings WHERE setting_key LIKE 'review\\_%'"
-  );
+async function reviewSettings(conn) {
+  const rows = await reviewRepository.findSettings(conn);
   const raw = Object.fromEntries(rows.map(r => [r.setting_key, r.setting_value]));
   const num = (k) => {
     const v = Number(raw[k]);
@@ -41,21 +40,11 @@ async function reviewSettings(conn = db) {
  * instruments ship as drafts until the RMEO confirms the criteria, and until
  * then the chair simply decides without a score sheet, exactly as before.
  */
-async function activeRubric(submissionType, conn = db) {
-  const [[rubric]] = await conn.query(
-    `SELECT id, name, submission_type, version
-       FROM review_rubrics
-      WHERE submission_type = ? AND is_active = 1
-      ORDER BY version DESC LIMIT 1`,
-    [submissionType]
-  );
+async function activeRubric(submissionType, conn) {
+  const rubric = await rubricRepository.findActiveFor(submissionType, conn);
   if (!rubric) return null;
 
-  const [criteria] = await conn.query(
-    `SELECT id, sort_order, label, description, weight, max_score
-       FROM review_criteria WHERE rubric_id = ? ORDER BY sort_order, id`,
-    [rubric.id]
-  );
+  const criteria = await rubricRepository.findCriteria(rubric.id, conn);
   return { ...rubric, criteria };
 }
 
@@ -92,11 +81,8 @@ function bandedRecommendation(totalScore, settings) {
  * second pass needs its own assignment rows. The round is one past the
  * highest already recorded for that stage.
  */
-async function currentRound(proposalId, stage, conn = db) {
-  const [[row]] = await conn.query(
-    'SELECT MAX(round) AS r FROM review_assignments WHERE proposal_id = ? AND stage = ?',
-    [proposalId, stage]
-  );
+async function currentRound(proposalId, stage, conn) {
+  const row = await reviewRepository.findMaxRound(proposalId, stage, conn);
   return Number(row?.r) || 1;
 }
 
@@ -108,20 +94,8 @@ async function currentRound(proposalId, stage, conn = db) {
  * a proponent may see that their work was reviewed and, once decided, what it
  * scored, but never by whom.
  */
-async function panelSummary(proposalId, stage, round, { includeIdentities = false } = {}, conn = db) {
-  const [members] = await conn.query(
-    `SELECT a.id, a.reviewer_id, a.status, a.due_date, a.coi_declared, a.submitted_at,
-            COALESCE(NULLIF(TRIM(CONCAT(COALESCE(f.first_name,''),' ',COALESCE(f.last_name,''))),''), u.email) AS reviewer_name,
-            u.email AS reviewer_email,
-            r.id AS review_id, r.total_score, r.recommendation
-       FROM review_assignments a
-       JOIN users u ON u.id = a.reviewer_id
-       LEFT JOIN faculty f ON f.user_id = u.id
-       LEFT JOIN reviews r ON r.assignment_id = a.id
-      WHERE a.proposal_id = ? AND a.stage = ? AND a.round = ?
-      ORDER BY reviewer_name`,
-    [proposalId, stage, round]
-  );
+async function panelSummary(proposalId, stage, round, { includeIdentities = false } = {}, conn) {
+  const members = await reviewRepository.findPanelMembers(proposalId, stage, round, conn);
 
   const submitted = members.filter(m => m.status === 'submitted' && m.total_score !== null);
   const panelScore = submitted.length
@@ -158,36 +132,13 @@ async function panelSummary(proposalId, stage, round, { includeIdentities = fals
  * a small campus cannot always staff a panel from outside the department and
  * that judgement belongs to the chair.
  */
-async function eligibleReviewers(proposalId, conn = db) {
-  const [[proposal]] = await conn.query(
-    `SELECT rp.instructor_id, f.user_id AS owner_user_id, f.department_id
-       FROM research_proposals rp
-       JOIN faculty f ON f.id = rp.instructor_id
-      WHERE rp.id = ? AND rp.deleted_at IS NULL`,
-    [proposalId]
-  );
+async function eligibleReviewers(proposalId, conn) {
+  const proposal = await reviewRepository.findProposalOwnerForConflict(proposalId, conn);
   if (!proposal) return null;
 
-  const [rows] = await conn.query(
-    `SELECT u.id, u.email, u.role,
-            COALESCE(NULLIF(TRIM(CONCAT(COALESCE(f.first_name,''),' ',COALESCE(f.last_name,''))),''), u.email) AS name,
-            f.id AS faculty_id, f.is_mentor, f.department_id,
-            d.name AS department
-       FROM users u
-       LEFT JOIN faculty f ON f.user_id = u.id
-       LEFT JOIN departments d ON d.id = f.department_id
-      WHERE u.is_active = 1 AND u.deleted_at IS NULL
-        AND (u.role IN ('admin', 'coordinator', 'director') OR f.is_mentor = 1)
-      ORDER BY name`
-  );
+  const rows = await reviewRepository.findAssignableReviewers(conn);
 
-  const [authors] = await conn.query(
-    `SELECT f.user_id
-       FROM submission_authors sa
-       JOIN faculty f ON f.id = sa.instructor_id
-      WHERE sa.proposal_id = ? AND f.user_id IS NOT NULL`,
-    [proposalId]
-  );
+  const authors = await reviewRepository.findAuthorUserIds(proposalId, conn);
   const authorUserIds = new Set(authors.map(a => a.user_id));
 
   return rows.map(u => {

@@ -11,6 +11,8 @@ import { formatDay, deadlineStatus, DEADLINE_TONE_COLOR } from '../../utils/call
 import { SUBMISSION_TYPES, QUARTERS, CAMPUS_OPTIONS, SCHOOL_OPTIONS } from '../../utils/constants.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
 import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
+import SdgAgendaSections from '../../components/proposals/SdgAgendaSections.jsx';
+import { SDG_AGENDAS, SDG_AGENDA_VALUES } from '../../utils/sdgCatalog.js';
 
 // The classification sections' selections, all six lists empty. Held as one
 // object so ClassificationSections can change several at once (unticking an
@@ -57,6 +59,14 @@ const SPECIALIZATION_OPTIONS = [
 
 const TIME_SPENT_OPTIONS = ['100%', '90%', '80%', '70%', '60%', '50%', '40%', '30%', '20%', '10%'];
 
+const FUNDING_SOURCE_OPTIONS = [
+  { value: 'institution', label: "Institution's Own Funds" },
+  { value: 'other_gov', label: 'Other Government Funds' },
+  { value: 'private', label: 'Private Funds' },
+  { value: 'foreign', label: 'Foreign Funds' },
+  { value: 'other_sources', label: 'Other Sources' },
+];
+
 export default function ProposalCreate() {
   const navigate = useNavigate();
   const toast = useToast();
@@ -89,22 +99,50 @@ export default function ProposalCreate() {
   const [presenters, setPresenters] = useState([]);
   const [ongoingStudy, setOngoingStudy] = useState('');
   const [publishedStudy, setPublishedStudy] = useState('');
+  const [typeOfResearch, setTypeOfResearch] = useState('');
+  const [socioeconomicObjective, setSocioeconomicObjective] = useState('');
+  const [urdeaAgenda, setUrdeaAgenda] = useState('');
+  // One entry per URDEA agenda that has been answered, keyed by the agenda's
+  // submit-field prefix: { sdg_no_poverty: { target, indicator }, ... }.
+  const [sdgSelection, setSdgSelection] = useState({});
+  const setSdgChoice = (field, choice) => setSdgSelection(s => ({ ...s, [field]: choice }));
+  const [cluster, setCluster] = useState('');
+
+  const EMPTY_FUNDING_ENTRY = { amount: '' };
 
   // Multiple presenters and co-authors — joined into the existing single
   // presenter_name/proponents fields on submit, so no backend change is
-  // needed to support more than one of either. Qualification rides along
-  // with each entry (add/remove keeps them in sync) but isn't backed by a
-  // column yet, so it isn't submitted.
-  const [presenterEntries, setPresenterEntries] = useState([{ name: '', qualification: '', specialization: '', age: '', sex: '', timeSpent: '' }]);
+  // needed to support more than one of either. Qualification, Source of
+  // Funding etc. ride along with each presenter entry — adding a presenter
+  // grows another block of these questions, same as the paper form does.
+  // fundingEntries is its own add/remove list within each presenter (a
+  // presenter can draw funding from more than one source).
+  const [presenterEntries, setPresenterEntries] = useState([{
+    name: '', qualification: '', specialization: '', age: '', sex: '', timeSpent: '',
+    sourceOfFunding: '', fundingEntries: [{ ...EMPTY_FUNDING_ENTRY }],
+  }]);
   const [coAuthorEntries, setCoAuthorEntries] = useState([{ name: '', qualification: '', specialization: '', age: '', sex: '', timeSpent: '' }]);
 
   const updPresenterName = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, name: val } : e));
   const updPresenterQualification = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, qualification: val } : e));
   const updPresenterSpecialization = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, specialization: val } : e));
+  const updPresenterSourceOfFunding = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, sourceOfFunding: val } : e));
+  const updPresenterFundingAmount = (i, fi, val) => setPresenterEntries(list => list.map((e, idx) =>
+    idx === i ? { ...e, fundingEntries: e.fundingEntries.map((fe, fidx) => fidx === fi ? { ...fe, amount: val } : fe) } : e
+  ));
+  const addPresenterFundingEntry = (i) => setPresenterEntries(list => list.map((e, idx) =>
+    idx === i ? { ...e, fundingEntries: [...e.fundingEntries, { ...EMPTY_FUNDING_ENTRY }] } : e
+  ));
+  const removePresenterFundingEntry = (i, fi) => setPresenterEntries(list => list.map((e, idx) =>
+    idx === i ? { ...e, fundingEntries: e.fundingEntries.filter((_, fidx) => fidx !== fi) } : e
+  ));
   const updPresenterAge = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, age: val } : e));
   const updPresenterSex = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, sex: val } : e));
   const updPresenterTimeSpent = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, timeSpent: val } : e));
-  const addPresenterEntry = () => setPresenterEntries(list => [...list, { name: '', qualification: '', specialization: '', age: '', sex: '', timeSpent: '' }]);
+  const addPresenterEntry = () => setPresenterEntries(list => [...list, {
+    name: '', qualification: '', specialization: '', age: '', sex: '', timeSpent: '',
+    sourceOfFunding: '', fundingEntries: [{ ...EMPTY_FUNDING_ENTRY }],
+  }]);
   const removePresenterEntry = (i) => setPresenterEntries(list => list.filter((_, idx) => idx !== i));
 
   const updCoAuthor = (i, val) => setCoAuthorEntries(list => list.map((e, idx) => idx === i ? { ...e, name: val } : e));
@@ -198,6 +236,21 @@ export default function ProposalCreate() {
       Object.entries(classification).forEach(([field, ids]) => fd.append(field, JSON.stringify(ids)));
       if (ongoingStudy) fd.append('is_ongoing_study', ongoingStudy);
       if (publishedStudy) fd.append('is_published_study', publishedStudy);
+      if (typeOfResearch) fd.append('type_of_research', typeOfResearch);
+      if (socioeconomicObjective) fd.append('socioeconomic_objective', socioeconomicObjective);
+      if (urdeaAgenda) fd.append('urdea_agenda', urdeaAgenda);
+      // Target and indicator for the chosen agenda only. The indicator is
+      // sent only when it belongs to a target of that agenda, so a stale
+      // answer can never ride along under a different agenda's field.
+      const agendaEntry = SDG_AGENDAS.find(a => a.agenda === urdeaAgenda);
+      if (agendaEntry) {
+        const { target = '', indicator = '' } = sdgSelection[agendaEntry.field] || {};
+        if (target) fd.append(`${agendaEntry.field}_target`, target);
+        if (indicator && agendaEntry.targets.some(t => t.value === target)) {
+          fd.append(`${agendaEntry.field}_indicator`, indicator);
+        }
+      }
+      if (cluster) fd.append('cluster', cluster);
       files.forEach(f => fd.append('documents', f));
       if (isProposal && endorsementFile) fd.append('endorsement', endorsementFile);
 
@@ -785,6 +838,225 @@ export default function ProposalCreate() {
                     </div>
                   </div>
                 ))}
+              </div>
+
+              {/* Source of Funding — DOST Survey. One radio group plus one PHP
+                    amount per possible source, repeated per Presenter (same
+                    auto-growing pattern as Qualification/Age/Sex above:
+                    "Add Presenter" adds another Source of Funding block). */}
+              <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                <div>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Source of Funding</h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                    *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
+                  </p>
+                </div>
+                {presenterEntries.map((entry, i) => (
+                  <div key={i} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                    <div>
+                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)' }}>
+                        Source of Funding {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
+                      </h4>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                        {FUNDING_SOURCE_OPTIONS.map(({ value, label }) => (
+                          <label key={value} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                            <input type="radio" name={`presenterSourceOfFunding-${i}`} checked={entry.sourceOfFunding === value} onChange={() => updPresenterSourceOfFunding(i, value)} />
+                            {label}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)' }}>
+                        Source of Funding, how much in PHP? Indicate '0' if none.
+                      </h4>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                        {entry.fundingEntries.map((fe, fi) => (
+                          <div key={fi} style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
+                            <input
+                              className="form-input" style={inputStyle}
+                              value={fe.amount} onChange={e => updPresenterFundingAmount(i, fi, e.target.value)} placeholder="Your answer"
+                            />
+                            {entry.fundingEntries.length > 1 && (
+                              <button type="button" className="btn btn--ghost btn--icon btn--sm" style={{ color: 'var(--color-danger)' }} onClick={() => removePresenterFundingEntry(i, fi)} title="Remove">
+                                <i className="fas fa-times" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      <button type="button" className="btn btn--outline btn--sm" style={{ marginTop: 'var(--space-3)' }} onClick={() => addPresenterFundingEntry(i)}>
+                        <i className="fas fa-plus" /> Add Source of Funding
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Type of Research — DOST Survey. */}
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                <div style={{ fontSize: 'var(--text-sm)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                  <h3 className="card__title">Type of Research</h3>
+                  <p>*Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)</p>
+                  <p>*Basic Research. Any systematic and creative work undertaken primarily to acquire new knowledge of the underlying foundations of phenomena and observable facts, without any particular or specific application or use in view. Analyses of properties, structures and relationships with a view formulating and testing hypotheses, theories or laws. The results of basic research are not generally sold but are usually published in scientific journals or circulated colleagues.</p>
+                  <p>*Applied Research. Original investigation to acquire new knowledge with a specific application view. Activities that determine the possible uses for the findings of basic research. The results of applied research are intended primarily to be valid for possible application to products, operations, methods or systems. Applied Research develops ideas into operational forms. Information knowledge derived from applied research may be published in peer-reviewed journals or subjected to other forms of intellectual property protection.</p>
+                  <p>*Experimental development. Systematic work, drawing on knowledge gained from research and practical experience and producing additional knowledge, which is directed to producing new product or processes or to improving existing products or processes.</p>
+                </div>
+
+                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    Type of Research <span style={{ color: 'var(--color-danger)' }}>*</span>
+                  </h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                    *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                    {['Basic Research', 'Applied Research', 'Experimental Development'].map(v => (
+                      <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                        <input type="radio" name="typeOfResearch" checked={typeOfResearch === v} onChange={() => setTypeOfResearch(v)} />
+                        {v}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Socioeconomic Objectives — DOST Survey. */}
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                <div style={{ fontSize: 'var(--text-sm)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                  <h3 className="card__title">Socioeconomic Objectives</h3>
+                  <p>*Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)</p>
+                </div>
+
+                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    Socioeconomic objective that your paper contributed to: <span style={{ color: 'var(--color-danger)' }}>*</span>
+                  </h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                    *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                    {[
+                      'Exploration and Exploitation of the Earth',
+                      'Environment',
+                      'Exploration and Exploitation of Space',
+                      'Transport, Telecommunication and the Other Infrastructure',
+                      'Energy',
+                      'Industrial Production and Technology',
+                      'Health',
+                      'Agriculture',
+                      'Education',
+                      'Culture, Recreation, Religion, and Mass Media',
+                      'Political and Social Systems, Structures and Processes',
+                      'Defense',
+                      'Information and Communication and Technology',
+                      'Disaster Risk Reduction and Climate Change',
+                    ].map(v => (
+                      <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                        <input type="radio" name="socioeconomicObjective" checked={socioeconomicObjective === v} onChange={() => setSocioeconomicObjective(v)} />
+                        {v}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* College or External Campus */}
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                <div style={{ fontSize: 'var(--text-sm)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                  <h3 className="card__title">College or External Campus</h3>
+                </div>
+
+                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    Campus of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span>
+                  </h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                    Name of Presenter (Surname, First Name, M.I.)
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                    {CAMPUS_OPTIONS.map(c => (
+                      <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                        <input type="radio" name="presenter_campus" value={c} checked={form.presenter_campus === c} onChange={upd('presenter_campus')} />
+                        {c}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    College of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span>
+                  </h3>
+                  <input className="form-input" style={inputStyle} value={form.presenter_college} onChange={upd('presenter_college')} placeholder="Your answer" />
+                </div>
+              </div>
+
+              {/* University Research and Development and Extension Agenda (URDEA) */}
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                <div style={{ fontSize: 'var(--text-sm)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                  <h3 className="card__title">University Research and Development and Extension Agenda (URDEA)</h3>
+                  <p>Indicate which Agenda your paper belongs to. Revised Agenda was approved last University Research and Development and Extension Council Meeting last March 29, 2022.</p>
+                </div>
+
+                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    University Research and Development and Extension Agenda (URDEA) <span style={{ color: 'var(--color-danger)' }}>*</span>
+                  </h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+                    Indicate which Agenda your paper belongs to. Revised Agenda was approved last University Research and Development and Extension Council Meeting last March 29, 2022.
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                    {SDG_AGENDA_VALUES.map(v => (
+                      <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                        <input type="radio" name="urdeaAgenda" checked={urdeaAgenda === v} onChange={() => {
+                          setUrdeaAgenda(v);
+                          // Switching agenda drops every other agenda's target
+                          // and indicator, which are no longer being asked for.
+                          setSdgSelection(s => {
+                            const { field } = SDG_AGENDAS.find(a => a.agenda === v) || {};
+                            return field && s[field] ? { [field]: s[field] } : {};
+                          });
+                        }} />
+                        {v}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* The URDEA target and indicator cards for whichever agenda
+                  is selected above, rendered from the SDG_AGENDAS table. */}
+              <SdgAgendaSections
+                agenda={urdeaAgenda}
+                selection={sdgSelection}
+                onChange={setSdgChoice}
+              />
+
+              {/* Cluster */}
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                <div style={{ fontSize: 'var(--text-sm)' }}>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    Cluster <span style={{ color: 'var(--color-danger)' }}>*</span>
+                  </h3>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Indicate which cluster your paper belongs to.</p>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                  {[
+                    'Science, Technology, Engineering, Agri-Fisheries and Mathematics',
+                    'Education, Humanities and the Arts',
+                    'Environmental Science, Health, and Community Development',
+                    'Policy Studies, Economics, and Laws',
+                    'Interior Design, Architecture, and Urban Planning',
+                  ].map(v => (
+                    <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                      <input type="radio" name="cluster" checked={cluster === v} onChange={() => setCluster(v)} />
+                      {v}
+                    </label>
+                  ))}
+                </div>
               </div>
             </>
           )}

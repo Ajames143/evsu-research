@@ -55,17 +55,36 @@ Other backend conventions:
 
 ## Database
 
-- MySQL database `evsu_research`.
+- MySQL database `EVSU_RMEIMS_DB` (`DB_NAME` in `server/.env`).
 - Proposal status values: `draft`, `submitted`, `under_review`, `approved`,
   `revision`, `rejected`, `ongoing`, `completed`.
 
-## Default credentials (development only)
+## Logging in (development)
 
-| Role | Email | Password |
-|---|---|---|
-| Admin | admin@evsu.edu.ph | admin123 |
-| Coordinator | coordinator@evsu.edu.ph | coord123 |
-| Instructor | instructor@evsu.edu.ph | instr123 |
+There are no shared default credentials. The generic `admin@evsu.edu.ph`,
+`roberto.lim@…` and `ana.reyes@…` seed accounts were soft-retired by migrations
+022–025, which transferred each role to a real roster member:
+
+| Role | Account |
+|---|---|
+| Admin | jastenkenneth.trecene@evsu.edu.ph |
+| Coordinator | james.pedrera@evsu.edu.ph, jeffrey.negros@evsu.edu.ph |
+| Director | roseanna.refuerzo@evsu.edu.ph |
+| Faculty | `<given-name>.<surname>@evsu.edu.ph` (46 roster accounts) |
+
+Their passwords are not in the repo. For a local database, make your own admin:
+
+```bash
+cd server && node scripts/create-admin.js you@evsu.edu.ph 'Your-Pass1'
+```
+
+The password must be 8+ characters with an uppercase letter, a lowercase letter
+and a digit, matching the policy the API enforces. The script refuses an email
+that already exists, so pick an unused one; log in and create the rest from
+User Management. Accounts created by `migrations/seed_faculty_from_presenters.js`
+start on the temporary password named in that file and are expected to change it.
+
+Note that the role column is `faculty`, not `instructor`.
 
 ## Claude Code configuration
 

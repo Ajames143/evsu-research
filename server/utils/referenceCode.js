@@ -1,3 +1,5 @@
+const proposalRepository = require('../repositories/proposalRepository');
+
 /**
  * Reference codes for submissions — the citable identity of a Proposal or
  * Complete Paper, as introduced by migrations/050_submission_reference_code.sql.
@@ -35,11 +37,7 @@ function codePrefix(submissionType, cycleYear, quarter) {
  * @returns {Promise<string|null>} the code assigned, or null if none was
  */
 async function ensureReferenceCode(conn, proposalId) {
-  const [[row]] = await conn.query(
-    `SELECT reference_code, submission_type, cycle_year, quarter
-       FROM research_proposals WHERE id = ?`,
-    [proposalId]
-  );
+  const row = await proposalRepository.findForReferenceCode(proposalId, conn);
   if (!row || row.reference_code) return null;
 
   const prefix = codePrefix(row.submission_type, row.cycle_year, row.quarter);
@@ -47,16 +45,10 @@ async function ensureReferenceCode(conn, proposalId) {
 
   // SUBSTRING_INDEX takes the segment after the final '-', which is the
   // sequence; the prefix is fixed-shape so no other '-' can follow it.
-  const [[{ maxSeq }]] = await conn.query(
-    `SELECT MAX(CAST(SUBSTRING_INDEX(reference_code, '-', -1) AS UNSIGNED)) AS maxSeq
-       FROM research_proposals
-      WHERE reference_code LIKE CONCAT(?, '%')
-      FOR UPDATE`,
-    [prefix]
-  );
+  const { maxSeq } = await proposalRepository.findMaxReferenceSeq(prefix, conn);
 
   const code = `${prefix}${String((maxSeq || 0) + 1).padStart(4, '0')}`;
-  await conn.query('UPDATE research_proposals SET reference_code = ? WHERE id = ?', [code, proposalId]);
+  await proposalRepository.setReferenceCode(proposalId, code, conn);
   return code;
 }
 

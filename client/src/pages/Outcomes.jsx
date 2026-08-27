@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFetch } from '../hooks/useFetch.js';
 import { outcomesApi } from '../api/outcomesApi';
-import { formatDate } from '../utils/helpers.js';
+import { formatDate, rowNumber } from '../utils/helpers.js';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
 
@@ -203,107 +203,131 @@ export default function Outcomes() {
       {!loading && !error && (
         <>
           <h3 style={{ marginBottom: 'var(--space-3)', color: 'var(--text-primary)' }}>Indicators</h3>
-          {indicators.length === 0 ? (
-            <div className="card" style={{ marginBottom: 'var(--space-6)' }}>
+          <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 'var(--space-6)' }}>
+            {indicators.length === 0 ? (
               <div className="empty-state">
                 <i className="fas fa-bullseye empty-state__icon" />
                 <h3 className="empty-state__title">No indicators yet</h3>
                 <p className="empty-state__body">Click "Indicator" above to define your first target.</p>
               </div>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
-              {indicators.map(ind => {
-                const latest = ind.latest_actual;
-                const pct = ind.target_value > 0 && latest != null ? Math.min(100, Math.round((latest / ind.target_value) * 100)) : null;
-                return (
-                  <div key={ind.id} className="card">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-3)' }}>
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>{ind.name}</div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
-                          {ind.proposal_title} · Target: {ind.target_value} {ind.unit || ''}
-                          {ind.baseline_value != null && ` · Baseline: ${ind.baseline_value}`}
-                          {ind.target_date && ` · Due ${formatDate(ind.target_date)}`}
-                        </div>
-                      </div>
-                      {pct !== null && (
-                        <span style={{
-                          fontSize: 'var(--text-xl)', fontWeight: 800,
-                          color: pct >= 100 ? 'var(--color-success)' : 'var(--color-primary)',
-                          fontFamily: 'var(--font-heading)',
-                        }}>
-                          {pct}%
-                        </span>
-                      )}
-                    </div>
-
-                    {pct !== null && (
-                      <div className="progress-bar">
-                        <div
-                          className={`progress-bar__fill${pct >= 100 ? ' progress-bar__fill--complete' : ''}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    )}
-
-                    <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'flex-end', marginTop: 'var(--space-3)' }}>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">Actual Value</label>
-                        <input type="number" step="any" className="form-input" style={{ width: 120 }}
-                               value={readingForms[ind.id]?.actual_value || ''} onChange={updReading(ind.id, 'actual_value')} />
-                      </div>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">As of</label>
-                        <input type="date" className="form-input" style={{ width: 160 }}
-                               value={readingForms[ind.id]?.as_of_date || ''} onChange={updReading(ind.id, 'as_of_date')} />
-                      </div>
-                      <button className="btn btn--ghost btn--sm" onClick={() => handleLogReading(ind.id)}>
-                        <i className="fas fa-plus" /> Log Reading
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+            ) : (
+              <div className="table-scroll">
+                <table className="table" style={{ minWidth: 1020 }}>
+                  <thead>
+                    <tr>
+                      <th className="table__rownum" style={{ paddingLeft: 24 }}>#</th>
+                      <th>Indicator</th>
+                      <th>Proposal</th>
+                      <th>Baseline</th>
+                      <th>Target</th>
+                      <th>Target Date</th>
+                      <th>Progress</th>
+                      <th style={{ paddingRight: 24 }}>Log Reading</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {indicators.map((ind, i) => {
+                      const latest = ind.latest_actual;
+                      const pct = ind.target_value > 0 && latest != null ? Math.min(100, Math.round((latest / ind.target_value) * 100)) : null;
+                      return (
+                        <tr key={ind.id}>
+                          <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i)}</td>
+                          <td style={{ fontWeight: 600 }}>{ind.name}</td>
+                          <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>{ind.proposal_title}</td>
+                          <td style={{ fontVariantNumeric: 'tabular-nums' }}>{ind.baseline_value ?? '—'}</td>
+                          <td style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{ind.target_value} {ind.unit || ''}</td>
+                          <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
+                            {ind.target_date ? formatDate(ind.target_date) : '—'}
+                          </td>
+                          <td style={{ minWidth: 170 }}>
+                            {pct === null ? <span style={{ color: 'var(--text-muted)' }}>—</span> : (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                <div className="progress-bar" style={{ flex: 1 }}>
+                                  <div
+                                    className={`progress-bar__fill${pct >= 100 ? ' progress-bar__fill--complete' : ''}`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                                <span style={{
+                                  fontWeight: 700, fontVariantNumeric: 'tabular-nums',
+                                  color: pct >= 100 ? 'var(--color-success)' : 'var(--color-primary)',
+                                }}>
+                                  {pct}%
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ paddingRight: 24 }}>
+                            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                              <input type="number" step="any" className="form-input" style={{ width: 90 }} placeholder="Actual"
+                                     value={readingForms[ind.id]?.actual_value || ''} onChange={updReading(ind.id, 'actual_value')} />
+                              <input type="date" className="form-input" style={{ width: 140 }}
+                                     value={readingForms[ind.id]?.as_of_date || ''} onChange={updReading(ind.id, 'as_of_date')} />
+                              <button className="btn btn--ghost btn--icon btn--sm" title="Log reading" onClick={() => handleLogReading(ind.id)}>
+                                <i className="fas fa-plus" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
 
           <h3 style={{ marginBottom: 'var(--space-3)', color: 'var(--text-primary)' }}>Milestones</h3>
-          {milestones.length === 0 ? (
-            <div className="card">
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            {milestones.length === 0 ? (
               <div className="empty-state">
                 <i className="fas fa-flag-checkered empty-state__icon" />
                 <h3 className="empty-state__title">No milestones yet</h3>
                 <p className="empty-state__body">Click "Milestone" above to add your first checkpoint.</p>
               </div>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-              {milestones.map(m => {
-                const overdue = m.status !== 'done' && new Date(m.due_date) < new Date(new Date().toDateString());
-                return (
-                  <div key={m.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{m.title}</div>
-                      <div style={{ fontSize: 'var(--text-xs)', color: overdue ? 'var(--color-danger)' : 'var(--text-muted)', marginTop: 2 }}>
-                        {m.proposal_title} · Due {formatDate(m.due_date)} {overdue && '· Overdue'}
-                      </div>
-                    </div>
-                    <select
-                      className="form-select"
-                      style={{ width: 150 }}
-                      value={m.status}
-                      onChange={(e) => handleMilestoneStatus(m, e.target.value)}
-                    >
-                      <option value="pending">Pending</option>
-                      <option value="in_progress">In Progress</option>
-                      <option value="done">Done</option>
-                    </select>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+            ) : (
+              <div className="table-scroll">
+                <table className="table" style={{ minWidth: 760 }}>
+                  <thead>
+                    <tr>
+                      <th className="table__rownum" style={{ paddingLeft: 24 }}>#</th>
+                      <th>Milestone</th>
+                      <th>Proposal</th>
+                      <th>Due Date</th>
+                      <th style={{ paddingRight: 24 }}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {milestones.map((m, i) => {
+                      const overdue = m.status !== 'done' && new Date(m.due_date) < new Date(new Date().toDateString());
+                      return (
+                        <tr key={m.id}>
+                          <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i)}</td>
+                          <td style={{ fontWeight: 600 }}>{m.title}</td>
+                          <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>{m.proposal_title}</td>
+                          <td style={{ whiteSpace: 'nowrap', fontSize: 'var(--text-sm)', color: overdue ? 'var(--color-danger)' : 'var(--text-muted)' }}>
+                            {formatDate(m.due_date)}{overdue && ' · Overdue'}
+                          </td>
+                          <td style={{ paddingRight: 24 }}>
+                            <select
+                              className="form-select"
+                              style={{ width: 150 }}
+                              value={m.status}
+                              onChange={(e) => handleMilestoneStatus(m, e.target.value)}
+                            >
+                              <option value="pending">Pending</option>
+                              <option value="in_progress">In Progress</option>
+                              <option value="done">Done</option>
+                            </select>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </>
       )}
     </div>

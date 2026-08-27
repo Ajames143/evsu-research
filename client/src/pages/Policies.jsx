@@ -9,14 +9,6 @@ import Pagination from '../components/ui/Pagination.jsx';
 import { formatDate } from '../utils/helpers.js';
 import { POLICY_TYPES, POLICY_STATUS_LABELS, POLICY_STATUS_COLORS } from '../utils/constants.js';
 
-const TYPE_ICONS = {
-  policy:     'fa-gavel',
-  guideline:  'fa-compass',
-  memorandum: 'fa-file-signature',
-  circular:   'fa-bullhorn',
-  manual:     'fa-book-open',
-};
-
 const emptyForm = {
   title: '', policy_number: '', doc_type: 'policy', description: '',
   issuing_office: '', effective_date: '', review_date: '',
@@ -256,15 +248,7 @@ export default function Policies() {
                       {p.policy_number || '—'}
                     </td>
                     <td style={{ maxWidth: 340 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{
-                          width: 28, height: 28, borderRadius: 8, flexShrink: 0,
-                          background: 'var(--bg-tertiary)', color: 'var(--color-primary)',
-                          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                          fontSize: 'var(--text-xs)',
-                        }}>
-                          <i className={`fas ${TYPE_ICONS[p.doc_type] || 'fa-gavel'}`} />
-                        </span>
+                      <div>
                         <div>
                           <div style={{ fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.3 }}>{p.title}</div>
                           {p.supersedes_title && (

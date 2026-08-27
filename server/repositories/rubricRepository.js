@@ -15,6 +15,28 @@ class RubricRepository extends BaseRepository {
     );
   }
 
+  /** The live instrument for a submission type, highest version wins. */
+  findActiveFor(submissionType, conn) {
+    return this.row(
+      `SELECT id, name, submission_type, version
+       FROM review_rubrics
+      WHERE submission_type = ? AND is_active = 1
+      ORDER BY version DESC LIMIT 1`,
+      [submissionType],
+      conn
+    );
+  }
+
+  /** One rubric's criteria, in display order. */
+  findCriteria(rubricId, conn) {
+    return this.rows(
+      `SELECT id, sort_order, label, description, weight, max_score
+       FROM review_criteria WHERE rubric_id = ? ORDER BY sort_order, id`,
+      [rubricId],
+      conn
+    );
+  }
+
   findCriteriaFor(rubricIds) {
     return this.rows(
       `SELECT id, rubric_id, sort_order, label, description, weight, max_score

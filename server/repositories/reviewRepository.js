@@ -22,6 +22,84 @@ class ReviewRepository extends BaseRepository {
     );
   }
 
+  /** Raw review_* rows from system_settings; defaults are applied above. */
+  findSettings(conn) {
+    return this.rows(
+      "SELECT setting_key, setting_value FROM system_settings WHERE setting_key LIKE 'review\\_%'",
+      undefined,
+      conn
+    );
+  }
+
+  /** The highest round already recorded for a proposal at one stage. */
+  findMaxRound(proposalId, stage, conn) {
+    return this.row(
+      'SELECT MAX(round) AS r FROM review_assignments WHERE proposal_id = ? AND stage = ?',
+      [proposalId, stage],
+      conn
+    );
+  }
+
+  /** The seated panel for one proposal/stage/round, with each score sheet. */
+  findPanelMembers(proposalId, stage, round, conn) {
+    return this.rows(
+      `SELECT a.id, a.reviewer_id, a.status, a.due_date, a.coi_declared, a.submitted_at,
+            COALESCE(NULLIF(TRIM(CONCAT(COALESCE(f.first_name,''),' ',COALESCE(f.last_name,''))),''), u.email) AS reviewer_name,
+            u.email AS reviewer_email,
+            r.id AS review_id, r.total_score, r.recommendation
+       FROM review_assignments a
+       JOIN users u ON u.id = a.reviewer_id
+       LEFT JOIN faculty f ON f.user_id = u.id
+       LEFT JOIN reviews r ON r.assignment_id = a.id
+      WHERE a.proposal_id = ? AND a.stage = ? AND a.round = ?
+      ORDER BY reviewer_name`,
+      [proposalId, stage, round],
+      conn
+    );
+  }
+
+  /** The proponent behind a proposal — the hard conflict at assignment time. */
+  findProposalOwnerForConflict(proposalId, conn) {
+    return this.row(
+      `SELECT rp.instructor_id, f.user_id AS owner_user_id, f.department_id
+       FROM research_proposals rp
+       JOIN faculty f ON f.id = rp.instructor_id
+      WHERE rp.id = ? AND rp.deleted_at IS NULL`,
+      [proposalId],
+      conn
+    );
+  }
+
+  /** Everyone who may sit on a panel: office roles, plus mentor faculty. */
+  findAssignableReviewers(conn) {
+    return this.rows(
+      `SELECT u.id, u.email, u.role,
+            COALESCE(NULLIF(TRIM(CONCAT(COALESCE(f.first_name,''),' ',COALESCE(f.last_name,''))),''), u.email) AS name,
+            f.id AS faculty_id, f.is_mentor, f.department_id,
+            d.name AS department
+       FROM users u
+       LEFT JOIN faculty f ON f.user_id = u.id
+       LEFT JOIN departments d ON d.id = f.department_id
+      WHERE u.is_active = 1 AND u.deleted_at IS NULL
+        AND (u.role IN ('admin', 'coordinator', 'director') OR f.is_mentor = 1)
+      ORDER BY name`,
+      undefined,
+      conn
+    );
+  }
+
+  /** Accounts of everyone listed as an author — also a hard conflict. */
+  findAuthorUserIds(proposalId, conn) {
+    return this.rows(
+      `SELECT f.user_id
+       FROM submission_authors sa
+       JOIN faculty f ON f.id = sa.instructor_id
+      WHERE sa.proposal_id = ? AND f.user_id IS NOT NULL`,
+      [proposalId],
+      conn
+    );
+  }
+
   /**
    * The chair's queue. The panel columns are aggregated per proposal for its
    * *current* round, so the queue can show "2/3 reviews in" without a query

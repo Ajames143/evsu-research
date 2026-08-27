@@ -55,6 +55,13 @@ function yesNo(value) {
   return null;
 }
 
+/** A PHP amount field ("Indicate '0' if none") → a non-negative number, or null if blank/invalid. */
+function phpAmount(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const n = parseFloat(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 /** Parses a JSON-or-array field the multipart form may send either way. */
 function parseList(raw) {
   try {
@@ -102,9 +109,38 @@ function normalizeAuthors(rawAuthors, owner) {
   return authors.map((a, sort_order) => ({ ...a, sort_order }));
 }
 
+/** The five DOST Survey funding sources, and the column each's amount lands in. */
+const FUNDING_SOURCE_COLUMNS = {
+  institution:   'fundingAmountInstitution',
+  other_gov:     'fundingAmountOtherGov',
+  private:       'fundingAmountPrivate',
+  foreign:       'fundingAmountForeign',
+  other_sources: 'fundingAmountOtherSources',
+};
+
+/**
+ * A presenter's Source of Funding amounts ("Add Source of Funding" lets a
+ * presenter name more than one PHP figure — e.g. separate tranches of the
+ * same grant) summed into the one column their Source of Funding radio
+ * answer picks. Unselected sources stay null.
+ */
+function summarizeFundingEntries(sourceOfFunding, rawEntries) {
+  const column = FUNDING_SOURCE_COLUMNS[sourceOfFunding];
+  let total = null;
+  for (const { amount } of Array.isArray(rawEntries) ? rawEntries : []) {
+    const value = phpAmount(amount);
+    if (value === null) continue;
+    total = (total ?? 0) + value;
+  }
+  return Object.fromEntries(Object.values(FUNDING_SOURCE_COLUMNS).map(col => [col, col === column ? total : null]));
+}
+
 /**
  * One DOST survey row, normalised for storage: Highest Qualifications, Area of
- * Specialization/Discipline, Age, Sex, Estimated % of Time Spent in R&D.
+ * Specialization/Discipline, Age, Sex, Estimated % of Time Spent in R&D, and
+ * (presenters only) Source of Funding — a radio answer plus one or more PHP
+ * amounts by source, repeated per presenter the same way the form grows
+ * another Qualification/Age/Sex block when "Add Presenter" is clicked.
  */
 function normalizeDostEntry(entry, sortOrder) {
   const age = parseInt(entry.age, 10);
@@ -118,6 +154,8 @@ function normalizeDostEntry(entry, sortOrder) {
     age: Number.isFinite(age) ? age : null,
     sex: entry.sex?.trim() || null,
     timeSpentPercent: Number.isFinite(timeSpent) ? timeSpent : null,
+    sourceOfFunding: entry.sourceOfFunding?.trim() || null,
+    ...summarizeFundingEntries(entry.sourceOfFunding?.trim(), entry.fundingEntries),
   };
 }
 
@@ -129,6 +167,7 @@ module.exports = {
   DECISION_ACTIONS,
   sanitize,
   yesNo,
+  phpAmount,
   parseList,
   normalizeAuthors,
   normalizeDostEntry,

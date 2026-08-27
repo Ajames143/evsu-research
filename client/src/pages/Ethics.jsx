@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFetch } from '../hooks/useFetch.js';
 import { ethicsApi } from '../api/ethicsApi';
-import { formatDate } from '../utils/helpers.js';
+import { formatDate, rowNumber } from '../utils/helpers.js';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
 import { ETHICS_DECISIONS } from '../utils/constants.js';
@@ -161,47 +161,69 @@ function ReviewerEthicsView({ setFlash }) {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-      {rows.map(row => (
-        <div key={row.proposal_id} className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-3)' }}>
-            <div>
-              <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{row.title}</div>
-              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
-                {row.first_name} {row.last_name} {row.submission_date && `· Submitted ${formatDate(row.submission_date)}`}
-              </div>
-            </div>
-            <StatusBadge status={row.status} />
-          </div>
-
-          {row.status === 'pending' && (
-            <>
-              <div className="form-group">
-                <label className="form-label">Remarks</label>
-                <input className="form-input" value={decisionForms[row.proposal_id]?.remarks || ''} onChange={updDecision(row.proposal_id, 'remarks')} />
-              </div>
-              <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                {ETHICS_DECISIONS.map(opt => {
-                  const active = decisionForms[row.proposal_id]?.status === opt.key;
-                  return (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      className={`btn btn--sm ${active ? opt.btnClass : 'btn--ghost'}`}
-                      onClick={() => {
-                        setDecisionForms(f => ({ ...f, [row.proposal_id]: { ...f[row.proposal_id], status: opt.key } }));
-                      }}
-                    >
-                      <i className={`fas ${opt.icon}`} /> {opt.label}
-                    </button>
-                  );
-                })}
-                <button className="btn btn--primary btn--sm" onClick={() => handleDecide(row.proposal_id)}>Submit</button>
-              </div>
-            </>
-          )}
-        </div>
-      ))}
+    <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="table-scroll">
+        <table className="table" style={{ minWidth: 880 }}>
+          <thead>
+            <tr>
+              <th className="table__rownum" style={{ paddingLeft: 24 }}>#</th>
+              <th>Proposal</th>
+              <th>Researcher</th>
+              <th>Submitted</th>
+              <th>Protocol No.</th>
+              <th style={{ paddingRight: 24 }}>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              // Pending rows carry a second, full-width row holding the decision form.
+              <Fragment key={row.proposal_id}>
+                <tr>
+                  <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i)}</td>
+                  <td style={{ fontWeight: 600 }}>{row.title}</td>
+                  <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>{row.first_name} {row.last_name}</td>
+                  <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
+                    {row.submission_date ? formatDate(row.submission_date) : '—'}
+                  </td>
+                  <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>{row.protocol_number || '—'}</td>
+                  <td style={{ paddingRight: 24 }}><StatusBadge status={row.status} /></td>
+                </tr>
+                {row.status === 'pending' && (
+                  <tr>
+                    <td colSpan={6} style={{ padding: 'var(--space-3) 24px', background: 'var(--bg-tertiary)' }}>
+                      <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <input
+                          className="form-input"
+                          style={{ flex: '1 1 240px', minWidth: 200 }}
+                          placeholder="Remarks"
+                          value={decisionForms[row.proposal_id]?.remarks || ''}
+                          onChange={updDecision(row.proposal_id, 'remarks')}
+                        />
+                        {ETHICS_DECISIONS.map(opt => {
+                          const active = decisionForms[row.proposal_id]?.status === opt.key;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              className={`btn btn--sm ${active ? opt.btnClass : 'btn--ghost'}`}
+                              onClick={() => {
+                                setDecisionForms(f => ({ ...f, [row.proposal_id]: { ...f[row.proposal_id], status: opt.key } }));
+                              }}
+                            >
+                              <i className={`fas ${opt.icon}`} /> {opt.label}
+                            </button>
+                          );
+                        })}
+                        <button className="btn btn--primary btn--sm" onClick={() => handleDecide(row.proposal_id)}>Submit</button>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

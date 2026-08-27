@@ -326,6 +326,43 @@ class ProposalRepository extends BaseRepository {
     );
   }
 
+  // ── Reference codes ───────────────────────────────────────────────────────
+  // All three take the caller's transaction connection: the FOR UPDATE below
+  // only holds its range lock for the life of that transaction.
+
+  /** The fields that decide whether a proposal still needs a code. */
+  findForReferenceCode(proposalId, conn) {
+    return this.row(
+      `SELECT reference_code, submission_type, cycle_year, quarter
+       FROM research_proposals WHERE id = ?`,
+      [proposalId],
+      conn
+    );
+  }
+
+  /**
+   * Highest sequence minted under a code prefix, range-locking that slice of
+   * the unique index so two concurrent submissions cannot mint the same one.
+   */
+  findMaxReferenceSeq(prefix, conn) {
+    return this.row(
+      `SELECT MAX(CAST(SUBSTRING_INDEX(reference_code, '-', -1) AS UNSIGNED)) AS maxSeq
+       FROM research_proposals
+      WHERE reference_code LIKE CONCAT(?, '%')
+      FOR UPDATE`,
+      [prefix],
+      conn
+    );
+  }
+
+  setReferenceCode(proposalId, code, conn) {
+    return this.run(
+      'UPDATE research_proposals SET reference_code = ? WHERE id = ?',
+      [code, proposalId],
+      conn
+    );
+  }
+
   // ── Update ────────────────────────────────────────────────────────────────
 
   findEditable(proposalId) {
@@ -524,10 +561,14 @@ class ProposalRepository extends BaseRepository {
   insertDostEntry(proposalId, entryRole, entry, conn) {
     return this.run(
       `INSERT INTO proposal_dost_entries
-       (proposal_id, entry_role, sort_order, name, qualification, specialization, age, sex, time_spent_percent, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,NOW())`,
+       (proposal_id, entry_role, sort_order, name, qualification, specialization, age, sex, time_spent_percent,
+        source_of_funding, funding_amount_institution, funding_amount_other_gov,
+        funding_amount_private, funding_amount_foreign, funding_amount_other_sources, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())`,
       [proposalId, entryRole, entry.sortOrder, entry.name, entry.qualification,
-       entry.specialization, entry.age, entry.sex, entry.timeSpentPercent],
+       entry.specialization, entry.age, entry.sex, entry.timeSpentPercent,
+       entry.sourceOfFunding, entry.fundingAmountInstitution, entry.fundingAmountOtherGov,
+       entry.fundingAmountPrivate, entry.fundingAmountForeign, entry.fundingAmountOtherSources],
       conn
     );
   }

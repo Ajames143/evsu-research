@@ -1,4 +1,4 @@
-const db = require('../config/db');
+const callScheduleRepository = require('../repositories/callScheduleRepository');
 
 const SUBMISSION_TYPE_LABELS = { proposal: 'R&D Proposal Hearing', complete_paper: 'In-House Review' };
 const QUARTER_LABELS = { 1: '1st Quarter', 2: '2nd Quarter', 3: '3rd Quarter', 4: '4th Quarter' };
@@ -31,7 +31,7 @@ function windowLabel(cycleYear, quarter, submissionType) {
  * @param {object} [conn] - connection to use (so it can run inside a transaction)
  * @returns {Promise<{reason: string, deadline_date: string|null, message: string}|null>} null when active
  */
-async function findInactiveWindow(cycleYear, quarter, submissionType, conn = db) {
+async function findInactiveWindow(cycleYear, quarter, submissionType, conn) {
   if (!cycleYear || !quarter) {
     return {
       reason: 'no_window',
@@ -40,13 +40,8 @@ async function findInactiveWindow(cycleYear, quarter, submissionType, conn = db)
     };
   }
 
-  const [rows] = await conn.query(
-    `SELECT DATE_FORMAT(deadline_date, '%Y-%m-%d') AS deadline_date,
-            DATEDIFF(CURDATE(), deadline_date) AS days_past
-     FROM call_schedules
-     WHERE cycle_year = ? AND quarter = ? AND submission_type = ?
-       AND is_published = 1`,
-    [cycleYear, quarter, submissionType]
+  const rows = await callScheduleRepository.findPublishedWindow(
+    cycleYear, quarter, submissionType, conn
   );
 
   const label = windowLabel(cycleYear, quarter, submissionType);
@@ -79,19 +74,8 @@ async function findInactiveWindow(cycleYear, quarter, submissionType, conn = db)
  * @param {object} [conn]
  * @returns {Promise<Array>} one row per open window, soonest deadline first
  */
-async function listOpenWindows(conn = db) {
-  const [rows] = await conn.query(
-    `SELECT id, cycle_year, quarter, submission_type,
-            DATE_FORMAT(activity_start, '%Y-%m-%d') AS activity_start,
-            DATE_FORMAT(activity_end,   '%Y-%m-%d') AS activity_end,
-            DATE_FORMAT(deadline_date,  '%Y-%m-%d') AS deadline_date,
-            host, host_institutions, host_campuses, notes
-       FROM call_schedules
-      WHERE is_published = 1
-        AND (deadline_date IS NULL OR DATEDIFF(CURDATE(), deadline_date) <= 0)
-      ORDER BY deadline_date IS NULL, deadline_date ASC, cycle_year ASC, quarter ASC`
-  );
-  return rows;
+async function listOpenWindows(conn) {
+  return callScheduleRepository.findOpenWindows(conn);
 }
 
 module.exports = { findInactiveWindow, listOpenWindows };

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFetch } from '../hooks/useFetch.js';
 import { budgetApi } from '../api/budgetApi';
-import { formatDate } from '../utils/helpers.js';
+import { formatDate, rowNumber } from '../utils/helpers.js';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
 
@@ -31,6 +31,12 @@ export default function Budget() {
 
   const lines = lineData?.data || [];
   const expenditures = expenseData?.data || [];
+
+  // Table footers: allocated covers every line; spend counts only approved claims.
+  const totalAllocated = lines.reduce((sum, l) => sum + Number(l.allocated_amount || 0), 0);
+  const totalApproved = expenditures
+    .filter(x => x.approval_status === 'approved')
+    .reduce((sum, x) => sum + Number(x.amount || 0), 0);
 
   const updLine = (k) => (e) => setLineForm(f => ({ ...f, [k]: e.target.value }));
   const updExpense = (k) => (e) => setExpenseForm(f => ({ ...f, [k]: e.target.value }));
@@ -187,74 +193,121 @@ export default function Budget() {
       {!loading && !error && (
         <>
           <h3 style={{ marginBottom: 'var(--space-3)', color: 'var(--text-primary)' }}>Allocations</h3>
-          {lines.length === 0 ? (
-            <div className="card" style={{ marginBottom: 'var(--space-6)' }}>
+          <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 'var(--space-6)' }}>
+            {lines.length === 0 ? (
               <div className="empty-state">
                 <i className="fas fa-wallet empty-state__icon" />
                 <h3 className="empty-state__title">No budget allocations yet</h3>
                 <p className="empty-state__body">{canManage ? 'Click "Allocation" above to add one.' : 'Allocations are added by admin/coordinator.'}</p>
               </div>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-6)' }}>
-              {lines.map(l => (
-                <div key={l.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div>
-                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{l.category}</div>
-                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>{l.proposal_title}</div>
-                  </div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{peso(l.allocated_amount)}</div>
-                </div>
-              ))}
-            </div>
-          )}
+            ) : (
+              <div className="table-scroll">
+                <table className="table" style={{ minWidth: 760 }}>
+                  <thead>
+                    <tr>
+                      <th className="table__rownum" style={{ paddingLeft: 24 }}>#</th>
+                      <th>Category</th>
+                      <th>Proposal</th>
+                      <th>Notes</th>
+                      <th style={{ paddingRight: 24, textAlign: 'right' }}>Allocated</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lines.map((l, i) => (
+                      <tr key={l.id}>
+                        <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i)}</td>
+                        <td style={{ fontWeight: 600 }}>{l.category}</td>
+                        <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>{l.proposal_title}</td>
+                        <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>{l.notes || '—'}</td>
+                        <td style={{ paddingRight: 24, textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                          {peso(l.allocated_amount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colSpan={4} style={{ paddingLeft: 24, fontWeight: 600, color: 'var(--text-muted)' }}>Total allocated</td>
+                      <td style={{ paddingRight: 24, textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                        {peso(totalAllocated)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </div>
 
           <h3 style={{ marginBottom: 'var(--space-3)', color: 'var(--text-primary)' }}>Expenditures</h3>
-          {expenditures.length === 0 ? (
-            <div className="card">
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            {expenditures.length === 0 ? (
               <div className="empty-state">
                 <i className="fas fa-receipt empty-state__icon" />
                 <h3 className="empty-state__title">No expenditures yet</h3>
                 <p className="empty-state__body">Click "Expenditure" above to log your first expense.</p>
               </div>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-              {expenditures.map(x => {
-                const style = STATUS_STYLE[x.approval_status] || STATUS_STYLE.pending;
-                return (
-                  <div key={x.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{x.description}</div>
-                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
-                        {x.proposal_title} · {formatDate(x.expense_date)}
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                      <span style={{
-                        background: style.bg, color: style.color,
-                        padding: '3px 10px', borderRadius: 999,
-                        fontSize: 'var(--text-xs)', fontWeight: 600, textTransform: 'capitalize',
-                      }}>
-                        {x.approval_status}
-                      </span>
-                      <div style={{ fontWeight: 700, color: 'var(--text-primary)', minWidth: 100, textAlign: 'right' }}>{peso(x.amount)}</div>
-                      {canManage && x.approval_status === 'pending' && (
-                        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                          <button className="btn btn--success btn--sm" onClick={() => handleApproval(x, 'approved')}>
-                            <i className="fas fa-check" />
-                          </button>
-                          <button className="btn btn--danger btn--sm" onClick={() => handleApproval(x, 'rejected')}>
-                            <i className="fas fa-times" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+            ) : (
+              <div className="table-scroll">
+                <table className="table" style={{ minWidth: 880 }}>
+                  <thead>
+                    <tr>
+                      <th className="table__rownum" style={{ paddingLeft: 24 }}>#</th>
+                      <th>Description</th>
+                      <th>Proposal</th>
+                      <th>Expense Date</th>
+                      <th>Status</th>
+                      <th style={{ textAlign: 'right' }}>Amount</th>
+                      <th style={{ paddingRight: 24 }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {expenditures.map((x, i) => {
+                      const style = STATUS_STYLE[x.approval_status] || STATUS_STYLE.pending;
+                      return (
+                        <tr key={x.id}>
+                          <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i)}</td>
+                          <td style={{ fontWeight: 600 }}>{x.description}</td>
+                          <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>{x.proposal_title}</td>
+                          <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{formatDate(x.expense_date)}</td>
+                          <td>
+                            <span style={{
+                              background: style.bg, color: style.color,
+                              padding: '3px 10px', borderRadius: 999,
+                              fontSize: 'var(--text-xs)', fontWeight: 600, textTransform: 'capitalize', whiteSpace: 'nowrap',
+                            }}>
+                              {x.approval_status}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{peso(x.amount)}</td>
+                          <td style={{ paddingRight: 24 }}>
+                            {canManage && x.approval_status === 'pending' ? (
+                              <div style={{ display: 'flex', gap: 4 }}>
+                                <button className="btn btn--success btn--icon btn--sm" title="Approve" onClick={() => handleApproval(x, 'approved')}>
+                                  <i className="fas fa-check" />
+                                </button>
+                                <button className="btn btn--danger btn--icon btn--sm" title="Reject" onClick={() => handleApproval(x, 'rejected')}>
+                                  <i className="fas fa-times" />
+                                </button>
+                              </div>
+                            ) : (
+                              <span style={{ color: 'var(--text-muted)' }}>—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colSpan={5} style={{ paddingLeft: 24, fontWeight: 600, color: 'var(--text-muted)' }}>Total approved</td>
+                      <td style={{ textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{peso(totalApproved)}</td>
+                      <td style={{ paddingRight: 24 }} />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </div>
         </>
       )}
     </div>

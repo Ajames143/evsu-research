@@ -8,7 +8,6 @@ import {
 } from 'chart.js';
 import { Bar, Line, Pie } from 'react-chartjs-2';
 import { reportsApi } from '../api/reportsApi';
-import html2pdf from 'html2pdf.js';
 
 ChartJS.register(
   ArcElement, Tooltip, Legend,
@@ -126,6 +125,7 @@ export default function Reports() {
   const [turnaround, setTurnaround] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const fetchAll = useCallback(() => {
     setLoading(true); setError('');
@@ -165,20 +165,36 @@ export default function Reports() {
     if (year) q.set('year', year);
     if (department) q.set('department', department);
     if (stage) q.set('stage', stage);
-    const qs = q.toString() ? '?' + q : '';
     window.open(reportsApi.exportExcelUrl(Object.fromEntries(q)), '_blank');
   };
 
-  const handleExportPdf = () => {
+  /**
+   * html2pdf pulls in html2canvas and jsPDF — together the largest dependency
+   * on the page, and only ever needed by this one button. Importing it here
+   * rather than at the top keeps it out of the chunk that loads when someone
+   * merely opens Reports; the first click fetches it, the browser caches it
+   * from then on.
+   */
+  const handleExportPdf = async () => {
     const element = document.getElementById('reports-content');
-    const opt = {
-      margin: 0.5,
-      filename: `evsu-research-reports-${new Date().toISOString().slice(0, 10)}.pdf`,
-      image: { type: 'jpeg', quality: 0.98 },
-      html2canvas: { scale: 2, useCORS: true },
-      jsPDF: { unit: 'in', format: 'a4', orientation: 'landscape' }
-    };
-    html2pdf().set(opt).from(element).save();
+    if (!element) return;
+
+    setExportingPdf(true);
+    try {
+      const { default: html2pdf } = await import('html2pdf.js');
+      const opt = {
+        margin: 0.5,
+        filename: `evsu-research-reports-${new Date().toISOString().slice(0, 10)}.pdf`,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: 'in', format: 'a4', orientation: 'landscape' }
+      };
+      await html2pdf().set(opt).from(element).save();
+    } catch {
+      setError('Could not build the PDF. Please try again.');
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   /* ── Chart Datasets ── */
@@ -227,8 +243,10 @@ export default function Reports() {
           <p className="content__subtitle">Comprehensive overview of research activities across all departments.</p>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
-          <button className="btn btn--ghost" style={{ fontSize: '0.8125rem' }} onClick={handleExportPdf}>
-            <i className="fas fa-file-pdf" /> Export PDF
+          <button className="btn btn--ghost" style={{ fontSize: '0.8125rem' }} onClick={handleExportPdf} disabled={exportingPdf}>
+            {exportingPdf
+              ? <><i className="fas fa-spinner fa-spin" /> Preparing…</>
+              : <><i className="fas fa-file-pdf" /> Export PDF</>}
           </button>
           <button className="btn btn--primary" style={{ fontSize: '0.8125rem' }} onClick={handleExportExcel}>
             <i className="fas fa-file-excel" /> Export Excel

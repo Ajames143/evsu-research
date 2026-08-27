@@ -10,11 +10,12 @@ const WINDOW_MS = WINDOW_MINUTES * 60 * 1000;
 
 /**
  * General API rate limiter.
- * 100 requests per 15 minutes per IP.
+ * 1000 requests per window per IP — a single SPA page view fans out into many
+ * GET requests, so the old 100 ceiling tripped during normal browsing.
  */
 const apiLimiter = rateLimit({
   windowMs: WINDOW_MS,
-  max: parseInt(process.env.RATE_LIMIT_MAX, 10) || 100,
+  max: parseInt(process.env.RATE_LIMIT_MAX, 10) || 1000,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests. Please try again later.' },
