@@ -438,8 +438,8 @@ function outdatedDates(form, existing, todayIso) {
   const today = todayIso || new Date().toISOString().slice(0, 10);
   const fields = [
     ['activity_start', 'The schedule start date'],
-    ['activity_end',   'The schedule end date'],
-    ['deadline_date',  'The submission deadline'],
+    ['activity_end', 'The schedule end date'],
+    ['deadline_date', 'The submission deadline'],
   ];
   for (const [key, label] of fields) {
     const value = form[key];
@@ -660,7 +660,7 @@ function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
         />
 
         <HostList
-          label="Host School"
+          label="Host school"
           items={form.host_institutions}
           onChange={list => setForm(f => ({ ...f, host_institutions: list }))}
           options={SCHOOL_OPTIONS}

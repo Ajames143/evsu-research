@@ -3,6 +3,7 @@ import { useFetch } from '../hooks/useFetch.js';
 import { useToast } from '../components/ui/Toast.jsx';
 import { getInitials, avatarColor } from '../utils/helpers.js';
 import { settingsApi } from '../api/settingsApi';
+import { siteSettingsApi } from '../api/siteSettingsApi';
 import { ACADEMIC_RANKS, CAMPUS_OPTIONS } from '../utils/constants.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import RubricEditor from '../components/reviews/RubricEditor.jsx';
@@ -114,6 +115,106 @@ function Toggle({ checked, onChange, disabled }) {
   );
 }
 
+/* ── Editable instruction list (one per form type) ── */
+function InstructionList({ label, items, onChange }) {
+  const setAt = (i, val) => onChange(items.map((v, idx) => (idx === i ? val : v)));
+  const removeAt = (i) => onChange(items.filter((_, idx) => idx !== i));
+  const moveUp   = (i) => { if (i === 0) return; const a = [...items]; [a[i-1], a[i]] = [a[i], a[i-1]]; onChange(a); };
+  const moveDown = (i) => { if (i === items.length - 1) return; const a = [...items]; [a[i], a[i+1]] = [a[i+1], a[i]]; onChange(a); };
+
+  return (
+    <div style={{ marginBottom: 'var(--space-5)' }}>
+      <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', marginBottom: 'var(--space-3)' }}>{label}</div>
+      {items.map((item, i) => (
+        <div key={i} style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-2)', alignItems: 'flex-start' }}>
+          <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', paddingTop: 10, minWidth: 20, textAlign: 'right', flexShrink: 0 }}>
+            {i + 1}.
+          </span>
+          <textarea
+            className="form-input"
+            style={{ flex: 1, resize: 'vertical', minHeight: 60, fontSize: 'var(--text-sm)', lineHeight: 1.6 }}
+            value={item}
+            onChange={e => setAt(i, e.target.value)}
+          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="btn btn--ghost btn--icon btn--sm"
+              title="Move up"
+              onClick={() => moveUp(i)}
+              disabled={i === 0}
+            >
+              <i className="fas fa-chevron-up" />
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--icon btn--sm"
+              title="Move down"
+              onClick={() => moveDown(i)}
+              disabled={i === items.length - 1}
+            >
+              <i className="fas fa-chevron-down" />
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--icon btn--sm"
+              title="Remove item"
+              style={{ color: 'var(--color-danger)' }}
+              onClick={() => removeAt(i)}
+            >
+              <i className="fas fa-xmark" />
+            </button>
+          </div>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="btn btn--ghost btn--sm"
+        style={{ marginTop: 'var(--space-1)' }}
+        onClick={() => onChange([...items, ''])}
+      >
+        <i className="fas fa-plus" /> Add item
+      </button>
+    </div>
+  );
+}
+
+function InstructionsEditor({ instrProposal, setInstrProposal, instrComplete, setInstrComplete, saving, onSave }) {
+  return (
+    <Section title="Form Instructions" icon="fa-file-lines" iconBg="var(--color-primary-light)" iconColor="var(--color-primary)">
+      <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginBottom: 'var(--space-5)' }}>
+        Edit the numbered instruction lists displayed on the two submission forms.
+        Changes take effect immediately for all users — no code change required.
+      </p>
+
+      <InstructionList
+        label="EVSU R&D Proposal Submission — Instructions"
+        items={instrProposal}
+        onChange={setInstrProposal}
+      />
+
+      <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
+        <InstructionList
+          label="EVSU In-House Review Submission — Instructions"
+          items={instrComplete}
+          onChange={setInstrComplete}
+        />
+      </div>
+
+      <button
+        type="button"
+        className="btn btn--primary"
+        disabled={saving}
+        onClick={onSave}
+      >
+        {saving
+          ? <><i className="fas fa-spinner fa-spin" /> Saving…</>
+          : <><i className="fas fa-floppy-disk" /> Save Instructions</>}
+      </button>
+    </Section>
+  );
+}
+
 /* ── Main Component ── */
 export default function Settings() {
   // Rubrics decide how every submission is scored, so administering them is
@@ -130,8 +231,32 @@ export default function Settings() {
   const [savingPw, setSavingPw] = useState(false);
   const [savingPh, setSavingPh] = useState(false);
   const [savingN, setSavingN] = useState(false);
+  const [savingInstr, setSavingInstr] = useState(false);
   const [photoPreview, setPhotoPreview] = useState(null);
   const [photoFile, setPhotoFile] = useState(null);
+
+  // Admin-editable form instructions — fetched once when the tab is first shown.
+  const { data: siteData, refetch: refetchSite } = useFetch(isAdmin ? '/site-settings' : null);
+  const [instrProposal, setInstrProposal] = useState([]);
+  const [instrComplete, setInstrComplete] = useState([]);
+  const [instrPrefilled, setInstrPrefilled] = useState(false);
+
+  useEffect(() => {
+    if (siteData && !instrPrefilled) {
+      setInstrProposal(siteData.data?.form_instructions_proposal || []);
+      setInstrComplete(siteData.data?.form_instructions_complete_paper || []);
+      setInstrPrefilled(true);
+    }
+  }, [siteData, instrPrefilled]);
+
+  // Re-load instructions when switching to the tab.
+  useEffect(() => {
+    if (activeTab === 'instructions') {
+      setInstrPrefilled(false);
+      refetchSite?.();
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   const [profile, setProfile] = useState({
     first_name: '', last_name: '', academic_rank: '', campus: '', bio: '',
@@ -282,7 +407,10 @@ export default function Settings() {
           <NavItem icon="fa-lock" label="Security" active={activeTab === 'security'} onClick={() => setActiveTab('security')} />
           <NavItem icon="fa-bell" label="Notifications" active={activeTab === 'notifications'} onClick={() => setActiveTab('notifications')} />
           {isAdmin && (
-            <NavItem icon="fa-list-check" label="Review Rubrics" active={activeTab === 'rubrics'} onClick={() => setActiveTab('rubrics')} />
+            <>
+              <NavItem icon="fa-list-check" label="Review Rubrics" active={activeTab === 'rubrics'} onClick={() => setActiveTab('rubrics')} />
+              <NavItem icon="fa-file-lines" label="Form Instructions" active={activeTab === 'instructions'} onClick={() => setActiveTab('instructions')} />
+            </>
           )}
         </div>
 
@@ -294,6 +422,30 @@ export default function Settings() {
             <Section title="Review Rubrics" icon="fa-list-check" iconBg="var(--color-primary-light)" iconColor="var(--color-primary)">
               <RubricEditor />
             </Section>
+          )}
+
+          {/* ── FORM INSTRUCTIONS TAB ── */}
+          {activeTab === 'instructions' && isAdmin && (
+            <InstructionsEditor
+              instrProposal={instrProposal}
+              setInstrProposal={setInstrProposal}
+              instrComplete={instrComplete}
+              setInstrComplete={setInstrComplete}
+              saving={savingInstr}
+              onSave={async () => {
+                setSavingInstr(true);
+                try {
+                  await siteSettingsApi.update({
+                    form_instructions_proposal: instrProposal,
+                    form_instructions_complete_paper: instrComplete,
+                  });
+                  toast.success('Form instructions saved.');
+                  refetchSite();
+                } catch (err) {
+                  toast.error(err.response?.data?.error || 'Failed to save instructions.');
+                } finally { setSavingInstr(false); }
+              }}
+            />
           )}
 
 

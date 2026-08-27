@@ -8,17 +8,40 @@ import { formatDayRange } from '../../utils/callSchedule.js';
 import { useToast } from '../../components/ui/Toast.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { formatDay, deadlineStatus, DEADLINE_TONE_COLOR } from '../../utils/callSchedule.js';
-import { SUBMISSION_TYPES, QUARTERS, CAMPUS_OPTIONS, SCHOOL_OPTIONS } from '../../utils/constants.js';
+import { SUBMISSION_TYPES, QUARTERS, CAMPUS_OPTIONS, SCHOOL_OPTIONS, FUNDING_SOURCE_LABELS } from '../../utils/constants.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
 import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
-import SdgAgendaSections from '../../components/proposals/SdgAgendaSections.jsx';
-import { SDG_AGENDAS, SDG_AGENDA_VALUES } from '../../utils/sdgCatalog.js';
+import SdgAgendaSections, { SdgAgendaPicker } from '../../components/proposals/SdgAgendaSections.jsx';
+import { SDG_AGENDAS, SDG_AGENDA_VALUES, PROPOSAL_SDG_AGENDA_VALUES, selectSdgAgenda } from '../../utils/sdgCatalog.js';
 
-// The classification sections' selections, all six lists empty. Held as one
-// object so ClassificationSections can change several at once (unticking an
-// SDG goal also drops its targets and indicators) in a single update.
+// Default instruction lists — used as fallback until the DB value loads.
+const DEFAULT_INSTRUCTIONS_PROPOSAL = [
+  'Prepare the R&D Research Proposal in MS Word Format. You may access the R&D Proposal Form, Endorsement Form and R&D Proposal Evaluation Form (for your guidance on how proposals are evaluated) here: https://drive.google.com/drive/folders/1LJHVdfWWC-Yd7ZlHD2xS8OXE-y0_wybf?usp=drive_link',
+  'Rename the files using this format: Surname_College_FirstFourWordsoftheTitle, and Surname_College_FirstFourWordsoftheTitle_Endorse.',
+  'Upload the proposal here on or before August 21, 2026 at 11:59 PM. Late submissions will not be accepted.',
+  'Make sure that the entries are correct because you will not be able to edit them after clicking "submit."',
+  'If you have more than one proposal to submit, please submit another response to this Google Form for each proposal. One proposal per submission only.',
+  'Please be assured that we have received your proposal once Google Form sends your email with a copy of your response. If you have not received it, please repeat the submission.',
+  'Please note that the proposals submitted will be screened for completeness, duplicity, and quality.',
+  'If you encounter problems in your submission, please contact Prof. Bernard Niño Q. Membrebe, MDM, Director, Research Office at bernardnino.membrebe@evsu.edu.ph or the ORD Staff at ord.staff@evsu.edu.ph.',
+];
+
+const DEFAULT_INSTRUCTIONS_COMPLETE_PAPER = [
+  'Submit ongoing (with sufficient data), completed, and published researches in PDF format.',
+  'In-House Review Evaluation Forms for Best Paper Awards (for your guidance on how papers are evaluated, please note that published articles will not be part of the said award): https://docs.google.com/document/d/1JcAF-4kwgOJKbAvBhQ1QnBh3iMhtFS3A/edit?usp=drive_link',
+  'Rename the files using this format: Surname_College_FirstFourWordsoftheTitle',
+  'Upload the paper here on or before August 21, 2026, at 11:59 PM. Late submissions will not be accepted.',
+  'Make sure that the entries are correct because you will not be able to edit them after clicking "submit."',
+  'If you have more than one paper to submit, please submit another response to this Google Form for each proposal. One proposal per submission only.',
+  'Please be assured that we have received your submission once Google Form sends your email with a copy of your response. If you have not received it, please repeat the submission.',
+  'Please note that the paper submitted will be screened for completeness and quality.',
+  'If you encounter problems in your submission, please contact Prof. Bernard Niño Q. Membrebe, MDM, Director, Research Office at bernardnino.membrebe@evsu.edu.ph or the ORD Staff at ord.staff@evsu.edu.ph.',
+];
+
+// ClassificationSections' selections (Cluster, Priority Agenda,
+// Socioeconomic Objective), all three lists empty. Sustainable Development
+// Goal is handled separately, via urdeaAgenda/sdgSelection below.
 const EMPTY_CLASSIFICATION = {
-  sdg_goal_ids: [], sdg_target_ids: [], sdg_indicator_ids: [],
   cluster_ids: [], priority_agenda_ids: [], socioeconomic_objective_ids: [],
 };
 
@@ -66,13 +89,10 @@ const SPECIALIZATION_OPTIONS = [
 
 const TIME_SPENT_OPTIONS = ['100%', '90%', '80%', '70%', '60%', '50%', '40%', '30%', '20%', '10%'];
 
-const FUNDING_SOURCE_OPTIONS = [
-  { value: 'institution', label: "Institution's Own Funds" },
-  { value: 'other_gov', label: 'Other Government Funds' },
-  { value: 'private', label: 'Private Funds' },
-  { value: 'foreign', label: 'Foreign Funds' },
-  { value: 'other_sources', label: 'Other Sources' },
-];
+// Shared with InHouseReviewPanel, which reads these answers back — the radio
+// values are what proposal_dost_entries.source_of_funding stores.
+const FUNDING_SOURCE_OPTIONS = Object.entries(FUNDING_SOURCE_LABELS)
+  .map(([value, label]) => ({ value, label }));
 
 export default function ProposalCreate() {
   const navigate = useNavigate();
@@ -101,6 +121,11 @@ export default function ProposalCreate() {
   // SDG drill-down + agenda fields, all multi-select and all backed by the
   // admin-editable form_options catalogue rather than hard-coded arrays.
   const { lists: optionLists } = useFormOptions();
+  // The In-House Review form's own Type of Research / Cluster / Socioeconomic
+  // Objective radio groups, backed by their own form_type='complete_paper'
+  // catalogue (migration 054) — edited separately from the Proposal form's
+  // lists above so the two forms never share options.
+  const { lists: completePaperOptionLists } = useFormOptions({ formType: 'complete_paper' });
   const [classification, setClassification] = useState(EMPTY_CLASSIFICATION);
   const setClassificationField = (field, ids) => setClassification(c => ({ ...c, [field]: ids }));
   const [presenters, setPresenters] = useState([]);
@@ -113,6 +138,14 @@ export default function ProposalCreate() {
   // submit-field prefix: { sdg_no_poverty: { target, indicator }, ... }.
   const [sdgSelection, setSdgSelection] = useState({});
   const setSdgChoice = (field, choice) => setSdgSelection(s => ({ ...s, [field]: choice }));
+  // Shared by the R&D Proposal form's Sustainable Development Goal section and
+  // the In-House Review form's URDEA section — same agenda state, same
+  // hide/show behaviour. Switching agenda drops whatever target/indicator was
+  // picked under the previous one, which is no longer being asked for.
+  const handleUrdeaAgendaChange = (v) => {
+    setUrdeaAgenda(v);
+    setSdgSelection(s => selectSdgAgenda(s, v));
+  };
   const [cluster, setCluster] = useState('');
 
   const EMPTY_FUNDING_ENTRY = { amount: '' };
@@ -167,6 +200,15 @@ export default function ProposalCreate() {
 
   const isProposal = form.submission_type === 'proposal';
   const upd = (k) => (e) => setF(f => ({ ...f, [k]: e.target.value }));
+
+  // Fetch admin-editable form instructions from the DB.
+  const { data: siteData } = useFetch('/site-settings');
+  const instructionsProposal = siteData?.data?.form_instructions_proposal?.length
+    ? siteData.data.form_instructions_proposal
+    : DEFAULT_INSTRUCTIONS_PROPOSAL;
+  const instructionsCompletePaper = siteData?.data?.form_instructions_complete_paper?.length
+    ? siteData.data.form_instructions_complete_paper
+    : DEFAULT_INSTRUCTIONS_COMPLETE_PAPER;
 
   // The published call for the selected cycle year — so the quarter picker can
   // say which windows are actually open and when they close, instead of
@@ -236,14 +278,14 @@ export default function ProposalCreate() {
       // server-side even with an empty roster — no Authors UI here anymore.
       fd.append('authors', JSON.stringify([]));
 
-      // SDG goals/targets/indicators, Cluster, Priority Agenda and
-      // Socioeconomic Objective — each a set of form_options ids. Sent on the
-      // Proposal track only, since ClassificationSections is the only thing
-      // that fills them; empty lists included, so clearing a section on a
+      // Cluster, Priority Agenda and Socioeconomic Objective — each a
+      // one-or-zero-element set of form_options ids. Sent on the Proposal
+      // track only, since ClassificationSections is the only thing that
+      // fills them; empty lists included, so clearing a section on a
       // redraft actually clears it server-side. The In-House Review track
       // asks the same questions as plain radio groups below, and sending its
-      // six always-empty lists here would make the server null out the very
-      // columns those answers are stored in.
+      // three always-empty lists here would make the server null out the
+      // very columns those answers are stored in.
       if (isProposal) {
         Object.entries(classification).forEach(([field, ids]) => fd.append(field, JSON.stringify(ids)));
       }
@@ -396,44 +438,19 @@ export default function ProposalCreate() {
 
       <FlashMessage type="danger" message={error} onClose={() => setError('')} />
 
-      {isProposal && (
-        <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-5)', borderLeft: '3px solid var(--color-primary)' }}>
-          <h3 className="card__title" style={{ marginBottom: 'var(--space-3)' }}>
-            <i className="fas fa-circle-info" style={{ marginRight: 6, color: 'var(--color-primary)' }} />
-            Instructions
-          </h3>
-          <ol style={{ margin: 0, paddingLeft: 'var(--space-5)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', lineHeight: 1.9 }}>
-            <li>Prepare the R&amp;D Research Proposal in MS Word Format. You may access the R&amp;D Proposal Form, Endorsement Form and R&amp;D Proposal Evaluation Form (for your guidance on how proposals are evaluated) here: <a href="https://drive.google.com/drive/folders/1LJHVdfWWC-Yd7ZlHD2xS8OXE-y0_wybf?usp=drive_link" target="_blank" rel="noreferrer">https://drive.google.com/drive/folders/1LJHVdfWWC-Yd7ZlHD2xS8OXE-y0_wybf?usp=drive_link</a></li>
-            <li>Rename the files using this format: Surname_College_FirstFourWordsoftheTitle, and Surname_College_FirstFourWordsoftheTitle_Endorse.</li>
-            <li>Upload the proposal here on or before August 21, 2026 at 11:59 PM. Late submissions will not be accepted.</li>
-            <li>Make sure that the entries are correct because you will not be able to edit them after clicking "submit."</li>
-            <li>If you have more than one proposal to submit, please submit another response to this Google Form for each proposal. One proposal per submission only.</li>
-            <li>Please be assured that we have received your proposal once Google Form sends your email with a copy of your response. If you have not received it, please repeat the submission.</li>
-            <li>Please note that the proposals submitted will be screened for completeness, duplicity, and quality.</li>
-            <li>If you encounter problems in your submission, please contact Prof. Bernard Niño Q. Membrebe, MDM, Director, Research Office at <a href="mailto:bernardnino.membrebe@evsu.edu.ph">bernardnino.membrebe@evsu.edu.ph</a> or the ORD Staff at <a href="mailto:ord.staff@evsu.edu.ph">ord.staff@evsu.edu.ph</a>.</li>
-          </ol>
-        </div>
-      )}
-
-      {!isProposal && (
-        <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-5)', borderLeft: '3px solid var(--color-primary)' }}>
-          <h3 className="card__title" style={{ marginBottom: 'var(--space-3)' }}>
-            <i className="fas fa-circle-info" style={{ marginRight: 6, color: 'var(--color-primary)' }} />
-            Instructions
-          </h3>
-          <ol style={{ margin: 0, paddingLeft: 'var(--space-5)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', lineHeight: 1.9 }}>
-            <li>Submit ongoing (with sufficient data), completed, and published researches in PDF format.</li>
-            <li>In-House Review Evaluation Forms for Best Paper Awards (for your guidance on how papers are evaluated, please note that published articles will not be part of the said award): <a href="https://docs.google.com/document/d/1JcAF-4kwgOJKbAvBhQ1QnBh3iMhtFS3A/edit?usp=drive_link&ouid=108793344171020661156&rtpof=true&sd=true" target="_blank" rel="noreferrer">https://docs.google.com/document/d/1JcAF-4kwgOJKbAvBhQ1QnBh3iMhtFS3A/edit?usp=drive_link&amp;ouid=108793344171020661156&amp;rtpof=true&amp;sd=true</a></li>
-            <li>Rename the files using this format: Surname_College_FirstFourWordsoftheTitle</li>
-            <li>Upload the paper here on or before August 21, 2026, at 11:59 PM. Late submissions will not be accepted.</li>
-            <li>Make sure that the entries are correct because you will not be able to edit them after clicking "submit."</li>
-            <li>If you have more than one paper to submit, please submit another response to this Google Form for each proposal. One proposal per submission only.</li>
-            <li>Please be assured that we have received your submission once Google Form sends your email with a copy of your response. If you have not received it, please repeat the submission.</li>
-            <li>Please note that the paper submitted will be screened for completeness and quality.</li>
-            <li>If you encounter problems in your submission, please contact Prof. Bernard Niño Q. Membrebe, MDM, Director, Research Office at <a href="mailto:bernardnino.membrebe@evsu.edu.ph">bernardnino.membrebe@evsu.edu.ph</a> or the ORD Staff at <a href="mailto:ord.staff@evsu.edu.ph">ord.staff@evsu.edu.ph</a>.</li>
-          </ol>
-        </div>
-      )}
+      {/* Instructions card — content is fetched from DB so admin can edit it
+           in Settings → Form Instructions without touching source code. */}
+      <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-5)', borderLeft: '3px solid var(--color-primary)' }}>
+        <h3 className="card__title" style={{ marginBottom: 'var(--space-3)' }}>
+          <i className="fas fa-circle-info" style={{ marginRight: 6, color: 'var(--color-primary)' }} />
+          Instructions
+        </h3>
+        <ol style={{ margin: 0, paddingLeft: 'var(--space-5)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', lineHeight: 1.9 }}>
+          {(isProposal ? instructionsProposal : instructionsCompletePaper).map((item, idx) => (
+            <li key={idx}>{item}</li>
+          ))}
+        </ol>
+      </div>
 
       {missing.length > 0 && (
         <div className="alert alert--warning" style={{ marginBottom: 'var(--space-4)' }}>
@@ -549,7 +566,8 @@ export default function ProposalCreate() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                     {['Yes', 'No'].map(v => (
                       <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                        <input type="radio" name="ongoingStudy" checked={ongoingStudy === v} onChange={() => setOngoingStudy(v)} />
+                        <input type="radio" name="ongoingStudy" checked={ongoingStudy === v} onChange={() => setOngoingStudy(v)}
+                               onClick={() => { if (ongoingStudy === v) setOngoingStudy(''); }} />
                         {v}
                       </label>
                     ))}
@@ -563,7 +581,8 @@ export default function ProposalCreate() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                     {['Yes', 'No'].map(v => (
                       <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                        <input type="radio" name="publishedStudy" checked={publishedStudy === v} onChange={() => setPublishedStudy(v)} />
+                        <input type="radio" name="publishedStudy" checked={publishedStudy === v} onChange={() => setPublishedStudy(v)}
+                               onClick={() => { if (publishedStudy === v) setPublishedStudy(''); }} />
                         {v}
                       </label>
                     ))}
@@ -611,13 +630,12 @@ export default function ProposalCreate() {
                     <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
                       Presenter #{i + 1}: Highest Qualifications {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
                     </h4>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                      *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                    </p>
+
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                       {QUALIFICATION_OPTIONS.map(q => (
                         <label key={q} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                          <input type="radio" name={`presenterQualification-${i}`} checked={entry.qualification === q} onChange={() => updPresenterQualification(i, q)} />
+                          <input type="radio" name={`presenterQualification-${i}`} checked={entry.qualification === q} onChange={() => updPresenterQualification(i, q)}
+                                 onClick={() => { if (entry.qualification === q) updPresenterQualification(i, ''); }} />
                           {q}
                         </label>
                       ))}
@@ -639,13 +657,12 @@ export default function ProposalCreate() {
                     <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
                       Presenter #{i + 1}: Area of Specialization/Discipline {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
                     </h4>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                      *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                    </p>
+
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                       {SPECIALIZATION_OPTIONS.map(s => (
                         <label key={s} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                          <input type="radio" name={`presenterSpecialization-${i}`} checked={entry.specialization === s} onChange={() => updPresenterSpecialization(i, s)} />
+                          <input type="radio" name={`presenterSpecialization-${i}`} checked={entry.specialization === s} onChange={() => updPresenterSpecialization(i, s)}
+                                 onClick={() => { if (entry.specialization === s) updPresenterSpecialization(i, ''); }} />
                           {s}
                         </label>
                       ))}
@@ -667,9 +684,7 @@ export default function ProposalCreate() {
                     <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
                       Presenter #{i + 1}: Age {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
                     </h4>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                      *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                    </p>
+
                     <input type="number" className="form-input" style={inputStyle} value={entry.age} onChange={e => updPresenterAge(i, e.target.value)} min={0} />
                   </div>
                 ))}
@@ -688,9 +703,7 @@ export default function ProposalCreate() {
                     <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
                       Presenter #{i + 1}: Sex {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
                     </h4>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                      *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                    </p>
+
                     <input className="form-input" style={inputStyle} value={entry.sex} onChange={e => updPresenterSex(i, e.target.value)} />
                   </div>
                 ))}
@@ -714,18 +727,12 @@ export default function ProposalCreate() {
                     <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
                       Presenter #{i + 1}: Estimated Percentage (%) of Time Spent in Research, Innovation, and Development in a Year {i === 0 && <span style={{ color: 'var(--color-danger)' }}>*</span>}
                     </h4>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                      *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)<br />
-                      **Example:<br />
-                      ***A full-time employee working 12/12 months and spending 40/40 hours per week in R&amp;D is: (12/12) x (40/40) x 10 = 100%<br />
-                      ****An employee working 12/12 months and spending 20/40 hours per week in R&amp;D is: (12/12) x (20/40) x 10 = 50%<br />
-                      *****An employee working 6/12 months and spending 40/40 hours per week in R&amp;D is: (6/12) x (40/40) x 10 = 50%<br />
-                      ******An employee working 6/12 months and spending 20/40 hours per week in R&amp;D is: (6/12) x (20/40) x 10 = 30%
-                    </p>
+
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                       {TIME_SPENT_OPTIONS.map(t => (
                         <label key={t} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                          <input type="radio" name={`presenterTimeSpent-${i}`} checked={entry.timeSpent === t} onChange={() => updPresenterTimeSpent(i, t)} />
+                          <input type="radio" name={`presenterTimeSpent-${i}`} checked={entry.timeSpent === t} onChange={() => updPresenterTimeSpent(i, t)}
+                                 onClick={() => { if (entry.timeSpent === t) updPresenterTimeSpent(i, ''); }} />
                           {t}
                         </label>
                       ))}
@@ -769,7 +776,8 @@ export default function ProposalCreate() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                       {QUALIFICATION_OPTIONS.map(q => (
                         <label key={q} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                          <input type="radio" name={`coAuthorQualification-${i}`} checked={entry.qualification === q} onChange={() => updCoAuthorQualification(i, q)} />
+                          <input type="radio" name={`coAuthorQualification-${i}`} checked={entry.qualification === q} onChange={() => updCoAuthorQualification(i, q)}
+                                 onClick={() => { if (entry.qualification === q) updCoAuthorQualification(i, ''); }} />
                           {q}
                         </label>
                       ))}
@@ -790,7 +798,8 @@ export default function ProposalCreate() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                       {SPECIALIZATION_OPTIONS.map(s => (
                         <label key={s} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                          <input type="radio" name={`coAuthorSpecialization-${i}`} checked={entry.specialization === s} onChange={() => updCoAuthorSpecialization(i, s)} />
+                          <input type="radio" name={`coAuthorSpecialization-${i}`} checked={entry.specialization === s} onChange={() => updCoAuthorSpecialization(i, s)}
+                                 onClick={() => { if (entry.specialization === s) updCoAuthorSpecialization(i, ''); }} />
                           {s}
                         </label>
                       ))}
@@ -844,7 +853,8 @@ export default function ProposalCreate() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                       {TIME_SPENT_OPTIONS.map(t => (
                         <label key={t} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                          <input type="radio" name={`coAuthorTimeSpent-${i}`} checked={entry.timeSpent === t} onChange={() => updCoAuthorTimeSpent(i, t)} />
+                          <input type="radio" name={`coAuthorTimeSpent-${i}`} checked={entry.timeSpent === t} onChange={() => updCoAuthorTimeSpent(i, t)}
+                                 onClick={() => { if (entry.timeSpent === t) updCoAuthorTimeSpent(i, ''); }} />
                           {t}
                         </label>
                       ))}
@@ -873,7 +883,8 @@ export default function ProposalCreate() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                         {FUNDING_SOURCE_OPTIONS.map(({ value, label }) => (
                           <label key={value} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                            <input type="radio" name={`presenterSourceOfFunding-${i}`} checked={entry.sourceOfFunding === value} onChange={() => updPresenterSourceOfFunding(i, value)} />
+                            <input type="radio" name={`presenterSourceOfFunding-${i}`} checked={entry.sourceOfFunding === value} onChange={() => updPresenterSourceOfFunding(i, value)}
+                                   onClick={() => { if (entry.sourceOfFunding === value) updPresenterSourceOfFunding(i, ''); }} />
                             {label}
                           </label>
                         ))}
@@ -921,13 +932,12 @@ export default function ProposalCreate() {
                   <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
                     Type of Research <span style={{ color: 'var(--color-danger)' }}>*</span>
                   </h3>
-                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                    *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                  </p>
+
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                     {['Basic Research', 'Applied Research', 'Experimental Development'].map(v => (
                       <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                        <input type="radio" name="typeOfResearch" checked={typeOfResearch === v} onChange={() => setTypeOfResearch(v)} />
+                        <input type="radio" name="typeOfResearch" checked={typeOfResearch === v} onChange={() => setTypeOfResearch(v)}
+                               onClick={() => { if (typeOfResearch === v) setTypeOfResearch(''); }} />
                         {v}
                       </label>
                     ))}
@@ -946,9 +956,6 @@ export default function ProposalCreate() {
                   <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
                     Socioeconomic objective that your paper contributed to: <span style={{ color: 'var(--color-danger)' }}>*</span>
                   </h3>
-                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                    *Required information needed by DOST Survey on R&amp;D Expenditure &amp; Human Resources (Public Higher Education Sector)
-                  </p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                     {[
                       'Exploration and Exploitation of the Earth',
@@ -967,7 +974,8 @@ export default function ProposalCreate() {
                       'Disaster Risk Reduction and Climate Change',
                     ].map(v => (
                       <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                        <input type="radio" name="socioeconomicObjective" checked={socioeconomicObjective === v} onChange={() => setSocioeconomicObjective(v)} />
+                        <input type="radio" name="socioeconomicObjective" checked={socioeconomicObjective === v} onChange={() => setSocioeconomicObjective(v)}
+                               onClick={() => { if (socioeconomicObjective === v) setSocioeconomicObjective(''); }} />
                         {v}
                       </label>
                     ))}
@@ -985,9 +993,6 @@ export default function ProposalCreate() {
                   <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
                     Campus of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span>
                   </h3>
-                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                    Name of Presenter (Surname, First Name, M.I.)
-                  </p>
                   <select className="form-input" style={inputStyle} value={form.presenter_campus} onChange={upd('presenter_campus')}>
                     <option value="">Select campus…</option>
                     {CAMPUS_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
@@ -1005,41 +1010,19 @@ export default function ProposalCreate() {
                 </div>
               </div>
 
-              {/* University Research and Development and Extension Agenda (URDEA) */}
-              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                <div style={{ fontSize: 'var(--text-sm)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                  <h3 className="card__title">University Research and Development and Extension Agenda (URDEA)</h3>
-                  <p>Indicate which Agenda your paper belongs to. Revised Agenda was approved last University Research and Development and Extension Council Meeting last March 29, 2022.</p>
-                </div>
-
-                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
-                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
-                    University Research and Development and Extension Agenda (URDEA) <span style={{ color: 'var(--color-danger)' }}>*</span>
-                  </h3>
-                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
-                    Indicate which Agenda your paper belongs to. Revised Agenda was approved last University Research and Development and Extension Council Meeting last March 29, 2022.
-                  </p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                    {SDG_AGENDA_VALUES.map(v => (
-                      <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                        <input type="radio" name="urdeaAgenda" checked={urdeaAgenda === v} onChange={() => {
-                          setUrdeaAgenda(v);
-                          // Switching agenda drops every other agenda's target
-                          // and indicator, which are no longer being asked for.
-                          setSdgSelection(s => {
-                            const { field } = SDG_AGENDAS.find(a => a.agenda === v) || {};
-                            return field && s[field] ? { [field]: s[field] } : {};
-                          });
-                        }} />
-                        {v}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* The URDEA target and indicator cards for whichever agenda
-                  is selected above, rendered from the SDG_AGENDAS table. */}
+              {/* University Research and Development and Extension Agenda (URDEA) —
+                    the agenda-picker card plus its cascading target/indicator
+                    cards. Same SdgAgendaPicker/SdgAgendaSections pair the R&D
+                    Proposal form reuses above for its Sustainable Development
+                    Goal section, just with the full 18-agenda list. */}
+              <SdgAgendaPicker
+                title="University Research and Development and Extension Agenda (URDEA)"
+                description="Indicate which Agenda your paper belongs to. Revised Agenda was approved last University Research and Development and Extension Council Meeting last March 29, 2022."
+                questionLabel="University Research and Development and Extension Agenda (URDEA)"
+                values={SDG_AGENDA_VALUES}
+                agenda={urdeaAgenda}
+                onSelect={handleUrdeaAgendaChange}
+              />
               <SdgAgendaSections
                 agenda={urdeaAgenda}
                 selection={sdgSelection}
@@ -1064,7 +1047,8 @@ export default function ProposalCreate() {
                     'Interior Design, Architecture, and Urban Planning',
                   ].map(v => (
                     <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                      <input type="radio" name="cluster" checked={cluster === v} onChange={() => setCluster(v)} />
+                      <input type="radio" name="cluster" checked={cluster === v} onChange={() => setCluster(v)}
+                             onClick={() => { if (cluster === v) setCluster(''); }} />
                       {v}
                     </label>
                   ))}
@@ -1132,11 +1116,33 @@ export default function ProposalCreate() {
             </div>
           )}
 
-          {/* The four classification sections — SDG (Goal -> Target ->
-                Indicator), Cluster, Priority Agenda and Socioeconomic
-                Objective. Proposals only; the In-House Review track does
-                not ask for them. The options come from the admin-editable
-                catalogue, and every section accepts more than one answer. */}
+          {/* Sustainable Development Goal — the same agenda -> target ->
+                indicator hide/show card pair the In-House Review form uses
+                for its URDEA section (SdgAgendaPicker/SdgAgendaSections),
+                reused here with the same agenda list minus "Waray Culture
+                and the Arts", which doesn't apply to the Proposal track. */}
+          {isProposal && (
+            <>
+              <SdgAgendaPicker
+                title="Sustainable Development Goal"
+                questionLabel="Sustainable Development Goal"
+                values={PROPOSAL_SDG_AGENDA_VALUES}
+                agenda={urdeaAgenda}
+                onSelect={handleUrdeaAgendaChange}
+              />
+              <SdgAgendaSections
+                agenda={urdeaAgenda}
+                selection={sdgSelection}
+                onChange={setSdgChoice}
+              />
+            </>
+          )}
+
+          {/* The remaining three classification sections — Cluster, Priority
+                Agenda and Socioeconomic Objective. Proposals only; the
+                In-House Review track asks the same questions as its own
+                plain radio groups above. The options come from the
+                admin-editable catalogue. */}
           {isProposal && (
             <ClassificationSections
               lists={optionLists}

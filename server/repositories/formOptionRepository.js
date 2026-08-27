@@ -8,7 +8,7 @@ class FormOptionRepository extends BaseRepository {
 
   findAll(where, params) {
     return this.rows(
-      `SELECT id, list_key, code, label, parent_id, sort_order, is_active
+      `SELECT id, list_key, form_type, code, label, parent_id, sort_order, is_active
          FROM form_options
         ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
         ORDER BY list_key, sort_order, id`,
@@ -17,7 +17,7 @@ class FormOptionRepository extends BaseRepository {
   }
 
   findListKey(id) {
-    return this.row('SELECT list_key FROM form_options WHERE id = ?', [id]);
+    return this.row('SELECT list_key, form_type FROM form_options WHERE id = ?', [id]);
   }
 
   find(id) {
@@ -29,20 +29,20 @@ class FormOptionRepository extends BaseRepository {
   }
 
   /** The next free position in a list, so a new option joins the end of it. */
-  async nextSortOrder(listKey, parentId) {
+  async nextSortOrder(listKey, formType, parentId) {
     const row = await this.row(
       `SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM form_options
-        WHERE list_key = ? AND parent_id <=> ?`,
-      [listKey, parentId]
+        WHERE list_key = ? AND form_type = ? AND parent_id <=> ?`,
+      [listKey, formType, parentId]
     );
     return row.next;
   }
 
-  async create({ listKey, code, label, parentId, sortOrder }) {
+  async create({ listKey, formType, code, label, parentId, sortOrder }) {
     const result = await this.run(
-      `INSERT INTO form_options (list_key, code, label, parent_id, sort_order)
-       VALUES (?, ?, ?, ?, ?)`,
-      [listKey, code, label, parentId, sortOrder]
+      `INSERT INTO form_options (list_key, form_type, code, label, parent_id, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [listKey, formType, code, label, parentId, sortOrder]
     );
     return result.insertId;
   }

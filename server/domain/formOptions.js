@@ -12,13 +12,19 @@
 const LIST_KEYS = [
   'sdg_goal', 'sdg_target', 'sdg_indicator',
   'cluster', 'priority_agenda', 'socioeconomic_objective',
+  'type_of_research',
 ];
 
 // Lists whose rows hang off a parent: a target belongs to a goal, an indicator
 // to a target. The three flat lists have no parent.
 const PARENT_LIST = { sdg_target: 'sdg_goal', sdg_indicator: 'sdg_target' };
 
+// The two submission forms a catalogue row can belong to (migration 054).
+// Every option is scoped to exactly one, so editing one form's catalogue
+// never touches the other's.
+const FORM_TYPES = ['proposal', 'complete_paper'];
+
 const MAX_LABEL = 500;
 const MAX_CODE  = 20;
 
-module.exports = { LIST_KEYS, PARENT_LIST, MAX_LABEL, MAX_CODE };
+module.exports = { LIST_KEYS, PARENT_LIST, FORM_TYPES, MAX_LABEL, MAX_CODE };

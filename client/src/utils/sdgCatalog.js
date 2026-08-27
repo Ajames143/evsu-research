@@ -1644,3 +1644,24 @@ export const SDG_AGENDAS = [
 
 // Agenda values that reveal a target card, for the URDEA radio group's reset.
 export const SDG_AGENDA_VALUES = SDG_AGENDAS.map(a => a.agenda);
+
+// The EVSU R&D Proposal Submission form's Sustainable Development Goal
+// section reuses this same agenda list for its own agenda -> target ->
+// indicator cards (SdgAgendaPicker/SdgAgendaSections), minus the one agenda
+// that only applies to the In-House Review form's URDEA section.
+export const PROPOSAL_SDG_AGENDA_VALUES = SDG_AGENDA_VALUES.filter(v => v !== 'Waray Culture and the Arts');
+
+/**
+ * Drops whatever target/indicator was recorded for the previously selected
+ * agenda when the agenda radio changes to `nextAgenda` — it no longer
+ * belongs to an agenda the paper claims. Shared by the R&D Proposal and
+ * In-House Review forms so their URDEA/SDG agenda pickers behave identically.
+ *
+ * @param {object} selection   { [field]: { target, indicator } }, keyed by
+ *                              the agenda's submit-field prefix
+ * @param {string} nextAgenda  the newly selected agenda
+ */
+export function selectSdgAgenda(selection, nextAgenda) {
+  const { field } = SDG_AGENDAS.find(a => a.agenda === nextAgenda) || {};
+  return field && selection[field] ? { [field]: selection[field] } : {};
+}

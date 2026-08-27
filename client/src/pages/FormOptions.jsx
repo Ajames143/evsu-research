@@ -5,24 +5,42 @@ import Modal from '../components/ui/Modal.jsx';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 
 /**
- * Admin screen for the submission form's four classification sections.
+ * Admin screen for the two submission forms' classification sections.
  *
- * These were hard-coded arrays in utils/constants.js until migration 044 —
+ * These were hard-coded arrays in utils/constants.js (and, for the In-House
+ * Review form, in ProposalCreate.jsx itself) until migrations 044 and 054 —
  * adding an EVSU priority agenda item or filling in a missing SDG target
- * meant a code change. They are rows now, and this is where they are edited.
+ * meant a code change. They are rows now, scoped by form_type so the R&D
+ * Proposal Submission Form and the In-House Review Submission Form each have
+ * their own independently-editable catalogue — editing one never touches the
+ * other, so there is no ambiguity about which form an admin's change affects.
  *
  * Retiring an option deactivates it rather than deleting it: the proposals
  * that already picked it keep showing it, but the submission form stops
  * offering it.
  */
 
-// The three flat lists, plus the SDG drill-down which is handled separately
-// because its rows nest (goal -> target -> indicator).
-const FLAT_SECTIONS = [
-  { key: 'cluster',                 title: 'Cluster',                  blurb: 'Research clusters a paper can belong to.' },
-  { key: 'priority_agenda',         title: 'Priority Agenda',          blurb: 'EVSU priority research agenda items.' },
-  { key: 'socioeconomic_objective', title: 'Socioeconomic Objective',  blurb: 'DOST Survey socioeconomic objective classifications.' },
+// The two submission forms, each with its own catalogue (form_type in the
+// form_options table). The R&D Proposal form additionally has an SDG
+// drill-down (goal -> target -> indicator), rendered separately below.
+const SUBMISSION_FORMS = [
+  { value: 'proposal',       label: 'EVSU R&D Proposal Submission Form' },
+  { value: 'complete_paper', label: 'EVSU In-House Review Submission Form' },
 ];
+
+// The flat (non-nested) sections each form's catalogue offers.
+const FLAT_SECTIONS_BY_FORM = {
+  proposal: [
+    { key: 'cluster',                 title: 'Cluster',                  blurb: 'Research clusters a paper can belong to.' },
+    { key: 'priority_agenda',         title: 'Priority Agenda',          blurb: 'EVSU priority research agenda items.' },
+    { key: 'socioeconomic_objective', title: 'Socioeconomic Objective',  blurb: 'DOST Survey socioeconomic objective classifications.' },
+  ],
+  complete_paper: [
+    { key: 'type_of_research',        title: 'Type of Research',         blurb: 'DOST Survey type-of-research classifications.' },
+    { key: 'cluster',                 title: 'Cluster',                  blurb: 'Research clusters a paper can belong to.' },
+    { key: 'socioeconomic_objective', title: 'Socioeconomic Objective',  blurb: 'DOST Survey socioeconomic objective classifications.' },
+  ],
+};
 
 const emptyForm = { list_key: '', code: '', label: '', parent_id: '', sort_order: '' };
 
@@ -31,6 +49,7 @@ export default function FormOptions() {
   const [lists, setLists] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [selectedForm, setSelectedForm] = useState('proposal');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [mode, setMode] = useState('create');
@@ -45,14 +64,16 @@ export default function FormOptions() {
 
   const fetchOptions = useCallback(() => {
     setLoading(true);
-    formOptionsApi.list(true)
+    formOptionsApi.list(selectedForm, true)
       .then(r => setLists(r.data.data?.lists || null))
       .catch(e => setError(e.response?.data?.error || 'Failed to load form options.'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [selectedForm]);
 
   useEffect(() => { fetchOptions(); }, [fetchOptions]);
   useEffect(() => { document.title = 'Submission Form Options | EVSU RMEIMS'; }, []);
+
+  const flatSections = FLAT_SECTIONS_BY_FORM[selectedForm];
 
   const goals      = useMemo(() => lists?.sdg_goal || [], [lists]);
   const targets    = useMemo(() => lists?.sdg_target || [], [lists]);
@@ -93,6 +114,9 @@ export default function FormOptions() {
     // new option to the end of its list rather than dropping it at 0.
     const payload = {
       list_key: form.list_key,
+      // Locked to whichever form's tab is open on create, and left off on
+      // edit — an option's form is not editable, same as its list_key.
+      ...(mode === 'create' ? { form_type: selectedForm } : {}),
       code: form.code.trim() || null,
       label: form.label.trim(),
       parent_id: form.parent_id ? Number(form.parent_id) : null,
@@ -147,16 +171,37 @@ export default function FormOptions() {
         <div>
           <h1 className="content__title">Submission Form Options</h1>
           <p className="content__subtitle">
-            Edit the choices the EVSU R&amp;D Proposal Submission form offers for Sustainable Development Goal,
-            Cluster, Priority Agenda and Socioeconomic Objective. Every section accepts more than one answer.
+            {selectedForm === 'proposal'
+              ? 'Edit the choices the EVSU R&D Proposal Submission Form offers for Sustainable Development Goal, Cluster, Priority Agenda and Socioeconomic Objective. Every section accepts more than one answer.'
+              : 'Edit the choices the EVSU In-House Review Submission Form offers for Type of Research, Cluster and Socioeconomic Objective.'}
+            {' '}This catalogue is separate from the other form's — changes here only affect{' '}
+            <strong>{SUBMISSION_FORMS.find(f => f.value === selectedForm)?.label}</strong>.
           </p>
+        </div>
+        <div className="content__actions">
+          <div className="form-group" style={{ marginBottom: 0, minWidth: 280 }}>
+            <label className="form-label" htmlFor="submission-form-select">Submission Form Options</label>
+            <select
+              id="submission-form-select"
+              className="form-input"
+              value={selectedForm}
+              onChange={e => setSelectedForm(e.target.value)}
+            >
+              {SUBMISSION_FORMS.map(f => (
+                <option key={f.value} value={f.value}>{f.label}</option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
       <FlashMessage type="danger" message={error} onClose={() => setError('')} />
 
       {/* Sustainable Development Goal — the only nested list: each goal holds
-            targets, each target holds indicators. */}
+            targets, each target holds indicators. R&D Proposal Form only —
+            the In-House Review form's URDEA agenda section is not yet backed
+            by this catalogue. */}
+      {selectedForm === 'proposal' && (
       <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-5)' }}>
         <SectionHeader
           title="Sustainable Development Goal"
@@ -249,8 +294,9 @@ export default function FormOptions() {
           );
         })}
       </div>
+      )}
 
-      {FLAT_SECTIONS.map(section => (
+      {flatSections.map(section => (
         <div key={section.key} className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-5)' }}>
           <SectionHeader
             title={section.title}
@@ -338,6 +384,7 @@ const LIST_TITLES = {
   cluster: 'Cluster',
   priority_agenda: 'Priority Agenda',
   socioeconomic_objective: 'Socioeconomic Objective',
+  type_of_research: 'Type of Research',
 };
 
 function parentLabel(parentId, goals, targets) {

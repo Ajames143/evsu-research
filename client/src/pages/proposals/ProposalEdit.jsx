@@ -10,11 +10,13 @@ import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 import { QUARTERS, CAMPUS_OPTIONS } from '../../utils/constants.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
 import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
+import SdgAgendaSections, { SdgAgendaPicker } from '../../components/proposals/SdgAgendaSections.jsx';
+import { SDG_AGENDAS, PROPOSAL_SDG_AGENDA_VALUES, selectSdgAgenda } from '../../utils/sdgCatalog.js';
 
-// Mirrors ProposalCreate: the six classification lists as one state object,
-// so unticking an SDG goal can drop its targets and indicators in one go.
+// Mirrors ProposalCreate: Cluster, Priority Agenda and Socioeconomic
+// Objective as one state object. Sustainable Development Goal is handled
+// separately via urdeaAgenda/sdgSelection below, same as ProposalCreate.
 const EMPTY_CLASSIFICATION = {
-  sdg_goal_ids: [], sdg_target_ids: [], sdg_indicator_ids: [],
   cluster_ids: [], priority_agenda_ids: [], socioeconomic_objective_ids: [],
 };
 
@@ -50,11 +52,21 @@ export default function ProposalEdit() {
   const [saving,  setSaving]  = useState(false);
   const [loaded,  setLoaded]  = useState(false);
 
-  // SDG drill-down + agenda fields — multi-select, backed by the
+  // Cluster, Priority Agenda and Socioeconomic Objective — backed by the
   // admin-editable form_options catalogue and saved with the rest of the form.
   const { lists: optionLists } = useFormOptions();
   const [classification, setClassification] = useState(EMPTY_CLASSIFICATION);
   const setClassificationField = (field, ids) => setClassification(c => ({ ...c, [field]: ids }));
+
+  // Sustainable Development Goal — same agenda -> target -> indicator state
+  // and hide/show cards ProposalCreate uses (SdgAgendaPicker/SdgAgendaSections).
+  const [urdeaAgenda, setUrdeaAgenda] = useState('');
+  const [sdgSelection, setSdgSelection] = useState({});
+  const setSdgChoice = (field, choice) => setSdgSelection(s => ({ ...s, [field]: choice }));
+  const handleUrdeaAgendaChange = (v) => {
+    setUrdeaAgenda(v);
+    setSdgSelection(s => selectSdgAgenda(s, v));
+  };
 
   const isProposal = data?.proposal?.submission_type === 'proposal';
 
@@ -88,6 +100,14 @@ export default function ProposalEdit() {
         if (selected[field]) selected[field] = [...selected[field], option.id];
       }
       setClassification(selected);
+
+      if (p.urdea_agenda) {
+        setUrdeaAgenda(p.urdea_agenda);
+        const agendaEntry = SDG_AGENDAS.find(a => a.agenda === p.urdea_agenda);
+        if (agendaEntry && p.urdea_target) {
+          setSdgSelection({ [agendaEntry.field]: { target: p.urdea_target, indicator: p.urdea_indicator || '' } });
+        }
+      }
       setLoaded(true);
     }
   }, [data, loaded]);
@@ -98,7 +118,14 @@ export default function ProposalEdit() {
     e.preventDefault();
     setError(''); setMissing([]); setSaving(true);
     try {
-      await proposalsApi.update(id, { ...form, ...classification });
+      const agendaEntry = SDG_AGENDAS.find(a => a.agenda === urdeaAgenda);
+      const { target: urdeaTarget = '', indicator: urdeaIndicator = '' } = (agendaEntry && sdgSelection[agendaEntry.field]) || {};
+      await proposalsApi.update(id, {
+        ...form, ...classification,
+        urdea_agenda: urdeaAgenda || null,
+        urdea_target: urdeaTarget || null,
+        urdea_indicator: agendaEntry?.targets.some(t => t.value === urdeaTarget) ? (urdeaIndicator || null) : null,
+      });
       if (thenSubmitForReview) {
         await proposalsApi.submit(id);
         toast.success('Proposal saved and submitted for review.');
@@ -229,7 +256,8 @@ export default function ProposalEdit() {
                     {CAMPUS_OPTIONS.map(c => (
                       <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
                         <input type="radio" name="presenter_campus" value={c} checked={form.presenter_campus === c}
-                               onChange={upd('presenter_campus')} />
+                               onChange={upd('presenter_campus')}
+                               onClick={() => { if (form.presenter_campus === c) setF(f => ({ ...f, presenter_campus: '' })); }} />
                         {c}
                       </label>
                     ))}
@@ -248,10 +276,30 @@ export default function ProposalEdit() {
               </div>
             )}
 
-            {/* The four classification sections — SDG (Goal -> Target ->
-                  Indicator), Cluster, Priority Agenda and Socioeconomic
-                  Objective. Same component the submission form renders, so
+            {/* Sustainable Development Goal — same agenda -> target ->
+                  indicator hide/show cards the submission form renders, so
                   editing offers exactly the options and rules it did. */}
+            {isProposal && (
+              <>
+                <SdgAgendaPicker
+                  title="Sustainable Development Goal"
+                  questionLabel="Sustainable Development Goal"
+                  values={PROPOSAL_SDG_AGENDA_VALUES}
+                  agenda={urdeaAgenda}
+                  onSelect={handleUrdeaAgendaChange}
+                />
+                <SdgAgendaSections
+                  agenda={urdeaAgenda}
+                  selection={sdgSelection}
+                  onChange={setSdgChoice}
+                />
+              </>
+            )}
+
+            {/* The remaining three classification sections — Cluster,
+                  Priority Agenda and Socioeconomic Objective. Same component
+                  the submission form renders, so editing offers exactly the
+                  options and rules it did. */}
             {isProposal && (
               <ClassificationSections
                 lists={optionLists}

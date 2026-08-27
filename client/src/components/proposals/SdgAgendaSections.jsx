@@ -26,10 +26,65 @@ function RadioCard({ title, prompt, name, options, value, onChange }) {
       <div style={OPTIONS_STYLE}>
         {options.map(v => (
           <label key={v} style={OPTION_STYLE}>
-            <input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} style={RADIO_STYLE} />
+            <input
+              type="radio"
+              name={name}
+              checked={value === v}
+              onChange={() => onChange(v)}
+              onClick={() => { if (value === v) onChange(''); }}
+              style={RADIO_STYLE}
+            />
             {v}
           </label>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The agenda-picking card that precedes the target/indicator cards below —
+ * a heading, an optional intro paragraph and a single-answer radio group of
+ * agenda names. Used as-is by both the EVSU In-House Review Submission form
+ * (its URDEA section, all 18 agendas) and the EVSU R&D Proposal Submission
+ * form (its Sustainable Development Goal section, the same hide/show
+ * behaviour with the agenda list it's given — e.g. minus one agenda that
+ * doesn't apply there).
+ *
+ * @param {string}   title        card heading
+ * @param {string}   [description] optional intro paragraph under the heading
+ * @param {string}   questionLabel the radio group's own heading line
+ * @param {string[]} values       agenda names to offer
+ * @param {string}   agenda       the currently selected agenda
+ * @param {function} onSelect     (agenda) => void
+ */
+export function SdgAgendaPicker({ title, description, questionLabel, values, agenda, onSelect }) {
+  return (
+    <div className="card" style={CARD_STYLE}>
+      <div style={HEADER_STYLE}>
+        <h3 className="card__title">{title}</h3>
+        {description && <p>{description}</p>}
+      </div>
+
+      <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+        <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+          {questionLabel} <span style={{ color: 'var(--color-danger)' }}>*</span>
+        </h3>
+
+        <div style={OPTIONS_STYLE}>
+          {values.map(v => (
+            <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+              <input
+                type="radio"
+                name="urdeaAgenda"
+                checked={agenda === v}
+                onChange={() => onSelect(v)}
+                onClick={() => { if (agenda === v) onSelect(''); }}
+              />
+              {v}
+            </label>
+          ))}
+        </div>
       </div>
     </div>
   );

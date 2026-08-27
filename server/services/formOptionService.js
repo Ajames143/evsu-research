@@ -1,7 +1,7 @@
 const formOptions = require('../repositories/formOptionRepository');
 const { BadRequestError, NotFoundError, ConflictError } = require('../core/AppError');
 const { isManager } = require('../utils/scope');
-const { LIST_KEYS, PARENT_LIST, MAX_LABEL, MAX_CODE } = require('../domain/formOptions');
+const { LIST_KEYS, PARENT_LIST, FORM_TYPES, MAX_LABEL, MAX_CODE } = require('../domain/formOptions');
 
 /** A duplicate option is the caller's problem, not a server fault. */
 function rethrowAsConflict(err) {
@@ -11,6 +11,10 @@ function rethrowAsConflict(err) {
 
 function assertKnownList(listKey) {
   if (!LIST_KEYS.includes(listKey)) throw new BadRequestError('Unknown option list.');
+}
+
+function assertKnownFormType(formType) {
+  if (!FORM_TYPES.includes(formType)) throw new BadRequestError('Unknown submission form.');
 }
 
 /** Label and code limits, shared by create and update. */
@@ -25,7 +29,7 @@ function assertWithinLimits(label, code) {
  * of the expected list — an indicator parented to a goal, say, would render
  * nowhere.
  */
-async function resolveParentId(listKey, rawParentId) {
+async function resolveParentId(listKey, formType, rawParentId) {
   const expected = PARENT_LIST[listKey];
   if (!expected) {
     if (rawParentId == null) return null;
@@ -42,6 +46,9 @@ async function resolveParentId(listKey, rawParentId) {
   if (parent.list_key !== expected) {
     throw new BadRequestError(`Parent must be a "${expected}" option, not "${parent.list_key}".`);
   }
+  if (parent.form_type !== formType) {
+    throw new BadRequestError('Parent option belongs to a different submission form.');
+  }
   return id;
 }
 
@@ -53,9 +60,13 @@ const FormOptionService = {
    */
   async list(user, query) {
     const includeInactive = query.all === '1' && isManager(user);
+    // Defaults to the R&D Proposal form so the existing submission form
+    // (which never passed form_type) keeps seeing exactly what it always has.
+    const formType = query.form_type || 'proposal';
+    assertKnownFormType(formType);
 
-    const where  = [];
-    const params = [];
+    const where  = ['form_type = ?'];
+    const params = [formType];
     if (!includeInactive) where.push('is_active = 1');
     if (query.list) {
       assertKnownList(query.list);
@@ -75,25 +86,27 @@ const FormOptionService = {
   },
 
   async create(body) {
-    const listKey = body.list_key;
-    const label   = (body.label || '').trim();
-    const code    = (body.code || '').trim() || null;
+    const listKey  = body.list_key;
+    const formType = body.form_type || 'proposal';
+    const label    = (body.label || '').trim();
+    const code     = (body.code || '').trim() || null;
 
     assertKnownList(listKey);
+    assertKnownFormType(formType);
     assertWithinLimits(label, code);
 
-    const parentId = await resolveParentId(listKey, body.parent_id);
+    const parentId = await resolveParentId(listKey, formType, body.parent_id);
 
     try {
       // Default to the end of its list so a new option doesn't jump the queue —
       // the admin can reorder afterwards.
       let sortOrder = parseInt(body.sort_order, 10);
       if (!Number.isInteger(sortOrder) || sortOrder < 0) {
-        sortOrder = await formOptions.nextSortOrder(listKey, parentId);
+        sortOrder = await formOptions.nextSortOrder(listKey, formType, parentId);
       }
 
-      const id = await formOptions.create({ listKey, code, label, parentId, sortOrder });
-      return { id, list_key: listKey, code, label, parent_id: parentId, sort_order: sortOrder, is_active: 1 };
+      const id = await formOptions.create({ listKey, formType, code, label, parentId, sortOrder });
+      return { id, list_key: listKey, form_type: formType, code, label, parent_id: parentId, sort_order: sortOrder, is_active: 1 };
     } catch (err) {
       return rethrowAsConflict(err);
     }
@@ -115,7 +128,7 @@ const FormOptionService = {
 
     let parentId = existing.parent_id;
     if (body.parent_id !== undefined) {
-      parentId = await resolveParentId(existing.list_key, body.parent_id);
+      parentId = await resolveParentId(existing.list_key, existing.form_type, body.parent_id);
       if (parentId === id) throw new BadRequestError('An option cannot be its own parent.');
     }
 
