@@ -59,14 +59,27 @@ async function setFormOptions(conn, proposalId, listKey, rawIds) {
  * Rewrite the pre-044 single-value homes from the junction table, so the two
  * never drift: research_cluster / priority_agenda / socioeconomic_objective
  * take the first selected label, and proposal_sdgs gets one row per selected
- * goal carrying that goal's selected target and indicator. Nothing outside this
- * function writes those any more.
+ * goal carrying that goal's selected target and indicator. For a proposal,
+ * nothing outside this function writes those.
+ *
+ * `touched` names the lists the request actually carried, and only those
+ * lists' mirrors are rewritten. Without it, a caller that sends no list — or
+ * six empty ones, as the In-House Review form did — would null out mirror
+ * columns it never asked about, wiping values written straight to the column
+ * moments earlier by the complete-paper track (which asks for Cluster and
+ * Socioeconomic Objective as plain radio groups, not catalogue ids). Pass
+ * nothing to rewrite every mirror.
  */
-async function syncFormOptionMirrors(conn, proposalId) {
+async function syncFormOptionMirrors(conn, proposalId, touched = null) {
+  const wasTouched = (listKey) => !touched || touched.has(listKey);
+
   for (const [listKey, column] of Object.entries(LEGACY_MIRROR_COLUMNS)) {
+    if (!wasTouched(listKey)) continue;
     const first = await proposals.findFirstSelectedLabel(proposalId, listKey, conn);
     await proposals.setMirrorColumn(proposalId, column, first ? first.label : null, conn);
   }
+
+  if (!['sdg_goal', 'sdg_target', 'sdg_indicator'].some(wasTouched)) return;
 
   const selected = await proposals.findSelectedSdgOptions(proposalId, conn);
 
@@ -103,7 +116,7 @@ async function applyFormOptions(conn, proposalId, body) {
   for (const [field, listKey] of present) {
     await setFormOptions(conn, proposalId, listKey, body[field]);
   }
-  await syncFormOptionMirrors(conn, proposalId);
+  await syncFormOptionMirrors(conn, proposalId, new Set(present.map(([, listKey]) => listKey)));
   return true;
 }
 

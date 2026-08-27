@@ -241,8 +241,9 @@ class ProposalRepository extends BaseRepository {
         title,abstract,objectives,methodology,expected_output,
         budget,funding_source,start_date,end_date,
         research_cluster,priority_agenda,socioeconomic_objective,
+        type_of_research,urdea_agenda,urdea_target,urdea_indicator,
         is_ongoing_study,is_published_study,status,stage,created_at,updated_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft','draft',NOW(),NOW())`,
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft','draft',NOW(),NOW())`,
       [
         values.instructorId, values.submissionType, values.cycleYear, values.quarter,
         values.presenterName, values.presenterCampus, values.presenterCollege, values.proponents,
@@ -250,6 +251,7 @@ class ProposalRepository extends BaseRepository {
         values.expectedOutput, values.budget, values.fundingSource,
         values.startDate, values.endDate,
         values.researchCluster, values.priorityAgenda, values.socioeconomicObjective,
+        values.typeOfResearch, values.urdeaAgenda, values.urdeaTarget, values.urdeaIndicator,
         values.isOngoingStudy, values.isPublishedStudy,
       ],
       conn
@@ -291,10 +293,29 @@ class ProposalRepository extends BaseRepository {
     return this.row(
       `SELECT rp.title, rp.submission_type, rp.cycle_year, rp.quarter,
               rp.presenter_name, rp.presenter_campus, rp.presenter_college,
+              rp.start_date, rp.end_date, rp.is_ongoing_study, rp.is_published_study,
+              rp.research_cluster, rp.socioeconomic_objective,
+              rp.type_of_research, rp.urdea_agenda,
               i.first_name, i.last_name, i.department_id
          FROM research_proposals rp
          JOIN faculty i ON i.id = rp.instructor_id
         WHERE rp.id = ?`,
+      [proposalId],
+      conn
+    );
+  }
+
+  /**
+   * Presenter #1's DOST Survey row, used by the submit gate. The In-House
+   * Review form stars every one of these for the first presenter, so a
+   * submission missing any of them is incomplete.
+   */
+  findFirstPresenterEntry(proposalId, conn) {
+    return this.row(
+      `SELECT name, qualification, specialization, age, sex, time_spent_percent, source_of_funding
+         FROM proposal_dost_entries
+        WHERE proposal_id = ? AND entry_role = 'presenter'
+        ORDER BY sort_order LIMIT 1`,
       [proposalId],
       conn
     );

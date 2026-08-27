@@ -32,6 +32,13 @@ const MISSING_LABELS = {
   presenter_campus: 'Select the presenter\'s campus.',
   presenter_college: 'Enter the presenter\'s college.',
   endorsement: 'Attach the endorsement PDF from the college dean / external campus director.',
+  study_dates: 'Enter the start and completion dates of the study.',
+  study_status: 'Answer whether the study is on-going and whether it is published.',
+  presenter_details: 'Complete the DOST Survey answers for Presenter #1 (qualification, specialization, age, sex, time spent and source of funding).',
+  type_of_research: 'Select the type of research.',
+  socioeconomic_objective: 'Select the socioeconomic objective your paper contributed to.',
+  urdea_agenda: 'Select the URDEA agenda your paper belongs to.',
+  cluster: 'Select the cluster your paper belongs to.',
 };
 
 const currentYear = new Date().getFullYear();
@@ -230,10 +237,16 @@ export default function ProposalCreate() {
       fd.append('authors', JSON.stringify([]));
 
       // SDG goals/targets/indicators, Cluster, Priority Agenda and
-      // Socioeconomic Objective — each a set of form_options ids. Always
-      // sent, empty lists included, so clearing a section on a redraft
-      // actually clears it server-side.
-      Object.entries(classification).forEach(([field, ids]) => fd.append(field, JSON.stringify(ids)));
+      // Socioeconomic Objective — each a set of form_options ids. Sent on the
+      // Proposal track only, since ClassificationSections is the only thing
+      // that fills them; empty lists included, so clearing a section on a
+      // redraft actually clears it server-side. The In-House Review track
+      // asks the same questions as plain radio groups below, and sending its
+      // six always-empty lists here would make the server null out the very
+      // columns those answers are stored in.
+      if (isProposal) {
+        Object.entries(classification).forEach(([field, ids]) => fd.append(field, JSON.stringify(ids)));
+      }
       if (ongoingStudy) fd.append('is_ongoing_study', ongoingStudy);
       if (publishedStudy) fd.append('is_published_study', publishedStudy);
       if (typeOfResearch) fd.append('type_of_research', typeOfResearch);
@@ -245,9 +258,9 @@ export default function ProposalCreate() {
       const agendaEntry = SDG_AGENDAS.find(a => a.agenda === urdeaAgenda);
       if (agendaEntry) {
         const { target = '', indicator = '' } = sdgSelection[agendaEntry.field] || {};
-        if (target) fd.append(`${agendaEntry.field}_target`, target);
+        if (target) fd.append('urdea_target', target);
         if (indicator && agendaEntry.targets.some(t => t.value === target)) {
-          fd.append(`${agendaEntry.field}_indicator`, indicator);
+          fd.append('urdea_indicator', indicator);
         }
       }
       if (cluster) fd.append('cluster', cluster);
@@ -507,8 +520,8 @@ export default function ProposalCreate() {
           </div>
 
           {/* Study dates + status — In-House Review (complete paper) only.
-                UI only for now: On-going?/Published? aren't backed by a
-                column yet, so they aren't sent on submit. */}
+                On-going?/Published? are stored as is_ongoing_study /
+                is_published_study (migration 036). */}
           {!isProposal && (
             <>
               <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
@@ -586,7 +599,7 @@ export default function ProposalCreate() {
 
               {/* Highest Qualifications — one section per presenter, all in
                     one card so it grows/shrinks as presenters are added/removed. */}
-              <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                 <div>
                   <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Highest Qualifications</h3>
                   <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
@@ -614,7 +627,7 @@ export default function ProposalCreate() {
               </div>
 
               {/* Area of Specialization/Discipline — same auto-growing card pattern */}
-              <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                 <div>
                   <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Area of Specialization/Discipline</h3>
                   <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
@@ -642,7 +655,7 @@ export default function ProposalCreate() {
               </div>
 
               {/* Age — same auto-growing card pattern */}
-              <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                 <div>
                   <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Age</h3>
                   <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
@@ -663,7 +676,7 @@ export default function ProposalCreate() {
               </div>
 
               {/* Sex — same auto-growing card pattern */}
-              <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                 <div>
                   <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Sex</h3>
                   <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
@@ -684,7 +697,7 @@ export default function ProposalCreate() {
               </div>
 
               {/* Estimated Percentage (%) of Time Spent in R&D — same auto-growing card pattern */}
-              <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                 <div>
                   <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Estimated Percentage (%) of Time Spent in Research, Innovation, and Development in a Year</h3>
                   <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
@@ -844,7 +857,7 @@ export default function ProposalCreate() {
                     amount per possible source, repeated per Presenter (same
                     auto-growing pattern as Qualification/Age/Sex above:
                     "Add Presenter" adds another Source of Funding block). */}
-              <div className="card" style={{ padding: 'var(--space-6)', borderLeft: '3px solid var(--color-primary)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+              <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                 <div>
                   <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>Source of Funding</h3>
                   <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
@@ -975,21 +988,20 @@ export default function ProposalCreate() {
                   <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
                     Name of Presenter (Surname, First Name, M.I.)
                   </p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                    {CAMPUS_OPTIONS.map(c => (
-                      <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                        <input type="radio" name="presenter_campus" value={c} checked={form.presenter_campus === c} onChange={upd('presenter_campus')} />
-                        {c}
-                      </label>
-                    ))}
-                  </div>
+                  <select className="form-input" style={inputStyle} value={form.presenter_campus} onChange={upd('presenter_campus')}>
+                    <option value="">Select campus…</option>
+                    {CAMPUS_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
                 </div>
 
                 <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
                   <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
                     College of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span>
                   </h3>
-                  <input className="form-input" style={inputStyle} value={form.presenter_college} onChange={upd('presenter_college')} placeholder="Your answer" />
+                  <select className="form-input" style={inputStyle} value={form.presenter_college} onChange={upd('presenter_college')}>
+                    <option value="">Select college…</option>
+                    {SCHOOL_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                  </select>
                 </div>
               </div>
 
@@ -1099,15 +1111,10 @@ export default function ProposalCreate() {
 
               <div className="form-group">
                 <label className="form-label">Campus of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
-                  {CAMPUS_OPTIONS.map(c => (
-                    <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
-                      <input type="radio" name="presenter_campus" value={c} checked={form.presenter_campus === c}
-                        onChange={upd('presenter_campus')} />
-                      {c}
-                    </label>
-                  ))}
-                </div>
+                <select className="form-input" style={inputStyle} value={form.presenter_campus} onChange={upd('presenter_campus')}>
+                  <option value="">Select campus…</option>
+                  {CAMPUS_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
               </div>
 
               <div className="form-group">

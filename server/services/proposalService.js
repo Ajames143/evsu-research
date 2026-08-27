@@ -53,9 +53,14 @@ async function assertWindowOpen(cycleYear, quarter, submissionType, conn) {
 
 /**
  * The "Submit" gate: Record Profile, Quarter, Author, Title, Proposal/Complete
- * Paper file — plus, for proposals specifically, the Research Hearing fields
- * from the EVSU R&D Proposal Submission form (Presenter, Campus, College,
- * Endorsement PDF).
+ * Paper file — plus whichever track-specific fields that form stars.
+ *
+ * Proposals add the Research Hearing fields from the EVSU R&D Proposal
+ * Submission form (Presenter, Campus, College, Endorsement PDF). Complete
+ * papers add the EVSU In-House Review Submission form's own starred
+ * questions: the study's dates and status, Presenter #1 and their DOST
+ * Survey answers, Campus/College, Type of Research, Socioeconomic
+ * Objective, URDEA agenda and Cluster.
  *
  * Runs inside the caller's transaction so a failed submit can be rolled back
  * without persisting a half-valid record. Returns the missing requirement keys
@@ -73,12 +78,31 @@ async function findMissingForSubmission(conn, proposalId) {
   if (!await proposals.countLeadAuthors(proposalId, conn)) missing.push('author');
   if (!await proposals.countDocumentsOfType(proposalId, row.submission_type, conn)) missing.push('documents');
 
-  if (row.submission_type === 'proposal') {
-    if (!row.presenter_name?.trim())    missing.push('presenter_name');
-    if (!row.presenter_campus?.trim())  missing.push('presenter_campus');
-    if (!row.presenter_college?.trim()) missing.push('presenter_college');
+  // Both forms star the presenter and where they are from.
+  if (!row.presenter_name?.trim())    missing.push('presenter_name');
+  if (!row.presenter_campus?.trim())  missing.push('presenter_campus');
+  if (!row.presenter_college?.trim()) missing.push('presenter_college');
 
+  if (row.submission_type === 'proposal') {
     if (!await proposals.countDocumentsOfType(proposalId, 'endorsement', conn)) missing.push('endorsement');
+  }
+
+  if (row.submission_type === 'complete_paper') {
+    if (!row.start_date || !row.end_date) missing.push('study_dates');
+    if (row.is_ongoing_study === null || row.is_published_study === null) missing.push('study_status');
+    if (!row.type_of_research?.trim())        missing.push('type_of_research');
+    if (!row.socioeconomic_objective?.trim()) missing.push('socioeconomic_objective');
+    if (!row.urdea_agenda?.trim())            missing.push('urdea_agenda');
+    if (!row.research_cluster?.trim())        missing.push('cluster');
+
+    // Every DOST Survey question is starred for Presenter #1, so a row that
+    // exists but was left half-answered is as incomplete as no row at all.
+    const presenter = await proposals.findFirstPresenterEntry(proposalId, conn);
+    const answered = presenter
+      && presenter.qualification && presenter.specialization
+      && presenter.age !== null && presenter.sex?.trim()
+      && presenter.time_spent_percent !== null && presenter.source_of_funding;
+    if (!answered) missing.push('presenter_details');
   }
 
   return missing;
@@ -324,12 +348,19 @@ const ProposalService = {
           fundingSource:  body.funding_source || null,
           startDate:      body.start_date || null,
           endDate:        body.end_date || null,
-          // Agenda classifications from the In-House Review form. These were
-          // rendered as required-looking radio groups and then thrown away on
-          // submit — no FormData entry, no column (audit finding A-10).
-          researchCluster:        sanitize(body.research_cluster)?.trim() || null,
+          // Agenda classifications from the In-House Review form, which asks
+          // for each as a plain radio group. The Proposal track answers the
+          // same three from the form_options catalogue instead, and its
+          // selections land in these columns via syncFormOptionMirrors.
+          // `cluster` is what the paper form posts; `research_cluster` is
+          // accepted too so an API caller using the column name still works.
+          researchCluster:        sanitize(body.cluster ?? body.research_cluster)?.trim() || null,
           priorityAgenda:         sanitize(body.priority_agenda)?.trim() || null,
           socioeconomicObjective: sanitize(body.socioeconomic_objective)?.trim() || null,
+          typeOfResearch:  sanitize(body.type_of_research)?.trim() || null,
+          urdeaAgenda:     sanitize(body.urdea_agenda)?.trim() || null,
+          urdeaTarget:     sanitize(body.urdea_target)?.trim() || null,
+          urdeaIndicator:  sanitize(body.urdea_indicator)?.trim() || null,
           isOngoingStudy:   yesNo(body.is_ongoing_study),
           isPublishedStudy: yesNo(body.is_published_study),
         }, conn);
@@ -470,7 +501,12 @@ const ProposalService = {
     addIfPresent('presenter_campus',  'presenter_campus',  presenter_campus?.trim() || null);
     addIfPresent('presenter_college', 'presenter_college', presenter_college?.trim() || null);
     addIfPresent('proponents',        'proponents',        proponents?.trim() || null);
+    addIfPresent('cluster',                 'research_cluster',        body.cluster?.trim() || null);
     addIfPresent('research_cluster',        'research_cluster',        body.research_cluster?.trim() || null);
+    addIfPresent('type_of_research', 'type_of_research', body.type_of_research?.trim() || null);
+    addIfPresent('urdea_agenda',     'urdea_agenda',     body.urdea_agenda?.trim() || null);
+    addIfPresent('urdea_target',     'urdea_target',     body.urdea_target?.trim() || null);
+    addIfPresent('urdea_indicator',  'urdea_indicator',  body.urdea_indicator?.trim() || null);
     addIfPresent('priority_agenda',         'priority_agenda',         body.priority_agenda?.trim() || null);
     addIfPresent('socioeconomic_objective', 'socioeconomic_objective', body.socioeconomic_objective?.trim() || null);
     addIfPresent('is_ongoing_study',   'is_ongoing_study',   yesNo(body.is_ongoing_study));

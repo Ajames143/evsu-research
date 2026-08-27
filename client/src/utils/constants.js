@@ -269,6 +269,20 @@ export const SOCIOECONOMIC_OBJECTIVE_OPTIONS = [
   'Disaster Risk Reduction and Climate Change',
 ];
 
+/**
+ * The five DOST Survey sources of funding, as the EVSU In-House Review
+ * Submission form asks them. The key is what proposal_dost_entries
+ * .source_of_funding stores, and each has a matching
+ * funding_amount_<key> column holding the PHP figure.
+ */
+export const FUNDING_SOURCE_LABELS = {
+  institution:   "Institution's Own Funds",
+  other_gov:     'Other Government Funds',
+  private:       'Private Funds',
+  foreign:       'Foreign Funds',
+  other_sources: 'Other Sources',
+};
+
 export const REVIEW_FILTERS = [
   { key: 'all', label: 'All Pending' },
   { key: 'submitted', label: 'Submitted' },

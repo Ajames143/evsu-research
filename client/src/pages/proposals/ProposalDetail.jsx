@@ -10,6 +10,7 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
 import StageStepper from '../../components/proposals/StageStepper.jsx';
+import InHouseReviewPanel from '../../components/proposals/InHouseReviewPanel.jsx';
 import PanelSummary from '../../components/reviews/PanelSummary.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 import { getInitials, formatDate, formatBudget } from '../../utils/helpers.js';
@@ -113,7 +114,10 @@ export default function ProposalDetail() {
   if (loading) return <ProposalDetailSkeleton />;
   if (error)   return <div className="alert alert--danger">{error}</div>;
 
-  const { proposal, documents = [], progress_updates = [], reviews = [], form_options = [] } = data || {};
+  const {
+    proposal, documents = [], progress_updates = [], reviews = [], form_options = [],
+    presenter_entries = [], co_author_entries = [],
+  } = data || {};
   if (!proposal) return null;
 
   // ── Derived data ───────────────────────────────────────────────────────────
@@ -385,6 +389,13 @@ export default function ProposalDetail() {
                 </div>
                 <AuthorPanel proposalId={proposal.id} readOnly={!(isOwner || user?.role === 'admin' || user?.role === 'coordinator')} />
               </div>
+
+              {/* The In-House Review form's own answers — complete papers only */}
+              <InHouseReviewPanel
+                proposal={proposal}
+                presenterEntries={presenter_entries}
+                coAuthorEntries={co_author_entries}
+              />
 
               {/* Classification panels */}
               {proposal.submission_type === 'proposal' && CLASSIFICATION_PANELS.map(panel => {
