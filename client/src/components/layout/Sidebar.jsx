@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useSocket } from '../../contexts/SocketContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
@@ -44,6 +44,16 @@ export default function Sidebar({ collapsed, mobileOpen }) {
     || location.pathname.startsWith('/ethics');
   const [complianceOpen, setComplianceOpen] = useState(onComplianceSection);
   useEffect(() => { if (onComplianceSection) setComplianceOpen(true); }, [onComplianceSection]);
+
+  // Settings group: Profile, Security and Notifications (plus admin-only
+  // Review Rubrics / Form Instructions) live under one dropdown, deep-linking
+  // into the Settings page's tabs via `?tab=`. NavLink can't tell these apart
+  // since they all share the /settings pathname, so the active tab is read
+  // from the query string directly.
+  const onSettingsSection = location.pathname.startsWith('/settings');
+  const settingsTab = new URLSearchParams(location.search).get('tab') || 'profile';
+  const [settingsOpen, setSettingsOpen] = useState(onSettingsSection);
+  useEffect(() => { if (onSettingsSection) setSettingsOpen(true); }, [onSettingsSection]);
 
   const canViewReports = isManager || role === 'staff' || role === 'director';
 
@@ -117,6 +127,10 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                     <span className="sidebar__link-text">{isFaculty ? 'My Completed Papers' : 'Complete Papers'}</span>
                   </NavLink>
                 )}
+                <NavLink to="/publications" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-book" /></span>
+                  <span className="sidebar__link-text">Publication</span>
+                </NavLink>
                 <NavLink to="/progress" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
                   <span className="sidebar__link-icon"><i className="fas fa-tasks" /></span>
                   <span className="sidebar__link-text">Ongoing</span>
@@ -159,10 +173,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                   <span className="sidebar__link-icon"><i className="fas fa-lightbulb" /></span>
                   <span className="sidebar__link-text">Technology Transfer</span>
                 </NavLink>
-                <NavLink to="/publications" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-book" /></span>
-                  <span className="sidebar__link-text">Publication</span>
-                </NavLink>
+
                 <NavLink to="/commercialization" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
                   <span className="sidebar__link-icon"><i className="fas fa-store" /></span>
                   <span className="sidebar__link-text">Commercialization</span>
@@ -290,10 +301,47 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             )}
           </NavLink>
 
-          <NavLink to="/settings" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon"><i className="fas fa-cog" /></span>
-            <span className="sidebar__link-text">Settings</span>
-          </NavLink>
+          <div className="sidebar__group">
+            <button
+              type="button"
+              className={`sidebar__link sidebar__link--toggle ${onSettingsSection ? 'active' : ''}`}
+              onClick={() => setSettingsOpen(o => !o)}
+              aria-expanded={settingsOpen}
+            >
+              <span className="sidebar__link-icon"><i className="fas fa-cog" /></span>
+              <span className="sidebar__link-text">Settings</span>
+              <i className={`fas fa-chevron-${settingsOpen ? 'up' : 'down'}`} style={{ fontSize: '0.7rem', marginLeft: 'auto' }} />
+            </button>
+
+            {settingsOpen && (
+              <div className="sidebar__subnav">
+                <Link to="/settings?tab=profile" className={`sidebar__link sidebar__link--sub ${onSettingsSection && settingsTab === 'profile' ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-user" /></span>
+                  <span className="sidebar__link-text">Profile</span>
+                </Link>
+                <Link to="/settings?tab=security" className={`sidebar__link sidebar__link--sub ${onSettingsSection && settingsTab === 'security' ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-lock" /></span>
+                  <span className="sidebar__link-text">Security</span>
+                </Link>
+                <Link to="/settings?tab=notifications" className={`sidebar__link sidebar__link--sub ${onSettingsSection && settingsTab === 'notifications' ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-bell" /></span>
+                  <span className="sidebar__link-text">Notifications</span>
+                </Link>
+                {isAdmin && (
+                  <>
+                    <Link to="/settings?tab=rubrics" className={`sidebar__link sidebar__link--sub ${onSettingsSection && settingsTab === 'rubrics' ? 'active' : ''}`}>
+                      <span className="sidebar__link-icon"><i className="fas fa-list-check" /></span>
+                      <span className="sidebar__link-text">Review Rubrics</span>
+                    </Link>
+                    <Link to="/settings?tab=instructions" className={`sidebar__link sidebar__link--sub ${onSettingsSection && settingsTab === 'instructions' ? 'active' : ''}`}>
+                      <span className="sidebar__link-icon"><i className="fas fa-file-lines" /></span>
+                      <span className="sidebar__link-text">Form Instructions</span>
+                    </Link>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Admin-only: User Management */}
           {isAdmin && (

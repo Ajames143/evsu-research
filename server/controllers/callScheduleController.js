@@ -18,7 +18,7 @@ const CallScheduleController = {
   }),
 
   save: handle(async (req, res) => {
-    const { saved, existing, audit } = await CallScheduleService.save(req.body);
+    const { saved, existing, deferred, audit } = await CallScheduleService.save(req.body);
 
     // One endpoint covers both halves of the upsert, so the audit action is
     // decided here rather than declared on the route.
@@ -28,6 +28,11 @@ const CallScheduleController = {
     res.locals.auditNewValues = saved;
 
     res.json({ message: 'Schedule saved.', data: parseRow(saved) });
+
+    // A future scheduled_send_at defers the announcement to the
+    // scheduled-send cron (services/scheduledSendService.js) instead — this
+    // save shouldn't also fire it right now.
+    if (deferred) return;
 
     // After the response: faculty get told, but a slow fan-out never delays the
     // manager's save, and a notification failure never undoes it.

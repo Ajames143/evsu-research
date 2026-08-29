@@ -3,6 +3,7 @@ import { formOptionsApi } from '../api/formOptionsApi';
 import { useToast } from '../components/ui/Toast.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
+import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 
 /**
  * Admin screen for the two submission forms' classification sections.
@@ -24,21 +25,21 @@ import FlashMessage from '../components/ui/FlashMessage.jsx';
 // form_options table). The R&D Proposal form additionally has an SDG
 // drill-down (goal -> target -> indicator), rendered separately below.
 const SUBMISSION_FORMS = [
-  { value: 'proposal',       label: 'EVSU R&D Proposal Submission Form' },
+  { value: 'proposal', label: 'EVSU R&D Proposal Submission Form' },
   { value: 'complete_paper', label: 'EVSU In-House Review Submission Form' },
 ];
 
 // The flat (non-nested) sections each form's catalogue offers.
 const FLAT_SECTIONS_BY_FORM = {
   proposal: [
-    { key: 'cluster',                 title: 'Cluster',                  blurb: 'Research clusters a paper can belong to.' },
-    { key: 'priority_agenda',         title: 'Priority Agenda',          blurb: 'EVSU priority research agenda items.' },
-    { key: 'socioeconomic_objective', title: 'Socioeconomic Objective',  blurb: 'DOST Survey socioeconomic objective classifications.' },
+    { key: 'cluster', title: 'Cluster', blurb: 'Research clusters a paper can belong to.' },
+    { key: 'priority_agenda', title: 'Priority Agenda', blurb: 'EVSU priority research agenda items.' },
+    { key: 'socioeconomic_objective', title: 'Socioeconomic Objective', blurb: 'DOST Survey socioeconomic objective classifications.' },
   ],
   complete_paper: [
-    { key: 'type_of_research',        title: 'Type of Research',         blurb: 'DOST Survey type-of-research classifications.' },
-    { key: 'cluster',                 title: 'Cluster',                  blurb: 'Research clusters a paper can belong to.' },
-    { key: 'socioeconomic_objective', title: 'Socioeconomic Objective',  blurb: 'DOST Survey socioeconomic objective classifications.' },
+    { key: 'type_of_research', title: 'Type of Research', blurb: 'DOST Survey type-of-research classifications.' },
+    { key: 'cluster', title: 'Cluster', blurb: 'Research clusters a paper can belong to.' },
+    { key: 'socioeconomic_objective', title: 'Socioeconomic Objective', blurb: 'DOST Survey socioeconomic objective classifications.' },
   ],
 };
 
@@ -62,6 +63,11 @@ export default function FormOptions() {
   // deep before any targets, so it opens collapsed.
   const [expanded, setExpanded] = useState([]);
 
+  // Permanent delete — confirmed first since, unlike deactivating, it can't
+  // be undone from this screen.
+  const [confirmDelete, setConfirmDelete] = useState(null);   // the option row
+  const [deleting, setDeleting] = useState(false);
+
   const fetchOptions = useCallback(() => {
     setLoading(true);
     formOptionsApi.list(selectedForm, true)
@@ -75,8 +81,8 @@ export default function FormOptions() {
 
   const flatSections = FLAT_SECTIONS_BY_FORM[selectedForm];
 
-  const goals      = useMemo(() => lists?.sdg_goal || [], [lists]);
-  const targets    = useMemo(() => lists?.sdg_target || [], [lists]);
+  const goals = useMemo(() => lists?.sdg_goal || [], [lists]);
+  const targets = useMemo(() => lists?.sdg_target || [], [lists]);
   const indicators = useMemo(() => lists?.sdg_indicator || [], [lists]);
 
   const upd = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
@@ -94,10 +100,10 @@ export default function FormOptions() {
     setMode('edit');
     setEditingId(option.id);
     setForm({
-      list_key:   option.list_key,
-      code:       option.code || '',
-      label:      option.label,
-      parent_id:  option.parent_id ? String(option.parent_id) : '',
+      list_key: option.list_key,
+      code: option.code || '',
+      label: option.label,
+      parent_id: option.parent_id ? String(option.parent_id) : '',
       sort_order: option.sort_order ?? '',
     });
     setFormError('');
@@ -155,6 +161,23 @@ export default function FormOptions() {
     }
   };
 
+  // Permanent delete — the server refuses this once anything has selected
+  // the option, so the only failure mode here is that conflict message.
+  const handleHardDelete = async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      await formOptionsApi.hardDelete(confirmDelete.id);
+      toast.success('Option permanently deleted.');
+      fetchOptions();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to delete option.');
+    } finally {
+      setDeleting(false);
+      setConfirmDelete(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="content animate-in">
@@ -202,98 +225,101 @@ export default function FormOptions() {
             the In-House Review form's URDEA agenda section is not yet backed
             by this catalogue. */}
       {selectedForm === 'proposal' && (
-      <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-5)' }}>
-        <SectionHeader
-          title="Sustainable Development Goal"
-          blurb="Goals, and the targets and indicators nested under each. Only SDG 1 shipped with its targets filled in — add the rest here."
-          onAdd={() => openCreate('sdg_goal')}
-          addLabel="New Goal"
-        />
+        <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-5)' }}>
+          <SectionHeader
+            title="Sustainable Development Goal"
+            blurb="Goals, and the targets and indicators nested under each. Only SDG 1 shipped with its targets filled in — add the rest here."
+            onAdd={() => openCreate('sdg_goal')}
+            addLabel="New Goal"
+          />
 
-        {goals.length === 0 ? (
-          <EmptyRow text="No goals configured yet." />
-        ) : goals.map(goal => {
-          const goalTargets = targets.filter(t => t.parent_id === goal.id);
-          const open = expanded.includes(goal.id);
-          return (
-            <div key={goal.id} style={{ borderTop: '1px solid var(--border-color-subtle)', padding: 'var(--space-3) 0' }}>
-              <OptionRow
-                option={goal}
-                prefix={goal.code ? `SDG ${goal.code}` : ''}
-                onEdit={() => openEdit(goal)}
-                onToggleActive={() => toggleActive(goal)}
-                leading={
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--icon btn--sm"
-                    title={open ? 'Collapse' : 'Expand'}
-                    onClick={() => toggleExpanded(goal.id)}
-                  >
-                    <i className={`fas ${open ? 'fa-chevron-down' : 'fa-chevron-right'}`} />
-                  </button>
-                }
-                meta={`${goalTargets.length} target${goalTargets.length === 1 ? '' : 's'}`}
-              />
+          {goals.length === 0 ? (
+            <EmptyRow text="No goals configured yet." />
+          ) : goals.map(goal => {
+            const goalTargets = targets.filter(t => t.parent_id === goal.id);
+            const open = expanded.includes(goal.id);
+            return (
+              <div key={goal.id} style={{ borderTop: '1px solid var(--border-color-subtle)', padding: 'var(--space-3) 0' }}>
+                <OptionRow
+                  option={goal}
+                  prefix={goal.code ? `SDG ${goal.code}` : ''}
+                  onEdit={() => openEdit(goal)}
+                  onToggleActive={() => toggleActive(goal)}
+                  onDelete={() => setConfirmDelete(goal)}
+                  leading={
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--icon btn--sm"
+                      title={open ? 'Collapse' : 'Expand'}
+                      onClick={() => toggleExpanded(goal.id)}
+                    >
+                      <i className={`fas ${open ? 'fa-chevron-down' : 'fa-chevron-right'}`} />
+                    </button>
+                  }
+                  meta={`${goalTargets.length} target${goalTargets.length === 1 ? '' : 's'}`}
+                />
 
-              {open && (
-                <div style={{ marginLeft: 'var(--space-6)', marginTop: 'var(--space-2)', paddingLeft: 'var(--space-4)', borderLeft: '2px solid var(--border-color-subtle)' }}>
-                  <button className="btn btn--ghost btn--sm" onClick={() => openCreate('sdg_target', goal.id)}>
-                    <i className="fas fa-plus" /> Add target to SDG {goal.code}
-                  </button>
+                {open && (
+                  <div style={{ marginLeft: 'var(--space-6)', marginTop: 'var(--space-2)', paddingLeft: 'var(--space-4)', borderLeft: '2px solid var(--border-color-subtle)' }}>
+                    <button className="btn btn--ghost btn--sm" onClick={() => openCreate('sdg_target', goal.id)}>
+                      <i className="fas fa-plus" /> Add target to SDG {goal.code}
+                    </button>
 
-                  {goalTargets.length === 0 ? (
-                    <EmptyRow text="No targets for this goal yet." />
-                  ) : goalTargets.map(target => {
-                    const targetIndicators = indicators.filter(i => i.parent_id === target.id);
-                    const targetOpen = expanded.includes(target.id);
-                    return (
-                      <div key={target.id} style={{ marginTop: 'var(--space-3)' }}>
-                        <OptionRow
-                          option={target}
-                          prefix={target.code}
-                          onEdit={() => openEdit(target)}
-                          onToggleActive={() => toggleActive(target)}
-                          leading={
-                            <button
-                              type="button"
-                              className="btn btn--ghost btn--icon btn--sm"
-                              title={targetOpen ? 'Collapse' : 'Expand'}
-                              onClick={() => toggleExpanded(target.id)}
-                            >
-                              <i className={`fas ${targetOpen ? 'fa-chevron-down' : 'fa-chevron-right'}`} />
-                            </button>
-                          }
-                          meta={`${targetIndicators.length} indicator${targetIndicators.length === 1 ? '' : 's'}`}
-                        />
+                    {goalTargets.length === 0 ? (
+                      <EmptyRow text="No targets for this goal yet." />
+                    ) : goalTargets.map(target => {
+                      const targetIndicators = indicators.filter(i => i.parent_id === target.id);
+                      const targetOpen = expanded.includes(target.id);
+                      return (
+                        <div key={target.id} style={{ marginTop: 'var(--space-3)' }}>
+                          <OptionRow
+                            option={target}
+                            prefix={target.code}
+                            onEdit={() => openEdit(target)}
+                            onToggleActive={() => toggleActive(target)}
+                            onDelete={() => setConfirmDelete(target)}
+                            leading={
+                              <button
+                                type="button"
+                                className="btn btn--ghost btn--icon btn--sm"
+                                title={targetOpen ? 'Collapse' : 'Expand'}
+                                onClick={() => toggleExpanded(target.id)}
+                              >
+                                <i className={`fas ${targetOpen ? 'fa-chevron-down' : 'fa-chevron-right'}`} />
+                              </button>
+                            }
+                            meta={`${targetIndicators.length} indicator${targetIndicators.length === 1 ? '' : 's'}`}
+                          />
 
-                        {targetOpen && (
-                          <div style={{ marginLeft: 'var(--space-6)', marginTop: 'var(--space-2)', paddingLeft: 'var(--space-4)', borderLeft: '2px solid var(--border-color-subtle)' }}>
-                            <button className="btn btn--ghost btn--sm" onClick={() => openCreate('sdg_indicator', target.id)}>
-                              <i className="fas fa-plus" /> Add indicator to {target.code}
-                            </button>
-                            {targetIndicators.length === 0
-                              ? <EmptyRow text="No indicators for this target yet." />
-                              : targetIndicators.map(indicator => (
-                                <div key={indicator.id} style={{ marginTop: 'var(--space-2)' }}>
-                                  <OptionRow
-                                    option={indicator}
-                                    prefix={indicator.code}
-                                    onEdit={() => openEdit(indicator)}
-                                    onToggleActive={() => toggleActive(indicator)}
-                                  />
-                                </div>
-                              ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                          {targetOpen && (
+                            <div style={{ marginLeft: 'var(--space-6)', marginTop: 'var(--space-2)', paddingLeft: 'var(--space-4)', borderLeft: '2px solid var(--border-color-subtle)' }}>
+                              <button className="btn btn--ghost btn--sm" onClick={() => openCreate('sdg_indicator', target.id)}>
+                                <i className="fas fa-plus" /> Add indicator to {target.code}
+                              </button>
+                              {targetIndicators.length === 0
+                                ? <EmptyRow text="No indicators for this target yet." />
+                                : targetIndicators.map(indicator => (
+                                  <div key={indicator.id} style={{ marginTop: 'var(--space-2)' }}>
+                                    <OptionRow
+                                      option={indicator}
+                                      prefix={indicator.code}
+                                      onEdit={() => openEdit(indicator)}
+                                      onToggleActive={() => toggleActive(indicator)}
+                                      onDelete={() => setConfirmDelete(indicator)}
+                                    />
+                                  </div>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
 
       {flatSections.map(section => (
@@ -312,6 +338,7 @@ export default function FormOptions() {
                 option={option}
                 onEdit={() => openEdit(option)}
                 onToggleActive={() => toggleActive(option)}
+                onDelete={() => setConfirmDelete(option)}
               />
             </div>
           ))}
@@ -373,6 +400,19 @@ export default function FormOptions() {
           </p>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={!!confirmDelete}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={handleHardDelete}
+        title="Permanently delete this option?"
+        message={confirmDelete
+          ? `"${confirmDelete.label}" will be removed for good, along with any targets or indicators nested under it. This cannot be undone — if a submission has already selected it, the server will refuse and you should deactivate it instead.`
+          : ''}
+        confirmText="Delete"
+        loading={deleting}
+        danger
+      />
     </div>
   );
 }
@@ -410,7 +450,7 @@ function SectionHeader({ title, blurb, onAdd, addLabel }) {
 
 // One editable option. Deactivated rows stay visible but dimmed — they are
 // still attached to whatever proposals picked them before they were retired.
-function OptionRow({ option, prefix, leading, meta, onEdit, onToggleActive }) {
+function OptionRow({ option, prefix, leading, meta, onEdit, onToggleActive, onDelete }) {
   return (
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-2)', opacity: option.is_active ? 1 : 0.55 }}>
       {leading}
@@ -435,6 +475,14 @@ function OptionRow({ option, prefix, leading, meta, onEdit, onToggleActive }) {
           onClick={onToggleActive}
         >
           <i className={`fas ${option.is_active ? 'fa-ban' : 'fa-check'}`} />
+        </button>
+        <button
+          className="btn btn--ghost btn--icon btn--sm"
+          title="Delete permanently"
+          style={{ color: 'var(--color-danger)' }}
+          onClick={onDelete}
+        >
+          <i className="fas fa-trash" />
         </button>
       </div>
     </div>

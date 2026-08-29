@@ -26,8 +26,17 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
+  // Re-pulls /auth/me so changes made elsewhere (e.g. Settings' photo/profile
+  // updates) are reflected in the Topbar/Sidebar, which read from this context
+  // rather than Settings' own /settings fetch.
+  const refreshUser = useCallback(async () => {
+    const res = await authApi.me();
+    setUser(res.data.user);
+    return res.data.user;
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

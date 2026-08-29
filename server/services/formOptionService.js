@@ -164,6 +164,29 @@ const FormOptionService = {
     await formOptions.deactivateWithDescendants(id);
     return existing;
   },
+
+  /**
+   * Permanent delete — for an option added by mistake and never offered to
+   * anyone. Refused once a proposal has actually picked it (or, for a goal or
+   * target, one of its descendants): form_options' self-referencing FK and
+   * proposal_form_options are both ON DELETE CASCADE, so deleting it would
+   * silently erase that selection from whatever already recorded it.
+   * Deactivating is the reversible, always-safe alternative for that case.
+   */
+  async permanentlyDelete(id) {
+    const existing = await formOptions.findLabel(id);
+    if (!existing) throw new NotFoundError('Option not found.');
+
+    const usage = await formOptions.countUsage(id);
+    if (usage > 0) {
+      throw new ConflictError(
+        'This option is already selected on a submission and cannot be permanently deleted. Deactivate it instead.'
+      );
+    }
+
+    await formOptions.hardDelete(id);
+    return existing;
+  },
 };
 
 module.exports = FormOptionService;

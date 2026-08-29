@@ -129,13 +129,21 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
                 }}>
                   {rowNumber(i)}
                 </span>
-                <div style={{
-                  width: 36, height: 36, borderRadius: '50%', background: bg, color: '#fff',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: '0.75rem', fontWeight: 700, flexShrink: 0,
-                }}>
-                  {initials}
-                </div>
+                {a.photo ? (
+                  <img
+                    src={`/uploads/photos/${a.photo}`}
+                    alt={a.name}
+                    style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
+                  />
+                ) : (
+                  <div style={{
+                    width: 36, height: 36, borderRadius: '50%', background: bg, color: '#fff',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '0.75rem', fontWeight: 700, flexShrink: 0,
+                  }}>
+                    {initials}
+                  </div>
+                )}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {a.name}

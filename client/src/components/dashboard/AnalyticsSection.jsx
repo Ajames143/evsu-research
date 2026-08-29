@@ -269,12 +269,21 @@ function ResearchersPanel({ rows }) {
             return (
               <div key={r.id} className="rank-list__row">
                 <span className="rank-list__pos">{i + 1}</span>
-                <div
-                  className="table__user-avatar table__user-avatar--placeholder"
-                  style={{ background: avatarColor(name), color: '#fff', fontWeight: 700, fontSize: '0.6875rem' }}
-                >
-                  {getInitials(r.first_name, r.last_name)}
-                </div>
+                {r.photo ? (
+                  <img
+                    src={`/uploads/photos/${r.photo}`}
+                    alt={name}
+                    className="table__user-avatar"
+                    style={{ objectFit: 'cover' }}
+                  />
+                ) : (
+                  <div
+                    className="table__user-avatar table__user-avatar--placeholder"
+                    style={{ background: avatarColor(name), color: '#fff', fontWeight: 700, fontSize: '0.6875rem' }}
+                  >
+                    {getInitials(r.first_name, r.last_name)}
+                  </div>
+                )}
                 <span className="rank-list__text">
                   <strong>{name}</strong>
                   <span>{r.department}</span>

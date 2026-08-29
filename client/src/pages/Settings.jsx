@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useFetch } from '../hooks/useFetch.js';
 import { useToast } from '../components/ui/Toast.jsx';
 import { getInitials, avatarColor } from '../utils/helpers.js';
@@ -70,23 +71,6 @@ function Section({ title, icon, iconBg, iconColor, children }) {
       </div>
       {children}
     </div>
-  );
-}
-
-/* ── Sidebar nav item ── */
-function NavItem({ icon, label, active, onClick }) {
-  return (
-    <button onClick={onClick} style={{
-      width: '100%', display: 'flex', alignItems: 'center', gap: 10,
-      padding: '10px 14px', borderRadius: 'var(--radius-md)', border: 'none', cursor: 'pointer',
-      background: active ? 'var(--color-primary-light)' : 'transparent',
-      color: active ? 'var(--color-primary)' : 'var(--text-secondary)',
-      fontWeight: active ? 600 : 500, fontSize: 'var(--text-sm)',
-      transition: 'all 0.15s', textAlign: 'left',
-    }}>
-      <i className={`fas ${icon}`} style={{ width: 16, textAlign: 'center' }} />
-      {label}
-    </button>
   );
 }
 
@@ -220,13 +204,17 @@ export default function Settings() {
   // Rubrics decide how every submission is scored, so administering them is
   // an admin act, not a coordinator one. Named apart from the `user` this
   // page already binds to the /settings payload further down.
-  const { user: authUser } = useAuth();
+  const { user: authUser, refreshUser } = useAuth();
   const isAdmin = authUser?.role === 'admin';
   const { data, loading, refetch } = useFetch('/settings');
   const toast = useToast();
   const photoRef = useRef();
 
-  const [activeTab, setActiveTab] = useState('profile');
+  // The tab lives entirely in the `?tab=` query param — navigation happens
+  // via the Sidebar's Settings dropdown (client/src/components/layout/Sidebar.jsx),
+  // which is the only in-app tab switcher now that the page's own left nav is gone.
+  const [searchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') || 'profile';
   const [savingP, setSavingP] = useState(false);
   const [savingPw, setSavingPw] = useState(false);
   const [savingPh, setSavingPh] = useState(false);
@@ -339,6 +327,7 @@ export default function Settings() {
       toast.success('Profile photo updated.');
       setPhotoFile(null);
       refetch();
+      refreshUser();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Photo upload failed.');
     } finally { setSavingPh(false); }
@@ -394,30 +383,7 @@ export default function Settings() {
         </div>
       </div>
 
-      <div className="split split--aside-first split--narrow-aside">
-
-        {/* ── Left nav ── */}
-        <div className="card" style={{ padding: 'var(--space-3)' }}>
-          <div style={{
-            fontSize: '0.6875rem', fontWeight: 700, color: 'var(--text-muted)',
-            textTransform: 'uppercase', letterSpacing: '0.07em',
-            padding: '4px 10px 8px',
-          }}>Settings</div>
-          <NavItem icon="fa-user" label="Profile" active={activeTab === 'profile'} onClick={() => setActiveTab('profile')} />
-          <NavItem icon="fa-lock" label="Security" active={activeTab === 'security'} onClick={() => setActiveTab('security')} />
-          <NavItem icon="fa-bell" label="Notifications" active={activeTab === 'notifications'} onClick={() => setActiveTab('notifications')} />
-          {isAdmin && (
-            <>
-              <NavItem icon="fa-list-check" label="Review Rubrics" active={activeTab === 'rubrics'} onClick={() => setActiveTab('rubrics')} />
-              <NavItem icon="fa-file-lines" label="Form Instructions" active={activeTab === 'instructions'} onClick={() => setActiveTab('instructions')} />
-            </>
-          )}
-        </div>
-
-        {/* ── Right content ── */}
-        <div>
-
-          {/* ── REVIEW RUBRICS TAB ── */}
+      {/* ── REVIEW RUBRICS TAB ── */}
           {activeTab === 'rubrics' && isAdmin && (
             <Section title="Review Rubrics" icon="fa-list-check" iconBg="var(--color-primary-light)" iconColor="var(--color-primary)">
               <RubricEditor />
@@ -695,9 +661,6 @@ export default function Settings() {
               </div>
             </Section>
           )}
-
-        </div>
-      </div>
     </div>
   );
 }

@@ -10,7 +10,10 @@ export const formOptionsApi = {
   create: (payload) => api.post('/form-options', payload),
   update: (id, payload) => api.put(`/form-options/${id}`, payload),
   reactivate: (id) => api.put(`/form-options/${id}`, { is_active: 1 }),
+  /** Deactivate — reversible, keeps the row for whatever already selected it. */
   remove: (id) => api.delete(`/form-options/${id}`),
+  /** Permanent delete — refused server-side if anything has selected it. */
+  hardDelete: (id) => api.delete(`/form-options/${id}/permanent`),
 };
 
 export default formOptionsApi;

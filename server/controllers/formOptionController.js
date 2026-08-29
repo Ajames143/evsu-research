@@ -37,6 +37,13 @@ const FormOptionController = {
     res.locals.auditOldValues = await FormOptionService.deactivate(id);
     return sendSuccess(res, { id }, { message: 'Option deactivated.' });
   }),
+
+  remove: envelope('Failed to delete option')(async (req, res) => {
+    const id = optionId(req);
+    res.locals.auditEntityId  = id;
+    res.locals.auditOldValues = await FormOptionService.permanentlyDelete(id);
+    return sendSuccess(res, { id }, { message: 'Option permanently deleted.' });
+  }),
 };
 
 module.exports = FormOptionController;

@@ -7,7 +7,8 @@ const { SUBMISSION_TYPES } = require('../constants/workflow');
  * rejects something; this only decides whether it is valid.
  */
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_RE     = /^\d{4}-\d{2}-\d{2}$/;
+const DATETIME_RE = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/;
 
 const MAX_HOST_ENTRIES = 10;
 const MAX_HOST_ENTRY_LENGTH = 200;
@@ -75,6 +76,16 @@ function validate(body) {
     return 'The submission deadline must fall on or before the activity date.';
   }
 
+  if (body.scheduled_send_at) {
+    if (!DATETIME_RE.test(body.scheduled_send_at)) {
+      return 'scheduled_send_at must be a date and time (YYYY-MM-DDTHH:mm).';
+    }
+    // A draft stays silent (see announce()'s own invariant) — scheduling a
+    // send for a window nobody has published yet would fire on nothing.
+    const willPublish = body.is_published === undefined ? true : !!body.is_published;
+    if (!willPublish) return 'Publish the window before scheduling its announcement.';
+  }
+
   for (const field of ['host_campuses', 'host_institutions']) {
     if (body[field] !== undefined && !Array.isArray(body[field])) return `${field} must be a list.`;
     if (Array.isArray(body[field])) {
@@ -93,6 +104,21 @@ function validate(body) {
   if ((body.notes || '').length > MAX_NOTES_LENGTH) return `notes is too long (max ${MAX_NOTES_LENGTH} characters).`;
 
   return null;
+}
+
+/**
+ * The current moment, formatted to match scheduled_send_at exactly (minute
+ * precision, no seconds) so the two compare as plain strings.
+ *
+ * Computed in JS rather than a DB round trip like today() — this only feeds a
+ * friendly "that time has already passed" validation message, not the actual
+ * send decision (services/callScheduleService.js sendDueScheduled() leaves
+ * that to MySQL's own NOW() in findDueScheduledSends(), which is what
+ * actually has to be authoritative). Fixed at +08:00 to match the DB pool's
+ * own fixed timezone (server/config/db.js) regardless of where Node runs.
+ */
+function nowDateTime() {
+  return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 16);
 }
 
 /** Normalise an optional text/date field: '' from a form input means "unset". */
@@ -117,6 +143,18 @@ function findStaleDate(values, previous, today) {
     values[field] && values[field] !== (previous ? previous[field] : null) && values[field] < today);
 }
 
+/**
+ * True when scheduled_send_at is a newly set or moved value that already lies
+ * in the past — the same "leave what's already there alone" rule findStaleDate
+ * applies to the activity/deadline dates, but compared against the clock
+ * rather than the calendar day, since a send time carries minutes.
+ */
+function staleScheduledSend(value, previous, now) {
+  if (!value) return false;
+  if (value === (previous || null)) return false;
+  return value < now;
+}
+
 /** How a window reads in an announcement. */
 function describeWindow(row) {
   return `${QUARTER_LABELS[row.quarter]} ${row.cycle_year} — ${TYPE_LABELS[row.submission_type]}`;
@@ -133,5 +171,7 @@ module.exports = {
   validate,
   nullable,
   findStaleDate,
+  staleScheduledSend,
+  nowDateTime,
   describeWindow,
 };

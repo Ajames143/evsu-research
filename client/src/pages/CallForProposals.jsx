@@ -9,7 +9,7 @@ import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import { SUBMISSION_TYPES, QUARTERS, CAMPUS_OPTIONS, SCHOOL_OPTIONS } from '../utils/constants.js';
-import { formatDay, formatDayRange, deadlineStatus, DEADLINE_TONE_COLOR } from '../utils/callSchedule.js';
+import { formatDay, formatDayRange, formatDateTime, deadlineStatus, DEADLINE_TONE_COLOR } from '../utils/callSchedule.js';
 
 const currentYear = new Date().getFullYear();
 
@@ -88,6 +88,14 @@ function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate
         {SUBMISSION_TYPES[type]}
         {schedule && !schedule.is_published && (
           <span style={{ marginLeft: 6, fontSize: 'var(--text-xs)', color: 'var(--color-warning)', fontWeight: 600 }}>Draft</span>
+        )}
+        {schedule?.scheduled_send_at && !schedule.sent_at && (
+          <span
+            style={{ marginLeft: 6, fontSize: 'var(--text-xs)', color: 'var(--color-info, var(--color-primary))', fontWeight: 600 }}
+            title={`Sends ${formatDateTime(schedule.scheduled_send_at)}`}
+          >
+            <i className="fas fa-clock" /> Scheduled
+          </span>
         )}
       </td>
 
@@ -456,8 +464,16 @@ const emptyForm = {
   cycle_year: String(currentYear), quarter: '', submission_type: 'proposal',
   activity_start: '', activity_end: '', deadline_date: '',
   host_campuses: [], host_institutions: [],
-  notes: '', is_published: true,
+  notes: '', is_published: true, scheduled_send_at: '',
 };
+
+/** The client's own clock, as a datetime-local value — the earliest a send can be scheduled for. */
+function nowLocal() {
+  const d = new Date();
+  d.setSeconds(0, 0);
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+}
 
 function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
   const toast = useToast();
@@ -479,6 +495,7 @@ function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
       host_institutions: s.host_institutions || [],
       notes: s.notes || '',
       is_published: !!s.is_published,
+      scheduled_send_at: s.scheduled_send_at || '',
       // Opened from the header there is no quarter or activity yet; the two
       // selects below choose them. A row's Edit already knows both.
     } : {
@@ -500,6 +517,10 @@ function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
   );
   const pickedId = picked?.id ?? null;
   const choosing = !target?.schedule;   // creating, not editing a known row
+  // Whether the currently-picked window's scheduled send already fired —
+  // `picked` tracks the live row for both a known Edit and a freshly chosen
+  // window, so this reflects reality even right after another tab's cron send.
+  const sentAt = picked?.sent_at || null;
 
   useEffect(() => {
     if (!open || !choosing) return;
@@ -512,6 +533,7 @@ function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
       host_institutions: picked?.host_institutions || [],
       notes: picked?.notes || '',
       is_published: picked ? !!picked.is_published : true,
+      scheduled_send_at: picked?.scheduled_send_at || '',
     }));
     // Only when the *chosen window* changes — not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -684,11 +706,39 @@ function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
             <input
               type="checkbox"
               checked={form.is_published}
-              onChange={e => setForm(f => ({ ...f, is_published: e.target.checked }))}
+              onChange={e => setForm(f => ({
+                ...f,
+                is_published: e.target.checked,
+                // A draft can't carry a scheduled send — see domain/callSchedule.js
+                // validate() — so unchecking Published drops it here too, rather
+                // than leaving a value that would only surface as an error on save.
+                scheduled_send_at: e.target.checked ? f.scheduled_send_at : '',
+              }))}
             />
             Published — visible to faculty
           </label>
         </div>
+
+        {form.is_published && (
+          <div className="form-group">
+            <label className="form-label" htmlFor="scheduled_send_at">Schedule send</label>
+            <input
+              id="scheduled_send_at"
+              type="datetime-local"
+              className="form-input"
+              min={nowLocal()}
+              value={form.scheduled_send_at}
+              onChange={upd('scheduled_send_at')}
+            />
+            {sentAt ? (
+              <small className="form-hint">Sent {formatDateTime(sentAt)}.</small>
+            ) : form.scheduled_send_at ? (
+              <small className="form-hint">Faculty will be notified (in-app and by email) at this time.</small>
+            ) : (
+              <small className="form-hint">Leave blank to notify faculty immediately on save.</small>
+            )}
+          </div>
+        )}
       </form>
     </Modal>
   );

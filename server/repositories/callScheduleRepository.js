@@ -9,7 +9,10 @@ const SELECT_COLS = `
   DATE_FORMAT(activity_start, '%Y-%m-%d') AS activity_start,
   DATE_FORMAT(activity_end,   '%Y-%m-%d') AS activity_end,
   DATE_FORMAT(deadline_date,  '%Y-%m-%d') AS deadline_date,
-  host, host_campuses, host_institutions, notes, is_published, created_at, updated_at
+  host, host_campuses, host_institutions, notes, is_published,
+  DATE_FORMAT(scheduled_send_at, '%Y-%m-%dT%H:%i') AS scheduled_send_at,
+  DATE_FORMAT(sent_at, '%Y-%m-%d %H:%i') AS sent_at,
+  created_at, updated_at
 `;
 
 /** The call calendar (call_schedules). */
@@ -64,11 +67,12 @@ class CallScheduleRepository extends BaseRepository {
     return this.run(
       `UPDATE call_schedules
        SET activity_start = ?, activity_end = ?, deadline_date = ?,
-           host = ?, host_campuses = ?, host_institutions = ?, notes = ?, is_published = ?
+           host = ?, host_campuses = ?, host_institutions = ?, notes = ?, is_published = ?,
+           scheduled_send_at = ?, sent_at = ?
        WHERE id = ?`,
       [values.activity_start, values.activity_end, values.deadline_date,
        values.host, values.host_campuses, values.host_institutions,
-       values.notes, values.is_published, id]
+       values.notes, values.is_published, values.scheduled_send_at, values.sent_at, id]
     );
   }
 
@@ -76,18 +80,32 @@ class CallScheduleRepository extends BaseRepository {
     const result = await this.run(
       `INSERT INTO call_schedules
          (cycle_year, quarter, submission_type, activity_start, activity_end,
-          deadline_date, host, host_campuses, host_institutions, notes, is_published)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          deadline_date, host, host_campuses, host_institutions, notes, is_published,
+          scheduled_send_at, sent_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [key.cycle_year, key.quarter, key.submission_type,
        values.activity_start, values.activity_end, values.deadline_date,
        values.host, values.host_campuses, values.host_institutions,
-       values.notes, values.is_published]
+       values.notes, values.is_published, values.scheduled_send_at, values.sent_at]
     );
     return result.insertId;
   }
 
   remove(id) {
     return this.run('DELETE FROM call_schedules WHERE id = ?', [id]);
+  }
+
+  /** Published windows whose scheduled send has arrived and hasn't fired yet. */
+  findDueScheduledSends() {
+    return this.rows(
+      `SELECT ${SELECT_COLS} FROM call_schedules
+       WHERE is_published = 1 AND scheduled_send_at IS NOT NULL
+         AND scheduled_send_at <= NOW() AND sent_at IS NULL`
+    );
+  }
+
+  markSent(id) {
+    return this.run('UPDATE call_schedules SET sent_at = NOW() WHERE id = ?', [id]);
   }
 
   /**
@@ -128,6 +146,16 @@ class CallScheduleRepository extends BaseRepository {
   findFacultyUserIds() {
     return this.rows(
       "SELECT id FROM users WHERE role = 'faculty' AND is_active = 1 AND deleted_at IS NULL"
+    );
+  }
+
+  /** Same audience as findFacultyUserIds, with the name/email the email template needs. */
+  findFacultyRecipients() {
+    return this.rows(
+      `SELECT u.id, u.email, f.first_name, f.last_name
+       FROM users u
+       JOIN faculty f ON f.user_id = u.id
+       WHERE u.role = 'faculty' AND u.is_active = 1 AND u.deleted_at IS NULL`
     );
   }
 }

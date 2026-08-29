@@ -144,14 +144,22 @@ function FacultyRow({ faculty }) {
         </td>
         <td>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{
-              width: 36, height: 36, borderRadius: 8, flexShrink: 0,
-              background: color, color: '#fff',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontWeight: 700, fontSize: '0.78rem', userSelect: 'none', letterSpacing: 0.5,
-            }}>
-              {initials}
-            </div>
+            {faculty.photo ? (
+              <img
+                src={`/uploads/photos/${faculty.photo}`}
+                alt={fullName}
+                style={{ width: 36, height: 36, borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
+              />
+            ) : (
+              <div style={{
+                width: 36, height: 36, borderRadius: 8, flexShrink: 0,
+                background: color, color: '#fff',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontWeight: 700, fontSize: '0.78rem', userSelect: 'none', letterSpacing: 0.5,
+              }}>
+                {initials}
+              </div>
+            )}
             <Link
               to={`/faculty/${faculty.id}`}
               onClick={e => e.stopPropagation()}

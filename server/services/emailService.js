@@ -156,6 +156,25 @@ const EmailService = {
     });
   },
 
+  /** Call for Proposals / Complete Papers announcement (new window, or scheduled send) */
+  async callScheduleAnnouncement({ toEmail, toName, windowLabel, deadlineText, wasUpdate }) {
+    const appUrl = process.env.APP_URL || 'http://localhost:5173';
+    const subject = wasUpdate ? `📅 ${windowLabel} schedule updated` : `📢 ${windowLabel} is now open`;
+    return sendMail({
+      to: toEmail,
+      subject,
+      html: buildHtml({
+        title: subject,
+        greeting: `Dear ${toName},`,
+        body: wasUpdate
+          ? `The schedule for <strong>${windowLabel}</strong> has changed.<br><br>${deadlineText}`
+          : `<strong>${windowLabel}</strong> is now open for submission.<br><br>${deadlineText}`,
+        ctaText: 'View Call for Proposals',
+        ctaUrl: `${appUrl}/research/call`,
+      }),
+    });
+  },
+
   /** Account welcome email */
   async welcomeUser({ toEmail, toName, role }) {
     const appUrl = process.env.APP_URL || 'http://localhost:5173';

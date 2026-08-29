@@ -156,7 +156,13 @@ class ProposalRepository extends BaseRepository {
   }
 
   findAuthors(proposalId) {
-    return this.rows('SELECT * FROM submission_authors WHERE proposal_id = ? ORDER BY sort_order', [proposalId]);
+    return this.rows(
+      `SELECT sa.*, f.photo
+       FROM submission_authors sa
+       LEFT JOIN faculty f ON f.id = sa.instructor_id
+       WHERE sa.proposal_id = ? ORDER BY sa.sort_order`,
+      [proposalId]
+    );
   }
 
   findProgress(proposalId) {

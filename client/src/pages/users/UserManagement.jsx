@@ -449,14 +449,25 @@ export default function UserManagement() {
                     {/* User */}
                     <td style={{ paddingLeft: 16, paddingRight: 16 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <div style={{
-                          width: 36, height: 36, borderRadius: '50%',
-                          background: color, color: '#fff',
-                          display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          fontWeight: 700, fontSize: '0.6875rem', flexShrink: 0, userSelect: 'none',
-                        }}>
-                          {initials}
-                        </div>
+                        {u.photo ? (
+                          <img
+                            src={`/uploads/photos/${u.photo}`}
+                            alt={name}
+                            style={{
+                              width: 36, height: 36, borderRadius: '50%', objectFit: 'cover',
+                              flexShrink: 0,
+                            }}
+                          />
+                        ) : (
+                          <div style={{
+                            width: 36, height: 36, borderRadius: '50%',
+                            background: color, color: '#fff',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            fontWeight: 700, fontSize: '0.6875rem', flexShrink: 0, userSelect: 'none',
+                          }}>
+                            {initials}
+                          </div>
+                        )}
                         <div>
                           <span style={{ fontWeight: 600, color: '#111827', fontSize: '0.875rem' }}>{name}</span>
                           {isMe && (

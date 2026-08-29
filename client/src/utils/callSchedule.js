@@ -41,6 +41,15 @@ export function formatDayRange(startIso, endIso) {
   return `${head}-${tail}, ${end.getFullYear()}`;
 }
 
+/** "August 21, 2026, 7:00 AM" — scheduled_send_at/sent_at, which carry a time. */
+export function formatDateTime(value) {
+  if (!value) return '—';
+  const d = new Date(value.replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return '—';
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}, ` +
+    d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
 /** Midnight today on the client — only the fallback when the API's date is missing. */
 function localToday() {
   const d = new Date();

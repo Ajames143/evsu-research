@@ -320,15 +320,23 @@ export default function ProposalList() {
                     {/* Researcher avatar + name */}
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <div style={{
-                          width: 34, height: 34, borderRadius: '50%',
-                          background: bgColor, color: '#fff',
-                          display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          fontWeight: 700, fontSize: '0.6875rem', flexShrink: 0,
-                          userSelect: 'none',
-                        }}>
-                          {initials}
-                        </div>
+                        {p.photo ? (
+                          <img
+                            src={`/uploads/photos/${p.photo}`}
+                            alt={name}
+                            style={{ width: 34, height: 34, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
+                          />
+                        ) : (
+                          <div style={{
+                            width: 34, height: 34, borderRadius: '50%',
+                            background: bgColor, color: '#fff',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            fontWeight: 700, fontSize: '0.6875rem', flexShrink: 0,
+                            userSelect: 'none',
+                          }}>
+                            {initials}
+                          </div>
+                        )}
                         <span style={{ fontWeight: 500, fontSize: '0.875rem' }}>{name}</span>
                       </div>
                     </td>

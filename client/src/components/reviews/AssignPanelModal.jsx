@@ -150,14 +150,22 @@ export default function AssignPanelModal({ open, onClose, proposal, onAssigned }
                   onChange={() => toggle(r.id)}
                   style={{ flexShrink: 0 }}
                 />
-                <span style={{
-                  width: 32, height: 32, borderRadius: '50%', flexShrink: 0,
-                  background: avatarColor(r.name || r.email), color: '#fff',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: '0.7rem', fontWeight: 700,
-                }}>
-                  {getInitials(...(r.name || r.email || '').split(' '))}
-                </span>
+                {r.photo ? (
+                  <img
+                    src={`/uploads/photos/${r.photo}`}
+                    alt=""
+                    style={{ width: 32, height: 32, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
+                  />
+                ) : (
+                  <span style={{
+                    width: 32, height: 32, borderRadius: '50%', flexShrink: 0,
+                    background: avatarColor(r.name || r.email), color: '#fff',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '0.7rem', fontWeight: 700,
+                  }}>
+                    {getInitials(...(r.name || r.email || '').split(' '))}
+                  </span>
+                )}
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: 'block', fontWeight: 600, fontSize: 'var(--text-sm)' }}>{r.name}</span>
                   <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>

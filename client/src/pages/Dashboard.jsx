@@ -228,12 +228,16 @@ export default function Dashboard() {
                     </td>
                     <td>
                       <div className="table__user">
-                        <div
-                          className="table__user-avatar table__user-avatar--placeholder"
-                          style={{ background: bgColor, color: '#fff', fontWeight: 700, fontSize: '0.6875rem' }}
-                        >
-                          {initials}
-                        </div>
+                        {p.photo ? (
+                          <img src={`/uploads/photos/${p.photo}`} alt={name} className="table__user-avatar" />
+                        ) : (
+                          <div
+                            className="table__user-avatar table__user-avatar--placeholder"
+                            style={{ background: bgColor, color: '#fff', fontWeight: 700, fontSize: '0.6875rem' }}
+                          >
+                            {initials}
+                          </div>
+                        )}
                         <span className="table__user-name">{name}</span>
                       </div>
                     </td>

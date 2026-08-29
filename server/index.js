@@ -151,6 +151,7 @@ const io = new Server(httpServer, {
 app.set('io', io);
 require('./services/notificationService').setIO(io);
 if (process.env.NODE_ENV !== 'test') require('./services/reminderService').start();
+if (process.env.NODE_ENV !== 'test') require('./services/scheduledSendService').start();
 
 // JWT auth middleware for Socket.IO
 io.use(socketAuth);

@@ -934,8 +934,8 @@ export default function ProposalCreate() {
                   </h3>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                    {['Basic Research', 'Applied Research', 'Experimental Development'].map(v => (
-                      <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                    {(completePaperOptionLists.type_of_research || []).map(({ id, label: v }) => (
+                      <label key={id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
                         <input type="radio" name="typeOfResearch" checked={typeOfResearch === v} onChange={() => setTypeOfResearch(v)}
                                onClick={() => { if (typeOfResearch === v) setTypeOfResearch(''); }} />
                         {v}
@@ -957,23 +957,8 @@ export default function ProposalCreate() {
                     Socioeconomic objective that your paper contributed to: <span style={{ color: 'var(--color-danger)' }}>*</span>
                   </h3>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                    {[
-                      'Exploration and Exploitation of the Earth',
-                      'Environment',
-                      'Exploration and Exploitation of Space',
-                      'Transport, Telecommunication and the Other Infrastructure',
-                      'Energy',
-                      'Industrial Production and Technology',
-                      'Health',
-                      'Agriculture',
-                      'Education',
-                      'Culture, Recreation, Religion, and Mass Media',
-                      'Political and Social Systems, Structures and Processes',
-                      'Defense',
-                      'Information and Communication and Technology',
-                      'Disaster Risk Reduction and Climate Change',
-                    ].map(v => (
-                      <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                    {(completePaperOptionLists.socioeconomic_objective || []).map(({ id, label: v }) => (
+                      <label key={id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
                         <input type="radio" name="socioeconomicObjective" checked={socioeconomicObjective === v} onChange={() => setSocioeconomicObjective(v)}
                                onClick={() => { if (socioeconomicObjective === v) setSocioeconomicObjective(''); }} />
                         {v}
@@ -1039,14 +1024,8 @@ export default function ProposalCreate() {
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                  {[
-                    'Science, Technology, Engineering, Agri-Fisheries and Mathematics',
-                    'Education, Humanities and the Arts',
-                    'Environmental Science, Health, and Community Development',
-                    'Policy Studies, Economics, and Laws',
-                    'Interior Design, Architecture, and Urban Planning',
-                  ].map(v => (
-                    <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                  {(completePaperOptionLists.cluster || []).map(({ id, label: v }) => (
+                    <label key={id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
                       <input type="radio" name="cluster" checked={cluster === v} onChange={() => setCluster(v)}
                              onClick={() => { if (cluster === v) setCluster(''); }} />
                       {v}

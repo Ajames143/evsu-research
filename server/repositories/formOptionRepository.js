@@ -68,6 +68,30 @@ class FormOptionRepository extends BaseRepository {
       [id, id, id]
     );
   }
+
+  /**
+   * How many proposals have this option (or, for a goal/target, one of its
+   * descendants) selected — a permanent delete is refused when this is above
+   * zero, since form_options' FK is ON DELETE CASCADE and would silently
+   * erase that selection from whatever already picked it.
+   */
+  async countUsage(id) {
+    const row = await this.row(
+      `SELECT COUNT(*) AS c FROM proposal_form_options
+        WHERE option_id = ?
+           OR option_id IN (SELECT id FROM (SELECT id FROM form_options WHERE parent_id = ?) AS children)
+           OR option_id IN (SELECT id FROM (
+                SELECT id FROM form_options WHERE parent_id IN (SELECT id FROM (SELECT id FROM form_options WHERE parent_id = ?) AS goalChildren)
+              ) AS grandchildren)`,
+      [id, id, id]
+    );
+    return row.c;
+  }
+
+  /** Irreversible — the option and any descendants (FK ON DELETE CASCADE) are gone. */
+  hardDelete(id) {
+    return this.run('DELETE FROM form_options WHERE id = ?', [id]);
+  }
 }
 
 module.exports = new FormOptionRepository();

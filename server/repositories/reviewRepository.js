@@ -75,7 +75,7 @@ class ReviewRepository extends BaseRepository {
     return this.rows(
       `SELECT u.id, u.email, u.role,
             COALESCE(NULLIF(TRIM(CONCAT(COALESCE(f.first_name,''),' ',COALESCE(f.last_name,''))),''), u.email) AS name,
-            f.id AS faculty_id, f.is_mentor, f.department_id,
+            f.id AS faculty_id, f.is_mentor, f.department_id, f.photo,
             d.name AS department
        FROM users u
        LEFT JOIN faculty f ON f.user_id = u.id

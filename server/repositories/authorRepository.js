@@ -9,7 +9,7 @@ class AuthorRepository extends BaseRepository {
   findByProposal(proposalId) {
     return this.rows(
       `SELECT sa.*,
-              i.first_name AS instr_first, i.last_name AS instr_last,
+              i.first_name AS instr_first, i.last_name AS instr_last, i.photo,
               d.name AS department
          FROM submission_authors sa
          LEFT JOIN faculty i ON sa.instructor_id = i.id

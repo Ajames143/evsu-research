@@ -1,19 +1,56 @@
 const schedules = require('../repositories/callScheduleRepository');
 const NotificationService = require('./notificationService');
+const EmailService = require('./emailService');
 const { listOpenWindows } = require('../utils/callWindow');
 const { BadRequestError, NotFoundError } = require('../core/AppError');
 const { isManager } = require('../utils/scope');
 const { SUBMISSION_TYPES } = require('../constants/workflow');
 const {
-  hostList, composeHost, parseRow, validate, nullable, findStaleDate, describeWindow,
+  hostList, composeHost, parseRow, validate, nullable,
+  findStaleDate, staleScheduledSend, nowDateTime, describeWindow,
 } = require('../domain/callSchedule');
 
 /**
- * Announce a call to faculty.
+ * Tell faculty about a window — in-app and by email. Shared by the two
+ * things that trigger a send: an immediate publish (announce, below) and a
+ * scheduled send coming due (sendDueScheduled, below).
+ */
+async function dispatch(after, { wasPublished }) {
+  const window = describeWindow(after);
+  const deadlineText = after.deadline_date
+    ? `Deadline of submission: ${after.deadline_date}.`
+    : 'No submission deadline has been set yet.';
+
+  const faculty = await schedules.findFacultyRecipients();
+  if (!faculty.length) return;
+
+  await NotificationService.notifyBulk(faculty.map(u => u.id), {
+    title:   wasPublished ? 'Call Schedule Updated' : 'New Call for Proposals',
+    message: wasPublished
+      ? `The schedule for ${window} has changed. ${deadlineText}`
+      : `${window} is now open. ${deadlineText}`,
+    icon:    wasPublished ? 'fa-calendar-day' : 'fa-bullhorn',
+    link:    '/research/call',
+    category: 'announcements',
+  });
+
+  await Promise.allSettled(faculty.map(u => EmailService.callScheduleAnnouncement({
+    toEmail:     u.email,
+    toName:      `${u.first_name} ${u.last_name}`.trim() || u.email,
+    windowLabel: window,
+    deadlineText,
+    wasUpdate:   wasPublished,
+  })));
+}
+
+/**
+ * Announce a call to faculty right now.
  *
  * A draft stays silent, and an edit that only touches the host or notes doesn't
  * re-ping everyone — faculty are told when a window first goes live, and when
- * the dates they plan around actually move.
+ * the dates they plan around actually move. A save with a future
+ * scheduled_send_at never reaches here — the controller only calls this when
+ * CallScheduleService.save() reports the send isn't deferred.
  */
 async function announce(before, after) {
   if (!after.is_published) return;
@@ -23,23 +60,7 @@ async function announce(before, after) {
     .some(f => (before[f] || null) !== (after[f] || null));
   if (wasPublished && !datesMoved) return;
 
-  const window = describeWindow(after);
-  const deadline = after.deadline_date
-    ? `Deadline of submission: ${after.deadline_date}.`
-    : 'No submission deadline has been set yet.';
-
-  const faculty = await schedules.findFacultyUserIds();
-  if (!faculty.length) return;
-
-  await NotificationService.notifyBulk(faculty.map(u => u.id), {
-    title:   wasPublished ? 'Call Schedule Updated' : 'New Call for Proposals',
-    message: wasPublished
-      ? `The schedule for ${window} has changed. ${deadline}`
-      : `${window} is now open. ${deadline}`,
-    icon:    wasPublished ? 'fa-calendar-day' : 'fa-bullhorn',
-    link:    '/research/call',
-    category: 'announcements',
-  });
+  await dispatch(after, { wasPublished });
 }
 
 const CallScheduleService = {
@@ -113,6 +134,16 @@ const CallScheduleService = {
 
     const campuses     = hostList(body.host_campuses);
     const institutions = hostList(body.host_institutions);
+    const scheduledSendAt = nullable(body.scheduled_send_at);
+
+    const existing = await schedules.findWindow(key.cycle_year, key.quarter, key.submission_type);
+    const today    = await schedules.today();
+    const now      = nowDateTime();
+
+    // A moved send fires again; an untouched one stays however it already
+    // stood — set or already sent — same rule findStaleDate applies below.
+    const sendChanged = scheduledSendAt !== (existing ? existing.scheduled_send_at : null);
+    const sentAt = sendChanged ? null : (existing ? existing.sent_at : null);
 
     const values = {
       activity_start:    body.activity_start,
@@ -123,14 +154,16 @@ const CallScheduleService = {
       host_institutions: JSON.stringify(institutions),
       notes:             nullable(body.notes),
       is_published:      body.is_published === undefined ? 1 : (body.is_published ? 1 : 0),
+      scheduled_send_at: scheduledSendAt,
+      sent_at:           sentAt,
     };
-
-    const existing = await schedules.findWindow(key.cycle_year, key.quarter, key.submission_type);
-    const today    = await schedules.today();
 
     const stale = findStaleDate(values, existing || null, today);
     if (stale) {
       throw new BadRequestError(`${stale[1]} (${values[stale[0]]}) has already passed. Pick ${today} or later.`);
+    }
+    if (staleScheduledSend(scheduledSendAt, existing ? existing.scheduled_send_at : null, now)) {
+      throw new BadRequestError(`The scheduled send time has already passed. Pick a time after ${now.replace('T', ' ')}.`);
     }
 
     let action, entityId;
@@ -144,12 +177,29 @@ const CallScheduleService = {
     }
 
     const saved = await schedules.findWindow(key.cycle_year, key.quarter, key.submission_type);
+    // A future send is fanned out by the scheduled-send job instead of on
+    // this save — the controller checks this before calling announce().
+    const deferred = !!(saved.scheduled_send_at && saved.scheduled_send_at > now);
 
-    return { saved, existing: existing || null, audit: { action, entityId, oldValues: existing || undefined } };
+    return { saved, existing: existing || null, deferred, audit: { action, entityId, oldValues: existing || undefined } };
   },
 
   /** Fan out the announcement for a saved window. */
   announce,
+
+  /**
+   * Send every window whose scheduled_send_at has arrived. Called by the
+   * scheduled-send cron (server/services/scheduledSendService.js); sent_at
+   * is the idempotency guard, so a slow or re-run tick never double-sends.
+   */
+  async sendDueScheduled() {
+    const due = await schedules.findDueScheduledSends();
+    for (const row of due) {
+      await dispatch(row, { wasPublished: false });
+      await schedules.markSent(row.id);
+    }
+    return due.length;
+  },
 
   async remove(id) {
     const existing = await schedules.findById(id);
