@@ -1131,18 +1131,18 @@ export default function ProposalCreate() {
           )}
 
           {/* Action buttons */}
-          <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
             {/* The form only renders once it is bound to a running call, so
                   there is no closed-window case left to guard against here. */}
-            <button type="submit" className="btn btn--primary btn--lg" disabled={saving} style={{ justifyContent: 'center' }}>
-              {saving ? <><i className="fas fa-spinner fa-spin" /> Submitting…</>
-                : <><i className="fas fa-paper-plane" /> Submit Proposal</>}
-            </button>
-            <button type="button" className="btn btn--ghost btn--lg" disabled={saving} style={{ justifyContent: 'center' }} onClick={e => handleSubmit(e, 'draft')}>
+            <button type="button" className="btn btn--ghost btn--lg" disabled={saving} style={{ flex: 1, justifyContent: 'center' }} onClick={e => handleSubmit(e, 'draft')}>
               <i className="fas fa-floppy-disk" /> Save as Draft
             </button>
-            <button type="button" className="btn btn--ghost btn--lg" onClick={() => navigate('/research')} style={{ justifyContent: 'center' }}>
+            <button type="button" className="btn btn--ghost btn--lg" onClick={() => navigate('/research')} style={{ flex: 1, justifyContent: 'center' }}>
               <i className="fas fa-times" /> Cancel
+            </button>
+            <button type="submit" className="btn btn--primary btn--lg" disabled={saving} style={{ flex: 1, justifyContent: 'center' }}>
+              {saving ? <><i className="fas fa-spinner fa-spin" /> Submitting…</>
+                : <><i className="fas fa-paper-plane" /> Submit Proposal</>}
             </button>
           </div>
         </div>

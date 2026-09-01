@@ -2364,7 +2364,7 @@ input[type="password"]::-webkit-credentials-auto-fill-button { display: none !im
   flex-wrap: wrap;
 }
 
-.progress-update-card__milestone {
+.progress-update-card__title {
   font-size: var(--text-md);
   font-weight: 700;
   color: var(--text-primary);
@@ -2381,6 +2381,24 @@ input[type="password"]::-webkit-credentials-auto-fill-button { display: none !im
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+/* "What was done" row */
+.progress-update-card__done {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  font-weight: 500;
+  line-height: 1.45;
+  margin-bottom: var(--space-2);
+}
+
+.progress-update-card__done-icon {
+  color: var(--color-success);
+  margin-top: 2px;
+  flex-shrink: 0;
 }
 
 .progress-update-card__dot {

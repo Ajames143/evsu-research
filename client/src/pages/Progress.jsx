@@ -80,11 +80,11 @@ function UpdateCard({ u }) {
         <div className="progress-update-card__content">
           <div className="progress-update-card__top">
             <div>
-              <p className="progress-update-card__milestone">{u.milestone}</p>
-              <p className="progress-update-card__meta">
-                <i className="fas fa-file-alt" style={{ marginRight: 4 }} />
+              <p className="progress-update-card__title">
+                <i className="fas fa-file-alt" style={{ marginRight: 6, opacity: 0.7 }} />
                 {u.proposal_title}
-                <span className="progress-update-card__dot" />
+              </p>
+              <p className="progress-update-card__meta">
                 <i className="fas fa-calendar-alt" style={{ marginRight: 4 }} />
                 {formatDate(u.created_at)}
               </p>
@@ -103,6 +103,12 @@ function UpdateCard({ u }) {
             />
           </div>
 
+          {/* What was done */}
+          <div className="progress-update-card__done">
+            <i className="fas fa-check-circle progress-update-card__done-icon" />
+            <span>{u.milestone}</span>
+          </div>
+
           {/* Remarks (toggle) */}
           {u.remarks && (
             <div>
@@ -111,7 +117,7 @@ function UpdateCard({ u }) {
                 onClick={() => setExpanded(e => !e)}
               >
                 <i className={`fas fa-chevron-${expanded ? 'up' : 'down'}`} />
-                {expanded ? 'Hide remarks' : 'View remarks'}
+                {expanded ? 'Hide details' : 'View details'}
               </button>
               {expanded && (
                 <p className="progress-update-card__remarks">{u.remarks}</p>
