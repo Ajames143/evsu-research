@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useSocket } from '../../contexts/SocketContext.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { chatApi } from '../../api/chatApi';
@@ -19,6 +19,8 @@ function formatTime(dateStr) {
 const FAB_SIZE = 56;
 const EDGE_MARGIN = 12;
 const POS_STORAGE_KEY = 'rmeims_chat_widget_pos';
+const CHAT_BUBBLE_KEY = 'rmeims_chat_bubble_visible';
+const CHAT_BUBBLE_EVENT = 'rmeims:chat-bubble-toggle';
 
 /* The area the bubble may occupy in the current viewport. */
 function dragBounds() {
@@ -83,7 +85,10 @@ export default function ChatWidget() {
   const { user } = useAuth();
   const { socketRef, connected, isOnline } = useSocket();
   const navigate = useNavigate();
+  const location = useLocation();
+  const onChatPage = location.pathname.startsWith('/chat');
 
+  const [bubbleVisible, setBubbleVisible] = useState(() => localStorage.getItem(CHAT_BUBBLE_KEY) !== 'off');
   const [open, setOpen] = useState(false);
   const [conversations, setConversations] = useState([]);
   const [selected, setSelected] = useState(null);    // Selected conversation
@@ -180,6 +185,13 @@ export default function ChatWidget() {
     if (user) loadConversations();
   }, [user, loadConversations]);
 
+  // Reflect the Topbar's on/off toggle without needing a page reload
+  useEffect(() => {
+    const handler = (e) => setBubbleVisible(e.detail);
+    window.addEventListener(CHAT_BUBBLE_EVENT, handler);
+    return () => window.removeEventListener(CHAT_BUBBLE_EVENT, handler);
+  }, []);
+
   // ── Socket events ─────────────────────────────────────────────────────────
   useEffect(() => {
     const socket = socketRef.current;
@@ -256,6 +268,7 @@ export default function ChatWidget() {
         c.id === conv.id ? { ...c, unread_count: 0 } : c
       ));
       setTotalUnread(prev => Math.max(0, prev - (conv.unread_count || 0)));
+      window.dispatchEvent(new CustomEvent('rmeims:chat-read', { detail: { conversationId: conv.id } }));
       socketRef.current?.emit('join_conversation', { conversationId: conv.id });
       socketRef.current?.emit('mark_read', { conversationId: conv.id });
     } catch { /* silent */ } finally {
@@ -311,7 +324,10 @@ export default function ChatWidget() {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
   };
 
-  if (!user) return null;
+  // The full Messages page already shows this exact conversation list and
+  // thread — a floating copy of it here just duplicates the topbar's
+  // message icon and its own visibility toggle, all doing the same job.
+  if (!user || !bubbleVisible || onChatPage) return null;
 
   const getConvName = (conv) => {
     if (conv.type === 'proposal_group') return conv.name || 'Group Chat';

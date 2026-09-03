@@ -44,7 +44,7 @@ export default function Login() {
         {/* Header */}
         <div className="auth-card__header">
           <img
-            src="/evsu-logo.png"
+            src="/rmeims-logo3.png"
             alt="EVSU Seal"
             className="auth-card__logo-img"
           />

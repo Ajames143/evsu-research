@@ -411,7 +411,7 @@ export default function UserManagement() {
 
       {/* ── Table ── */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div style={{ overflowX: 'auto' }}>
+        <div className="table-scroll">
           <table className="table" style={{ minWidth: 860 }}>
             <thead>
               <tr>

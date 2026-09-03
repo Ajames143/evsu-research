@@ -104,7 +104,7 @@ export default function Dashboard() {
           icon="fa-file-alt"
           iconBg="rgba(249,115,22,0.12)" iconColor="#F97316"
           label="Total Proposals" value={stats.total_proposals}
-          trend={proposalTrend.value} trendLabel="vs last month" trendUp={proposalTrend.up}
+          trend={proposalTrend.value} trendLabel="new vs last month" trendUp={proposalTrend.up}
           to="/research"
         />
         <StatCard
@@ -117,7 +117,7 @@ export default function Dashboard() {
         <StatCard
           icon="fa-check-circle"
           iconBg="rgba(16,185,129,0.12)" iconColor="var(--color-success)"
-          label="Total Completed Papers" value={stats.completed}
+          label="Total Completed" value={stats.completed}
           trend={String(thisMonthData.completed)} trendLabel="this month"
           trendUp={thisMonthData.completed >= prevMonthData.completed}
         />
@@ -171,12 +171,13 @@ export default function Dashboard() {
               : <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No data yet</p>}
           </div>
 
-          {/* Stage legend — the two review tracks are listed separately */}
+          {/* Stage legend — only stages the ring actually has a slice for,
+              so a legend dot always has a matching band to point at */}
           <div className="grid-auto" style={{ '--grid-min': '7rem', gap: '4px 8px', marginTop: 'var(--space-4)' }}>
-            {['draft', 'submitted', 'research_hearing', 'in_house_review', 'revision', 'approved', 'rejected', 'ongoing', 'completed'].map((key) => (
+            {stage_chart.filter((s) => s.count > 0).map(({ stage: key }) => (
               <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.68rem', color: 'var(--text-muted)' }}>
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: STAGE_COLORS[key], flexShrink: 0 }} />
-                {STAGE_LABELS[key]}
+                {STAGE_LABELS[key] || key}
               </div>
             ))}
           </div>

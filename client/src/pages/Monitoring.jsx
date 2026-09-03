@@ -223,7 +223,7 @@ export default function Monitoring() {
         <SummaryTile icon="fa-file-circle-check"    label="Complete Papers" value={totals.complete_papers} color="#8B5CF6"           loading={summaryLoading} />
         <SummaryTile icon="fa-hourglass-half"       label="In Review"      value={totals.in_review}      color="#F59E0B"              loading={summaryLoading} />
         <SummaryTile icon="fa-spinner"              label="Ongoing"        value={totals.ongoing}        color="#06B6D4"              loading={summaryLoading} />
-        <SummaryTile icon="fa-check-circle"         label="Completed"      value={totals.completed}      color="#10B981"              loading={summaryLoading} />
+        <SummaryTile icon="fa-check-circle"         label="Completed Stage" value={totals.completed}     color="#10B981"              loading={summaryLoading} />
         <SummaryTile icon="fa-exclamation-triangle" label="Stale"          value={totals.stale}          sub={`> ${staleDays} days`} color="#EF4444" loading={summaryLoading} />
         <SummaryTile icon="fa-tasks"                label="Avg Progress"   value={totals.avg_progress != null ? `${totals.avg_progress}%` : '—'} color="#7C3AED" loading={summaryLoading} />
       </div>

@@ -21,31 +21,7 @@ function pctLabel(p) {
   return           { text: 'Early stage',   cls: 'badge--danger'  };
 }
 
-/** SVG circular progress ring */
-function Ring({ pct, size = 72, stroke = 6 }) {
-  const r  = (size - stroke) / 2;
-  const c  = 2 * Math.PI * r;
-  const fill = c - (pct / 100) * c;
-  const color = pctColor(pct);
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ flexShrink: 0 }}>
-      <circle cx={size / 2} cy={size / 2} r={r}
-        fill="none" stroke="var(--border-color-subtle)" strokeWidth={stroke} />
-      <circle cx={size / 2} cy={size / 2} r={r}
-        fill="none" stroke={color} strokeWidth={stroke}
-        strokeDasharray={c} strokeDashoffset={fill}
-        strokeLinecap="round"
-        transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        style={{ transition: 'stroke-dashoffset 0.6s ease-out' }}
-      />
-      <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central"
-        fill={color}
-        style={{ fontSize: size * 0.22, fontWeight: 700, fontFamily: 'var(--font-heading)' }}>
-        {pct}%
-      </text>
-    </svg>
-  );
-}
+
 
 /* ── stat card ────────────────────────────────────────────────────────── */
 function StatCard({ icon, label, value, color }) {
@@ -62,71 +38,100 @@ function StatCard({ icon, label, value, color }) {
   );
 }
 
-/* ── individual progress card ─────────────────────────────────────────── */
-function UpdateCard({ u }) {
+/* ── Table row for a single progress update ──────────────────────────── */
+function UpdateRow({ u }) {
   const [expanded, setExpanded] = useState(false);
   const { text, cls } = pctLabel(u.percentage);
+  const color = pctColor(u.percentage);
 
   return (
-    <div
-      className="progress-update-card card--hover"
-      style={{ '--ring-color': pctColor(u.percentage) }}
-    >
-      <div className="progress-update-card__inner">
-        {/* Ring */}
-        <Ring pct={u.percentage} />
+    <>
+      <tr
+        onClick={() => u.remarks && setExpanded(e => !e)}
+        style={{ cursor: u.remarks ? 'pointer' : 'default' }}
+        title={u.remarks ? (expanded ? 'Click to hide remarks' : 'Click to view remarks') : undefined}
+      >
+        {/* Expand chevron */}
+        <td style={{ width: 34, textAlign: 'center', color: '#9CA3AF' }}>
+          {u.remarks
+            ? <i className={`fas fa-chevron-${expanded ? 'down' : 'right'}`} style={{ fontSize: '0.7rem' }} />
+            : <i className="fas fa-minus" style={{ fontSize: '0.6rem', opacity: 0.3 }} />}
+        </td>
 
-        {/* Main content */}
-        <div className="progress-update-card__content">
-          <div className="progress-update-card__top">
-            <div>
-              <p className="progress-update-card__title">
-                <i className="fas fa-file-alt" style={{ marginRight: 6, opacity: 0.7 }} />
-                {u.proposal_title}
-              </p>
-              <p className="progress-update-card__meta">
-                <i className="fas fa-calendar-alt" style={{ marginRight: 4 }} />
-                {formatDate(u.created_at)}
-              </p>
-            </div>
-            <span className={`badge ${cls}`}>{text}</span>
+        {/* Proposal title */}
+        <td style={{ minWidth: 200, maxWidth: 340 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <i className="fas fa-file-alt" style={{ color: 'var(--color-primary)', opacity: 0.7, flexShrink: 0 }} />
+            <span style={{ fontWeight: 600, color: '#111827', lineHeight: 1.35 }}>
+              {u.proposal_title}
+            </span>
           </div>
+        </td>
 
-          {/* Progress bar */}
-          <div className="progress-update-card__bar-wrap">
-            <div
-              className="progress-update-card__bar-fill"
-              style={{
-                width: `${u.percentage}%`,
-                background: pctColor(u.percentage),
-              }}
+        {/* Milestone — the icon tracks the same percentage-derived color as
+            the progress bar and status badge, so it stops reading as "done"
+            for milestones that are 10% along */}
+        <td style={{ minWidth: 180, color: '#374151' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <i
+              className={`fas ${u.percentage === 100 ? 'fa-check-circle' : 'fa-circle-notch'}`}
+              style={{ color, fontSize: '0.8rem', flexShrink: 0 }}
             />
+            <span style={{ fontSize: '0.875rem' }}>{u.milestone}</span>
           </div>
+        </td>
 
-          {/* What was done */}
-          <div className="progress-update-card__done">
-            <i className="fas fa-check-circle progress-update-card__done-icon" />
-            <span>{u.milestone}</span>
-          </div>
-
-          {/* Remarks (toggle) */}
-          {u.remarks && (
-            <div>
-              <button
-                className="progress-update-card__toggle"
-                onClick={() => setExpanded(e => !e)}
-              >
-                <i className={`fas fa-chevron-${expanded ? 'up' : 'down'}`} />
-                {expanded ? 'Hide details' : 'View details'}
-              </button>
-              {expanded && (
-                <p className="progress-update-card__remarks">{u.remarks}</p>
-              )}
+        {/* Progress bar + % */}
+        <td style={{ width: 160 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ flex: 1, height: 6, borderRadius: 999, background: 'var(--border-color-subtle)', overflow: 'hidden' }}>
+              <div style={{
+                width: `${u.percentage}%`,
+                height: '100%',
+                background: color,
+                borderRadius: 999,
+                transition: 'width 0.6s ease-out',
+              }} />
             </div>
-          )}
-        </div>
-      </div>
-    </div>
+            <span style={{ fontSize: '0.78rem', fontWeight: 700, color, minWidth: 34, textAlign: 'right' }}>
+              {u.percentage}%
+            </span>
+          </div>
+        </td>
+
+        {/* Status badge */}
+        <td style={{ width: 120 }}>
+          <span className={`badge ${cls}`}>{text}</span>
+        </td>
+
+        {/* Date */}
+        <td style={{ width: 120, fontSize: '0.8rem', color: '#6B7280', whiteSpace: 'nowrap' }}>
+          <i className="fas fa-calendar-alt" style={{ marginRight: 5, opacity: 0.6 }} />
+          {formatDate(u.created_at)}
+        </td>
+      </tr>
+
+      {/* Expanded remarks row */}
+      {expanded && u.remarks && (
+        <tr style={{ background: '#FAFAFA' }}>
+          <td />
+          <td colSpan={5} style={{ paddingTop: 0, paddingBottom: 'var(--space-3)' }}>
+            <div style={{
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-color-subtle)',
+              borderRadius: 'var(--radius-md)',
+              padding: 'var(--space-3) var(--space-4)',
+              fontSize: '0.875rem',
+              color: '#374151',
+              lineHeight: 1.6,
+            }}>
+              <i className="fas fa-comment-dots" style={{ color: 'var(--color-primary)', marginRight: 8 }} />
+              {u.remarks}
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
@@ -213,7 +218,7 @@ export default function Progress() {
       {!loading && !error && updates.length > 0 && (
         <div className="progress-stats-row">
           <StatCard icon="fa-layer-group"   label="Total Updates"   value={stats.total}    color="var(--color-secondary)" />
-          <StatCard icon="fa-check-double"  label="Completed"       value={stats.complete} color="var(--color-success)"   />
+          <StatCard icon="fa-check-double"  label="Complete"        value={stats.complete} color="var(--color-success)"   />
           <StatCard icon="fa-tasks"         label="In Progress"     value={stats.inProg}   color="var(--color-accent)"    />
           <StatCard icon="fa-chart-pie"     label="Average Progress" value={`${stats.avgPct}%`} color="var(--color-primary)" />
         </div>
@@ -375,8 +380,24 @@ export default function Progress() {
                 </div>
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                {filtered.map(u => <UpdateCard key={u.id} u={u} />)}
+              <div className="card" style={{ padding: 0 }}>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 34 }} aria-label="Expand" />
+                        <th>Proposal</th>
+                        <th>Milestone</th>
+                        <th style={{ width: 160 }}>Progress</th>
+                        <th style={{ width: 120 }}>Status</th>
+                        <th style={{ width: 120 }}>Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtered.map(u => <UpdateRow key={u.id} u={u} />)}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </>

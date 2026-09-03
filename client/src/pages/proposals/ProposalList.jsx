@@ -4,7 +4,7 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import NewSubmissionButton from '../../components/proposals/NewSubmissionButton.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { getInitials, timeAgo, formatBudget, avatarColor, rowNumber } from '../../utils/helpers.js';
-import { STAGE_FILTER_CHIPS, SUBMISSION_TYPES, QUARTERS } from '../../utils/constants.js';
+import { STAGE_FILTER_CHIPS, QUARTERS } from '../../utils/constants.js';
 import { proposalsApi } from '../../api/proposalsApi';
 
 const TYPE_TABS = [
@@ -313,7 +313,7 @@ export default function ProposalList() {
                         {p.title?.length > 58 ? p.title.substring(0, 58) + '…' : p.title}
                       </Link>
                       <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2, display: 'block' }}>
-                        {SUBMISSION_TYPES[p.submission_type] || 'Proposal'} · {dateStr}
+                        {p.submission_type === 'complete_paper' ? 'Complete Paper' : 'Proposal'} · {dateStr}
                       </span>
                     </td>
 

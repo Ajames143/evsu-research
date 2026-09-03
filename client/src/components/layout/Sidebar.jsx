@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
-import { useSocket } from '../../contexts/SocketContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
 
 export default function Sidebar({ collapsed, mobileOpen }) {
@@ -61,10 +60,6 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   const { data: notifData, refetch: refetchNotifs } = useFetch('/notifications?page=1&per_page=1');
   const unreadCount = notifData?.unread_count || 0;
 
-  // Chat unread count
-  const { data: chatData } = useFetch('/chat/conversations');
-  const chatUnreadCount = (chatData?.conversations || []).reduce((sum, c) => sum + (c.unread_count || 0), 0);
-
   // Pending-review count, surfaced directly in nav so admins/coordinators can
   // see at a glance whether anything needs their attention without opening
   // the Reviews page first.
@@ -92,6 +87,19 @@ export default function Sidebar({ collapsed, mobileOpen }) {
 
   return (
     <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`} id="sidebar">
+      {/* Brand */}
+      <div className="sidebar__brand">
+        <img
+          src="/rmeims-logo2.png"
+          alt="RMEIMS"
+          className="sidebar__logo-img"
+        />
+        <div>
+          <div className="sidebar__title">EVSU RMEIMS</div>
+          <div className="sidebar__subtitle">Research M&amp;E</div>
+        </div>
+      </div>
+
       {/* Navigation */}
       <nav className="sidebar__nav">
         {/* ── Main ── */}
@@ -133,7 +141,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                 </NavLink>
                 <NavLink to="/progress" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
                   <span className="sidebar__link-icon"><i className="fas fa-tasks" /></span>
-                  <span className="sidebar__link-text">Ongoing</span>
+                  <span className="sidebar__link-text">Progress</span>
                 </NavLink>
               </div>
             )}
@@ -167,7 +175,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               <div className="sidebar__subnav">
                 <NavLink to="/policies" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
                   <span className="sidebar__link-icon"><i className="fas fa-gavel" /></span>
-                  <span className="sidebar__link-text">Policy</span>
+                  <span className="sidebar__link-text">Policies</span>
                 </NavLink>
                 <NavLink to="/tech-transfer" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
                   <span className="sidebar__link-icon"><i className="fas fa-lightbulb" /></span>
@@ -285,18 +293,6 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             {unreadCount > 0 && (
               <span className="sidebar__link-badge">
                 {unreadCount > 99 ? '99+' : unreadCount}
-              </span>
-            )}
-          </NavLink>
-
-          <NavLink to="/chat" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon">
-              <i className="fas fa-comments" />
-            </span>
-            <span className="sidebar__link-text">Messages</span>
-            {chatUnreadCount > 0 && (
-              <span className="sidebar__link-badge">
-                {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
               </span>
             )}
           </NavLink>

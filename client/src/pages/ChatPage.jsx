@@ -46,6 +46,11 @@ export default function ChatPage() {
   const [selectedConv, setSelectedConv] = useState(null);
   const [convSearch, setConvSearch] = useState('');
   const [convLoading, setConvLoading] = useState(true);
+  // True while a ?conversation=:id in the URL hasn't been resolved yet, so the
+  // "Select a conversation" empty state doesn't flash before it opens.
+  const [resolvingDeepLink, setResolvingDeepLink] = useState(
+    () => !!parseInt(new URLSearchParams(window.location.search).get('conversation'), 10)
+  );
 
   // ── Messages
   const [messages, setMessages] = useState([]);
@@ -73,6 +78,13 @@ export default function ChatPage() {
   const typingTimerRef = useRef(null);
   const scrollableRef = useRef(null);
   const selectedConvRef = useRef(null); // always-current ref for socket handlers
+  // Id of the conversation `openConversation` was last asked to open, set
+  // synchronously (before any await) the instant it's called — from any
+  // caller (sidebar click, this deep link, the New Chat modal). Lets the
+  // deep-link effect below tell "already opening/open" from "genuinely a
+  // different target" without waiting on `selectedConv` state to catch up,
+  // which React Strict Mode's double-invoked mount effect otherwise races.
+  const openingIdRef = useRef(null);
 
   /* ── Load conversation list ────────────────────────────────────── */
   const loadConversations = useCallback(async () => {
@@ -92,20 +104,29 @@ export default function ChatPage() {
     if (!targetId) loadConversations();
   }, [loadConversations]);
 
-  /* ── Deep-link: auto-open ?conversation=:id on mount ──────────── */
-  const deepLinked = useRef(false);
+  /* ── Deep-link: the only place that calls openConversation, reacting to
+     the URL's ?conversation=:id (set here on mount/back-forward/an
+     external link, or by `selectConversation` for every in-page pick —
+     see the comment above it). Guarded against `openingIdRef` rather than
+     `selectedConv` state because, in dev, Strict Mode double-invokes this
+     effect on mount before state from the first pass has committed; the
+     ref updates synchronously, so the second invocation sees it. */
   useEffect(() => {
     const targetId = parseInt(searchParams.get('conversation'), 10);
-    if (!targetId || deepLinked.current) return;
-    deepLinked.current = true;
+    if (!targetId || targetId === openingIdRef.current) return;
 
-    // Fetch conversations then immediately open the target one
+    const already = conversations.find((c) => c.id === targetId);
+    if (already) { openConversation(already); setResolvingDeepLink(false); return; }
+
+    // Not loaded yet (first mount, or a conversation not yet in the list)
+    openingIdRef.current = targetId;
     loadConversations().then((convList) => {
       const conv = convList.find((c) => c.id === targetId);
       if (conv) openConversation(conv);
+      setResolvingDeepLink(false);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [searchParams]);
 
 
   /* ── Load users for new-chat dialog ───────────────────────────── */
@@ -122,6 +143,7 @@ export default function ChatPage() {
 
   /* ── Open conversation ─────────────────────────────────────────── */
   const openConversation = useCallback(async (conv) => {
+    openingIdRef.current = conv.id;
     setSelectedConv(conv);
     setMessages([]);
     setParticipants([]);
@@ -142,6 +164,7 @@ export default function ChatPage() {
       setConversations((prev) =>
         prev.map((c) => (c.id === conv.id ? { ...c, unread_count: 0 } : c))
       );
+      window.dispatchEvent(new CustomEvent('rmeims:chat-read', { detail: { conversationId: conv.id } }));
 
       const socket = socketRef.current;
       if (socket) {
@@ -158,10 +181,21 @@ export default function ChatPage() {
   // Keep ref in sync with state (for stale-closure-safe socket handlers)
   useEffect(() => { selectedConvRef.current = selectedConv; }, [selectedConv]);
 
-  // Sync URL with selected conversation
-  useEffect(() => {
-    if (selectedConv) setSearchParams({ conversation: selectedConv.id }, { replace: true });
-  }, [selectedConv, setSearchParams]);
+  /* ── Select a conversation (sidebar click, New Chat, topbar/faculty deep
+     link) ───────────────────────────────────────────────────────────────
+     The URL's `?conversation=` param is the single source of truth for
+     which conversation is open; this is the only thing any click handler
+     does. The deep-link effect below is the *only* place that reacts to
+     that param and calls openConversation — previously, selecting a
+     conversation called openConversation() directly AND updated the URL,
+     and a separate effect also opened conversations from the URL, so the
+     two effects fed each other: opening one conversation updated the URL,
+     which the other effect saw as "a new target" and opened again, which
+     updated the URL again, ad infinitum (visible as the message pane
+     flickering between conversations and, under load, a barrage of
+     duplicate requests). Routing everything through the URL removes the
+     second writer, so there's nothing left to loop with. */
+  const selectConversation = (conv) => setSearchParams({ conversation: String(conv.id) });
 
   /* ── Load older messages (scroll up) ──────────────────────────── */
   const loadMore = useCallback(async () => {
@@ -330,10 +364,7 @@ export default function ChatPage() {
       const { data } = await chatApi.startDirect(targetUser.id);
       setShowNewChat(false);
       await loadConversations();
-      openConversation({
-        ...data.conversation,
-        other_name: `${targetUser.first_name} ${targetUser.last_name}`,
-      });
+      selectConversation(data.conversation);
     } catch { /* silent */ }
   };
 
@@ -362,7 +393,7 @@ export default function ChatPage() {
         selectedConvId={selectedConv?.id}
         search={convSearch}
         onSearchChange={setConvSearch}
-        onSelect={openConversation}
+        onSelect={selectConversation}
         onNewChat={() => setShowNewChat(true)}
         loading={convLoading}
       />
@@ -370,14 +401,20 @@ export default function ChatPage() {
       {/* Main message area */}
       <main className="chat-main">
         {!selectedConv ? (
-          <div className="chat-main__empty">
-            <i className="fas fa-comments chat-main__empty-icon" />
-            <h3>Select a conversation</h3>
-            <p>Choose a conversation from the left, or start a new one.</p>
-            <button className="btn btn--primary" onClick={() => setShowNewChat(true)}>
-              <i className="fas fa-edit" /> New Chat
-            </button>
-          </div>
+          resolvingDeepLink ? (
+            <div className="chat-main__empty">
+              <i className="fas fa-circle-notch fa-spin chat-main__empty-icon" />
+            </div>
+          ) : (
+            <div className="chat-main__empty">
+              <i className="fas fa-comments chat-main__empty-icon" />
+              <h3>Select a conversation</h3>
+              <p>Choose a conversation from the left, or start a new one.</p>
+              <button className="btn btn--primary" onClick={() => setShowNewChat(true)}>
+                <i className="fas fa-edit" /> New Chat
+              </button>
+            </div>
+          )
         ) : (
           <>
             {/* Chat header */}

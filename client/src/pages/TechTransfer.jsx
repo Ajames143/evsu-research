@@ -34,27 +34,46 @@ function StatusBadge({ status }) {
 }
 
 /**
- * The pipeline as a row of dots, filled up to the case's current stage. Reading
- * "where is this one now" off a badge alone means knowing the order by heart.
+ * The pipeline as a row of dots, filled up to the case's current stage —
+ * a real marker (a bigger, ringed dot) on the current one, solid dots
+ * behind it, hollow dots ahead. The full sequence is still one hover away
+ * via the title tooltip, but the row itself only needs to print the
+ * current stage's name, so it no longer forces every row in the table
+ * onto six or seven lines.
  */
 function StageTrack({ stage }) {
   const reached = TECH_TRANSFER_STAGE_ORDER.indexOf(stage);
+  const fullSequence = TECH_TRANSFER_STAGE_ORDER.map((s) => TECH_TRANSFER_STAGES[s]).join(' › ');
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-      {TECH_TRANSFER_STAGE_ORDER.map((s, i) => (
-        <span
-          key={s}
-          title={TECH_TRANSFER_STAGES[s]}
-          style={{
-            fontSize: 'var(--text-xs)',
-            fontWeight: i === reached ? 700 : 500,
-            color: i <= reached ? 'var(--color-primary)' : 'var(--text-muted)',
-            opacity: i <= reached ? 1 : 0.5,
-          }}
-        >
-          {TECH_TRANSFER_STAGES[s]}{i < TECH_TRANSFER_STAGE_ORDER.length - 1 && ' ›'}
-        </span>
-      ))}
+    <div
+      style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+      title={`Pipeline: ${fullSequence} — currently at ${TECH_TRANSFER_STAGES[stage] || stage}`}
+    >
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        {TECH_TRANSFER_STAGE_ORDER.map((s, i) => (
+          <span key={s} style={{ display: 'flex', alignItems: 'center' }}>
+            <span
+              style={i === reached ? {
+                width: 10, height: 10, borderRadius: '50%',
+                background: 'var(--color-primary)',
+                boxShadow: '0 0 0 3px color-mix(in srgb, var(--color-primary) 20%, transparent)',
+                flexShrink: 0,
+              } : {
+                width: 6, height: 6, borderRadius: '50%',
+                background: i < reached ? 'var(--color-primary)' : 'transparent',
+                border: i < reached ? 'none' : '1.5px solid var(--border-color)',
+                flexShrink: 0,
+              }}
+            />
+            {i < TECH_TRANSFER_STAGE_ORDER.length - 1 && (
+              <span style={{ width: 10, height: 1.5, background: i < reached ? 'var(--color-primary)' : 'var(--border-color)' }} />
+            )}
+          </span>
+        ))}
+      </div>
+      <span style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--color-primary)', whiteSpace: 'nowrap' }}>
+        {TECH_TRANSFER_STAGES[stage] || stage}
+      </span>
     </div>
   );
 }
@@ -237,7 +256,7 @@ export default function TechTransfer() {
         </div>
       ) : (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-          <div style={{ overflowX: 'auto' }}>
+          <div className="table-scroll">
             <table className="table" style={{ minWidth: 960 }}>
               <thead>
                 <tr>
@@ -259,7 +278,9 @@ export default function TechTransfer() {
                       {i + 1}
                     </td>
                     <td style={{ maxWidth: 280 }}>
-                      <div style={{ fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.3 }}>{rec.title}</div>
+                      <div style={{ fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.3 }} title={rec.title}>
+                        {rec.title?.length > 58 ? rec.title.substring(0, 58) + '…' : rec.title}
+                      </div>
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
                         {rec.first_name} {rec.last_name}
                         {rec.ip_application_no && ` · App. ${rec.ip_application_no}`}

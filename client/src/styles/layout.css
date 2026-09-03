@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    3. APP LAYOUT
    ============================================================ */
 .app {
@@ -7,7 +7,8 @@
   min-height: 100dvh;
   background: var(--bg-body);
   width: 100%;
-  overflow-x: clip; /* a rogue wide child scrolls itself, never the whole page */
+  overflow-x: clip;
+  /* a rogue wide child scrolls itself, never the whole page */
 }
 
 /* â”€â”€ Sidebar â”€â”€ */
@@ -21,6 +22,12 @@
   z-index: var(--z-sidebar);
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border-on-brand);
+  /* The fixed sidebar's width and .main's matching margin-left are resolved
+     in separate layout passes, so fractional viewport units (clamp(...vw...))
+     can round to different device pixels at some zoom/DPI levels, leaving a
+     hairline gap that exposes --bg-body. Bleed the sidebar's own color 1px
+     past its edge so any such gap is covered instead of showing through. */
+  box-shadow: 1px 0 0 0 var(--bg-sidebar);
   display: flex;
   flex-direction: column;
   transition: width var(--transition-base);
@@ -28,12 +35,15 @@
 }
 
 .sidebar__brand {
-  padding: var(--space-4) var(--shell-pad-x);
+  padding: 0 var(--shell-pad-x);
   display: flex;
   align-items: center;
   gap: var(--space-3);
   border-bottom: 1px solid var(--border-on-brand);
-  min-height: 66px;
+  /* Match the topbar's height exactly so its border-bottom and this one
+     form a single continuous line across the sidebar/topbar seam. */
+  height: var(--topbar-height);
+  box-sizing: border-box;
 }
 
 .sidebar__logo-img {
@@ -64,7 +74,7 @@
   font-family: var(--font-heading);
   font-size: var(--text-sm);
   font-weight: 800;
-  color: var(--text-primary);
+  color: var(--text-on-brand);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -72,7 +82,7 @@
 
 .sidebar__subtitle {
   font-size: var(--text-xs);
-  color: var(--text-muted);
+  color: var(--text-on-brand-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -288,7 +298,7 @@
 
 .sidebar.collapsed .sidebar__brand {
   justify-content: center;
-  padding: var(--space-5) var(--space-2);
+  padding: 0 var(--space-2);
 }
 
 .sidebar.collapsed .sidebar__link {
@@ -303,7 +313,8 @@
 /* â”€â”€ Main area â”€â”€ */
 .main {
   flex: 1;
-  min-width: 0; /* lets wide tables scroll inside instead of pushing the shell */
+  min-width: 0;
+  /* lets wide tables scroll inside instead of pushing the shell */
   margin-left: var(--sidebar-width);
   min-height: 100vh;
   min-height: 100dvh;
@@ -315,7 +326,7 @@
   max-width: calc(100% - var(--sidebar-width));
 }
 
-.sidebar.collapsed ~ .main {
+.sidebar.collapsed~.main {
   max-width: calc(100% - var(--sidebar-collapsed-width));
 }
 
@@ -343,16 +354,17 @@
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
-  flex: 1 1 auto; /* yields space to the actions on the right before overflowing */
+  flex: 1 1 auto;
+  /* yields space to the actions on the right before overflowing */
 }
 
 .topbar__brand {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   font-family: var(--font-heading);
   font-weight: 700;
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -360,17 +372,20 @@
 }
 
 .topbar__brand-logo {
-  width: clamp(30px, 3vw, 44px);
-  height: clamp(30px, 3vw, 44px);
+  width: clamp(28px, 2.8vw, 38px);
+  height: clamp(28px, 2.8vw, 38px);
   object-fit: contain;
   border-radius: 50%;
   flex-shrink: 0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
 }
 
 .topbar__brand-rest {
   overflow: hidden;
   text-overflow: ellipsis;
-  font-weight: 1000;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
 }
 
 .topbar__toggle {
@@ -379,8 +394,8 @@
   border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
   background: transparent;
-  color: var(--text-muted);
-  font-size: var(--text-md);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -391,15 +406,16 @@
 
 .topbar__toggle:hover {
   background: var(--bg-input);
-  color: var(--text-primary);
-  border-color: var(--border-color-hover);
+  color: var(--color-primary);
+  border-color: var(--color-primary);
 }
 
 .topbar__right {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  flex-shrink: 0; /* the actions stay reachable; the brand text truncates instead */
+  flex-shrink: 0;
+  /* the actions stay reachable; the brand text truncates instead */
 }
 
 .topbar__search {
@@ -464,6 +480,25 @@
   color: var(--text-primary);
 }
 
+.topbar__user-btn {
+  width: auto;
+  padding: 0 var(--space-2) 0 6px;
+  gap: 8px;
+}
+
+.topbar__user-name {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.topbar__user-caret {
+  font-size: 0.65rem;
+  color: var(--text-secondary);
+  margin-left: 4px;
+}
+
 .notification-dot {
   position: absolute;
   top: 8px;
@@ -472,6 +507,25 @@
   height: 7px;
   border-radius: 50%;
   background: var(--color-danger);
+  border: 2px solid var(--bg-topbar);
+}
+
+.topbar__count-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--color-danger);
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 1;
   border: 2px solid var(--bg-topbar);
 }
 
@@ -495,11 +549,14 @@
   gap: var(--space-4);
 }
 
-.content__header > :first-child { min-width: 0; flex: 1 1 16rem; }
+.content__header> :first-child {
+  min-width: 0;
+  flex: 1 1 16rem;
+}
 
 .content__title {
   font-family: var(--font-heading);
-  font-size: clamp(1.25rem, 1.05rem + 0.85vw, 1.625rem);
+  font-size: 1.4375rem; /* was clamp(1.25rem … 1.625rem) — fixed to stop rumble */
   font-weight: 700;
   color: var(--text-primary);
   margin: 0 0 4px;

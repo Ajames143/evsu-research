@@ -8,6 +8,17 @@ import {
   PRESENTATION_COMBINED_DOC, presentationDocLabel,
 } from '../../utils/constants.js';
 
+// A distinct glyph per document slot so the four icons in the table's
+// Documents column read apart at a glance, not only on hover (the title
+// tooltip already names them, but that's invisible until you hover/tap).
+const DOC_TYPE_ICONS = {
+  abstract:         'fa-file-lines',
+  acceptance:       'fa-envelope-open-text',
+  travel_authority: 'fa-plane-departure',
+  certificate:      'fa-award',
+  [PRESENTATION_COMBINED_DOC.key]: 'fa-file-zipper',
+};
+
 /**
  * Conference presentations — the "Presentation" leg of Publication,
  * Commercialization and Presentation.
@@ -364,7 +375,7 @@ export default function PresentationsSection({ user }) {
                               <a key={k} href={`/${doc.file_path}`} target="_blank" rel="noreferrer"
                                  className="btn btn--ghost btn--icon btn--sm" title={presentationDocLabel(k)}
                                  style={{ color: 'var(--color-danger)' }}>
-                                <i className="fas fa-file-pdf" />
+                                <i className={`fas ${DOC_TYPE_ICONS[k] || 'fa-file-pdf'}`} />
                               </a>
                             ) : (
                               <span key={k} title={`Missing: ${presentationDocLabel(k)}`}
@@ -374,7 +385,7 @@ export default function PresentationsSection({ user }) {
                                       borderRadius: 6, fontSize: 'var(--text-xs)',
                                       color: 'var(--text-muted)', background: 'var(--bg-tertiary)',
                                     }}>
-                                <i className="fas fa-file-circle-xmark" />
+                                <i className={`fas ${DOC_TYPE_ICONS[k] || 'fa-file'}`} style={{ opacity: 0.4 }} />
                               </span>
                             );
                           })}
