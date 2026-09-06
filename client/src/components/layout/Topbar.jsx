@@ -161,23 +161,21 @@ export default function Topbar({ collapsed, onToggle }) {
           </button>
           <div className={`dropdown__menu dropdown__menu--panel ${chatOpen ? 'active' : ''}`}>
             {/* Header */}
-            <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong style={{ fontSize: '0.875rem' }}>
+            <div className="topbar-panel__header">
+              <strong className="topbar-panel__header-title">
                 Messages
                 {chatUnread > 0 && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, fontSize: '.65rem', fontWeight: 700, background: 'var(--color-primary)', color: '#fff', marginLeft: 6 }}>
-                    {chatUnread}
-                  </span>
+                  <span className="topbar-panel__header-badge">{chatUnread}</span>
                 )}
               </strong>
-              <Link to="/chat" style={{ fontSize: '0.75rem' }} onClick={() => setChatOpen(false)}>View All</Link>
+              <Link to="/chat" className="topbar-panel__link" onClick={() => setChatOpen(false)}>View All</Link>
             </div>
 
             {/* Conversation List */}
             <div className="notification-list">
               {recentChats.length === 0 ? (
-                <div style={{ padding: 'var(--space-6) var(--space-4)', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-                  <i className="fas fa-comment-slash" style={{ fontSize: '1.5rem', marginBottom: 8, display: 'block' }} />
+                <div className="topbar-panel__empty">
+                  <i className="fas fa-comment-slash topbar-panel__empty-icon" />
                   No one has messaged you yet
                 </div>
               ) : recentChats.map(c => {
@@ -187,30 +185,29 @@ export default function Topbar({ collapsed, onToggle }) {
                     key={c.id}
                     to={`/chat?conversation=${c.id}`}
                     className={`notification-item ${c.unread_count > 0 ? 'unread' : ''}`}
-                    style={{ textDecoration: 'none' }}
                     onClick={() => { setChatOpen(false); markChatRead(c.id); }}
                   >
-                    <div className="notification-item__icon" style={{ background: 'var(--color-secondary-light)', color: 'var(--color-secondary-vivid)', flexShrink: 0, overflow: 'hidden', padding: 0 }}>
+                    <div className="notification-item__icon topbar-panel__row-icon">
                       {photo
-                        ? <img src={photo} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
+                        ? <img src={photo} alt="" />
                         : (c.type === 'proposal_group' ? <i className="fas fa-users" /> : getInitials(c.other_name?.split(' ')[0], c.other_name?.split(' ')[1]))
                       }
                     </div>
-                    <div className="notification-item__content" style={{ minWidth: 0 }}>
-                      <div className="notification-item__title" style={{ fontWeight: c.unread_count > 0 ? 600 : 500, fontSize: '.8rem' }}>{getConvName(c)}</div>
-                      <div className="notification-item__message" style={{ fontSize: '.72rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.last_message}</div>
+                    <div className="notification-item__content">
+                      <div className={`notification-item__title topbar-panel__row-title ${c.unread_count > 0 ? 'topbar-panel__row-title--unread' : ''}`}>{getConvName(c)}</div>
+                      <div className="notification-item__message topbar-panel__row-message">{c.last_message}</div>
                     </div>
                     {c.last_message_at && (
-                      <div className="notification-item__time" style={{ fontSize: '.65rem', flexShrink: 0, marginLeft: 8 }}>{timeAgo(c.last_message_at)}</div>
+                      <div className="notification-item__time topbar-panel__row-time">{timeAgo(c.last_message_at)}</div>
                     )}
                   </Link>
                 );
               })}
             </div>
 
-            <div style={{ padding: '10px 16px', borderTop: '1px solid var(--border-color)', textAlign: 'center' }}>
-              <Link to="/chat" style={{ fontSize: '0.78rem', color: 'var(--color-primary)', fontWeight: 500 }} onClick={() => setChatOpen(false)}>
-                Open Messages <i className="fas fa-arrow-right" style={{ fontSize: '.7rem' }} />
+            <div className="topbar-panel__footer">
+              <Link to="/chat" className="topbar-panel__footer-link" onClick={() => setChatOpen(false)}>
+                Open Messages <i className="fas fa-arrow-right" />
               </Link>
             </div>
           </div>
@@ -235,48 +232,46 @@ export default function Topbar({ collapsed, onToggle }) {
           </button>
           <div className={`dropdown__menu dropdown__menu--panel ${notifOpen ? 'active' : ''}`} id="notificationDropdown">
             {/* Header */}
-            <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong style={{ fontSize: '0.875rem' }}>
+            <div className="topbar-panel__header">
+              <strong className="topbar-panel__header-title">
                 Notifications
                 {unread > 0 && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, fontSize: '.65rem', fontWeight: 700, background: 'var(--color-primary)', color: '#fff', marginLeft: 6 }} id="notifBadgeCount">
-                    {unread}
-                  </span>
+                  <span className="topbar-panel__header-badge" id="notifBadgeCount">{unread}</span>
                 )}
               </strong>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                {unread > 0 && <a href="#" onClick={markAllRead} style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Mark all read</a>}
-                <Link to="/notifications" style={{ fontSize: '0.75rem' }} onClick={() => setNotifOpen(false)}>View All</Link>
+              <div className="topbar-panel__header-actions">
+                {unread > 0 && <a href="#" onClick={markAllRead} className="topbar-panel__mark-read">Mark all read</a>}
+                <Link to="/notifications" className="topbar-panel__link" onClick={() => setNotifOpen(false)}>View All</Link>
               </div>
             </div>
 
             {/* Notification List */}
             <div className="notification-list" id="notifDropdownList">
               {notifications.length === 0 ? (
-                <div style={{ padding: 'var(--space-6) var(--space-4)', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-                  <i className="fas fa-bell-slash" style={{ fontSize: '1.5rem', marginBottom: 8, display: 'block' }} />
+                <div className="topbar-panel__empty">
+                  <i className="fas fa-bell-slash topbar-panel__empty-icon" />
                   No notifications yet
                 </div>
               ) : notifications.map(n => {
                 const iconStyle = NOTIF_ICON_MAP[n.icon] || { bg: 'var(--color-secondary-light)', color: 'var(--color-secondary-vivid)' };
                 return (
-                  <Link key={n.id} to="/notifications" className={`notification-item ${n.is_read ? '' : 'unread'}`} style={{ textDecoration: 'none' }} onClick={() => setNotifOpen(false)}>
-                    <div className="notification-item__icon" style={{ background: iconStyle.bg, color: iconStyle.color, flexShrink: 0 }}>
+                  <Link key={n.id} to="/notifications" className={`notification-item ${n.is_read ? '' : 'unread'}`} onClick={() => setNotifOpen(false)}>
+                    <div className="notification-item__icon" style={{ background: iconStyle.bg, color: iconStyle.color }}>
                       <i className={`fas ${n.icon || 'fa-bell'}`} />
                     </div>
-                    <div className="notification-item__content" style={{ minWidth: 0 }}>
-                      <div className="notification-item__title" style={{ fontWeight: n.is_read ? 500 : 600, fontSize: '.8rem' }}>{n.title}</div>
-                      <div className="notification-item__message" style={{ fontSize: '.72rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.message}</div>
+                    <div className="notification-item__content">
+                      <div className={`notification-item__title topbar-panel__row-title ${!n.is_read ? 'topbar-panel__row-title--unread' : ''}`}>{n.title}</div>
+                      <div className="notification-item__message topbar-panel__row-message">{n.message}</div>
                     </div>
-                    <div className="notification-item__time" style={{ fontSize: '.65rem', flexShrink: 0, marginLeft: 8 }}>{timeAgo(n.created_at)}</div>
+                    <div className="notification-item__time topbar-panel__row-time">{timeAgo(n.created_at)}</div>
                   </Link>
                 );
               })}
             </div>
 
-            <div style={{ padding: '10px 16px', borderTop: '1px solid var(--border-color)', textAlign: 'center' }}>
-              <Link to="/notifications" style={{ fontSize: '0.78rem', color: 'var(--color-primary)', fontWeight: 500 }} onClick={() => setNotifOpen(false)}>
-                See all notifications <i className="fas fa-arrow-right" style={{ fontSize: '.7rem' }} />
+            <div className="topbar-panel__footer">
+              <Link to="/notifications" className="topbar-panel__footer-link" onClick={() => setNotifOpen(false)}>
+                See all notifications <i className="fas fa-arrow-right" />
               </Link>
             </div>
           </div>
@@ -286,8 +281,8 @@ export default function Topbar({ collapsed, onToggle }) {
         <div className="dropdown" ref={userRef}>
           <button className="topbar__icon-btn topbar__user-btn" id="userMenuBtn" aria-label="User menu" onClick={() => { setUserOpen(v => !v); setNotifOpen(false); setChatOpen(false); }}>
             {user?.photo
-              ? <img src={`/uploads/photos/${user.photo}`} alt="avatar" style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover' }} />
-              : <span style={{ width: 28, height: 28, borderRadius: '50%', background: 'var(--color-primary)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 700 }}>{userInitials}</span>
+              ? <img src={`/uploads/photos/${user.photo}`} alt="avatar" className="topbar__user-avatar-img" />
+              : <span className="topbar__user-avatar-placeholder">{userInitials}</span>
             }
             <span className="topbar__user-name">{user?.first_name}</span>
             <i className="fas fa-chevron-down topbar__user-caret" />

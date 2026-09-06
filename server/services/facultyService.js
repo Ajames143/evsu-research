@@ -35,7 +35,10 @@ const FacultyService = {
   async list(query) {
     const pagination = parsePagination(query, { defaultPerPage: 50, maxPerPage: 100 });
 
-    const conds  = [];
+    // A faculty row survives its user's soft-delete (see userService.update),
+    // but a deleted account has no business still appearing in the roster —
+    // User Management already hides it, so the faculty list must match.
+    const conds  = ['(u.id IS NULL OR u.deleted_at IS NULL)'];
     const params = [];
 
     if (query.search) {

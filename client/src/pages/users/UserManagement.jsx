@@ -36,6 +36,10 @@ function timeAgo(dateStr) {
   const d = Math.floor(diff / 86400);
   return d === 1 ? 'yesterday' : `${d} days ago`;
 }
+/* Rows per page — capped at 100 because that is the server's own per_page ceiling. */
+const PER_PAGE_OPTIONS = [25, 50, 100];
+const DEFAULT_PER_PAGE = 25;
+
 const emptyUserForm = {
   email: '',
   password: '',
@@ -115,6 +119,7 @@ export default function UserManagement() {
   const [role, setRole] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(DEFAULT_PER_PAGE);
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -149,7 +154,7 @@ export default function UserManagement() {
   // ── fetchUsers declared FIRST so it can be called by handleSubmitForm ────
   const fetchUsers = useCallback(() => {
     setLoading(true); setError('');
-    const params = { page, per_page: 20 };
+    const params = { page, per_page: perPage };
     if (debSearch) params.search = debSearch;
     if (role)      params.role = role;
     if (status)    params.status = status;
@@ -158,7 +163,7 @@ export default function UserManagement() {
       .then(r => setData(r.data))
       .catch(e => setError(e.response?.data?.error || 'Failed to load users.'))
       .finally(() => setLoading(false));
-  }, [page, debSearch, role, status]);
+  }, [page, perPage, debSearch, role, status]);
 
   useEffect(() => { fetchUsers(); }, [fetchUsers]);
   useEffect(() => { document.title = 'User Management | EVSU RMEIMS'; }, []);
@@ -568,26 +573,48 @@ export default function UserManagement() {
         </div>
 
         {/* Pagination */}
-        {!loading && meta.last_page > 1 && (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 24px', borderTop: '1px solid #F3F4F6' }}>
+        {!loading && meta.total > 0 && (
+          <div style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            gap: 12, padding: '14px 24px', borderTop: '1px solid #F3F4F6', flexWrap: 'wrap',
+          }}>
             <span style={{ fontSize: '0.8125rem', color: '#6B7280' }}>
               Showing {((meta.page - 1) * meta.per_page) + 1}–{Math.min(meta.page * meta.per_page, meta.total)} of {meta.total}
             </span>
-            <div style={{ display: 'flex', gap: 4 }}>
-              <button className="btn btn--ghost btn--sm" disabled={meta.page <= 1} onClick={() => setPage(p => p - 1)}>
-                <i className="fas fa-chevron-left" />
-              </button>
-              {Array.from({ length: meta.last_page }, (_, i) => i + 1)
-                .filter(n => n === 1 || n === meta.last_page || Math.abs(n - meta.page) <= 1)
-                .reduce((acc, n, i, arr) => { if (i > 0 && n - arr[i - 1] > 1) acc.push('…'); acc.push(n); return acc; }, [])
-                .map((n, i) =>
-                  n === '…'
-                    ? <span key={`e${i}`} style={{ padding: '4px 6px', color: '#9CA3AF' }}>…</span>
-                    : <button key={n} className={`btn btn--sm ${n === meta.page ? 'btn--primary' : 'btn--ghost'}`} onClick={() => setPage(n)}>{n}</button>
-                )}
-              <button className="btn btn--ghost btn--sm" disabled={meta.page >= meta.last_page} onClick={() => setPage(p => p + 1)}>
-                <i className="fas fa-chevron-right" />
-              </button>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+              {meta.total > PER_PAGE_OPTIONS[0] && (
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap', fontSize: '0.8125rem', color: '#6B7280' }}>
+                  Rows per page
+                  <select
+                    className="form-select"
+                    value={perPage}
+                    onChange={e => { setPerPage(Number(e.target.value)); setPage(1); }}
+                    style={{ width: 'auto', padding: '4px 26px 4px 10px', fontSize: '0.8rem' }}
+                  >
+                    {PER_PAGE_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </label>
+              )}
+
+              {meta.last_page > 1 && (
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <button className="btn btn--ghost btn--sm" disabled={meta.page <= 1} onClick={() => setPage(p => p - 1)}>
+                    <i className="fas fa-chevron-left" />
+                  </button>
+                  {Array.from({ length: meta.last_page }, (_, i) => i + 1)
+                    .filter(n => n === 1 || n === meta.last_page || Math.abs(n - meta.page) <= 1)
+                    .reduce((acc, n, i, arr) => { if (i > 0 && n - arr[i - 1] > 1) acc.push('…'); acc.push(n); return acc; }, [])
+                    .map((n, i) =>
+                      n === '…'
+                        ? <span key={`e${i}`} style={{ padding: '4px 6px', color: '#9CA3AF' }}>…</span>
+                        : <button key={n} className={`btn btn--sm ${n === meta.page ? 'btn--primary' : 'btn--ghost'}`} onClick={() => setPage(n)}>{n}</button>
+                    )}
+                  <button className="btn btn--ghost btn--sm" disabled={meta.page >= meta.last_page} onClick={() => setPage(p => p + 1)}>
+                    <i className="fas fa-chevron-right" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
