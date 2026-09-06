@@ -206,6 +206,23 @@ const EmailService = {
       }),
     });
   },
+
+  /** Email address verification — sent after self-registration. */
+  async verifyEmail({ toEmail, toName, verifyUrl }) {
+    return sendMail({
+      to: toEmail,
+      subject: '✉️ Verify your EVSU Research Portal email address',
+      html: buildHtml({
+        title: 'Verify your email',
+        greeting: `Welcome, ${toName}!`,
+        body: `Thank you for registering on the EVSU Research Monitoring &amp; Evaluation Information System.<br><br>
+Please verify your email address to activate your account. This link expires in 24 hours.<br><br>
+If you did not create this account, you can safely ignore this email.`,
+        ctaText: 'Verify Email Address',
+        ctaUrl: verifyUrl,
+      }),
+    });
+  },
 };
 
 module.exports = EmailService;

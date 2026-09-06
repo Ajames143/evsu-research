@@ -9,6 +9,7 @@ export const authApi = {
   register: (form) => api.post('/auth/register', form),
   forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
   resetPassword: (token, password) => api.post('/auth/reset-password', { token, password }),
+  verifyEmail: (token) => api.get('/auth/verify-email', { params: { token } }),
 };
 
 export default authApi;

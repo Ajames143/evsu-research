@@ -25,14 +25,18 @@ const TEXT_FIELDS = [
   'partner_name', 'agreement_ref', 'remarks',
 ];
 
-const DATE_FIELDS = ['ip_filing_date', 'ip_grant_date', 'agreement_date', 'agreement_end_date'];
+// Dates recording events that must already have occurred.
+const PAST_DATE_FIELDS = ['ip_filing_date', 'ip_grant_date', 'agreement_date'];
+// Dates that may legitimately lie in the future (e.g. a still-active agreement).
+const DATE_FIELDS = ['agreement_end_date'];
 
-const WRITABLE = [...TEXT_FIELDS, ...DATE_FIELDS, ...Object.keys(ENUM_FIELDS), 'proposal_id'];
+const WRITABLE = [...TEXT_FIELDS, ...PAST_DATE_FIELDS, ...DATE_FIELDS, ...Object.keys(ENUM_FIELDS), 'proposal_id'];
 
 const schema = createFieldSchema({
-  enums: ENUM_FIELDS,
-  dates: DATE_FIELDS,
-  ints:  ['proposal_id'],
+  enums:     ENUM_FIELDS,
+  pastDates: PAST_DATE_FIELDS,
+  dates:     DATE_FIELDS,
+  ints:      ['proposal_id'],
 });
 
 module.exports = {

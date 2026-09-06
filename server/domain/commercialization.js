@@ -10,17 +10,20 @@ const ENUM_FIELDS = {
 };
 
 const TEXT_FIELDS  = ['product_name', 'description', 'market', 'partner_name', 'remarks'];
-const DATE_FIELDS  = ['launch_date'];
+// launch_date records when the product actually launched — must not be in the future.
+const PAST_DATE_FIELDS = ['launch_date'];
+const DATE_FIELDS      = [];
 const MONEY_FIELDS = ['revenue_to_date'];
 const INT_FIELDS   = ['units_sold', 'readiness_level', 'proposal_id', 'tech_transfer_id'];
 
-const WRITABLE = [...TEXT_FIELDS, ...DATE_FIELDS, ...MONEY_FIELDS, ...INT_FIELDS, ...Object.keys(ENUM_FIELDS)];
+const WRITABLE = [...TEXT_FIELDS, ...PAST_DATE_FIELDS, ...DATE_FIELDS, ...MONEY_FIELDS, ...INT_FIELDS, ...Object.keys(ENUM_FIELDS)];
 
 const schema = createFieldSchema({
-  enums: ENUM_FIELDS,
-  dates: DATE_FIELDS,
-  money: MONEY_FIELDS,
-  ints:  INT_FIELDS,
+  enums:     ENUM_FIELDS,
+  pastDates: PAST_DATE_FIELDS,
+  dates:     DATE_FIELDS,
+  money:     MONEY_FIELDS,
+  ints:      INT_FIELDS,
   ranges: {
     // TRL is a 1–9 scale; anything else is a data-entry slip, not a reading.
     readiness_level: { min: 1, max: 9, message: 'Readiness level must be between 1 and 9.' },

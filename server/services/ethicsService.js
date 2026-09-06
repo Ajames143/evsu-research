@@ -1,8 +1,9 @@
 const ethics = require('../repositories/ethicsRepository');
 const NotificationService = require('./notificationService');
 const { parsePagination, buildMeta } = require('../core/pagination');
-const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
+const { AppError, BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { isManager } = require('../utils/scope');
+const { withTransaction } = require('../data/transaction');
 
 /** Decisions a reviewer may record against a protocol. */
 const VALID_DECISIONS = ['approved', 'revision_required', 'rejected'];
@@ -82,7 +83,22 @@ const EthicsService = {
     const target = await ethics.findDecisionTarget(proposalId);
     if (!target) throw new NotFoundError('No ethics protocol has been submitted for this proposal.');
 
-    await ethics.recordDecision(proposalId, { status, remarks: remarks || null, reviewerId: user.id });
+    // Only a pending protocol may receive a decision — block silent overwrites.
+    const currentStatus = await ethics.findStatus(proposalId);
+    if (currentStatus !== 'pending') {
+      throw new AppError(
+        `This protocol has already been decided ("${currentStatus}"). Resubmit the protocol to allow a new decision.`,
+        409
+      );
+    }
+
+    await withTransaction(async (conn) => {
+      await ethics.recordDecisionWithHistory(
+        proposalId,
+        { status, remarks: remarks || null, reviewerId: user.id },
+        conn
+      );
+    });
 
     await NotificationService.notify({
       userId:   target.user_id,

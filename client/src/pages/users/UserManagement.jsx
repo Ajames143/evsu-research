@@ -6,6 +6,7 @@ import { authApi } from '../../api/authApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
+import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { rowNumber } from '../../utils/helpers.js';
 import { ACADEMIC_RANKS, CAMPUS_OPTIONS } from '../../utils/constants.js';
 
@@ -74,19 +75,8 @@ function RoleBadge({ role, position }) {
   );
 }
 
-/* Status badge */
-function StatusBadge({ active }) {
-  return (
-    <span style={{
-      background: active ? '#D1FAE5' : '#FEE2E2',
-      color: active ? '#065F46' : '#B91C1C',
-      padding: '3px 12px', borderRadius: 999,
-      fontSize: '0.75rem', fontWeight: 600,
-    }}>
-      {active ? 'Active' : 'Inactive'}
-    </span>
-  );
-}
+// StatusBadge is imported from '../../components/ui/StatusBadge.jsx'.
+// Pass the `active` boolean prop: <StatusBadge active={u.is_active} />
 
 /* Stat card */
 function StatCard({ label, value, icon, iconBg, iconColor, border, loading }) {

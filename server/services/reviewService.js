@@ -3,6 +3,7 @@ const NotificationService = require('./notificationService');
 const { withTransaction } = require('../data/transaction');
 const { AppError, BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { STAGE_STATUS, resolveTarget, canTransition } = require('../constants/workflow');
+const { parsePagination, buildMeta } = require('../core/pagination');
 const {
   reviewSettings, activeRubric, weightedTotal, bandedRecommendation,
   currentRound, panelSummary, eligibleReviewers,
@@ -49,16 +50,26 @@ async function requireOwnAssignment(assignmentId, user, load = reviews.findAssig
 const ReviewService = {
   /** The chair's pending queue, across both review tracks. */
   async queue(query) {
+    const pagination = parsePagination(query, { defaultPerPage: 25, maxPerPage: 100 });
+
     const filter = query.filter || 'all';
     let stageWhere = "rp.stage IN ('submitted','research_hearing','in_house_review')";
     if (filter === 'submitted')    stageWhere = "rp.stage = 'submitted'";
     if (filter === 'under_review') stageWhere = "rp.stage IN ('research_hearing','in_house_review')";
 
-    const proposals = await reviews.findQueue(stageWhere);
-    const counts    = await reviews.queueCounts();
-    const settings  = await reviewSettings();
+    const [total, proposals, counts, settings] = await Promise.all([
+      reviews.countQueue(stageWhere),
+      reviews.findQueue(stageWhere, pagination),
+      reviews.queueCounts(),
+      reviewSettings(),
+    ]);
 
-    return { proposals, counts, min_reviewers: settings.minReviewers };
+    return {
+      data: proposals,
+      meta: buildMeta(total, pagination),
+      counts,
+      min_reviewers: settings.minReviewers,
+    };
   },
 
   /** The reviewer pool for a proposal, conflicts flagged. */
@@ -153,7 +164,14 @@ const ReviewService = {
       throw new AppError('That reviewer has already submitted a score sheet. It cannot be withdrawn.', 409);
     }
 
-    await reviews.removeAssignment(assignmentId);
+    // Conditional delete: only removes the row when status is still not
+    // 'submitted'.  Zero changes means submitScoreSheet won beat us to it
+    // between the status-check above and this delete (TOCTOU race).
+    const result = await reviews.removeAssignment(assignmentId);
+    if (result.changes === 0) {
+      throw new AppError('That reviewer submitted their score sheet just now. It cannot be withdrawn.', 409);
+    }
+
     return assignment.proposal_id;
   },
 
@@ -187,6 +205,8 @@ const ReviewService = {
 
   /** The caller's own review queue. */
   async myAssignments(user, query) {
+    const pagination = parsePagination(query, { defaultPerPage: 25, maxPerPage: 100 });
+
     const conds  = ['a.reviewer_id = ?', 'rp.deleted_at IS NULL'];
     const params = [user.id];
 
@@ -196,13 +216,19 @@ const ReviewService = {
       params.push(query.status);
     }
 
-    const rows = await reviews.findMyAssignments(conds, params);
+    const [total, rows] = await Promise.all([
+      reviews.countMyAssignments(conds, params),
+      reviews.findMyAssignments(conds, params, pagination),
+    ]);
 
-    return rows.map(r => ({
-      ...r,
-      overdue: r.status === 'pending' && r.days_past_due !== null && r.days_past_due > 0,
-      total_score: r.total_score === null ? null : Number(r.total_score),
-    }));
+    return {
+      data: rows.map(r => ({
+        ...r,
+        overdue: r.status === 'pending' && r.days_past_due !== null && r.days_past_due > 0,
+        total_score: r.total_score === null ? null : Number(r.total_score),
+      })),
+      meta: buildMeta(total, pagination),
+    };
   },
 
   /** Everything the score sheet needs to render. */

@@ -4,7 +4,7 @@ const { toId } = require('../core/ids');
 
 const OutcomeController = {
   listIndicators: handle(async (req, res) => {
-    res.json({ data: await OutcomeService.listIndicators(req.user, req.query) });
+    res.json(await OutcomeService.listIndicators(req.user, req.query));
   }),
 
   createIndicator: handle(async (req, res) => {
@@ -33,7 +33,7 @@ const OutcomeController = {
   }),
 
   listMilestones: handle(async (req, res) => {
-    res.json({ data: await OutcomeService.listMilestones(req.user, req.query) });
+    res.json(await OutcomeService.listMilestones(req.user, req.query));
   }),
 
   createMilestone: handle(async (req, res) => {

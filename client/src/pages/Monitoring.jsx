@@ -14,7 +14,8 @@ import { useState, useCallback, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useFetch }      from '../hooks/useFetch.js';
 import { formatDate }    from '../utils/helpers.js';
-import { STATUS_COLORS, CAMPUS_OPTIONS } from '../utils/constants.js';
+import { CAMPUS_OPTIONS } from '../utils/constants.js';
+import StatusBadge       from '../components/ui/StatusBadge.jsx';
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -40,38 +41,17 @@ const TYPE_LABELS = {
   complete_paper: 'Complete Paper',
 };
 
-function stageBadge(stage) {
-  const color = STATUS_COLORS[stage] || '#6B7280';
-  return (
-    <span style={{
-      display: 'inline-block',
-      padding: '2px 10px',
-      borderRadius: '999px',
-      fontSize: '0.72rem',
-      fontWeight: 600,
-      letterSpacing: '0.03em',
-      background: color + '22',
-      color,
-      border: `1px solid ${color}55`,
-      whiteSpace: 'nowrap',
-    }}>
-      {STAGE_LABELS[stage] || stage}
-    </span>
-  );
-}
-
-function typeBadge(type) {
+function SubmissionTypeBadge({ type }) {
   const isComplete = type === 'complete_paper';
   return (
     <span style={{
       display: 'inline-block',
-      padding: '2px 10px',
-      borderRadius: '999px',
-      fontSize: '0.72rem',
+      padding: '3px 10px',
+      borderRadius: 'var(--radius-full)',
+      fontSize: 'var(--text-xs)',
       fontWeight: 600,
-      background: isComplete ? '#8B5CF622' : '#3B82F622',
-      color:      isComplete ? '#7C3AED'   : '#2563EB',
-      border:     `1px solid ${isComplete ? '#8B5CF655' : '#3B82F655'}`,
+      background: isComplete ? 'var(--color-secondary-light)' : 'var(--color-info-light)',
+      color:      isComplete ? 'var(--color-secondary)'       : 'var(--color-info)',
       whiteSpace: 'nowrap',
     }}>
       {TYPE_LABELS[type] || type}
@@ -400,15 +380,14 @@ export default function Monitoring() {
                       )}
                     </td>
 
-                    {/* Type */}
                     <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                      {typeBadge(row.submission_type)}
+                      <SubmissionTypeBadge type={row.submission_type} />
                     </td>
 
                     {/* Stage */}
                     <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        {stageBadge(row.stage)}
+                        <StatusBadge status={row.stage} />
                         {isStale && (
                           <span title={`Stale: no movement in ${row.days_in_stage} days`}>
                             <i className="fas fa-exclamation-triangle" style={{ color: '#EF4444', fontSize: '0.78rem' }} />

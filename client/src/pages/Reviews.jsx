@@ -5,6 +5,7 @@ import { reviewsApi } from '../api/reviewsApi';
 import StatusBadge    from '../components/ui/StatusBadge.jsx';
 import Modal          from '../components/ui/Modal.jsx';
 import FlashMessage   from '../components/ui/FlashMessage.jsx';
+import Pagination     from '../components/ui/Pagination.jsx';
 import { ReviewsSkeleton } from '../components/ui/Skeleton.jsx';
 import AssignPanelModal from '../components/reviews/AssignPanelModal.jsx';
 import PanelSummary     from '../components/reviews/PanelSummary.jsx';
@@ -63,8 +64,10 @@ export default function Reviews() {
 /* ─────────────────── My Assignments ─────────────────── */
 
 function MyAssignments({ onFlash }) {
-  const { data, loading, error, refetch } = useFetch('/reviews/my-assignments');
-  const assignments = data?.assignments || [];
+  const [page, setPage] = useState(1);
+  const { data, loading, error, refetch } = useFetch(`/reviews/my-assignments?page=${page}`);
+  const assignments = data?.data || [];
+  const meta        = data?.meta;
 
   const [sheetFor, setSheetFor] = useState(null);   // assignment id being scored
   const [sheet, setSheet] = useState(null);         // its payload
@@ -169,6 +172,8 @@ function MyAssignments({ onFlash }) {
         })}
       </div>
 
+      <Pagination meta={meta} onPageChange={setPage} />
+
       {/* Score sheet */}
       <Modal open={!!sheetFor} onClose={() => setSheetFor(null)} title="Score Sheet">
         {sheetLoading && <div className="spinner" style={{ margin: '24px auto' }} />}
@@ -230,11 +235,16 @@ function MyAssignments({ onFlash }) {
 
 function PanelManagement({ onFlash }) {
   const [filter, setFilter] = useState('all');
-  const { data, loading, error, refetch } = useFetch('/reviews', { filter });
+  const [page, setPage]     = useState(1);
+  const { data, loading, error, refetch } = useFetch('/reviews', { filter, page });
 
-  const proposals   = data?.proposals || [];
-  const counts      = data?.counts || {};
+  const proposals    = data?.data || [];
+  const meta         = data?.meta;
+  const counts       = data?.counts || {};
   const minReviewers = data?.min_reviewers ?? 0;
+
+  // Reset to page 1 whenever the filter changes.
+  useEffect(() => { setPage(1); }, [filter]);
 
   const [assignFor, setAssignFor] = useState(null);
   const [decisionFor, setDecisionFor] = useState(null);
@@ -383,6 +393,8 @@ function PanelManagement({ onFlash }) {
           })}
         </div>
       )}
+
+      <Pagination meta={meta} onPageChange={setPage} />
 
       <AssignPanelModal
         open={!!assignFor}

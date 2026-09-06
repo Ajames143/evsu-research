@@ -19,19 +19,35 @@ function cleanDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
 }
 
+/**
+ * Like cleanDate but also rejects dates that lie in the future.
+ * Used for fields that record events that have already happened
+ * (e.g. ip_filing_date, launch_date) where a future date is a
+ * data-entry error.
+ */
+function cleanPastDate(value) {
+  const cleaned = cleanDate(value);
+  if (!cleaned) return null;
+  // Compare as strings — ISO-8601 YYYY-MM-DD sorts lexicographically.
+  const today = new Date().toISOString().slice(0, 10);
+  if (cleaned > today) throw new BadRequestError(`Date cannot be in the future: ${value}.`);
+  return cleaned;
+}
+
 /** True for the three ways a client says "no value". */
 const isBlank = (value) => value === null || value === undefined || value === '';
 
 /**
  * @param {object} schema
- * @param {Record<string,string[]>} [schema.enums]  — column → allowed values
- * @param {string[]} [schema.dates]                 — YYYY-MM-DD columns
- * @param {string[]} [schema.money]                 — non-negative decimals
- * @param {string[]} [schema.ints]                  — non-negative integers
+ * @param {Record<string,string[]>} [schema.enums]     — column → allowed values
+ * @param {string[]} [schema.dates]                    — YYYY-MM-DD columns (any date)
+ * @param {string[]} [schema.pastDates]                — YYYY-MM-DD columns that must not be in the future
+ * @param {string[]} [schema.money]                    — non-negative decimals
+ * @param {string[]} [schema.ints]                     — non-negative integers
  * @param {Record<string,{min,max,message}>} [schema.ranges] — extra bounds on an int
  * @returns {{ normalize: Function, normalizeAll: Function, normalizePresent: Function }}
  */
-function createFieldSchema({ enums = {}, dates = [], money = [], ints = [], ranges = {} } = {}) {
+function createFieldSchema({ enums = {}, dates = [], pastDates = [], money = [], ints = [], ranges = {} } = {}) {
   /** Normalises one field for storage, throwing BadRequestError if it is invalid. */
   function normalize(key, value) {
     if (key in enums) {
@@ -40,6 +56,7 @@ function createFieldSchema({ enums = {}, dates = [], money = [], ints = [], rang
       return value;
     }
 
+    if (pastDates.includes(key)) return cleanPastDate(value);
     if (dates.includes(key)) return cleanDate(value);
 
     if (money.includes(key)) {
@@ -82,4 +99,4 @@ function createFieldSchema({ enums = {}, dates = [], money = [], ints = [], rang
   return { normalize, normalizeAll, normalizePresent };
 }
 
-module.exports = { createFieldSchema, cleanDate };
+module.exports = { createFieldSchema, cleanDate, cleanPastDate };

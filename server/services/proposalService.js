@@ -1,4 +1,5 @@
 const proposals = require('../repositories/proposalRepository');
+const reviews = require('../repositories/reviewRepository');
 const NotificationService = require('./notificationService');
 const EmailService = require('./emailService');
 const {
@@ -14,6 +15,7 @@ const { findInactiveWindow } = require('../utils/callWindow');
 const { ensureReferenceCode } = require('../utils/referenceCode');
 const { logger } = require('../utils/logger');
 const { SUBMISSION_TYPES, STAGE_STATUS, resolveTarget, canTransition } = require('../constants/workflow');
+const { reviewSettings, currentRound } = require('../utils/reviewPanel');
 const {
   MAX_TITLE_LENGTH, EDITABLE_STATUSES, DECISION_ACTIONS,
   sanitize, yesNo, normalizeAuthors,
@@ -319,6 +321,11 @@ const ProposalService = {
         throw new BadRequestError('Quarter must be between 1 and 4.');
       }
 
+      const budgetNum = parseFloat(body.budget);
+      if (body.budget !== undefined && body.budget !== '' && (Number.isNaN(budgetNum) || budgetNum < 0)) {
+        throw new BadRequestError('Budget must be a non-negative number.');
+      }
+
       // The submission form only opens while a call is actually running, so an
       // entry can't be started for a window the RMEC hasn't published or has
       // already closed. Checked here as well as on the client because the
@@ -344,7 +351,7 @@ const ProposalService = {
           objectives:  body.objectives || '',
           methodology: body.methodology || '',
           expectedOutput: body.expected_output || null,
-          budget:         body.budget || 0,
+          budget:         (body.budget !== undefined && body.budget !== '' && !Number.isNaN(budgetNum)) ? budgetNum : 0,
           fundingSource:  body.funding_source || null,
           startDate:      body.start_date || null,
           endDate:        body.end_date || null,
@@ -601,6 +608,28 @@ const ProposalService = {
       if (!targetStage) throw new BadRequestError('Invalid action.');
       if (!canTransition(proposal.submission_type, proposal.stage, targetStage)) {
         throw new AppError(`Cannot move from "${proposal.stage}" to "${targetStage}".`, 409);
+      }
+
+      // Quorum: mirror the gate that POST /reviews/:id/decision enforces.
+      // Only meaningful once a hearing has been convened — a proposal at
+      // 'submitted' has no panel yet, so no minimum applies.
+      // Unlike the panel-decision endpoint, this path does not accept an
+      // override_reason; overriding quorum requires the explicit decision form.
+      if (proposal.stage === 'research_hearing' || proposal.stage === 'in_house_review') {
+        const settings = await reviewSettings(conn);
+        if (settings.minReviewers > 0) {
+          const round = await currentRound(proposalId, proposal.stage, conn);
+          const submitted = await reviews.countSubmittedInRound(
+            proposalId, proposal.stage, round, conn,
+          );
+          if (submitted < settings.minReviewers) {
+            throw new AppError(
+              `${submitted} of ${settings.minReviewers} required reviews have been filed.`,
+              409,
+              { payload: { reason: 'quorum', submitted_count: submitted, min_reviewers: settings.minReviewers } },
+            );
+          }
+        }
       }
 
       const status      = STAGE_STATUS[targetStage];

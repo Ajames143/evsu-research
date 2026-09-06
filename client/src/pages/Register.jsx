@@ -1,9 +1,8 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { authApi } from '../api/authApi';
 
 export default function Register() {
-  const navigate = useNavigate();
   const [departments, setDepts] = useState([]);
   const [form, setF] = useState({
     first_name: '',
@@ -31,9 +30,8 @@ export default function Register() {
     if (!agreed) { setError('You must agree to the Terms of Service and Privacy Policy.'); return; }
     setError(''); setLoading(true);
     try {
-      const res = await authApi.register(form);
-      setSuccess(res.data.message || 'Account created! Redirecting to login…');
-      setTimeout(() => navigate('/login'), 2500);
+      await authApi.register(form);
+      setSuccess('Account created! Please check your email inbox and click the verification link to activate your account.');
     } catch (err) {
       setError(err.response?.data?.error || 'Registration failed. Please try again.');
     } finally { setLoading(false); }

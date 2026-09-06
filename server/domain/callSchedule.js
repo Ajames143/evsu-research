@@ -54,6 +54,37 @@ function parseRow(row) {
   };
 }
 
+/**
+ * Check whether the incoming window's activity period overlaps any sibling
+ * quarter's window for the same (cycle_year, submission_type).
+ *
+ * @param {object} values   - The values object being written (must have
+ *                            `activity_start` and optionally `activity_end`).
+ * @param {number} quarter  - The quarter being saved (excluded from checks).
+ * @param {Array}  siblings - Rows returned by findSiblings(); each must have
+ *                            `quarter`, `activity_start`, `activity_end`.
+ * @returns {string|null}   - An error string, or null when there is no overlap.
+ */
+function validateOverlap(values, quarter, siblings) {
+  const newStart = values.activity_start;
+  const newEnd   = values.activity_end || newStart;  // treat missing end as single-day
+
+  for (const sib of siblings) {
+    if (sib.quarter === quarter) continue;  // same row being edited — skip
+
+    const sibStart = sib.activity_start;
+    const sibEnd   = sib.activity_end || sibStart;
+
+    // Two windows overlap when neither ends strictly before the other begins.
+    if (newStart <= sibEnd && sibStart <= newEnd) {
+      return `The activity window overlaps with the ${QUARTER_LABELS[sib.quarter]} window ` +
+             `(${sibStart}${sibEnd !== sibStart ? ' – ' + sibEnd : ''}). ` +
+             'Call windows for the same cycle year and submission type must not overlap.';
+    }
+  }
+  return null;
+}
+
 /** Validate an upsert payload. Returns an error string, or null when valid. */
 function validate(body) {
   const year = parseInt(body.cycle_year, 10);
@@ -169,6 +200,7 @@ module.exports = {
   composeHost,
   parseRow,
   validate,
+  validateOverlap,
   nullable,
   findStaleDate,
   staleScheduledSend,

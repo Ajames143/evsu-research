@@ -171,6 +171,111 @@ describe('Proposals API', () => {
     });
   });
 
+  // ── PATCH /:id/status — quorum enforcement (mirrors POST /reviews/:id/decision) ──
+  describe('PATCH /:id/status — quorum enforcement', () => {
+    /** Stubs a getConnection transaction for changeStage(). */
+    function txn() {
+      const conn = {
+        query:            jest.fn().mockResolvedValue([[]]),
+        beginTransaction: jest.fn().mockResolvedValue(),
+        commit:           jest.fn().mockResolvedValue(),
+        rollback:         jest.fn().mockResolvedValue(),
+        release:          jest.fn(),
+      };
+      db.getConnection.mockResolvedValue(conn);
+      return conn;
+    }
+
+    /**
+     * Queue the db reads changeStage() issues inside the transaction, up to
+     * (and including) countSubmittedInRound.
+     *
+     *  1. proposals.findStage          → proposal row
+     *  2. reviewRepository.findSettings → settings rows
+     *  3. reviewRepository.findMaxRound → round row
+     *  4. reviewRepository.countSubmittedInRound → count row
+     */
+    function queueChangeStageReads(conn, { stage, submittedCount }) {
+      conn.query
+        // 1. proposal
+        .mockResolvedValueOnce([[{ id: 1, stage, submission_type: 'proposal' }]])
+        // 2. reviewSettings
+        .mockResolvedValueOnce([[
+          { setting_key: 'review_min_reviewers', setting_value: '2' },
+          { setting_key: 'review_band_approve',  setting_value: '80' },
+          { setting_key: 'review_band_revise',   setting_value: '60' },
+        ]])
+        // 3. currentRound
+        .mockResolvedValueOnce([[{ r: 1 }]])
+        // 4. submitted count
+        .mockResolvedValueOnce([[{ n: submittedCount }]]);
+    }
+
+    it('refuses approve at research_hearing when panel is short, and surfaces quorum details', async () => {
+      const conn = txn();
+      queueChangeStageReads(conn, { stage: 'research_hearing', submittedCount: 1 });
+
+      const res = await request(app)
+        .patch('/api/proposals/1/status')
+        .set('Authorization', `Bearer ${asUser(COORD)}`)
+        .send({ action: 'approve' });
+
+      expect(res.status).toBe(409);
+      expect(res.body.reason).toBe('quorum');
+      expect(res.body.submitted_count).toBe(1);
+      expect(res.body.min_reviewers).toBe(2);
+      expect(conn.rollback).toHaveBeenCalled();
+    });
+
+    it('proceeds when the required number of reviews have been filed', async () => {
+      const conn = txn();
+      queueChangeStageReads(conn, { stage: 'research_hearing', submittedCount: 2 });
+      // Remaining writes: recordDecision INSERT + applyStageChange UPDATE
+      conn.query.mockResolvedValue([{}]);
+
+      const res = await request(app)
+        .patch('/api/proposals/1/status')
+        .set('Authorization', `Bearer ${asUser(COORD)}`)
+        .send({ action: 'approve', comments: 'Panel reviewed.' });
+
+      expect(res.status).toBe(200);
+      expect(conn.commit).toHaveBeenCalled();
+    });
+
+    it('does not apply a quorum check before a hearing has been convened', async () => {
+      // At 'submitted' the proposal has no panel, so revise/reject must stay
+      // available — exactly as they are on the panel-decision endpoint.
+      const conn = txn();
+      conn.query
+        // proposal at 'submitted' — canTransition(proposal, submitted → revision) = OK
+        .mockResolvedValueOnce([[{ id: 1, stage: 'submitted', submission_type: 'proposal' }]])
+        // no quorum queries should follow
+        .mockResolvedValue([{}]);
+
+      const res = await request(app)
+        .patch('/api/proposals/1/status')
+        .set('Authorization', `Bearer ${asUser(COORD)}`)
+        .send({ action: 'revise', comments: 'Needs more detail.' });
+
+      expect(res.status).toBe(200);
+      expect(conn.commit).toHaveBeenCalled();
+    });
+
+    it('still refuses a transition the workflow forbids, regardless of quorum', async () => {
+      // 'submitted' → 'approved' is not a valid edge in TRANSITIONS.
+      const conn = txn();
+      conn.query.mockResolvedValueOnce([[{ id: 1, stage: 'submitted', submission_type: 'proposal' }]]);
+
+      const res = await request(app)
+        .patch('/api/proposals/1/status')
+        .set('Authorization', `Bearer ${asUser(ADMIN)}`)
+        .send({ action: 'approve' });
+
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatch(/Cannot move/);
+    });
+  });
+
   // ── A-7: scoping must narrow, and must fail closed ──
   describe('GET / — row scoping', () => {
     const listMocks = () => {

@@ -40,6 +40,9 @@ const BudgetService = {
     if (!proposal_id || !category || !category.trim() || allocated_amount === undefined) {
       throw new BadRequestError('proposal_id, category, and allocated_amount are required.');
     }
+    if (!Number.isFinite(Number(allocated_amount)) || Number(allocated_amount) <= 0) {
+      throw new BadRequestError('allocated_amount must be a finite positive number.');
+    }
     const id = await budget.createLine({
       proposalId: proposal_id,
       category: category.trim(),
@@ -52,6 +55,12 @@ const BudgetService = {
   async updateLine(lineId, { category, allocated_amount, notes }) {
     const line = await budget.findLiveLine(lineId);
     if (!line) throw new NotFoundError('Budget line not found.');
+
+    if (allocated_amount !== undefined) {
+      if (!Number.isFinite(Number(allocated_amount)) || Number(allocated_amount) <= 0) {
+        throw new BadRequestError('allocated_amount must be a finite positive number.');
+      }
+    }
 
     await budget.patchLine(lineId, buildPatch({
       category: category !== undefined ? category.trim() : undefined,
@@ -76,6 +85,9 @@ const BudgetService = {
   async createExpenditure({ proposal_id, budget_line_id, amount, expense_date, description }, user) {
     if (!proposal_id || amount === undefined || !expense_date || !description || !description.trim()) {
       throw new BadRequestError('proposal_id, amount, expense_date, and description are required.');
+    }
+    if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+      throw new BadRequestError('amount must be a finite positive number.');
     }
     await assertOwnsProposal(user, proposal_id, OWNERSHIP_MESSAGE);
 

@@ -33,7 +33,7 @@ const ReviewController = {
   }),
 
   myAssignments: handle(async (req, res) => {
-    res.json({ assignments: await ReviewService.myAssignments(req.user, req.query) });
+    res.json(await ReviewService.myAssignments(req.user, req.query));
   }),
 
   scoreSheet: handle(async (req, res) => {

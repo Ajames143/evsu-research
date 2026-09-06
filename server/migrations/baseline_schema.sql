@@ -205,6 +205,7 @@ CREATE TABLE IF NOT EXISTS `notifications` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_notifications_user` (`user_id`,`is_read`),
+  KEY `idx_notif_created` (`created_at`),
   CONSTRAINT `fk_notifications_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -455,6 +456,7 @@ CREATE TABLE IF NOT EXISTS `research_proposals` (
   KEY `idx_proposals_instructor` (`instructor_id`),
   KEY `idx_proposals_status` (`status`),
   KEY `idx_proposals_submitted` (`submitted_at`),
+  KEY `idx_proposals_deleted` (`deleted_at`),
   KEY `idx_proposals_cycle` (`submission_type`,`cycle_year`,`quarter`),
   KEY `idx_proposals_stage` (`stage`),
   CONSTRAINT `fk_proposals_instructor` FOREIGN KEY (`instructor_id`) REFERENCES `faculty` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
@@ -533,6 +535,8 @@ CREATE TABLE IF NOT EXISTS `users` (
   `deleted_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_users_email` (`email`),
+  KEY `idx_users_role` (`role`),
+  KEY `idx_users_active` (`is_active`),
   CONSTRAINT `chk_users_role` CHECK (`role` in ('admin','coordinator','faculty','staff','director'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

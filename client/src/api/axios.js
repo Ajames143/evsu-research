@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { sessionExpiredBus } from './sessionExpiredBus';
 
 const api = axios.create({
   baseURL: '/api',
@@ -20,13 +21,15 @@ const PUBLIC_ROUTES = ['/login', '/register', '/forgot-password', '/reset-passwo
 const onPublicRoute = () =>
   PUBLIC_ROUTES.some((route) => window.location.pathname.startsWith(route));
 
-// Response interceptor — send an expired session back to login, but never
-// interrupt someone who is legitimately signed out on a public page.
+// Response interceptor — notify the SessionExpiredContext on 401 so it can
+// show an in-app modal without destroying the page (and its form state).
+// Hard-navigating to /login is intentionally avoided here: a full page reload
+// wipes all React state, including anything the user was typing in a form.
 api.interceptors.response.use(
   (res) => res,
   (err) => {
     if (err.response?.status === 401 && !onPublicRoute()) {
-      window.location.href = '/login';
+      sessionExpiredBus.emit();
     }
     return Promise.reject(err);
   }

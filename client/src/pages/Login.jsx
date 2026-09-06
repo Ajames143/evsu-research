@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { authApi } from '../api/authApi';
 import TurnstileWidget, { resetTurnstile } from '../components/ui/TurnstileWidget.jsx';
@@ -7,6 +7,7 @@ import TurnstileWidget, { resetTurnstile } from '../components/ui/TurnstileWidge
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [form, setF] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -30,7 +31,10 @@ export default function Login() {
     setError(''); setLoading(true);
     try {
       await login(form.email, form.password, captchaToken);
-      navigate('/dashboard');
+      // If the session expired mid-task, honour the ?return= param so the
+      // user lands back where they were instead of the dashboard.
+      const returnTo = searchParams.get('return');
+      navigate(returnTo && returnTo.startsWith('/') ? returnTo : '/dashboard', { replace: true });
     } catch (err) {
       setError(err.response?.data?.error || 'Login failed. Please check your credentials.');
       // Turnstile tokens are single-use — issue a fresh one for the next attempt

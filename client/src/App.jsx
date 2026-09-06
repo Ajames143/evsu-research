@@ -1,6 +1,7 @@
 import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext.jsx';
+import { SessionExpiredProvider } from './contexts/SessionExpiredContext.jsx';
 import { SocketProvider } from './contexts/SocketContext.jsx';
 import { ToastProvider } from './components/ui/Toast.jsx';
 import ErrorBoundary from './components/ui/ErrorBoundary.jsx';
@@ -14,6 +15,7 @@ import Login             from './pages/Login.jsx';
 const Register          = lazy(() => import('./pages/Register.jsx'));
 const ForgotPassword    = lazy(() => import('./pages/ForgotPassword.jsx'));
 const ResetPassword     = lazy(() => import('./pages/ResetPassword.jsx'));
+const VerifyEmail       = lazy(() => import('./pages/VerifyEmail.jsx'));
 const Dashboard         = lazy(() => import('./pages/Dashboard.jsx'));
 const CallForProposals  = lazy(() => import('./pages/CallForProposals.jsx'));
 const ProposalList      = lazy(() => import('./pages/proposals/ProposalList.jsx'));
@@ -72,6 +74,7 @@ export default function App() {
     <BrowserRouter>
       <ErrorBoundary>
       <AuthProvider>
+      <SessionExpiredProvider>
       <ToastProvider>
         <Suspense fallback={<div className="loading-screen"><div className="spinner" /></div>}>
         <Routes>
@@ -80,6 +83,7 @@ export default function App() {
           <Route path="/register"         element={<Register />} />
           <Route path="/forgot-password"  element={<ForgotPassword />} />
           <Route path="/reset-password"   element={<ResetPassword />} />
+          <Route path="/verify-email"     element={<VerifyEmail />} />
 
           {/* Protected — inside AppLayout + Socket + ChatWidget */}
           <Route element={<ProtectedApp />}>
@@ -133,6 +137,7 @@ export default function App() {
         </Routes>
         </Suspense>
       </ToastProvider>
+      </SessionExpiredProvider>
       </AuthProvider>
       </ErrorBoundary>
     </BrowserRouter>

@@ -2,7 +2,9 @@ const outcomes = require('../repositories/outcomeRepository');
 const { assertOwnsProposal } = require('./proposalAccess');
 const { buildPatch, raw } = require('../core/sqlPatch');
 const { BadRequestError, NotFoundError } = require('../core/AppError');
+const { cleanPastDate } = require('../domain/fieldSchema');
 const { isScoped, scopedInstructorId, isManager } = require('../utils/scope');
+const { parsePagination, buildMeta } = require('../core/pagination');
 
 const OWNERSHIP_MESSAGE = 'You can only manage outcomes for your own proposals.';
 const MILESTONE_STATUSES = ['pending', 'in_progress', 'done'];
@@ -35,9 +37,14 @@ async function assertMayEdit(user, proposalId) {
 const OutcomeService = {
   // ── Indicators ────────────────────────────────────────────────────────────
 
-  listIndicators(user, query) {
+  async listIndicators(user, query) {
     const { where, params } = scopeList(user, query.proposal_id || null, 'WHERE pi.deleted_at IS NULL', 'pi.proposal_id');
-    return outcomes.findIndicators(where, params);
+    const pagination = parsePagination(query, { defaultPerPage: 20, maxPerPage: 100 });
+    const [total, rows] = await Promise.all([
+      outcomes.countIndicators(where, params),
+      outcomes.findIndicatorPage(where, params, pagination),
+    ]);
+    return { data: rows, meta: buildMeta(total, pagination) };
   },
 
   async createIndicator({ proposal_id, name, unit, baseline_value, target_value, target_date }, user) {
@@ -63,6 +70,9 @@ const OutcomeService = {
     await assertMayEdit(user, indicator.proposal_id);
 
     const { name, unit, baseline_value, target_value, target_date } = body;
+    if (name !== undefined && !name.trim()) {
+      throw new BadRequestError('name must not be blank.');
+    }
     await outcomes.patchIndicator(indicatorId, buildPatch({
       name: name !== undefined ? name.trim() : undefined,
       unit,
@@ -84,6 +94,9 @@ const OutcomeService = {
     if (actual_value === undefined || !as_of_date) {
       throw new BadRequestError('actual_value and as_of_date are required.');
     }
+    // A reading records an observed value — it must not be dated in the future.
+    const safeAsOfDate = cleanPastDate(as_of_date);
+    if (!safeAsOfDate) throw new BadRequestError('as_of_date must be a valid YYYY-MM-DD date.');
 
     const indicator = await outcomes.findLiveIndicator(indicatorId);
     if (!indicator) throw new NotFoundError('Indicator not found.');
@@ -92,18 +105,23 @@ const OutcomeService = {
     const id = await outcomes.createReading({
       indicatorId,
       actualValue: actual_value,
-      asOfDate: as_of_date,
+      asOfDate: safeAsOfDate,
       remarks: remarks || null,
       recordedBy: user.id,
     });
-    return { id, audit: { indicator_id: indicatorId, actual_value, as_of_date } };
+    return { id, audit: { indicator_id: indicatorId, actual_value, as_of_date: safeAsOfDate } };
   },
 
   // ── Milestones ────────────────────────────────────────────────────────────
 
-  listMilestones(user, query) {
+  async listMilestones(user, query) {
     const { where, params } = scopeList(user, query.proposal_id || null, 'WHERE pm.deleted_at IS NULL', 'pm.proposal_id');
-    return outcomes.findMilestones(where, params);
+    const pagination = parsePagination(query, { defaultPerPage: 20, maxPerPage: 100 });
+    const [total, rows] = await Promise.all([
+      outcomes.countMilestones(where, params),
+      outcomes.findMilestonePage(where, params, pagination),
+    ]);
+    return { data: rows, meta: buildMeta(total, pagination) };
   },
 
   async createMilestone({ proposal_id, title, due_date }, user) {

@@ -21,6 +21,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   // pages. The call-for-proposals calendar is a separate, single link.
   const onResearchSection = (location.pathname.startsWith('/research') && !location.pathname.startsWith('/research/call'))
     || location.pathname.startsWith('/progress');
+  // Note: /publications is intentionally excluded here — it belongs to Plans.
   const [researchOpen, setResearchOpen] = useState(onResearchSection);
   useEffect(() => { if (onResearchSection) setResearchOpen(true); }, [onResearchSection]);
 
@@ -68,7 +69,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   // A director or mentor is not a manager but can still be seated on a panel,
   // so the link has to follow the assignment rather than the role.
   const { data: myAssignmentData } = useFetch(isManager ? null : '/reviews/my-assignments?status=pending');
-  const myPendingReviews = myAssignmentData?.assignments?.length || 0;
+  const myPendingReviews = myAssignmentData?.meta?.total || 0;
 
   const pendingReviewCount = isManager ? (reviewData?.counts?.all_count || 0) : myPendingReviews;
   const showReviewsLink = isManager || myPendingReviews > 0;
@@ -135,10 +136,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                     <span className="sidebar__link-text">{isFaculty ? 'My Completed Papers' : 'Complete Papers'}</span>
                   </NavLink>
                 )}
-                <NavLink to="/publications" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-book" /></span>
-                  <span className="sidebar__link-text">Publication</span>
-                </NavLink>
+
                 <NavLink to="/progress" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
                   <span className="sidebar__link-icon"><i className="fas fa-tasks" /></span>
                   <span className="sidebar__link-text">Progress</span>
@@ -182,6 +180,10 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                   <span className="sidebar__link-text">Technology Transfer</span>
                 </NavLink>
 
+                <NavLink to="/publications" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                  <span className="sidebar__link-icon"><i className="fas fa-book" /></span>
+                  <span className="sidebar__link-text">Publication</span>
+                </NavLink>
                 <NavLink to="/commercialization" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
                   <span className="sidebar__link-icon"><i className="fas fa-store" /></span>
                   <span className="sidebar__link-text">Commercialization</span>

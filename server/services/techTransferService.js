@@ -1,10 +1,13 @@
 const techTransfers = require('../repositories/techTransferRepository');
 const { resolveOwnerInstructorId, assertMayModify } = require('./recordOwnership');
+const { assertOwnsProposal } = require('./proposalAccess');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { buildPatch } = require('../core/sqlPatch');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { isScoped, scopedInstructorId } = require('../utils/scope');
 const { VALID_STAGES, VALID_STATUSES, WRITABLE, schema } = require('../domain/techTransfer');
+
+const OWNERSHIP_MESSAGE = 'You can only link a technology transfer record to your own proposals.';
 
 const NOT_FOUND = 'Technology transfer record not found.';
 
@@ -59,6 +62,12 @@ const TechTransferService = {
     const values = schema.normalizeAll(WRITABLE, body);
     values.stage  = values.stage  || 'disclosure';
     values.status = values.status || 'active';
+
+    // Verify the referenced proposal exists and belongs to the acting user,
+    // matching the guard outcomeService applies on every proposal-linked create.
+    if (values.proposal_id != null) {
+      await assertOwnsProposal(user, values.proposal_id, OWNERSHIP_MESSAGE);
+    }
 
     const id = await techTransfers.create(instructorId, WRITABLE, values);
     return { id, audit: { title: values.title, stage: values.stage } };

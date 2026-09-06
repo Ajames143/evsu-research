@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useFetch } from '../hooks/useFetch.js';
 import { outcomesApi } from '../api/outcomesApi';
-import { formatDate, rowNumber } from '../utils/helpers.js';
+import { formatDate } from '../utils/helpers.js';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
+import Pagination from '../components/ui/Pagination.jsx';
+import ProposalComboBox from '../components/ui/ProposalComboBox.jsx';
 
 const emptyIndicatorForm = { proposal_id: '', name: '', unit: '', baseline_value: '', target_value: '', target_date: '' };
 const emptyMilestoneForm = { proposal_id: '', title: '', due_date: '' };
@@ -23,14 +25,24 @@ export default function Outcomes() {
   const [milestoneForm, setMilestoneForm] = useState(emptyMilestoneForm);
   const [readingForms, setReadingForms] = useState({}); // { [indicatorId]: { actual_value, as_of_date, remarks } }
   const [saving, setSaving] = useState(false);
+  const [editingIndicator, setEditingIndicator] = useState(null); // { id, name, unit, baseline_value, target_value, target_date }
+  const [editingMilestone, setEditingMilestone] = useState(null); // { id, title, due_date }
+  const [indicatorPage, setIndicatorPage] = useState(1);
+  const [milestonePage, setMilestonePage] = useState(1);
 
-  const { data: indicatorData, loading: loadingIndicators, error: indicatorError, refetch: refetchIndicators } = useFetch('/outcomes/indicators');
-  const { data: milestoneData, loading: loadingMilestones, error: milestoneError, refetch: refetchMilestones } = useFetch('/outcomes/milestones');
-  const { data: proposalData } = useFetch('/proposals?per_page=200');
-  const proposals = proposalData?.data || [];
+  const { data: indicatorData, loading: loadingIndicators, error: indicatorError, refetch: refetchIndicators } =
+    useFetch('/outcomes/indicators', { page: indicatorPage, per_page: 20 });
+  const { data: milestoneData, loading: loadingMilestones, error: milestoneError, refetch: refetchMilestones } =
+    useFetch('/outcomes/milestones', { page: milestonePage, per_page: 20 });
+  // ProposalComboBox fetches server-side with search — no row cap.
 
-  const indicators = indicatorData?.data || [];
-  const milestones = milestoneData?.data || [];
+  const indicators   = indicatorData?.data || [];
+  const indicatorMeta = indicatorData?.meta || null;
+  const milestones   = milestoneData?.data || [];
+  const milestoneMeta = milestoneData?.meta || null;
+
+  const indicatorOffset = indicatorMeta ? (indicatorMeta.page - 1) * indicatorMeta.per_page : 0;
+  const milestoneOffset = milestoneMeta ? (milestoneMeta.page - 1) * milestoneMeta.per_page : 0;
 
   const updIndicator = (k) => (e) => setIndicatorForm(f => ({ ...f, [k]: e.target.value }));
   const updMilestone = (k) => (e) => setMilestoneForm(f => ({ ...f, [k]: e.target.value }));
@@ -43,6 +55,7 @@ export default function Outcomes() {
       setFlash({ type: 'success', msg: 'Indicator created.' });
       setShowIndicatorForm(false);
       setIndicatorForm(emptyIndicatorForm);
+      setIndicatorPage(1);
       refetchIndicators();
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to save indicator.' });
@@ -57,6 +70,7 @@ export default function Outcomes() {
       setFlash({ type: 'success', msg: 'Milestone created.' });
       setShowMilestoneForm(false);
       setMilestoneForm(emptyMilestoneForm);
+      setMilestonePage(1);
       refetchMilestones();
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to save milestone.' });
@@ -89,6 +103,63 @@ export default function Outcomes() {
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to log reading.' });
     }
+  };
+
+  const handleDeleteIndicator = async (ind) => {
+    if (!window.confirm(`Delete indicator "${ind.name}"? This cannot be undone.`)) return;
+    try {
+      await outcomesApi.removeIndicator(ind.id);
+      setFlash({ type: 'success', msg: 'Indicator deleted.' });
+      refetchIndicators();
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to delete indicator.' });
+    }
+  };
+
+  const handleSaveIndicator = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await outcomesApi.updateIndicator(editingIndicator.id, {
+        name: editingIndicator.name,
+        unit: editingIndicator.unit,
+        baseline_value: editingIndicator.baseline_value,
+        target_value: editingIndicator.target_value,
+        target_date: editingIndicator.target_date,
+      });
+      setFlash({ type: 'success', msg: 'Indicator updated.' });
+      setEditingIndicator(null);
+      refetchIndicators();
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to update indicator.' });
+    } finally { setSaving(false); }
+  };
+
+  const handleDeleteMilestone = async (m) => {
+    if (!window.confirm(`Delete milestone "${m.title}"? This cannot be undone.`)) return;
+    try {
+      await outcomesApi.removeMilestone(m.id);
+      setFlash({ type: 'success', msg: 'Milestone deleted.' });
+      refetchMilestones();
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to delete milestone.' });
+    }
+  };
+
+  const handleSaveMilestone = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await outcomesApi.updateMilestone(editingMilestone.id, {
+        title: editingMilestone.title,
+        due_date: editingMilestone.due_date,
+      });
+      setFlash({ type: 'success', msg: 'Milestone updated.' });
+      setEditingMilestone(null);
+      refetchMilestones();
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to update milestone.' });
+    } finally { setSaving(false); }
   };
 
   const loading = loadingIndicators || loadingMilestones;
@@ -124,10 +195,12 @@ export default function Outcomes() {
           <form onSubmit={handleCreateIndicator}>
             <div className="form-group">
               <label className="form-label">Proposal <span className="required">*</span></label>
-              <select className="form-select" value={indicatorForm.proposal_id} onChange={updIndicator('proposal_id')} required>
-                <option value="">— Select a proposal —</option>
-                {proposals.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
-              </select>
+              <ProposalComboBox
+                id="indicator-proposal"
+                value={indicatorForm.proposal_id}
+                onChange={(id) => setIndicatorForm(f => ({ ...f, proposal_id: id }))}
+                required
+              />
             </div>
             <div className="form-group">
               <label className="form-label">Indicator Name <span className="required">*</span></label>
@@ -171,10 +244,12 @@ export default function Outcomes() {
           <form onSubmit={handleCreateMilestone}>
             <div className="form-group">
               <label className="form-label">Proposal <span className="required">*</span></label>
-              <select className="form-select" value={milestoneForm.proposal_id} onChange={updMilestone('proposal_id')} required>
-                <option value="">— Select a proposal —</option>
-                {proposals.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
-              </select>
+              <ProposalComboBox
+                id="milestone-proposal"
+                value={milestoneForm.proposal_id}
+                onChange={(id) => setMilestoneForm(f => ({ ...f, proposal_id: id }))}
+                required
+              />
             </div>
             <div className="form-row">
               <div className="form-group">
@@ -222,16 +297,59 @@ export default function Outcomes() {
                       <th>Target</th>
                       <th>Target Date</th>
                       <th>Progress</th>
-                      <th style={{ paddingRight: 24 }}>Log Reading</th>
+                      <th>Log Reading</th>
+                      {canWrite && <th style={{ paddingRight: 24, width: 80 }}></th>}
                     </tr>
                   </thead>
                   <tbody>
                     {indicators.map((ind, i) => {
                       const latest = ind.latest_actual;
                       const pct = ind.target_value > 0 && latest != null ? Math.min(100, Math.round((latest / ind.target_value) * 100)) : null;
+                      const isEditing = editingIndicator?.id === ind.id;
+                      if (isEditing) {
+                        return (
+                          <tr key={ind.id} style={{ background: 'var(--bg-secondary)' }}>
+                            <td colSpan={canWrite ? 9 : 8} style={{ padding: 'var(--space-3) var(--space-4)' }}>
+                              <form onSubmit={handleSaveIndicator} style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                                <div className="form-group" style={{ margin: 0, minWidth: 200, flex: 2 }}>
+                                  <label className="form-label" style={{ fontSize: 'var(--text-xs)' }}>Name *</label>
+                                  <input className="form-input" required value={editingIndicator.name}
+                                    onChange={e => setEditingIndicator(ei => ({ ...ei, name: e.target.value }))} />
+                                </div>
+                                <div className="form-group" style={{ margin: 0, minWidth: 90 }}>
+                                  <label className="form-label" style={{ fontSize: 'var(--text-xs)' }}>Unit</label>
+                                  <input className="form-input" value={editingIndicator.unit}
+                                    onChange={e => setEditingIndicator(ei => ({ ...ei, unit: e.target.value }))} placeholder="persons" />
+                                </div>
+                                <div className="form-group" style={{ margin: 0, minWidth: 90 }}>
+                                  <label className="form-label" style={{ fontSize: 'var(--text-xs)' }}>Baseline</label>
+                                  <input type="number" step="any" className="form-input" value={editingIndicator.baseline_value}
+                                    onChange={e => setEditingIndicator(ei => ({ ...ei, baseline_value: e.target.value }))} />
+                                </div>
+                                <div className="form-group" style={{ margin: 0, minWidth: 90 }}>
+                                  <label className="form-label" style={{ fontSize: 'var(--text-xs)' }}>Target *</label>
+                                  <input type="number" step="any" className="form-input" required value={editingIndicator.target_value}
+                                    onChange={e => setEditingIndicator(ei => ({ ...ei, target_value: e.target.value }))} />
+                                </div>
+                                <div className="form-group" style={{ margin: 0, minWidth: 130 }}>
+                                  <label className="form-label" style={{ fontSize: 'var(--text-xs)' }}>Target Date</label>
+                                  <input type="date" className="form-input" value={editingIndicator.target_date}
+                                    onChange={e => setEditingIndicator(ei => ({ ...ei, target_date: e.target.value }))} />
+                                </div>
+                                <div style={{ display: 'flex', gap: 'var(--space-2)', alignSelf: 'flex-end', paddingBottom: 2 }}>
+                                  <button type="submit" className="btn btn--primary btn--sm" disabled={saving}>
+                                    {saving ? <i className="fas fa-spinner fa-spin" /> : <><i className="fas fa-check" /> Save</>}
+                                  </button>
+                                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditingIndicator(null)}>Cancel</button>
+                                </div>
+                              </form>
+                            </td>
+                          </tr>
+                        );
+                      }
                       return (
                         <tr key={ind.id}>
-                          <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i)}</td>
+                          <td className="table__rownum" style={{ paddingLeft: 24 }}>{indicatorOffset + i + 1}</td>
                           <td style={{ fontWeight: 600 }}>{ind.name}</td>
                           <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>{ind.proposal_title}</td>
                           <td style={{ fontVariantNumeric: 'tabular-nums' }}>{ind.baseline_value ?? '—'}</td>
@@ -257,7 +375,7 @@ export default function Outcomes() {
                               </div>
                             )}
                           </td>
-                          <td style={{ paddingRight: 24 }}>
+                          <td>
                             <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                               <input type="number" step="any" className="form-input" style={{ width: 90 }} placeholder="Actual"
                                      value={readingForms[ind.id]?.actual_value || ''} onChange={updReading(ind.id, 'actual_value')} />
@@ -268,6 +386,32 @@ export default function Outcomes() {
                               </button>
                             </div>
                           </td>
+                          {canWrite && (
+                            <td style={{ paddingRight: 24, whiteSpace: 'nowrap' }}>
+                              <button
+                                className="btn btn--ghost btn--icon btn--sm"
+                                title="Edit indicator"
+                                onClick={() => setEditingIndicator({
+                                  id: ind.id,
+                                  name: ind.name,
+                                  unit: ind.unit || '',
+                                  baseline_value: ind.baseline_value ?? '',
+                                  target_value: ind.target_value,
+                                  target_date: ind.target_date ? ind.target_date.slice(0, 10) : '',
+                                })}
+                              >
+                                <i className="fas fa-pencil-alt" />
+                              </button>
+                              <button
+                                className="btn btn--ghost btn--icon btn--sm"
+                                title="Delete indicator"
+                                style={{ color: 'var(--color-danger)', marginLeft: 2 }}
+                                onClick={() => handleDeleteIndicator(ind)}
+                              >
+                                <i className="fas fa-trash" />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -276,6 +420,7 @@ export default function Outcomes() {
               </div>
             )}
           </div>
+          <Pagination meta={indicatorMeta} onPageChange={setIndicatorPage} />
 
           <h3 style={{ marginBottom: 'var(--space-3)', color: 'var(--text-primary)' }}>Milestones</h3>
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -294,21 +439,49 @@ export default function Outcomes() {
                       <th>Milestone</th>
                       <th>Proposal</th>
                       <th>Due Date</th>
-                      <th style={{ paddingRight: 24 }}>Status</th>
+                      <th>Status</th>
+                      {canWrite && <th style={{ paddingRight: 24, width: 80 }}></th>}
                     </tr>
                   </thead>
                   <tbody>
                     {milestones.map((m, i) => {
                       const overdue = m.status !== 'done' && new Date(m.due_date) < new Date(new Date().toDateString());
+                      const isEditing = editingMilestone?.id === m.id;
+                      if (isEditing) {
+                        return (
+                          <tr key={m.id} style={{ background: 'var(--bg-secondary)' }}>
+                            <td colSpan={canWrite ? 6 : 5} style={{ padding: 'var(--space-3) var(--space-4)' }}>
+                              <form onSubmit={handleSaveMilestone} style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                                <div className="form-group" style={{ margin: 0, minWidth: 220, flex: 2 }}>
+                                  <label className="form-label" style={{ fontSize: 'var(--text-xs)' }}>Title *</label>
+                                  <input className="form-input" required value={editingMilestone.title}
+                                    onChange={e => setEditingMilestone(em => ({ ...em, title: e.target.value }))} />
+                                </div>
+                                <div className="form-group" style={{ margin: 0, minWidth: 140 }}>
+                                  <label className="form-label" style={{ fontSize: 'var(--text-xs)' }}>Due Date *</label>
+                                  <input type="date" className="form-input" required value={editingMilestone.due_date}
+                                    onChange={e => setEditingMilestone(em => ({ ...em, due_date: e.target.value }))} />
+                                </div>
+                                <div style={{ display: 'flex', gap: 'var(--space-2)', alignSelf: 'flex-end', paddingBottom: 2 }}>
+                                  <button type="submit" className="btn btn--primary btn--sm" disabled={saving}>
+                                    {saving ? <i className="fas fa-spinner fa-spin" /> : <><i className="fas fa-check" /> Save</>}
+                                  </button>
+                                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditingMilestone(null)}>Cancel</button>
+                                </div>
+                              </form>
+                            </td>
+                          </tr>
+                        );
+                      }
                       return (
                         <tr key={m.id}>
-                          <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i)}</td>
+                          <td className="table__rownum" style={{ paddingLeft: 24 }}>{milestoneOffset + i + 1}</td>
                           <td style={{ fontWeight: 600 }}>{m.title}</td>
                           <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>{m.proposal_title}</td>
                           <td style={{ whiteSpace: 'nowrap', fontSize: 'var(--text-sm)', color: overdue ? 'var(--color-danger)' : 'var(--text-muted)' }}>
                             {formatDate(m.due_date)}{overdue && ' · Overdue'}
                           </td>
-                          <td style={{ paddingRight: 24 }}>
+                          <td>
                             <select
                               className="form-select"
                               style={{ width: 150 }}
@@ -320,6 +493,29 @@ export default function Outcomes() {
                               <option value="done">Done</option>
                             </select>
                           </td>
+                          {canWrite && (
+                            <td style={{ paddingRight: 24, whiteSpace: 'nowrap' }}>
+                              <button
+                                className="btn btn--ghost btn--icon btn--sm"
+                                title="Edit milestone"
+                                onClick={() => setEditingMilestone({
+                                  id: m.id,
+                                  title: m.title,
+                                  due_date: m.due_date ? m.due_date.slice(0, 10) : '',
+                                })}
+                              >
+                                <i className="fas fa-pencil-alt" />
+                              </button>
+                              <button
+                                className="btn btn--ghost btn--icon btn--sm"
+                                title="Delete milestone"
+                                style={{ color: 'var(--color-danger)', marginLeft: 2 }}
+                                onClick={() => handleDeleteMilestone(m)}
+                              >
+                                <i className="fas fa-trash" />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -328,6 +524,7 @@ export default function Outcomes() {
               </div>
             )}
           </div>
+          <Pagination meta={milestoneMeta} onPageChange={setMilestonePage} />
         </>
       )}
     </div>

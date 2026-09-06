@@ -79,10 +79,29 @@ class EthicsRepository extends BaseRepository {
     );
   }
 
-  recordDecision(proposalId, { status, remarks, reviewerId }) {
-    return this.run(
+  /** Read the current status so the service can guard against re-deciding. */
+  findStatus(proposalId, conn) {
+    return this.value(
+      'SELECT status FROM proposal_ethics_reviews WHERE proposal_id = ?',
+      [proposalId],
+      conn
+    );
+  }
+
+  /**
+   * Overwrite the live status row AND append a history row.
+   * Must be called inside a withTransaction block so both writes are atomic.
+   */
+  async recordDecisionWithHistory(proposalId, { status, remarks, reviewerId }, conn) {
+    await this.run(
       'UPDATE proposal_ethics_reviews SET status = ?, remarks = ?, reviewer_id = ?, decision_date = CURDATE(), updated_at = NOW() WHERE proposal_id = ?',
-      [status, remarks, reviewerId, proposalId]
+      [status, remarks, reviewerId, proposalId],
+      conn
+    );
+    await this.run(
+      'INSERT INTO proposal_ethics_decision_history (proposal_id, reviewer_id, status, remarks, decided_at) VALUES (?, ?, ?, ?, NOW())',
+      [proposalId, reviewerId, status, remarks],
+      conn
     );
   }
 

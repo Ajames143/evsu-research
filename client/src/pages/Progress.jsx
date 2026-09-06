@@ -1,10 +1,11 @@
-import { useState, useMemo } from 'react';
-import { useFetch }      from '../hooks/useFetch.js';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import api              from '../api/axios.js';
 import { progressApi } from '../api/progressApi';
 import { formatDate }    from '../utils/helpers.js';
 import FlashMessage      from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
 import { useAuth }       from '../contexts/AuthContext.jsx';
+import ProposalComboBox  from '../components/ui/ProposalComboBox.jsx';
 
 /* ── helpers ──────────────────────────────────────────────────────────── */
 function pctColor(p) {
@@ -146,10 +147,41 @@ export default function Progress() {
   const [saving, setSaving]     = useState(false);
   const [filter, setFilter]     = useState('all'); // all | complete | in-progress | early
 
-  const { data: progressData, loading, error, refetch } = useFetch('/progress');
-  const { data: proposalData } = useFetch('/proposals?per_page=200');
-  const proposals = proposalData?.data || [];
-  const updates   = progressData?.data || [];
+  /* ── Fetch ALL progress pages ─────────────────────────────────────── */
+  const [updates,     setUpdates]     = useState([]);
+  const [serverTotal, setServerTotal] = useState(0);
+  const [loading,     setLoading]     = useState(true);
+  const [error,       setError]       = useState(null);
+
+  const fetchAllProgress = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      let page = 1;
+      let all  = [];
+      let lastPage = 1;
+      do {
+        const res = await api.get('/progress', { params: { page, per_page: 100 } });
+        const { data, meta } = res.data;
+        all      = all.concat(data);
+        lastPage = meta?.last_page ?? 1;
+        page    += 1;
+      } while (page <= lastPage);
+      setUpdates(all);
+      setServerTotal(all.length); // equals meta.total once fully loaded
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to load progress data.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { fetchAllProgress(); }, [fetchAllProgress]);
+
+  /* Alias so submit handler can call refetch() as before */
+  const refetch = fetchAllProgress;
+
+  // ProposalComboBox fetches server-side with search so there is no row cap.
 
   const upd = (k) => (e) => setF(f => ({ ...f, [k]: e.target.value }));
 
@@ -167,14 +199,14 @@ export default function Progress() {
     } finally { setSaving(false); }
   };
 
-  /* Derived stats */
+  /* Derived stats — total comes from server truth, not page-1 slice */
   const stats = useMemo(() => {
-    const total    = updates.length;
+    const total    = serverTotal;
     const complete = updates.filter(u => u.percentage === 100).length;
-    const avgPct   = total ? Math.round(updates.reduce((s, u) => s + u.percentage, 0) / total) : 0;
+    const avgPct   = updates.length ? Math.round(updates.reduce((s, u) => s + u.percentage, 0) / updates.length) : 0;
     const inProg   = updates.filter(u => u.percentage > 0 && u.percentage < 100).length;
     return { total, complete, avgPct, inProg };
-  }, [updates]);
+  }, [updates, serverTotal]);
 
   /* Filtered list */
   const filtered = useMemo(() => {
@@ -242,20 +274,12 @@ export default function Progress() {
               <label className="form-label" htmlFor="progress-proposal">
                 Proposal <span className="required">*</span>
               </label>
-              <select
+              <ProposalComboBox
                 id="progress-proposal"
-                className="form-select"
                 value={form.proposal_id}
-                onChange={upd('proposal_id')}
+                onChange={(id) => setF(f => ({ ...f, proposal_id: id }))}
                 required
-              >
-                <option value="">— Select a proposal —</option>
-                {proposals.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.title} {p.status ? `(${p.status.replace('_', ' ')})` : ''}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             <div className="form-row">

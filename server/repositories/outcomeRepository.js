@@ -8,7 +8,17 @@ class OutcomeRepository extends BaseRepository {
 
   // ── Indicators ────────────────────────────────────────────────────────────
 
-  findIndicators(where, params) {
+  countIndicators(where, params) {
+    return this.value(
+      `SELECT COUNT(*) AS total
+       FROM proposal_indicators pi
+       JOIN research_proposals rp ON pi.proposal_id = rp.id
+       ${where}`,
+      params
+    );
+  }
+
+  findIndicatorPage(where, params, { perPage, offset }) {
     return this.rows(
       `SELECT pi.*, rp.title AS proposal_title,
               (SELECT ir.actual_value FROM indicator_readings ir
@@ -16,8 +26,9 @@ class OutcomeRepository extends BaseRepository {
        FROM proposal_indicators pi
        JOIN research_proposals rp ON pi.proposal_id = rp.id
        ${where}
-       ORDER BY pi.created_at DESC`,
-      params
+       ORDER BY pi.created_at DESC
+       LIMIT ? OFFSET ?`,
+      [...params, perPage, offset]
     );
   }
 
@@ -59,14 +70,25 @@ class OutcomeRepository extends BaseRepository {
 
   // ── Milestones ────────────────────────────────────────────────────────────
 
-  findMilestones(where, params) {
+  countMilestones(where, params) {
+    return this.value(
+      `SELECT COUNT(*) AS total
+       FROM proposal_milestones pm
+       JOIN research_proposals rp ON pm.proposal_id = rp.id
+       ${where}`,
+      params
+    );
+  }
+
+  findMilestonePage(where, params, { perPage, offset }) {
     return this.rows(
       `SELECT pm.*, rp.title AS proposal_title
        FROM proposal_milestones pm
        JOIN research_proposals rp ON pm.proposal_id = rp.id
        ${where}
-       ORDER BY pm.due_date ASC`,
-      params
+       ORDER BY pm.due_date ASC
+       LIMIT ? OFFSET ?`,
+      [...params, perPage, offset]
     );
   }
 

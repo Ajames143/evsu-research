@@ -21,7 +21,7 @@ router.post('/login',
   verifyTurnstile,
   AuthController.login);
 
-router.post('/logout', AuthController.logout);
+router.post('/logout', verifyToken, AuthController.logout);
 router.get('/me', verifyToken, AuthController.me);
 
 router.post('/register',
@@ -46,6 +46,8 @@ router.post('/register',
   AuthController.register);
 
 router.get('/departments', authLimiter, AuthController.departments);
+
+router.get('/verify-email', strictLimiter, AuthController.verifyEmail);
 
 router.post('/forgot-password',
   strictLimiter,

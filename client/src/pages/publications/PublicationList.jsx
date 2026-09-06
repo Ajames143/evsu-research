@@ -5,6 +5,7 @@ import { publicationsApi } from '../../api/publicationsApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
+import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { PUBLICATION_TYPES, PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
 import { rowNumber } from '../../utils/helpers.js';
 
@@ -84,16 +85,19 @@ function fmtDate(ds) {
 /* One badge per index the paper sits in — a combination shows both. */
 function IndexBadge({ indexType }) {
   const types = parseIndexTypes(indexType);
-  if (types.length === 0) return <span style={{ color: '#9CA3AF' }}>—</span>;
+  if (types.length === 0) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
   return (
     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-      {types.map(t => (
-        <span key={t} style={{
-          background: PUBLICATION_INDEX_COLORS[t] || '#6B7280', color: '#fff',
-          padding: '3px 10px', borderRadius: 999,
-          fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap',
-        }}>{PUBLICATION_INDEX_TYPES[t] || t}</span>
-      ))}
+      {types.map(t => {
+        const cfg = PUBLICATION_INDEX_COLORS[t] || { bg: 'var(--border-color-subtle)', color: 'var(--text-muted)' };
+        return (
+          <span key={t} style={{
+            background: cfg.bg, color: cfg.color,
+            padding: '3px 10px', borderRadius: 'var(--radius-full)',
+            fontSize: 'var(--text-xs)', fontWeight: 600, whiteSpace: 'nowrap',
+          }}>{PUBLICATION_INDEX_TYPES[t] || t}</span>
+        );
+      })}
     </div>
   );
 }
@@ -102,9 +106,9 @@ function TypeBadge({ type }) {
   const label = PUBLICATION_TYPES[type] || PUBLICATION_TYPES.journal_article;
   return (
     <span style={{
-      background: '#F3F4F6', color: '#374151',
-      padding: '3px 10px', borderRadius: 999,
-      fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap',
+      background: 'var(--border-color-subtle)', color: 'var(--text-secondary)',
+      padding: '3px 10px', borderRadius: 'var(--radius-full)',
+      fontSize: 'var(--text-xs)', fontWeight: 600, whiteSpace: 'nowrap',
     }}>{label}</span>
   );
 }
@@ -124,13 +128,14 @@ function TypeBadge({ type }) {
  */
 function CoAuthorChip({ label, onRemove, tone = 'faculty' }) {
   const c = tone === 'faculty'
-    ? { bg: '#ECFEFF', fg: '#0E7490', border: '#A5F3FC' }
-    : { bg: '#F8FAFC', fg: '#334155', border: '#CBD5E1' };
+    ? { bg: 'var(--color-info-light)', fg: 'var(--color-info)', border: 'var(--color-info)' }
+    : { bg: 'var(--border-color-subtle)', fg: 'var(--text-secondary)', border: 'var(--border-color)' };
   return (
     <span style={{
       display: 'inline-flex', alignItems: 'center', gap: 6,
       background: c.bg, color: c.fg, border: `1px solid ${c.border}`,
-      borderRadius: 999, padding: '3px 6px 3px 10px', fontSize: '0.8125rem', fontWeight: 500,
+      borderRadius: 'var(--radius-full)', padding: '3px 6px 3px 10px',
+      fontSize: 'var(--text-sm)', fontWeight: 500,
     }}>
       {label}
       <button
@@ -139,7 +144,7 @@ function CoAuthorChip({ label, onRemove, tone = 'faculty' }) {
         title={`Remove ${label}`}
         style={{
           border: 'none', background: 'none', cursor: 'pointer',
-          color: c.fg, padding: 0, lineHeight: 1, fontSize: '0.75rem',
+          color: c.fg, padding: 0, lineHeight: 1, fontSize: 'var(--text-xs)',
         }}
       >
         <i className="fas fa-times" />
@@ -341,18 +346,7 @@ function ExternalCoAuthorInput({ value, onChange }) {
   );
 }
 
-function StatusBadge({ status }) {
-  const style = status === 'completed'
-    ? { bg: '#D1FAE5', color: '#065F46' }
-    : { bg: '#DBEAFE', color: '#1D4ED8' };
-  return (
-    <span style={{
-      background: style.bg, color: style.color,
-      padding: '3px 10px', borderRadius: 999,
-      fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap',
-    }}>{status === 'completed' ? 'Completed' : 'Ongoing'}</span>
-  );
-}
+// Local StatusBadge removed — use the shared component/ui/StatusBadge instead.
 
 export default function PublicationList() {
   const { user } = useAuth();
@@ -902,6 +896,27 @@ export default function PublicationList() {
                     min="1900"
                     max={new Date().getFullYear()}
                   />
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label">Status *</label>
+                  <div style={{ position: 'relative' }}>
+                    <select
+                      className="form-input"
+                      value={form.status}
+                      onChange={handleFormChange('status')}
+                      style={{ appearance: 'none', paddingRight: 32 }}
+                    >
+                      <option value="ongoing">Ongoing</option>
+                      <option value="completed">Completed</option>
+                    </select>
+                    <i className="fas fa-chevron-down" style={{
+                      position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
+                      color: '#9CA3AF', fontSize: '0.7rem', pointerEvents: 'none',
+                    }} />
+                  </div>
                 </div>
               </div>
 

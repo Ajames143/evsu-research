@@ -12,9 +12,9 @@ CREATE INDEX IF NOT EXISTS idx_proposals_instructor  ON research_proposals(instr
 CREATE INDEX IF NOT EXISTS idx_proposals_deleted     ON research_proposals(deleted_at);
 CREATE INDEX IF NOT EXISTS idx_proposals_submitted   ON research_proposals(submitted_at);
 
--- instructors
-CREATE INDEX IF NOT EXISTS idx_instructors_user      ON instructors(user_id);
-CREATE INDEX IF NOT EXISTS idx_instructors_dept      ON instructors(department_id);
+-- faculty  (was 'instructors' before migration 020 renamed the table)
+CREATE INDEX IF NOT EXISTS idx_instructors_user      ON faculty(user_id);
+CREATE INDEX IF NOT EXISTS idx_instructors_dept      ON faculty(department_id);
 
 -- users
 CREATE INDEX IF NOT EXISTS idx_users_email           ON users(email);

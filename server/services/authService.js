@@ -18,6 +18,29 @@ const LOCKOUT_MINUTES    = 15;
 /** How long a password reset link stays usable. */
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
 
+/** How long an email verification link stays usable. */
+const VERIFICATION_TOKEN_TTL_HOURS = parseInt(process.env.EMAIL_VERIFICATION_TTL_HOURS || '24', 10);
+const VERIFICATION_TOKEN_TTL_MS = VERIFICATION_TOKEN_TTL_HOURS * 60 * 60 * 1000;
+
+/**
+ * When ALLOWED_EMAIL_DOMAINS is set (comma-separated list, e.g. "evsu.edu.ph"),
+ * only addresses whose domain is in that list may self-register.
+ * If the env var is absent or empty the check is skipped (safe for development).
+ */
+function assertAllowedDomain(email) {
+  const raw = (process.env.ALLOWED_EMAIL_DOMAINS || '').trim();
+  if (!raw) return; // no restriction configured
+
+  const allowed = raw.split(',').map(d => d.trim().toLowerCase()).filter(Boolean);
+  const domain  = email.split('@')[1]?.toLowerCase() || '';
+
+  if (!allowed.includes(domain)) {
+    throw new BadRequestError(
+      `Registration is restricted to institutional email addresses (${allowed.join(', ')}).`
+    );
+  }
+}
+
 /** Login attempt bookkeeping is best-effort: the table may not exist yet. */
 async function isAccountLocked(email) {
   try {
@@ -87,8 +110,12 @@ const AuthService = {
     return { claims, token };
   },
 
-  /** Self-service registration — always as faculty, always awaiting a login. */
+  /** Self-service registration — creates an inactive account awaiting email verification. */
   async register({ first_name, last_name, email, password, department_id }) {
+    // 1. Domain allowlist (no-op when ALLOWED_EMAIL_DOMAINS is unset)
+    assertAllowedDomain(email);
+
+    // 2. Validate department and uniqueness
     if (!await auth.findDepartment(department_id)) {
       throw new BadRequestError('Please choose a valid department.');
     }
@@ -98,14 +125,46 @@ const AuthService = {
 
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
+    // 3. Create account (is_active = 0 by DB default) + faculty profile
+    let userId;
     await withTransaction(async (conn) => {
-      const userId = await auth.createAccount({ email, passwordHash }, conn);
+      userId = await auth.createAccount({ email, passwordHash }, conn);
       await auth.createProfile({
         userId, departmentId: department_id, firstName: first_name, lastName: last_name,
       }, conn);
     });
 
-    logger.info('New user registered', { email, role: 'faculty' });
+    // 4. Issue a verification token and send the email
+    const rawToken  = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + VERIFICATION_TOKEN_TTL_MS);
+
+    await auth.createVerificationToken(userId, tokenHash, expiresAt);
+
+    const appUrl     = process.env.APP_URL || 'http://localhost:5173';
+    const verifyUrl  = `${appUrl}/verify-email?token=${rawToken}`;
+    const toName     = `${first_name} ${last_name}`.trim();
+
+    await EmailService.verifyEmail({ toEmail: email, toName, verifyUrl });
+
+    logger.info('New faculty registered — awaiting email verification', { email });
+  },
+
+  /** Consume a verification token and activate the account. */
+  async verifyEmail(token) {
+    if (!token) throw new BadRequestError('Verification token is required.');
+
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const record    = await auth.findVerificationToken(tokenHash);
+
+    if (!record || record.used_at || new Date(record.expires_at) < new Date()) {
+      throw new BadRequestError('This verification link is invalid or has expired.');
+    }
+
+    await auth.activateAccount(record.user_id);
+    await auth.markVerificationTokenUsed(record.id);
+
+    logger.info('Email verified — account activated', { userId: record.user_id });
   },
 
   listDepartments() {

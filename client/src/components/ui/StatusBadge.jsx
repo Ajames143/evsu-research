@@ -11,8 +11,38 @@ const STATUS_MAP = {
   completed:         { label: 'Completed',         color: 'var(--color-success)', bg: 'var(--color-success-light)' },
 };
 
-export default function StatusBadge({ status }) {
-  const cfg = STATUS_MAP[status] || { label: status, color: 'var(--text-muted)', bg: 'var(--border-color-subtle)' };
+/**
+ * StatusBadge — shared pill component.
+ *
+ * Usage A – workflow status string (used by proposals, publications, etc.):
+ *   <StatusBadge status="approved" />
+ *
+ * Usage B – boolean active/inactive (used by UserManagement):
+ *   <StatusBadge active={user.is_active} />
+ *
+ * Never define a local StatusBadge in a page file; use this component instead.
+ */
+export default function StatusBadge({ status, active }) {
+  // Boolean active/inactive shorthand
+  if (active !== undefined) {
+    const cfg = active
+      ? { label: 'Active',   color: 'var(--color-success)', bg: 'var(--color-success-light)' }
+      : { label: 'Inactive', color: 'var(--color-danger)',  bg: 'var(--color-danger-light)'  };
+    return (
+      <span style={{
+        display: 'inline-flex', alignItems: 'center', gap: 4,
+        padding: '3px 10px', borderRadius: 'var(--radius-full)',
+        fontSize: 'var(--text-xs)', fontWeight: 600,
+        color: cfg.color, background: cfg.bg,
+      }}>
+        <span style={{ width: 6, height: 6, borderRadius: '50%', background: cfg.color, flexShrink: 0 }} />
+        {cfg.label}
+      </span>
+    );
+  }
+
+  // Workflow-status string
+  const cfg = STATUS_MAP[status] || { label: status ?? '—', color: 'var(--text-muted)', bg: 'var(--border-color-subtle)' };
   return (
     <span style={{
       display: 'inline-flex', alignItems: 'center', gap: 4,

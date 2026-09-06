@@ -10,7 +10,7 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import RubricEditor from '../components/reviews/RubricEditor.jsx';
 
 /* ── Design-system-aware input ── */
-const Input = ({ value, onChange, disabled, readOnly, type = 'text', placeholder }) => (
+const Input = ({ value, onChange, disabled, readOnly, type = 'text', placeholder, style }) => (
   <input
     type={type}
     value={value}
@@ -19,9 +19,38 @@ const Input = ({ value, onChange, disabled, readOnly, type = 'text', placeholder
     readOnly={readOnly}
     placeholder={placeholder}
     className="form-input"
-    style={{ width: '100%', opacity: disabled || readOnly ? 0.6 : 1 }}
+    style={{ width: '100%', opacity: disabled || readOnly ? 0.6 : 1, ...style }}
   />
 );
+
+/* ── Password input with show/hide toggle ── */
+function PasswordInput({ value, onChange, placeholder }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div style={{ position: 'relative' }}>
+      <Input
+        type={visible ? 'text' : 'password'}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        style={{ paddingRight: 38 }}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible(v => !v)}
+        tabIndex={-1}
+        aria-label={visible ? 'Hide password' : 'Show password'}
+        style={{
+          position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)',
+          background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)',
+          padding: 4, display: 'flex', alignItems: 'center', fontSize: '0.85rem',
+        }}
+      >
+        <i className={`fas ${visible ? 'fa-eye-slash' : 'fa-eye'}`} />
+      </button>
+    </div>
+  );
+}
 
 /* ── Password strength meter ── */
 function PasswordStrength({ password }) {
@@ -575,18 +604,18 @@ export default function Settings() {
               <form onSubmit={handlePasswordSave}>
                 <div className="form-group">
                   <label className="form-label">Old Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                  <Input type="password" value={pwForm.current_password} onChange={updPw('current_password')} placeholder="Enter current password" />
+                  <PasswordInput value={pwForm.current_password} onChange={updPw('current_password')} placeholder="Enter current password" />
                 </div>
 
                 <div className="form-row">
                   <div className="form-group">
                     <label className="form-label">New Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                    <Input type="password" value={pwForm.new_password} onChange={updPw('new_password')} placeholder="Min. 8 characters" />
+                    <PasswordInput value={pwForm.new_password} onChange={updPw('new_password')} placeholder="Min. 8 characters" />
                     <PasswordStrength password={pwForm.new_password} />
                   </div>
                   <div className="form-group">
                     <label className="form-label">Confirm New Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                    <Input type="password" value={pwForm.new_password_confirm} onChange={updPw('new_password_confirm')} placeholder="Repeat new password" />
+                    <PasswordInput value={pwForm.new_password_confirm} onChange={updPw('new_password_confirm')} placeholder="Repeat new password" />
                     {pwForm.new_password_confirm && pwForm.new_password !== pwForm.new_password_confirm && (
                       <p style={{ fontSize: '0.72rem', color: 'var(--color-danger)', marginTop: 4 }}>
                         <i className="fas fa-times-circle" /> Passwords don't match

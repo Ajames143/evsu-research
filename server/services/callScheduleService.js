@@ -6,7 +6,7 @@ const { BadRequestError, NotFoundError } = require('../core/AppError');
 const { isManager } = require('../utils/scope');
 const { SUBMISSION_TYPES } = require('../constants/workflow');
 const {
-  hostList, composeHost, parseRow, validate, nullable,
+  hostList, composeHost, parseRow, validate, validateOverlap, nullable,
   findStaleDate, staleScheduledSend, nowDateTime, describeWindow,
 } = require('../domain/callSchedule');
 
@@ -132,6 +132,17 @@ const CallScheduleService = {
       submission_type: body.submission_type,
     };
 
+    // Cross-quarter overlap check: fetch every window for the same
+    // (cycle_year, submission_type) and confirm the incoming dates don't
+    // collide with any other quarter's activity period.
+    const siblings = await schedules.findSiblings(key.cycle_year, key.submission_type);
+    const overlapError = validateOverlap(
+      { activity_start: body.activity_start, activity_end: body.activity_end || null },
+      key.quarter,
+      siblings,
+    );
+    if (overlapError) throw new BadRequestError(overlapError);
+
     const campuses     = hostList(body.host_campuses);
     const institutions = hostList(body.host_institutions);
     const scheduledSendAt = nullable(body.scheduled_send_at);
@@ -189,17 +200,36 @@ const CallScheduleService = {
 
   /**
    * Send every window whose scheduled_send_at has arrived. Called by the
-   * scheduled-send cron (server/services/scheduledSendService.js); sent_at
-   * is the idempotency guard, so a slow or re-run tick never double-sends.
+   * scheduled-send cron (server/services/scheduledSendService.js).
+   *
+   * Each row is claimed atomically before dispatch:
+   *   UPDATE … SET sent_at = NOW() WHERE id = ? AND sent_at IS NULL
+   * If affectedRows = 0, a concurrent or restarted tick already owns the row
+   * and dispatch is skipped — preventing the double-email that the old
+   * dispatch-then-markSent pattern allowed.
+   * If dispatch itself throws, unclaimSend() resets sent_at so the next tick
+   * can retry rather than silently dropping the announcement.
    */
   async sendDueScheduled() {
     const due = await schedules.findDueScheduledSends();
+    let sent = 0;
     for (const row of due) {
-      await dispatch(row, { wasPublished: false });
-      await schedules.markSent(row.id);
+      // Atomically claim the row before touching the mailer.
+      const claimed = await schedules.claimSend(row.id);
+      if (claimed.affectedRows === 0) continue;  // another tick already claimed it
+
+      try {
+        await dispatch(row, { wasPublished: false });
+        sent++;
+      } catch (err) {
+        // Un-claim so the next cron tick can retry; swallow to keep processing.
+        await schedules.unclaimSend(row.id).catch(() => {});
+        throw err;
+      }
     }
-    return due.length;
+    return sent;
   },
+
 
   async remove(id) {
     const existing = await schedules.findById(id);

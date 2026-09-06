@@ -105,7 +105,14 @@ class ReviewRepository extends BaseRepository {
    * *current* round, so the queue can show "2/3 reviews in" without a query
    * per row.
    */
-  findQueue(stageWhere) {
+  countQueue(stageWhere) {
+    return this.value(
+      `SELECT COUNT(*) AS total FROM research_proposals rp
+        WHERE ${stageWhere} AND rp.deleted_at IS NULL`
+    );
+  }
+
+  findQueue(stageWhere, { perPage, offset }) {
     return this.rows(
       `SELECT rp.*, i.first_name, i.last_name, d.name AS department,
               (SELECT COUNT(*) FROM review_assignments a
@@ -122,7 +129,9 @@ class ReviewRepository extends BaseRepository {
        JOIN faculty i ON rp.instructor_id = i.id
        JOIN departments d ON i.department_id  = d.id
        WHERE ${stageWhere} AND rp.deleted_at IS NULL
-       ORDER BY rp.submitted_at ASC`
+       ORDER BY rp.submitted_at ASC
+       LIMIT ? OFFSET ?`,
+      [perPage, offset]
     );
   }
 
@@ -167,8 +176,16 @@ class ReviewRepository extends BaseRepository {
     return this.row('SELECT * FROM review_assignments WHERE id = ?', [assignmentId]);
   }
 
+  /**
+   * Delete an assignment only when it has not been submitted.
+   * Returns the raw db result; callers should check `.changes` — zero means
+   * a score sheet landed between the status-check and this delete (race).
+   */
   removeAssignment(assignmentId) {
-    return this.run('DELETE FROM review_assignments WHERE id = ?', [assignmentId]);
+    return this.run(
+      "DELETE FROM review_assignments WHERE id = ? AND status <> 'submitted'",
+      [assignmentId],
+    );
   }
 
   findOwnAssignment(proposalId, reviewerId) {
@@ -178,7 +195,17 @@ class ReviewRepository extends BaseRepository {
     );
   }
 
-  findMyAssignments(conds, params) {
+  countMyAssignments(conds, params) {
+    return this.value(
+      `SELECT COUNT(*) AS total
+         FROM review_assignments a
+         JOIN research_proposals rp ON rp.id = a.proposal_id
+        WHERE ${conds.join(' AND ')}`,
+      params
+    );
+  }
+
+  findMyAssignments(conds, params, { perPage, offset }) {
     return this.rows(
       `SELECT a.id, a.proposal_id, a.stage, a.round, a.status, a.due_date, a.submitted_at,
               rp.title, rp.submission_type,
@@ -188,8 +215,9 @@ class ReviewRepository extends BaseRepository {
          JOIN research_proposals rp ON rp.id = a.proposal_id
          LEFT JOIN reviews r ON r.assignment_id = a.id
         WHERE ${conds.join(' AND ')}
-        ORDER BY a.status = 'submitted', a.due_date IS NULL, a.due_date ASC, a.assigned_at DESC`,
-      params
+        ORDER BY a.status = 'submitted', a.due_date IS NULL, a.due_date ASC, a.assigned_at DESC
+        LIMIT ? OFFSET ?`,
+      [...params, perPage, offset]
     );
   }
 
@@ -307,7 +335,7 @@ class ReviewRepository extends BaseRepository {
   applyDecision(proposalId, { status, stage, approvedAt }, conn) {
     return this.run(
       `UPDATE research_proposals SET status=?, stage=?, stage_changed_at=NOW(),
-       approved_at=COALESCE(?,approved_at), updated_at=NOW() WHERE id=?`,
+       approved_at=COALESCE(?,approved_at), updated_at=NOW() WHERE id=? AND deleted_at IS NULL`,
       [status, stage, approvedAt, proposalId],
       conn
     );

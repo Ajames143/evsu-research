@@ -52,6 +52,21 @@ class CallScheduleRepository extends BaseRepository {
     return this.value("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today");
   }
 
+  /**
+   * The other quarters' windows for the same (cycleYear, submissionType) —
+   * the minimal columns validateOverlap() needs to detect date-range clashes.
+   */
+  findSiblings(cycleYear, submissionType) {
+    return this.rows(
+      `SELECT quarter,
+              DATE_FORMAT(activity_start, '%Y-%m-%d') AS activity_start,
+              DATE_FORMAT(activity_end,   '%Y-%m-%d') AS activity_end
+         FROM call_schedules
+        WHERE cycle_year = ? AND submission_type = ?`,
+      [cycleYear, submissionType]
+    );
+  }
+
   findWindow(cycleYear, quarter, submissionType) {
     return this.row(
       `SELECT ${SELECT_COLS} FROM call_schedules WHERE cycle_year = ? AND quarter = ? AND submission_type = ?`,
@@ -104,8 +119,30 @@ class CallScheduleRepository extends BaseRepository {
     );
   }
 
-  markSent(id) {
-    return this.run('UPDATE call_schedules SET sent_at = NOW() WHERE id = ?', [id]);
+  /**
+   * Atomically claim a due row before dispatching its announcement.
+   * Sets sent_at = NOW() only when it is still NULL, so a concurrent or
+   * restarted cron tick that lost the race sees affectedRows = 0 and skips.
+   * Must be called BEFORE dispatch — that makes sent_at the mutex, not a
+   * post-dispatch receipt stamp.
+   */
+  claimSend(id) {
+    return this.run(
+      'UPDATE call_schedules SET sent_at = NOW() WHERE id = ? AND sent_at IS NULL',
+      [id]
+    );
+  }
+
+  /**
+   * Roll back a claim when dispatch fails, so the next cron tick can retry
+   * rather than silently dropping the announcement.
+   * Only called from the catch branch of sendDueScheduled.
+   */
+  unclaimSend(id) {
+    return this.run(
+      'UPDATE call_schedules SET sent_at = NULL WHERE id = ?',
+      [id]
+    );
   }
 
   /**

@@ -86,4 +86,37 @@ describe('Auth API Integration', () => {
       expect(res.body.error).toMatch(/Account temporarily locked/);
     });
   });
+
+  describe('POST /api/auth/logout', () => {
+    const jwt = require('jsonwebtoken');
+    const sign = (claims) => jwt.sign(claims, 'test_jwt_secret', { expiresIn: '7d' });
+    const activeUser = { id: 1, role: 'faculty', position: null, is_active: 1, deleted_at: null, token_version: 0 };
+
+    it('revokes the session and clears the cookie for an authenticated user', async () => {
+      db.query
+        .mockResolvedValueOnce([[activeUser]])           // verifyToken -> loadUser
+        .mockResolvedValueOnce([{ affectedRows: 1 }]); // bumpTokenVersion
+
+      const token = sign({ id: 1, role: 'faculty', tv: 0 });
+      const res = await request(app)
+        .post('/api/auth/logout')
+        .set('Cookie', [`token=${token}`]);
+
+      expect(res.status).toBe(200);
+      expect(res.body.message).toMatch(/logged out/i);
+      // Cookie should be cleared
+      const setCookie = res.headers['set-cookie'] ?? [];
+      expect(setCookie.some((c) => c.startsWith('token=;') || c.includes('Expires=Thu, 01 Jan 1970'))).toBe(true);
+      // bumpTokenVersion must have been called
+      expect(db.query).toHaveBeenCalledWith(
+        expect.stringContaining('token_version = token_version + 1'),
+        [1]
+      );
+    });
+
+    it('returns 401 when no token is present', async () => {
+      const res = await request(app).post('/api/auth/logout');
+      expect(res.status).toBe(401);
+    });
+  });
 });

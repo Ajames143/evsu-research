@@ -45,10 +45,10 @@ export const PUBLICATION_INDEX_TYPES = {
 };
 
 export const PUBLICATION_INDEX_COLORS = {
-  web_of_science: '#3B82F6',
-  scopus: '#10B981',
-  aci: '#F59E0B',
-  non_indexed: '#6B7280',
+  web_of_science: { bg: 'var(--color-info-light)',    color: 'var(--color-info)' },
+  scopus:         { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  aci:            { bg: 'var(--color-accent-light)',  color: 'var(--color-accent)' },
+  non_indexed:    { bg: 'var(--border-color-subtle)', color: 'var(--text-muted)' },
 };
 
 /**

@@ -69,12 +69,45 @@ class AuthRepository extends BaseRepository {
   }
 
   async createAccount({ email, passwordHash }, conn) {
+    // is_active deliberately omitted — DB default is 0 (pending email verification).
     const result = await this.run(
-      "INSERT INTO users (email,password,role,is_active,created_at,updated_at) VALUES(?,?,'faculty',1,NOW(),NOW())",
+      "INSERT INTO users (email,password,role,created_at,updated_at) VALUES(?,?,'faculty',NOW(),NOW())",
       [email, passwordHash],
       conn
     );
     return result.insertId;
+  }
+
+  // ── Email verification ────────────────────────────────────────────────────
+
+  createVerificationToken(userId, tokenHash, expiresAt) {
+    return this.run(
+      'INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, ?)',
+      [userId, tokenHash, expiresAt]
+    );
+  }
+
+  findVerificationToken(tokenHash) {
+    return this.row(
+      `SELECT id, user_id, expires_at, used_at
+         FROM email_verifications
+        WHERE token_hash = ?`,
+      [tokenHash]
+    );
+  }
+
+  markVerificationTokenUsed(tokenId) {
+    return this.run(
+      'UPDATE email_verifications SET used_at = NOW() WHERE id = ?',
+      [tokenId]
+    );
+  }
+
+  activateAccount(userId) {
+    return this.run(
+      'UPDATE users SET is_active = 1, updated_at = NOW() WHERE id = ?',
+      [userId]
+    );
   }
 
   createProfile({ userId, departmentId, firstName, lastName }, conn) {

@@ -1,10 +1,13 @@
 const records = require('../repositories/commercializationRepository');
 const { resolveOwnerInstructorId, assertMayModify } = require('./recordOwnership');
+const { assertOwnsProposal } = require('./proposalAccess');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { buildPatch } = require('../core/sqlPatch');
 const { BadRequestError, NotFoundError } = require('../core/AppError');
 const { isScoped, scopedInstructorId } = require('../utils/scope');
 const { VALID_STAGES, WRITABLE, schema } = require('../domain/commercialization');
+
+const OWNERSHIP_MESSAGE = 'You can only link a commercialization record to your own proposals.';
 
 const NOT_FOUND = 'Commercialization record not found.';
 
@@ -47,6 +50,12 @@ const CommercializationService = {
 
     const values = schema.normalizeAll(WRITABLE, body);
     values.stage = values.stage || 'prototype';
+
+    // Verify the referenced proposal exists and belongs to the acting user,
+    // matching the guard outcomeService applies on every proposal-linked create.
+    if (values.proposal_id != null) {
+      await assertOwnsProposal(user, values.proposal_id, OWNERSHIP_MESSAGE);
+    }
 
     const id = await records.create(instructorId, WRITABLE, values);
     return { id, audit: { product_name: values.product_name, stage: values.stage } };
