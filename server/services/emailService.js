@@ -18,6 +18,22 @@ const { logger } = require('../utils/logger');
 
 let transporter = null;
 
+/**
+ * Escape user-controlled text before embedding it in an HTML email body.
+ * This prevents XSS / HTML-injection via proposal titles, names, etc.
+ *
+ * @param {*} value – any value; non-strings are coerced via String().
+ * @returns {string} HTML-safe string.
+ */
+function esc(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#x27;');
+}
+
 async function getTransporter() {
   if (transporter) return transporter;
 
@@ -128,9 +144,9 @@ const EmailService = {
       subject: cfg.subject,
       html: buildHtml({
         title: cfg.subject,
-        greeting: `Dear ${toName},`,
-        body: `Your research proposal <strong>"${proposalTitle}"</strong> has been updated.<br><br>
-               <strong>New Status:</strong> <span style="color:${cfg.color};font-weight:600;">${cfg.icon} ${status.replace('_',' ').replace(/\b\w/g,c=>c.toUpperCase())}</span><br><br>
+        greeting: `Dear ${esc(toName)},`,
+        body: `Your research proposal <strong>&quot;${esc(proposalTitle)}&quot;</strong> has been updated.<br><br>
+               <strong>New Status:</strong> <span style="color:${cfg.color};font-weight:600;">${cfg.icon} ${esc(status.replace('_',' ').replace(/\b\w/g,c=>c.toUpperCase()))}</span><br><br>
                Please log in to the portal to view the full details and any reviewer comments.`,
         ctaText: 'View Proposal',
         ctaUrl: `${appUrl}/proposals/${proposalId}`,
@@ -146,9 +162,9 @@ const EmailService = {
       subject: '📋 New research proposal awaiting review',
       html: buildHtml({
         title: 'New Proposal Submitted',
-        greeting: `Dear ${toName},`,
-        body: `<strong>${proposerName}</strong> has submitted a research proposal for review.<br><br>
-               <strong>Title:</strong> ${proposalTitle}<br><br>
+        greeting: `Dear ${esc(toName)},`,
+        body: `<strong>${esc(proposerName)}</strong> has submitted a research proposal for review.<br><br>
+               <strong>Title:</strong> ${esc(proposalTitle)}<br><br>
                Please review it at your earliest convenience.`,
         ctaText: 'Review Proposal',
         ctaUrl: `${appUrl}/proposals/${proposalId}`,
@@ -165,10 +181,10 @@ const EmailService = {
       subject,
       html: buildHtml({
         title: subject,
-        greeting: `Dear ${toName},`,
+        greeting: `Dear ${esc(toName)},`,
         body: wasUpdate
-          ? `The schedule for <strong>${windowLabel}</strong> has changed.<br><br>${deadlineText}`
-          : `<strong>${windowLabel}</strong> is now open for submission.<br><br>${deadlineText}`,
+          ? `The schedule for <strong>${esc(windowLabel)}</strong> has changed.<br><br>${esc(deadlineText)}`
+          : `<strong>${esc(windowLabel)}</strong> is now open for submission.<br><br>${esc(deadlineText)}`,
         ctaText: 'View Call for Proposals',
         ctaUrl: `${appUrl}/research/call`,
       }),
@@ -183,9 +199,9 @@ const EmailService = {
       subject: 'Welcome to EVSU Research Portal',
       html: buildHtml({
         title: 'Welcome!',
-        greeting: `Welcome, ${toName}!`,
+        greeting: `Welcome, ${esc(toName)}!`,
         body: `Your account has been created on the EVSU Research Monitoring &amp; Evaluation System.<br><br>
-               Your role is <strong>${role}</strong>. You can now log in and start using the portal.`,
+               Your role is <strong>${esc(role)}</strong>. You can now log in and start using the portal.`,
         ctaText: 'Go to Portal',
         ctaUrl: `${appUrl}/login`,
       }),
@@ -199,7 +215,7 @@ const EmailService = {
       subject: 'Reset your EVSU Research Portal password',
       html: buildHtml({
         title: 'Password Reset',
-        greeting: `Dear ${toName},`,
+        greeting: `Dear ${esc(toName)},`,
         body: 'You requested a password reset. Click the button below to set a new password.<br><br>This link expires in 1 hour. If you did not request this, ignore this email.',
         ctaText: 'Reset Password',
         ctaUrl: resetUrl,
@@ -214,7 +230,7 @@ const EmailService = {
       subject: '✉️ Verify your EVSU Research Portal email address',
       html: buildHtml({
         title: 'Verify your email',
-        greeting: `Welcome, ${toName}!`,
+        greeting: `Welcome, ${esc(toName)}!`,
         body: `Thank you for registering on the EVSU Research Monitoring &amp; Evaluation Information System.<br><br>
 Please verify your email address to activate your account. This link expires in 24 hours.<br><br>
 If you did not create this account, you can safely ignore this email.`,

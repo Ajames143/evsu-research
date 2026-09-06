@@ -20,6 +20,10 @@
 --   REVOKE UPDATE, DELETE ON EVSU_RMEIMS_DB.audit_log FROM 'rmeims_app'@'127.0.0.1';
 --   FLUSH PRIVILEGES;
 -- Then update server/.env: DB_USER=rmeims_app  DB_PASSWORD=<strong-password>
+--
+-- This step is easy to forget since the triggers above already block writes
+-- without it. server/config/db.js checks on every startup (non-fatal) and
+-- logs a warning if the REVOKE hasn't been applied.
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS audit_log (

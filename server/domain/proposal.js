@@ -118,6 +118,9 @@ const FUNDING_SOURCE_COLUMNS = {
   other_sources: 'fundingAmountOtherSources',
 };
 
+/** DOST's fixed 5-value vocabulary — not admin-editable, unlike the form_options lists above. */
+const VALID_FUNDING_SOURCES = Object.keys(FUNDING_SOURCE_COLUMNS);
+
 /**
  * A presenter's Source of Funding amounts ("Add Source of Funding" lets a
  * presenter name more than one PHP figure — e.g. separate tranches of the
@@ -145,6 +148,10 @@ function summarizeFundingEntries(sourceOfFunding, rawEntries) {
 function normalizeDostEntry(entry, sortOrder) {
   const age = parseInt(entry.age, 10);
   const timeSpent = parseInt(String(entry.timeSpent || '').replace('%', ''), 10);
+  const rawSource = entry.sourceOfFunding?.trim();
+  // An unrecognized source is stored as not-answered rather than as free text,
+  // since nothing downstream (the amount column, the DOST report) knows what to do with it.
+  const sourceOfFunding = VALID_FUNDING_SOURCES.includes(rawSource) ? rawSource : null;
 
   return {
     sortOrder,
@@ -154,14 +161,15 @@ function normalizeDostEntry(entry, sortOrder) {
     age: Number.isFinite(age) ? age : null,
     sex: entry.sex?.trim() || null,
     timeSpentPercent: Number.isFinite(timeSpent) ? timeSpent : null,
-    sourceOfFunding: entry.sourceOfFunding?.trim() || null,
-    ...summarizeFundingEntries(entry.sourceOfFunding?.trim(), entry.fundingEntries),
+    sourceOfFunding,
+    ...summarizeFundingEntries(sourceOfFunding, entry.fundingEntries),
   };
 }
 
 module.exports = {
   FORM_OPTION_FIELDS,
   LEGACY_MIRROR_COLUMNS,
+  VALID_FUNDING_SOURCES,
   MAX_TITLE_LENGTH,
   EDITABLE_STATUSES,
   DECISION_ACTIONS,

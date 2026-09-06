@@ -46,4 +46,18 @@ const strictLimiter = rateLimit({
   message: { error: 'Too many requests for this operation. Please try again later.' },
 });
 
-module.exports = { apiLimiter, authLimiter, strictLimiter, WINDOW_MS, WINDOW_MINUTES };
+/**
+ * Export rate limiter.
+ * Building an in-memory Excel workbook over thousands of rows is expensive;
+ * 5 exports per window per IP is more than enough for legitimate oversight use
+ * and prevents a compromised or careless account from hammering the endpoint.
+ */
+const exportLimiter = rateLimit({
+  windowMs: WINDOW_MS,
+  max: parseInt(process.env.EXPORT_RATE_LIMIT_MAX, 10) || 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many export requests. Please wait before exporting again.' },
+});
+
+module.exports = { apiLimiter, authLimiter, strictLimiter, exportLimiter, WINDOW_MS, WINDOW_MINUTES };

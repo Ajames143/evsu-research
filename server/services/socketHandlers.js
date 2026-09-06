@@ -8,6 +8,35 @@ const xss = require('xss');
 const MAX_MESSAGE_LENGTH = 4000;
 
 /**
+ * Per-event rate limits (fixed window). The HTTP rate limiter does not cover
+ * the WebSocket transport, so without this a socket can emit send_message /
+ * typing / stop_typing in a tight loop with no frequency cap at all.
+ */
+const RATE_LIMITS = {
+  send_message: { max: 15, windowMs: 10000 },
+  typing: { max: 30, windowMs: 10000 },
+  stop_typing: { max: 30, windowMs: 10000 },
+};
+
+/**
+ * Returns true if `socket` has exceeded the fixed-window limit for `event`.
+ * State is stored directly on the socket, so it is discarded on disconnect.
+ */
+function isRateLimited(socket, event) {
+  const limit = RATE_LIMITS[event];
+  const now = Date.now();
+  if (!socket._rateState) socket._rateState = new Map();
+  const state = socket._rateState.get(event) || { count: 0, windowStart: now };
+  if (now - state.windowStart > limit.windowMs) {
+    state.count = 0;
+    state.windowStart = now;
+  }
+  state.count += 1;
+  socket._rateState.set(event, state);
+  return state.count > limit.max;
+}
+
+/**
  * In-memory map of online users.
  * Key: userId (string), Value: Set of socket IDs (a user can have multiple tabs)
  */
@@ -96,6 +125,11 @@ function registerHandlers(io, socket) {
   socket.on('send_message', async ({ conversationId, content }) => {
     if (!conversationId || !content?.trim()) return;
 
+    if (isRateLimited(socket, 'send_message')) {
+      socket.emit('error', { message: 'You are sending messages too fast. Please slow down.' });
+      return;
+    }
+
     // Reject oversized messages
     if (content.trim().length > MAX_MESSAGE_LENGTH) {
       socket.emit('error', { message: `Message too long. Maximum ${MAX_MESSAGE_LENGTH} characters allowed.` });
@@ -143,7 +177,7 @@ function registerHandlers(io, socket) {
   // any authenticated socket could spam typing indicators into conversations
   // they are not a member of (spoofing / enumeration vector).
   socket.on('typing', async ({ conversationId }) => {
-    if (!conversationId) return;
+    if (!conversationId || isRateLimited(socket, 'typing')) return;
     try {
       const participation = await chatRepository.findParticipation(conversationId, userId);
       if (!participation) return; // silently drop — don't leak existence
@@ -156,7 +190,7 @@ function registerHandlers(io, socket) {
   });
 
   socket.on('stop_typing', async ({ conversationId }) => {
-    if (!conversationId) return;
+    if (!conversationId || isRateLimited(socket, 'stop_typing')) return;
     try {
       const participation = await chatRepository.findParticipation(conversationId, userId);
       if (!participation) return;

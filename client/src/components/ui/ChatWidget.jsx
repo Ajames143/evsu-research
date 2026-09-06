@@ -83,7 +83,7 @@ function loadStoredRatio() {
  */
 export default function ChatWidget() {
   const { user } = useAuth();
-  const { socketRef, connected, isOnline } = useSocket();
+  const { socketRef, connected, isOnline, setActiveConversationId } = useSocket();
   const navigate = useNavigate();
   const location = useLocation();
   const onChatPage = location.pathname.startsWith('/chat');
@@ -271,6 +271,8 @@ export default function ChatWidget() {
       window.dispatchEvent(new CustomEvent('rmeims:chat-read', { detail: { conversationId: conv.id } }));
       socketRef.current?.emit('join_conversation', { conversationId: conv.id });
       socketRef.current?.emit('mark_read', { conversationId: conv.id });
+      // Register the active room so SocketContext can rejoin after a reconnect
+      setActiveConversationId(conv.id);
     } catch { /* silent */ } finally {
       setLoading(false);
     }
@@ -280,6 +282,9 @@ export default function ChatWidget() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  // Deregister room membership when the widget unmounts
+  useEffect(() => () => setActiveConversationId(null), [setActiveConversationId]);
 
   // ── Send message ──────────────────────────────────────────────────────────
   const sendMessage = async () => {

@@ -201,6 +201,7 @@ class ReportRepository extends BaseRepository {
       JOIN departments d ON i.department_id = d.id
       WHERE ${where}
       ORDER BY rp.created_at DESC
+      LIMIT 5000
     `, params);
   }
 

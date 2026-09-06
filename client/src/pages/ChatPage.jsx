@@ -38,7 +38,7 @@ function groupByDate(messages) {
 /* ── Main Page ── */
 export default function ChatPage() {
   const { user } = useAuth();
-  const { socketRef, connected } = useSocket();
+  const { socketRef, connected, setActiveConversationId } = useSocket();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // ── Conversations & selection
@@ -171,15 +171,20 @@ export default function ChatPage() {
         socket.emit('join_conversation', { conversationId: conv.id });
         socket.emit('mark_read', { conversationId: conv.id });
       }
+      // Register the active room so SocketContext can rejoin after a reconnect
+      setActiveConversationId(conv.id);
     } catch (err) {
       console.error('[Chat] openConversation error:', err?.response?.data || err?.message || err);
     } finally {
       setLoading(false);
     }
-  }, [socketRef]);
+  }, [socketRef, setActiveConversationId]);
 
   // Keep ref in sync with state (for stale-closure-safe socket handlers)
   useEffect(() => { selectedConvRef.current = selectedConv; }, [selectedConv]);
+
+  // Deregister room membership when the chat page unmounts
+  useEffect(() => () => setActiveConversationId(null), [setActiveConversationId]);
 
   /* ── Select a conversation (sidebar click, New Chat, topbar/faculty deep
      link) ───────────────────────────────────────────────────────────────

@@ -9,6 +9,9 @@ export function SocketProvider({ children }) {
   const socketRef = useRef(null);
   const [onlineUsers, setOnlineUsers]   = useState([]);
   const [connected, setConnected]       = useState(false);
+  // Tracks the conversation room the client is currently joined to.
+  // Updated by chat consumers (ChatPage, ChatWidget) via setActiveConversationId.
+  const activeConvIdRef = useRef(null);
 
   useEffect(() => {
     if (!user) {
@@ -26,9 +29,6 @@ export function SocketProvider({ children }) {
     const socket = io('/', {
       withCredentials: true,
       transports: ['polling', 'websocket'],
-      // Also send token via auth object as backup (for environments where
-      // cookies don't cross websocket handshake)
-      auth: { token: '' }, // Cookie-based auth is primary; this is a placeholder
     });
 
     socketRef.current = socket;
@@ -39,6 +39,17 @@ export function SocketProvider({ children }) {
 
     socket.on('disconnect', () => {
       setConnected(false);
+    });
+
+    // Socket.IO restores the transport on reconnect but NOT room membership.
+    // Re-join the active conversation room so messages aren't silently dropped
+    // after a network blip without requiring a page reload.
+    socket.io.on('reconnect', () => {
+      const convId = activeConvIdRef.current;
+      if (convId) {
+        socket.emit('join_conversation', { conversationId: convId });
+        console.debug('[Socket] Reconnected — rejoined conversation room', convId);
+      }
     });
 
     socket.on('online_users', (userIds) => {
@@ -66,6 +77,7 @@ export function SocketProvider({ children }) {
     });
 
     return () => {
+      socket.io.off('reconnect');
       socket.disconnect();
       socketRef.current = null;
       setConnected(false);
@@ -75,12 +87,22 @@ export function SocketProvider({ children }) {
   /** Convenience: check if a given userId is online */
   const isOnline = useCallback((userId) => onlineUsers.includes(Number(userId)), [onlineUsers]);
 
+  /**
+   * Register the conversation room the client is currently viewing.
+   * Call with `null` when leaving chat (unmount / closing widget).
+   * The context uses this to automatically re-join the room after a reconnect.
+   */
+  const setActiveConversationId = useCallback((id) => {
+    activeConvIdRef.current = id ?? null;
+  }, []);
+
   const value = {
     socket: socketRef.current,
     socketRef,   // Use ref in event handlers to always get latest socket
     connected,
     onlineUsers,
     isOnline,
+    setActiveConversationId,
   };
 
   return (
