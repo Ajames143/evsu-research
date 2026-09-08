@@ -63,6 +63,16 @@ export function parseIndexTypes(value) {
 }
 
 /**
+ * A proposal is overdue when its end date has passed while it's still
+ * approved/ongoing — completed/rejected/etc. proposals are never overdue.
+ */
+export function isProposalOverdue(proposal) {
+  if (!proposal?.end_date) return false;
+  if (!['approved', 'ongoing'].includes(proposal.stage)) return false;
+  return new Date(proposal.end_date) < new Date();
+}
+
+/**
  * Roles that see institution-wide figures rather than only their own records.
  * Mirrors server/utils/scope.js OVERSIGHT_ROLES.
  */
@@ -104,7 +114,6 @@ export const PROPOSAL_FILTER_CHIPS = [
   { key: 'under_review', label: 'Under Review' },
   { key: 'approved', label: 'Approved' },
   { key: 'revision', label: 'Revision' },
-  { key: 'rejected', label: 'Rejected' },
   { key: 'ongoing', label: 'Ongoing' },
   { key: 'completed', label: 'Completed' },
 ];
@@ -296,12 +305,10 @@ export const REVIEW_DECISIONS = [
 ];
 
 export const STATUS_ACTIONS = [
-  { key: 'approve', label: 'Approve', icon: 'fa-check', className: 'btn--success' },
-  { key: 'revise', label: 'Request Revision', icon: 'fa-rotate-left', className: 'btn--warning' },
-  { key: 'reject', label: 'Reject', icon: 'fa-times', className: 'btn--danger' },
-  { key: 'ongoing', label: 'Mark Ongoing', icon: 'fa-spinner', className: 'btn--primary' },
-  { key: 'completed', label: 'Mark Completed', icon: 'fa-flag-checkered', className: 'btn--success' },
-  { key: 'reopen', label: 'Reopen', icon: 'fa-folder-open', className: 'btn--warning' },
+  { key: 'approve',  label: 'Approve',          icon: 'fa-check',          className: 'btn--success' },
+  { key: 'revise',   label: 'Request Revision',  icon: 'fa-rotate-left',    className: 'btn--warning' },
+  { key: 'ongoing',  label: 'Mark Ongoing',      icon: 'fa-spinner',        className: 'btn--primary' },
+  { key: 'completed',label: 'Mark Completed',    icon: 'fa-flag-checkered', className: 'btn--success' },
 ];
 
 // Advisory recommendation an individual reviewer records on a score sheet.

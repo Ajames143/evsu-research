@@ -32,6 +32,18 @@ class CommercializationRepository extends BaseRepository {
     );
   }
 
+  /** The most recently updated commercialization record for a given research proposal. */
+  findLatestByProposal(proposalId) {
+    return this.row(
+      `SELECT id, stage
+         FROM commercialization_records
+        WHERE proposal_id = ? AND deleted_at IS NULL
+        ORDER BY updated_at DESC
+        LIMIT 1`,
+      [proposalId]
+    );
+  }
+
   async create(instructorId, columns, values) {
     const allColumns = ['instructor_id', ...columns];
     const result = await this.run(

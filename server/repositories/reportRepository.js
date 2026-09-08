@@ -233,6 +233,186 @@ class ReportRepository extends BaseRepository {
        ORDER BY assigned DESC, reviewer
     `);
   }
+
+  /**
+   * Research output (proposals submitted + completed) grouped by EVSU campus.
+   * Uses faculty.campus which was added in migration 026; falls back to
+   * 'Unknown' for any faculty record that has no campus set.
+   */
+  byCampus(extraWhere, params) {
+    return this.rows(`
+      SELECT
+        COALESCE(NULLIF(i.campus, ''), 'Unknown') AS campus,
+        COUNT(rp.id)                                                               AS total,
+        SUM(rp.stage = 'completed')                                                AS completed,
+        SUM(rp.stage = 'approved')                                                 AS approved,
+        SUM(rp.stage IN('submitted','research_hearing','in_house_review'))          AS pending,
+        ROUND(100.0 * SUM(rp.stage = 'completed') / NULLIF(COUNT(rp.id), 0), 1)   AS completion_rate,
+        SUM(NULLIF(rp.budget, 0))                                                  AS total_budget
+      FROM faculty i
+      LEFT JOIN research_proposals rp ON rp.instructor_id = i.id ${extraWhere}
+      GROUP BY campus
+      ORDER BY total DESC
+    `, params);
+  }
+
+  /**
+   * Research output grouped by faculty academic rank.
+   * Ranks with zero proposals are excluded (no LEFT JOIN needed — an empty
+   * rank produces nothing useful in a bar chart).
+   */
+  byRank(extraWhere, params) {
+    return this.rows(`
+      SELECT
+        COALESCE(NULLIF(i.academic_rank, ''), 'Unknown') AS rank,
+        COUNT(rp.id)                                                               AS total,
+        SUM(rp.stage = 'completed')                                                AS completed,
+        SUM(rp.stage = 'approved')                                                 AS approved,
+        SUM(rp.stage IN('submitted','research_hearing','in_house_review'))          AS pending,
+        ROUND(100.0 * SUM(rp.stage = 'completed') / NULLIF(COUNT(rp.id), 0), 1)   AS completion_rate
+      FROM faculty i
+      LEFT JOIN research_proposals rp ON rp.instructor_id = i.id ${extraWhere}
+      GROUP BY i.academic_rank
+      ORDER BY total DESC
+    `, params);
+  }
+
+  /**
+   * Research output grouped by college/school (departments.college).
+   * The college column has been in the departments table since the baseline
+   * schema — no migration required. Groups proposals via the
+   * faculty → department → college join chain.
+   */
+  byCollege(extraWhere, params) {
+    return this.rows(`
+      SELECT
+        COALESCE(NULLIF(d.college, ''), 'Unknown') AS college,
+        COUNT(rp.id)                                                               AS total,
+        SUM(rp.stage = 'completed')                                                AS completed,
+        SUM(rp.stage = 'approved')                                                 AS approved,
+        SUM(rp.stage IN('submitted','research_hearing','in_house_review'))          AS pending,
+        ROUND(100.0 * SUM(rp.stage = 'completed') / NULLIF(COUNT(rp.id), 0), 1)   AS completion_rate,
+        SUM(NULLIF(rp.budget, 0))                                                  AS total_budget
+      FROM departments d
+      LEFT JOIN faculty i  ON i.department_id = d.id
+      LEFT JOIN research_proposals rp ON rp.instructor_id = i.id ${extraWhere}
+      WHERE d.name != 'Unassigned'
+      GROUP BY d.college
+      ORDER BY total DESC
+    `, params);
+  }
+
+  /**
+   * Funding already received per DOST Survey category (proposal_dost_entries
+   * .source_of_funding), across every presenter/co-author entry on file —
+   * distinct from the forward-looking research-potential tags on
+   * research_proposals, which are a manual, separate concept.
+   */
+  fundingBySource() {
+    return this.rows(`
+      SELECT pde.source_of_funding AS source,
+             COUNT(DISTINCT pde.proposal_id) AS proposal_count,
+             SUM(CASE pde.source_of_funding
+                   WHEN 'institution'    THEN pde.funding_amount_institution
+                   WHEN 'other_gov'      THEN pde.funding_amount_other_gov
+                   WHEN 'private'        THEN pde.funding_amount_private
+                   WHEN 'foreign'        THEN pde.funding_amount_foreign
+                   WHEN 'other_sources'  THEN pde.funding_amount_other_sources
+                 END) AS total_amount
+        FROM proposal_dost_entries pde
+       WHERE pde.source_of_funding IS NOT NULL
+       GROUP BY pde.source_of_funding
+       ORDER BY proposal_count DESC
+    `);
+  }
+
+  /** Publication counts broken down by index type (Scopus, WoS, ACI, Non-indexed). */
+  publicationsByIndex(year) {
+    const yearCond = year ? 'AND p.publication_year = ?' : '';
+    const yearParam = year ? [year] : [];
+    return this.rows(`
+      SELECT
+        CASE
+          WHEN p.index_type LIKE '%web_of_science%' AND p.index_type LIKE '%scopus%' THEN 'Scopus + WoS'
+          WHEN p.index_type LIKE '%web_of_science%' THEN 'Web of Science'
+          WHEN p.index_type LIKE '%scopus%'         THEN 'Scopus'
+          WHEN p.index_type LIKE '%aci%'            THEN 'ACI'
+          ELSE 'Non-indexed'
+        END AS index_label,
+        COUNT(*) AS count
+      FROM publications p
+      WHERE p.deleted_at IS NULL AND p.status = 'published' ${yearCond}
+      GROUP BY index_label
+      ORDER BY count DESC
+    `, yearParam);
+  }
+
+  /** Publications submitted per year, for a trend sparkline. */
+  publicationsByYear() {
+    return this.rows(`
+      SELECT publication_year AS year, COUNT(*) AS count
+      FROM publications
+      WHERE deleted_at IS NULL AND status = 'published' AND publication_year IS NOT NULL
+      GROUP BY publication_year
+      ORDER BY publication_year DESC
+      LIMIT 10
+    `);
+  }
+
+  /** Proposals whose end date has passed while still approved/ongoing. */
+  overdueCount() {
+    return this.value(`
+      SELECT COUNT(*) AS c FROM research_proposals
+      WHERE stage IN ('approved','ongoing') AND end_date IS NOT NULL AND end_date < CURDATE()
+    `);
+  }
+
+  completedCount() {
+    return this.value("SELECT COUNT(*) AS c FROM research_proposals WHERE stage = 'completed'");
+  }
+
+  publishedCount() {
+    return this.value('SELECT COUNT(*) AS c FROM research_proposals WHERE is_published_study = 1');
+  }
+
+  /** Distinct proposals that led to an active policy citation. */
+  policyLinkedCount() {
+    return this.value(`
+      SELECT COUNT(DISTINCT source_proposal_id) AS c FROM policies
+      WHERE deleted_at IS NULL AND source_proposal_id IS NOT NULL
+    `);
+  }
+
+  techTransferByStage() {
+    return this.rows(
+      'SELECT stage, COUNT(*) AS count FROM tech_transfers WHERE deleted_at IS NULL GROUP BY stage'
+    );
+  }
+
+  commercializationByStage() {
+    return this.rows(
+      'SELECT stage, COUNT(*) AS count FROM commercialization_records WHERE deleted_at IS NULL GROUP BY stage'
+    );
+  }
+
+  /** Top 10 faculty by publication count. */
+  topPublishers(year) {
+    const yearCond = year ? 'AND p.publication_year = ?' : '';
+    const yearParam = year ? [year] : [];
+    return this.rows(`
+      SELECT
+        TRIM(CONCAT(COALESCE(f.first_name,''), ' ', COALESCE(f.last_name,''))) AS name,
+        d.name AS department,
+        COUNT(*) AS publications
+      FROM publications p
+      JOIN faculty f ON f.id = p.instructor_id
+      JOIN departments d ON d.id = f.department_id
+      WHERE p.deleted_at IS NULL AND p.status = 'published' ${yearCond}
+      GROUP BY p.instructor_id
+      ORDER BY publications DESC
+      LIMIT 10
+    `, yearParam);
+  }
 }
 
 module.exports = new ReportRepository();

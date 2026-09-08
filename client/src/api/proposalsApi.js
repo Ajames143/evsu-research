@@ -8,6 +8,7 @@ export const proposalsApi = {
   create: (formData) => api.post('/proposals', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
   update: (id, body) => api.put(`/proposals/${id}`, body),
   submit: (id) => api.patch(`/proposals/${id}/submit`),
+  updateFlags: (id, body) => api.patch(`/proposals/${id}/flags`, body),
   changeStatus: (id, action, comments) => api.patch(`/proposals/${id}/status`, { action, comments }),
   remove: (id) => api.delete(`/proposals/${id}`),
 };

@@ -44,6 +44,30 @@ const ReportController = {
   reviewerLoad: handle(async (_req, res) => {
     res.json({ reviewers: await ReportService.reviewerLoad() });
   }),
+
+  byCampus: handle(async (req, res) => {
+    res.json(await ReportService.byCampus(req.query));
+  }),
+
+  byRank: handle(async (req, res) => {
+    res.json(await ReportService.byRank(req.query));
+  }),
+
+  byCollege: handle(async (req, res) => {
+    res.json(await ReportService.byCollege(req.query));
+  }),
+
+  byFundingSource: handle(async (_req, res) => {
+    res.json(await ReportService.byFundingSource());
+  }),
+
+  publicationStats: handle(async (req, res) => {
+    res.json(await ReportService.publicationStats(req.query));
+  }),
+
+  outcomesMonitoring: handle(async (_req, res) => {
+    res.json(await ReportService.outcomesMonitoring());
+  }),
 };
 
 module.exports = ReportController;

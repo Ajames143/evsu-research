@@ -24,11 +24,11 @@ const STAGE_STATUS = {
 
 const TRANSITIONS = {
   draft:             ['submitted'],
-  // A submission can be sent back or turned away before a hearing is ever
-  // convened — the UI exposes both as buttons on the 'submitted' stage.
-  submitted:         ['research_hearing', 'in_house_review', 'revision', 'rejected'],
-  research_hearing:  ['approved', 'revision', 'rejected'],
-  in_house_review:   ['approved', 'revision', 'rejected'],
+  // 'submitted' can proceed to the review stage or be sent back for revision;
+  // rejection is no longer an available action — revision covers that case.
+  submitted:         ['research_hearing', 'in_house_review', 'revision'],
+  research_hearing:  ['approved', 'revision'],
+  in_house_review:   ['approved', 'revision'],
   // A resubmitted revision re-enters the review stage it was sent back from,
   // so the reviewer doesn't have to re-open the hearing by hand. A revision of
   // a never-reviewed submission goes back to plain 'submitted'.
@@ -38,19 +38,17 @@ const TRANSITIONS = {
   approved:          ['ongoing'],
   ongoing:           ['completed'],
   completed:         [],
-  // A rejection is reversible, but only deliberately: reopening sends the work
-  // back to the proponent to answer what it was turned away for, never
-  // straight back into the queue or on to approval.
-  rejected:          ['revision'],
+  // Tombstone: 'rejected' can no longer be reached, but legacy rows with this
+  // stage must not crash canTransition(). They are treated as a dead-end.
+  rejected:          [],
 };
 
 // action -> target stage. 'start_review' resolves per submission_type.
+// 'reject' and 'reopen' are removed — revision covers the send-back use-case.
 const ACTIONS = {
   start_review: null,
   approve:      'approved',
   revise:       'revision',
-  reject:       'rejected',
-  reopen:       'revision',
   ongoing:      'ongoing',
   completed:    'completed',
 };

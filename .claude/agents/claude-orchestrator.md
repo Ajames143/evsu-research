@@ -114,6 +114,12 @@ Workflow transitions are validated by `canTransition(submissionType, from, to)` 
 
 When given a task, follow this exact sequence:
 
+**Step 0 — Anchor the session (MANDATORY)**
+> Before anything else: has a Task Context Frame been provided?
+> - If **yes** — read it. Fields 1–4 are your operating constraints.
+> - If **no** — run `/context <task description>` to generate one, or ask the developer to fill one in.
+> Do not proceed past Step 0 until the frame is set.
+
 **Step 1 — Assess**
 > Read the task. Identify: (a) which layers are affected, (b) whether a migration is needed, (c) whether a real-time event is needed, (d) which roles are affected.
 

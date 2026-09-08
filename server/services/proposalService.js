@@ -1,5 +1,8 @@
 const proposals = require('../repositories/proposalRepository');
 const reviews = require('../repositories/reviewRepository');
+const policyRepository = require('../repositories/policyRepository');
+const techTransferRepository = require('../repositories/techTransferRepository');
+const commercializationRepository = require('../repositories/commercializationRepository');
 const NotificationService = require('./notificationService');
 const EmailService = require('./emailService');
 const {
@@ -25,6 +28,26 @@ const DOCUMENT_TYPES = ['proposal', 'complete_paper'];
 
 /** The review stages a revision can re-enter directly. */
 const RESUMABLE_STAGES = ['research_hearing', 'in_house_review'];
+
+/**
+ * The 5 DOST Survey funding categories a presenter's funding is already
+ * drawn from (proposal_dost_entries.source_of_funding). Mirrors
+ * FUNDING_SOURCE_LABELS on the client — an allowlist so `?funding_source=`
+ * can only ever select one of these EXISTS branches, never arbitrary SQL.
+ */
+const FUNDING_SOURCE_KEYS = ['institution', 'other_gov', 'private', 'foreign', 'other_sources'];
+
+/**
+ * Forward-looking potential tags a coordinator/director/faculty-owner can set
+ * on a proposal (`updateFlags` below) — independent of funding already
+ * received above, and independent of workflow stage. Allowlist for
+ * `?tags=` so the query only ever ORs together known boolean columns.
+ */
+const TAG_COLUMNS = {
+  funding_eligible: 'rp.funding_eligible',
+  tech_transfer_potential: 'rp.tech_transfer_potential',
+  commercialization_potential: 'rp.commercialization_potential',
+};
 
 /**
  * Multer has already written the uploads to disk by the time a use case runs,
@@ -186,6 +209,21 @@ const ProposalService = {
     if (query.search)          { conditions.push('rp.title LIKE ?');        params.push(`%${query.search}%`); }
     if (query.department)      { conditions.push('d.name = ?');             params.push(query.department); }
 
+    // Funding already received, per the DOST survey — validated against the
+    // 5 known keys rather than trusted blind, even though it's parameterized,
+    // since it's chosen to select which EXISTS clause to run.
+    if (query.funding_source && FUNDING_SOURCE_KEYS.includes(query.funding_source)) {
+      conditions.push('EXISTS (SELECT 1 FROM proposal_dost_entries pde WHERE pde.proposal_id = rp.id AND pde.source_of_funding = ?)');
+      params.push(query.funding_source);
+    }
+
+    // Forward-looking potential tags (funding_eligible / tech_transfer_potential /
+    // commercialization_potential) — independent metadata, not a workflow stage.
+    if (query.tags) {
+      const tagCols = query.tags.split(',').map(t => TAG_COLUMNS[t.trim()]).filter(Boolean);
+      if (tagCols.length) conditions.push(`(${tagCols.map(c => `${c} = 1`).join(' OR ')})`);
+    }
+
     const where = `WHERE ${conditions.join(' AND ')}`;
 
     const total = await proposals.count(where, params);
@@ -282,6 +320,12 @@ const ProposalService = {
     const ethicsRows   = await proposals.findEthics(proposalId);
     const dissemination = await proposals.findDissemination(proposalId);
 
+    const [policyLink, techTransferLink, commercializationLink] = await Promise.all([
+      policyRepository.findByProposal(proposalId),
+      techTransferRepository.findLatestByProposal(proposalId),
+      commercializationRepository.findLatestByProposal(proposalId),
+    ]);
+
     return {
       proposal, documents, authors, progress_updates: progress, reviews,
       sdgs: sdgRows.map(r => r.sdg_number),
@@ -292,6 +336,11 @@ const ProposalService = {
       indicators, milestones, budget_lines: budgetLines, expenditures,
       ethics: ethicsRows[0] || { proposal_id: proposalId, status: 'not_submitted' },
       dissemination,
+      outcome_links: {
+        policy: policyLink || null,
+        tech_transfer: techTransferLink || null,
+        commercialization: commercializationLink || null,
+      },
     };
   },
 
@@ -542,6 +591,51 @@ const ProposalService = {
       start_date: start_date || null,
       end_date: end_date || null,
     };
+  },
+
+  /**
+   * Set the forward-looking "research potential" tags — funding-eligible,
+   * tech-transfer potential, commercialization potential. Independent
+   * metadata, not a workflow stage, exactly like is_ongoing_study /
+   * is_published_study already are: never routed through canTransition.
+   *
+   * A partial PATCH (unlike the full-edit PUT above) — only the flags present
+   * in the body are touched, so a caller can flip a single toggle without
+   * resending the others.
+   *
+   * Staff is excluded at the route's role guard. Admin/coordinator/director
+   * may tag any proposal; a faculty user may only tag their own or one they
+   * are a listed author on, mirroring find()'s ownership check.
+   */
+  async updateFlags(proposalId, body, user) {
+    const existing = await proposals.findEditable(proposalId);
+    if (!existing) throw new NotFoundError('Proposal not found.');
+
+    if (user.role === 'faculty' && existing.instructor_id !== user.instructor_id) {
+      const authorship = await proposals.findAuthorship(proposalId, user.instructor_id);
+      if (!authorship) throw new ForbiddenError('You can only tag your own proposals.');
+    }
+
+    const setClauses = ['updated_at=NOW()'];
+    const setParams = [];
+    const applied = {};
+
+    const addIfPresent = (field, column, value) => {
+      if (body[field] === undefined) return;
+      setClauses.push(`${column}=?`);
+      setParams.push(value);
+      applied[field] = value;
+    };
+
+    addIfPresent('funding_eligible',              'funding_eligible',              yesNo(body.funding_eligible) ?? 0);
+    addIfPresent('tech_transfer_potential',        'tech_transfer_potential',        yesNo(body.tech_transfer_potential) ?? 0);
+    addIfPresent('commercialization_potential',    'commercialization_potential',    yesNo(body.commercialization_potential) ?? 0);
+
+    if (setClauses.length === 1) throw new BadRequestError('No flags provided.');
+
+    await proposals.update(proposalId, setClauses, setParams);
+
+    return applied;
   },
 
   /**

@@ -11,11 +11,63 @@ description: "EVSU RMEIMS project knowledge. Load this skill whenever working on
 
 This file is both a **reference** and a **decision guide**. Before writing code:
 
-1. **Find your task type** in the Decision Guide below → follow the chain-of-thought for that type
-2. **Check the Anti-Pattern list** — verify you're not about to make a known mistake
-3. **Use the Reference Tables** further down for exact file paths, API routes, and constants
+1. **Set a Task Context Frame** — run `/context <describe your task>` to anchor the session
+2. **Find your task type** in the Decision Guide below → follow the chain-of-thought for that type
+3. **Check the Anti-Pattern list** — verify you're not about to make a known mistake
+4. **Use the Reference Tables** further down for exact file paths, API routes, and constants
 
 Think step by step. Never jump to implementation without knowing which layer owns the change.
+
+---
+
+## Task Context Frame — Fill This In First
+
+> **Why**: Long sessions cause context drift, token bloat, and decision amnesia.
+> A context frame prevents all three. Fill it in before writing a single line of code.
+
+Run `/context <task description>` to auto-generate a filled-in frame.
+Or fill in the template manually:
+
+```
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+TASK CONTEXT FRAME — EVSU RMEIMS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+1. CURRENT OBJECTIVE
+   What exactly are we solving right now?
+   ▶
+
+2. DECISIONS ALREADY MADE
+   ▶ Layer order: routes → controllers → services → repositories → DB
+   ▶ Auth: JWT httpOnly cookie via verifyToken
+   ▶ Styling: CSS tokens only — no inline style={{}}
+   ▶ Workflow moves: canTransition() + resolveTarget() only
+   ▶ Roles: both server/constants/roles.js AND client/src/utils/constants.js
+   ▶ SQL: parameterized mysql2 only — no concatenation
+   ▶ [task-specific decisions...]
+
+3. FILES THAT MATTER
+   ▶ [list only the files relevant to this task]
+
+4. KNOWN CONSTRAINTS
+   ▶ Do not change workflow transitions without explicit approval
+   ▶ Do not alter existing migration files — only add new numbered ones
+   ▶ [task-specific constraints...]
+
+5. DEFINITION OF DONE
+   ▶ [ ] Migration applied (if schema change)
+   ▶ [ ] API responds correctly + correct error codes
+   ▶ [ ] Frontend reflects result
+   ▶ [ ] `cd server && npm test` passes
+   ▶ [ ] [task-specific criteria...]
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+```
+
+**AI rules when a frame is present:**
+- Do not work on tasks outside Field 1 without explicit permission
+- Treat Field 2 as settled — never re-litigate
+- Do not touch files not in Field 3 without asking first
+- Treat Field 4 as hard limits — no exceptions
 
 ---
 

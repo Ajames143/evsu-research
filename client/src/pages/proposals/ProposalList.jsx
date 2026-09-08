@@ -4,8 +4,18 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import NewSubmissionButton from '../../components/proposals/NewSubmissionButton.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { getInitials, timeAgo, formatBudget, avatarColor, rowNumber } from '../../utils/helpers.js';
-import { STAGE_FILTER_CHIPS, QUARTERS } from '../../utils/constants.js';
+import { STAGE_FILTER_CHIPS, QUARTERS, isProposalOverdue, FUNDING_SOURCE_LABELS } from '../../utils/constants.js';
 import { proposalsApi } from '../../api/proposalsApi';
+
+// The three forward-looking research-potential tags — independent of
+// funding already received (FUNDING_SOURCE_LABELS) and independent of
+// workflow stage. Keys mirror server/services/proposalService.js TAG_COLUMNS.
+const TAG_FILTERS = [
+  { key: 'funding_eligible',              label: 'Funding-eligible',              icon: 'fa-hand-holding-dollar' },
+  { key: 'tech_transfer_potential',       label: 'Tech-transfer potential',       icon: 'fa-right-left' },
+  { key: 'commercialization_potential',   label: 'Commercialization potential',   icon: 'fa-store' },
+];
+const TAG_FILTER_MAP = Object.fromEntries(TAG_FILTERS.map(t => [t.key, t]));
 
 const TYPE_TABS = [
   { key: '',                label: 'All' },
@@ -37,9 +47,14 @@ function ProgressBar({ value }) {
 }
 
 /* ── Main Component ── */
-export default function ProposalList() {
+// mode = 'default' (the /research page) | 'funding_opportunities' (the
+// oversight-only /research/funding-opportunities view). Same table,
+// pagination and row rendering either way — only the header, default
+// filters, and New-Proposal button differ. See FundingOpportunities.jsx.
+export default function ProposalList({ mode = 'default' }) {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const isFundingView = mode === 'funding_opportunities';
 
   const [search, setSearch] = useState('');
   const [stage, setStage] = useState('');
@@ -47,6 +62,8 @@ export default function ProposalList() {
   const [submissionType, setSubmissionType] = useState('');
   const [cycleYear, setCycleYear] = useState('');
   const [quarter, setQuarter] = useState('');
+  const [fundingSource, setFundingSource] = useState('');
+  const [tags, setTags] = useState(() => (isFundingView ? TAG_FILTERS.map(t => t.key) : []));
   const [page, setPage] = useState(1);
 
   const [data, setData] = useState(null);
@@ -69,12 +86,14 @@ export default function ProposalList() {
     if (submissionType) params.set('submission_type', submissionType);
     if (cycleYear) params.set('cycle_year', cycleYear);
     if (quarter) params.set('quarter', quarter);
+    if (fundingSource) params.set('funding_source', fundingSource);
+    if (tags.length) params.set('tags', tags.join(','));
 
     proposalsApi.list(Object.fromEntries(params))
       .then(r => setData(r.data))
       .catch(e => setError(e.response?.data?.error || 'Failed to load proposals.'))
       .finally(() => setLoading(false));
-  }, [page, stage, debouncedSearch, department, submissionType, cycleYear, quarter]);
+  }, [page, stage, debouncedSearch, department, submissionType, cycleYear, quarter, fundingSource, tags]);
 
   useEffect(() => { fetchProposals(); }, [fetchProposals]);
   useEffect(() => { document.title = 'Research | EVSU RMEIMS'; }, []);
@@ -106,7 +125,7 @@ export default function ProposalList() {
     return Number(stageCounts.find(r => r.stage === key)?.cnt) || 0;
   };
 
-  const canCreate = ['admin', 'coordinator', 'faculty'].includes(user?.role);
+  const canCreate = !isFundingView && ['admin', 'coordinator', 'faculty'].includes(user?.role);
 
   const handleChip = (key) => { setStage(key); setPage(1); };
   const handleDept = (e) => { setDepartment(e.target.value); setPage(1); };
@@ -114,6 +133,11 @@ export default function ProposalList() {
   const handleTypeTab = (key) => { setSubmissionType(key); setPage(1); };
   const handleYear = (e) => { setCycleYear(e.target.value); setPage(1); };
   const handleQuarter = (e) => { setQuarter(e.target.value); setPage(1); };
+  const handleFundingSource = (e) => { setFundingSource(e.target.value); setPage(1); };
+  const handleTagToggle = (key) => {
+    setTags(prev => prev.includes(key) ? prev.filter(t => t !== key) : [...prev, key]);
+    setPage(1);
+  };
 
   return (
     <div className="content animate-in">
@@ -121,12 +145,18 @@ export default function ProposalList() {
       {/* ── Page Header ── */}
       <div className="content__header">
         <div>
-          <h1 className="content__title">Research</h1>
-          <p className="content__subtitle">Browse and manage all research proposals in the system.</p>
+          <h1 className="content__title">{isFundingView ? 'External Funding Opportunities' : 'Research'}</h1>
+          <p className="content__subtitle">
+            {isFundingView
+              ? 'Proposals flagged as candidates for external funding, tech transfer, or commercialization.'
+              : 'Browse and manage all research proposals in the system.'}
+          </p>
         </div>
-        <div className="content__actions">
-          <NewSubmissionButton label="New Proposal" />
-        </div>
+        {canCreate && (
+          <div className="content__actions">
+            <NewSubmissionButton label="New Proposal" />
+          </div>
+        )}
       </div>
 
       {/* ── Proposals / Complete Papers tabs ── */}
@@ -230,6 +260,43 @@ export default function ProposalList() {
             color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none'
           }} />
         </div>
+
+        {/* Funding source dropdown — funding already received, per DOST Survey */}
+        <div style={{ position: 'relative' }}>
+          <select
+            className="form-input"
+            value={fundingSource}
+            onChange={handleFundingSource}
+            style={{ paddingRight: 36, minWidth: 190, appearance: 'none', cursor: 'pointer' }}
+          >
+            <option value="">All Funding Sources</option>
+            {Object.entries(FUNDING_SOURCE_LABELS).map(([key, label]) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
+          </select>
+          <i className="fas fa-chevron-down" style={{
+            position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
+            color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none'
+          }} />
+        </div>
+      </div>
+
+      {/* ── Research Potential tag filters — combine with stage/type/department, don't replace them ── */}
+      <div className="filter-chips" style={{ marginBottom: 'var(--space-3)' }}>
+        {TAG_FILTERS.map(tag => {
+          const isActive = tags.includes(tag.key);
+          return (
+            <button
+              key={tag.key}
+              className={`filter-chip${isActive ? ' filter-chip--active' : ''}`}
+              aria-pressed={isActive}
+              onClick={() => handleTagToggle(tag.key)}
+            >
+              <i className={`fas ${tag.icon}`} style={{ marginRight: 6 }} />
+              {tag.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* ── Filter Chips ── */}
@@ -350,7 +417,36 @@ export default function ProposalList() {
                     </td>
 
                     {/* Stage */}
-                    <td><StatusBadge status={p.stage} /></td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <StatusBadge status={p.stage} />
+                        {isProposalOverdue(p) && (
+                          <span style={{
+                            display: 'inline-flex', alignItems: 'center', gap: 4,
+                            fontSize: 'var(--text-xs)', fontWeight: 700,
+                            padding: '2px 8px', borderRadius: 'var(--radius-full)',
+                            background: 'var(--color-danger-light)',
+                            color: 'var(--color-danger)',
+                            border: '1px solid rgba(184,80,80,0.3)',
+                          }}>
+                            <i className="fas fa-clock" />
+                            Overdue
+                          </span>
+                        )}
+                        {TAG_FILTERS.filter(tag => !!p[tag.key]).map(tag => (
+                          <span key={tag.key} title={TAG_FILTER_MAP[tag.key].label} style={{
+                            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                            width: 22, height: 22, borderRadius: 'var(--radius-full)',
+                            background: 'var(--color-primary-light)',
+                            color: 'var(--color-primary)',
+                            border: '1px solid var(--border-color)',
+                            fontSize: '0.65rem',
+                          }}>
+                            <i className={`fas ${tag.icon}`} />
+                          </span>
+                        ))}
+                      </div>
+                    </td>
 
                     {/* Progress bar */}
                     <td style={{ minWidth: 120 }}><ProgressBar value={p.progress_percent} /></td>

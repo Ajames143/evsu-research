@@ -141,6 +141,13 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                   <span className="sidebar__link-icon"><i className="fas fa-tasks" /></span>
                   <span className="sidebar__link-text">Progress</span>
                 </NavLink>
+
+                {(isManager || role === 'director') && (
+                  <NavLink to="/research/funding-opportunities" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                    <span className="sidebar__link-icon"><i className="fas fa-hand-holding-dollar" /></span>
+                    <span className="sidebar__link-text">Funding Opportunities</span>
+                  </NavLink>
+                )}
               </div>
             )}
           </div>

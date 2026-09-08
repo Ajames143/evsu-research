@@ -14,7 +14,10 @@ import InHouseReviewPanel from '../../components/proposals/InHouseReviewPanel.js
 import PanelSummary from '../../components/reviews/PanelSummary.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 import { getInitials, formatDate, formatBudget } from '../../utils/helpers.js';
-import { STATUS_ACTIONS, SUBMISSION_TYPES } from '../../utils/constants.js';
+import {
+  STATUS_ACTIONS, SUBMISSION_TYPES, isProposalOverdue,
+  TECH_TRANSFER_STAGES, COMMERCIALIZATION_STAGES,
+} from '../../utils/constants.js';
 
 // The two type-specific review stages
 const REVIEW_STAGES = ['research_hearing', 'in_house_review'];
@@ -26,10 +29,10 @@ const STAGE_ACCENT = {
   research_hearing: { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
   in_house_review:  { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
   revision:         { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' },
+  rejected:         { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' }, // legacy — same as revision
   approved:         { bg: 'rgba(78,138,110,0.1)',   border: '#4E8A6E', label: '#4E8A6E' },
   ongoing:          { bg: 'rgba(74,127,160,0.1)',   border: '#4A7FA0', label: '#4A7FA0' },
   completed:        { bg: 'rgba(124,51,56,0.1)',    border: '#7C3338', label: '#7C3338' },
-  rejected:         { bg: 'rgba(184,80,80,0.1)',    border: '#B85050', label: '#B85050' },
 };
 
 const TABS = [
@@ -56,6 +59,7 @@ export default function ProposalDetail() {
   const [msgLoading,        setMsgLoading]        = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [submitting,        setSubmitting]        = useState(false);
+  const [savingFlag,        setSavingFlag]        = useState('');
 
   // ── Team Chat ──────────────────────────────────────────────────────────────
   const [showTeamModal,        setShowTeamModal]        = useState(false);
@@ -116,7 +120,7 @@ export default function ProposalDetail() {
 
   const {
     proposal, documents = [], progress_updates = [], reviews = [], form_options = [],
-    presenter_entries = [], co_author_entries = [],
+    presenter_entries = [], co_author_entries = [], outcome_links = {},
   } = data || {};
   if (!proposal) return null;
 
@@ -133,9 +137,12 @@ export default function ProposalDetail() {
   ];
 
   const canReview = (user?.role === 'admin' || user?.role === 'coordinator') &&
-    ['submitted', 'under_review', 'approved', 'ongoing', 'rejected'].includes(proposal.status);
+    ['submitted', 'under_review', 'approved', 'ongoing'].includes(proposal.status);
   const reviewStageLabel = proposal.submission_type === 'complete_paper' ? 'In-House Review' : 'Research Hearing';
   const isOwner = user?.instructor_id === proposal.instructor_id;
+  // Research Potential tags: the owner, or an oversight role that can act on
+  // any proposal (not staff, not other faculty — mirrors PATCH /:id/flags).
+  const canTagResearchPotential = isOwner || ['admin', 'coordinator', 'director'].includes(user?.role);
 
   const accent        = STAGE_ACCENT[proposal.stage] || STAGE_ACCENT.draft;
   const progress      = Number(proposal.progress_percent) || 0;
@@ -143,11 +150,34 @@ export default function ProposalDetail() {
     ? 'var(--color-success)'
     : progress >= 60 ? 'var(--color-primary)' : 'var(--color-warning)';
 
+  // ── Overdue detection ──────────────────────────────────────────────────────
+  const now        = new Date();
+  const endDate    = proposal.end_date ? new Date(proposal.end_date) : null;
+  const isOverdue  = isProposalOverdue(proposal);
+  const daysOverdue = isOverdue
+    ? Math.floor((now - endDate) / (1000 * 60 * 60 * 24))
+    : 0;
+
   const tabBadge = {
     documents: documents.length     || null,
     reviews:   reviews.length       || null,
     progress:  progress_updates.length || null,
   };
+
+  // ── Overdue badge label for hero ───────────────────────────────────────────
+  const overdueBadge = isOverdue ? (
+    <span style={{
+      display: 'inline-flex', alignItems: 'center', gap: 5,
+      fontSize: 'var(--text-xs)', fontWeight: 700,
+      padding: '3px 9px', borderRadius: 'var(--radius-full)',
+      background: 'var(--color-danger-light)',
+      color: 'var(--color-danger)',
+      border: '1px solid rgba(184,80,80,0.3)',
+    }}>
+      <i className="fas fa-clock" />
+      Overdue {daysOverdue}d
+    </span>
+  ) : null;
 
   // ── Action handlers ────────────────────────────────────────────────────────
   const openAction = (key) => { setAction(key); setComments(''); setModal(true); };
@@ -196,6 +226,18 @@ export default function ProposalDetail() {
     } finally { setSubmitting(false); }
   };
 
+  // Forward-looking research-potential tags (funding-eligible / tech-transfer /
+  // commercialization) — a partial PATCH, independent of workflow stage.
+  const toggleFlag = async (field, nextValue) => {
+    setSavingFlag(field);
+    try {
+      await proposalsApi.updateFlags(id, { [field]: nextValue });
+      refetch();
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.message || err.response?.data?.error || 'Failed to update tag.' });
+    } finally { setSavingFlag(''); }
+  };
+
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <div className="content animate-in" style={{ paddingTop: 0 }}>
@@ -236,6 +278,7 @@ export default function ProposalDetail() {
             {/* Badges */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
               <StatusBadge status={proposal.stage} />
+              {overdueBadge}
               {proposal.reference_code && (
                 <span style={{ fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)', fontWeight: 600, padding: '3px 8px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-card)', border: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
                   {proposal.reference_code}
@@ -311,11 +354,10 @@ export default function ProposalDetail() {
             )}
 
             {canReview && STATUS_ACTIONS.filter(a => {
-              if (a.key === 'ongoing')   return proposal.stage === 'approved';
+              if (a.key === 'ongoing')    return proposal.stage === 'approved';
               if (a.key === 'completed') return proposal.stage === 'ongoing';
-              if (a.key === 'reopen')    return proposal.stage === 'rejected';
               if (a.key === 'approve')   return REVIEW_STAGES.includes(proposal.stage);
-              return ['revise', 'reject'].includes(a.key) && ['submitted', ...REVIEW_STAGES].includes(proposal.stage);
+              return a.key === 'revise' && ['submitted', ...REVIEW_STAGES].includes(proposal.stage);
             }).map(a => (
               <button key={a.key} className={`btn ${a.className} btn--sm`} onClick={() => openAction(a.key)}>
                 <i className={`fas ${a.icon}`} /> {a.label}
@@ -334,6 +376,29 @@ export default function ProposalDetail() {
         <div style={{ marginTop: 'var(--space-5)' }}>
           <StageStepper submissionType={proposal.submission_type} stage={proposal.stage} />
         </div>
+
+        {/* Overdue banner */}
+        {isOverdue && (
+          <div style={{
+            marginTop: 'var(--space-3)',
+            display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
+            padding: 'var(--space-3) var(--space-4)',
+            borderRadius: 'var(--radius-md)',
+            background: 'var(--color-danger-light)',
+            border: '1px solid rgba(184,80,80,0.35)',
+          }}>
+            <i className="fas fa-triangle-exclamation" style={{ color: 'var(--color-danger)', fontSize: '1rem', flexShrink: 0 }} />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--color-danger)' }}>
+                This study is overdue by {daysOverdue} day{daysOverdue !== 1 ? 's' : ''}
+              </div>
+              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                The scheduled end date was {new Date(proposal.end_date).toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' })}.
+                {proposal.stage === 'approved' ? ' This proposal was approved but has not been marked as ongoing.' : ' Please update the progress or mark it as completed.'}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ── Two-column layout ────────────────────────────────────────────────── */}
@@ -544,7 +609,7 @@ export default function ProposalDetail() {
                     <div style={{ height: 6, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
                       <div style={{ height: '100%', width: `${pct}%`, background: pColor, borderRadius: 'var(--radius-full)', transition: 'width 0.5s ease' }} />
                     </div>
-                    {p.remarks && <p style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 0, marginTop: 12 }}>{p.remarks}</p>}
+                    {p.remarks && <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 0, marginTop: 12 }}>{p.remarks}</p>}
                   </div>
                 );
               })}
@@ -597,6 +662,51 @@ export default function ProposalDetail() {
               ))}
             </div>
           </div>
+
+          {/* ── Research Potential tags ── */}
+          {canTagResearchPotential && (
+            <div className="card" style={{ padding: 'var(--space-4) var(--space-5)' }}>
+              <div style={{ fontWeight: 700, fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 'var(--space-4)' }}>
+                Research Potential
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                {[
+                  { field: 'funding_eligible',           label: 'Candidate for external funding' },
+                  { field: 'tech_transfer_potential',    label: 'Candidate for tech transfer' },
+                  { field: 'commercialization_potential', label: 'Candidate for commercialization' },
+                ].map(({ field, label }) => {
+                  const checked = !!proposal[field];
+                  const isSaving = savingFlag === field;
+                  return (
+                    <label key={field} style={{
+                      display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
+                      fontSize: 'var(--text-sm)', color: 'var(--text-secondary)',
+                      cursor: isSaving ? 'wait' : 'pointer',
+                    }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={isSaving}
+                        onChange={() => toggleFlag(field, !checked)}
+                      />
+                      <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{label}</span>
+                      {isSaving && <i className="fas fa-circle-notch fa-spin" style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }} />}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ── Post-completion cross-links (Published / Policy / Tech Transfer) ── */}
+          {(proposal.stage === 'completed' || !!proposal.is_published_study) && (
+            <JourneyTimeline
+              proposal={proposal}
+              isPublished={!!proposal.is_published_study}
+              userRole={user?.role}
+              outcomeLinks={outcome_links}
+            />
+          )}
 
           {/* Recent milestones */}
           {progress_updates.length > 0 && (
@@ -724,6 +834,143 @@ function EmptyState({ icon, title, body }) {
       <i className={`fas ${icon}`} style={{ fontSize: '2.5rem', color: 'var(--text-disabled)', display: 'block', marginBottom: 'var(--space-3)' }} />
       <div style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>{title}</div>
       <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>{body}</div>
+    </div>
+  );
+}
+
+// ── Post-completion cross-links card ──────────────────────────────────────────────────
+// Only shown after the proposal is completed (or already published).
+// The duplicate pipeline stages are intentionally removed — the horizontal
+// StageStepper at the top of the page already covers those.
+function JourneyTimeline({ isPublished, userRole, outcomeLinks = {} }) {
+  const canSeeAll = ['admin', 'coordinator', 'staff', 'director'].includes(userRole);
+
+  const policyLink       = outcomeLinks?.policy || null;
+  const techTransferLink = outcomeLinks?.tech_transfer || null;
+  const commercializationLink = outcomeLinks?.commercialization || null;
+  const techTransferReached = !!(techTransferLink || commercializationLink);
+
+  const techTransferSublabel = techTransferLink
+    ? (TECH_TRANSFER_STAGES[techTransferLink.stage] || techTransferLink.stage)
+    : commercializationLink
+      ? (COMMERCIALIZATION_STAGES[commercializationLink.stage] || commercializationLink.stage)
+      : 'IP filing, licensing or commercialization';
+
+  const nodes = [
+    {
+      key:       'published',
+      icon:      'fa-book-open',
+      label:     'Publication',
+      sublabel:  isPublished ? 'Peer-reviewed publication recorded' : 'Not yet published',
+      reached:   isPublished,
+      linkTo:    `/publications`,
+      linkLabel: 'View publications',
+      color:     '#4A7FA0',
+    },
+    {
+      key:       'policy',
+      icon:      'fa-landmark',
+      label:     'Policy / Guidelines',
+      sublabel:  policyLink ? policyLink.title : 'Research converted to institutional policy',
+      reached:   !!policyLink,
+      linkTo:    `/policies`,
+      linkLabel: canSeeAll ? 'Go to Policy Register' : null,
+      color:     '#7C3338',
+      show:      canSeeAll,
+    },
+    {
+      key:       'tech_transfer',
+      icon:      'fa-cogs',
+      label:     'Tech Transfer / Commercialization',
+      sublabel:  techTransferSublabel,
+      reached:   techTransferReached,
+      linkTo:    `/tech-transfer`,
+      linkLabel: canSeeAll ? 'Go to Tech Transfer' : null,
+      color:     '#A07830',
+      show:      canSeeAll,
+    },
+  ].filter(n => n.show !== false);
+
+  return (
+    <div className="card" style={{ padding: 'var(--space-4) var(--space-5)' }}>
+      <div style={{
+        fontWeight: 700, fontSize: 'var(--text-xs)', color: 'var(--text-muted)',
+        textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 'var(--space-4)',
+        display: 'flex', alignItems: 'center', gap: 8,
+      }}>
+        <i className="fas fa-arrow-up-right-dots" style={{ color: 'var(--color-primary)' }} />
+        Next Steps
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        {nodes.map((node, i) => {
+          const isLast = i === nodes.length - 1;
+          return (
+            <div key={node.key} style={{ display: 'flex', gap: 12 }}>
+              {/* Left rail */}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0, width: 26 }}>
+                <div style={{
+                  width: 26, height: 26, borderRadius: '50%', flexShrink: 0,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontSize: '0.65rem',
+                  background:  node.reached ? node.color       : 'transparent',
+                  border:      node.reached ? `2px solid ${node.color}` : '2px dashed var(--border-color)',
+                  color:       node.reached ? '#fff'            : 'var(--text-disabled)',
+                }}>
+                  {node.reached
+                    ? <i className={`fas ${node.icon}`} />
+                    : <i className={`fas ${node.icon}`} style={{ fontSize: '0.55rem' }} />}
+                </div>
+                {!isLast && (
+                  <div style={{
+                    width: 2, flex: 1, minHeight: 16,
+                    background: node.reached ? node.color : 'var(--border-color)',
+                    margin: '0 auto',
+                  }} />
+                )}
+              </div>
+
+              {/* Content */}
+              <div style={{ paddingBottom: isLast ? 0 : 16, paddingTop: 2, flex: 1 }}>
+                <div style={{
+                  fontSize: 'var(--text-xs)', fontWeight: node.reached ? 700 : 500,
+                  color: node.reached ? 'var(--text-primary)' : 'var(--text-muted)',
+                  display: 'flex', alignItems: 'center', gap: 6,
+                }}>
+                  {node.label}
+                  {node.reached && (
+                    <span style={{
+                      fontSize: '0.6rem', fontWeight: 700,
+                      padding: '1px 5px', borderRadius: 'var(--radius-full)',
+                      background: node.color, color: '#fff',
+                    }}>Done</span>
+                  )}
+                </div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-disabled)', marginTop: 1 }}>
+                  {node.sublabel}
+                </div>
+                {node.linkLabel && (
+                  <Link
+                    to={node.linkTo}
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 4,
+                      marginTop: 4, fontSize: '0.7rem', fontWeight: 600,
+                      color: node.reached ? node.color : 'var(--color-primary)',
+                      textDecoration: 'none',
+                      transition: 'opacity 0.15s',
+                    }}
+                    onMouseEnter={e => e.currentTarget.style.opacity = '0.75'}
+                    onMouseLeave={e => e.currentTarget.style.opacity = '1'}
+                  >
+                    <i className="fas fa-arrow-up-right-from-square" style={{ fontSize: '0.6rem' }} />
+                    {node.linkLabel}
+                  </Link>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

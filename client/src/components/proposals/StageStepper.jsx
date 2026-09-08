@@ -3,25 +3,29 @@ import { PROPOSAL_TRACKS, STAGE_LABELS } from '../../utils/constants.js';
 /**
  * Horizontal stepper over the stage track for a submission's type — a
  * Proposal shows "Research Hearing", a Complete Paper shows "In-House Review".
- * 'revision' and 'rejected' aren't on the happy-path track; when the
- * submission is in one of those states it's rendered as a callout instead
- * of a step, since it doesn't map onto a fixed position in the sequence.
+ *
+ * Off-track stages (revision, and legacy rejected rows which now display as
+ * "Revision Needed") are rendered as an amber callout instead of a step
+ * because they don't map onto a fixed position in the sequence.
  */
 export default function StageStepper({ submissionType, stage }) {
   const track = PROPOSAL_TRACKS[submissionType] || PROPOSAL_TRACKS.proposal;
 
+  // Both 'revision' and legacy 'rejected' rows are shown as an amber callout.
+  // 'rejected' can no longer be reached going forward; it only exists in old data.
   if (stage === 'revision' || stage === 'rejected') {
     const isRevision = stage === 'revision';
+    const label = isRevision ? STAGE_LABELS.revision : 'Revision Needed (Legacy)';
     return (
       <div style={{
         display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
         padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)',
-        background: isRevision ? 'var(--color-warning-light)' : 'var(--color-danger-light)',
-        color: isRevision ? 'var(--color-warning)' : 'var(--color-danger)',
+        background: 'var(--color-warning-light)',
+        color: 'var(--color-warning)',
         fontSize: 'var(--text-sm)', fontWeight: 600,
       }}>
-        <i className={`fas ${isRevision ? 'fa-rotate-left' : 'fa-times-circle'}`} />
-        {STAGE_LABELS[stage]}
+        <i className="fas fa-rotate-left" />
+        {label}
       </div>
     );
   }

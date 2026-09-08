@@ -1,12 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
-import { STAGE_LABELS } from '../utils/constants.js';
+import {
+  STAGE_LABELS, CAMPUS_OPTIONS, TECH_TRANSFER_STAGES, COMMERCIALIZATION_STAGES,
+  FUNDING_SOURCE_LABELS,
+} from '../utils/constants.js';
 import {
   Chart as ChartJS,
   ArcElement, Tooltip, Legend,
   CategoryScale, LinearScale, BarElement,
   PointElement, LineElement, Filler, Title,
 } from 'chart.js';
-import { Bar, Line, Pie } from 'react-chartjs-2';
+import { Bar, Line, Doughnut } from 'react-chartjs-2';
 import { reportsApi } from '../api/reportsApi';
 
 ChartJS.register(
@@ -16,328 +19,594 @@ ChartJS.register(
 );
 
 /* ─────────────────── helpers ─────────────────── */
+const fmt = (v, prefix = '', suffix = '', empty = '—') =>
+  v === null || v === undefined || v === 0 ? empty : `${prefix}${Number(v).toLocaleString()}${suffix}`;
+
 const fmtBudget = v =>
   !v || Number(v) === 0 ? '—' : '₱' + Number(v).toLocaleString();
 
-const fmtDuration = v =>
-  !v ? '—' : `${v} days`;
-
 const fmtDays = v =>
-  v === null || v === undefined ? '—' : `${v} days`;
+  v === null || v === undefined ? '—' : `${Number(v).toLocaleString()} days`;
 
-/* Stat card configs — colors come from the design tokens in styles/tokens.css
-   so a retheme only requires editing that one file. */
-const STAT_CARDS = (p) => [
-  {
-    label: 'Total Proposals',
-    value: p?.total ?? '—',
-    icon: 'fas fa-file-alt',
-    iconBg: 'var(--color-danger-light)',
-    iconColor: 'var(--color-danger)',
-    border: 'var(--color-danger)',
-  },
-  {
-    label: 'Approval Rate',
-    value: p?.approval_rate != null ? `${p.approval_rate}%` : '—',
-    icon: 'fas fa-percent',
-    iconBg: 'var(--color-success-light)',
-    iconColor: 'var(--color-success)',
-    border: 'var(--color-success)',
-  },
-  {
-    label: 'Avg. Budget',
-    value: fmtBudget(p?.avg_budget),
-    icon: 'fas fa-coins',
-    iconBg: 'var(--color-accent-light)',
-    iconColor: 'var(--color-accent)',
-    border: 'var(--color-accent)',
-  },
-  {
-    label: 'Avg. Duration',
-    value: fmtDuration(p?.avg_duration_days),
-    icon: 'fas fa-calendar-check',
-    iconBg: 'var(--color-warning-light)',
-    iconColor: 'var(--color-warning)',
-    border: 'var(--color-warning)',
-  },
-];
-
-/* Turnaround stat card configs */
-const TURNAROUND_CARDS = (t) => [
-  {
-    label: 'Avg. Review Time',
-    value: fmtDays(t?.avg_review_days),
-    icon: 'fas fa-hourglass-half',
-    iconBg: 'var(--color-info-light)',
-    iconColor: 'var(--color-info)',
-    border: 'var(--color-info)',
-  },
-  {
-    label: 'Avg. Completion Time',
-    value: fmtDays(t?.avg_completion_days),
-    icon: 'fas fa-flag-checkered',
-    iconBg: 'var(--color-primary-light)',
-    iconColor: 'var(--color-primary)',
-    border: 'var(--color-primary)',
-  },
-];
-
-/* Chart.js paints on <canvas>, which can't resolve CSS var() — resolve the
-   tokens once to their computed hex/rgba so chart colors still come from
-   styles/tokens.css instead of duplicating literals here. */
-const cssVar = (name, fallback) => {
-  if (typeof window === 'undefined') return fallback;
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return v || fallback;
+/* Resolve CSS vars for Chart.js (canvas can't use CSS var()) */
+const cv = (n, fb) => {
+  if (typeof window === 'undefined') return fb;
+  return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || fb;
 };
-const CHART_COLORS = {
-  success: cssVar('--color-success', '#4E8A6E'),
-  successLight: cssVar('--color-success-light', 'rgba(78,138,110,0.10)'),
-  warning: cssVar('--color-warning', '#B07030'),
-  info: cssVar('--color-info', '#4A7FA0'),
-  accent: cssVar('--color-accent', '#A07830'),
-  primary: cssVar('--color-primary', '#7C3338'),
-  borderSubtle: cssVar('--border-color-subtle', '#EDE9E2'),
-  bgCard: cssVar('--bg-card', '#FFFFFF'),
+const C = {
+  primary:      cv('--color-primary',      '#7C3338'),
+  primaryLight: cv('--color-primary-light','rgba(124,51,56,0.10)'),
+  success:      cv('--color-success',      '#4E8A6E'),
+  successLight: cv('--color-success-light','rgba(78,138,110,0.10)'),
+  info:         cv('--color-info',         '#4A7FA0'),
+  infoLight:    cv('--color-info-light',   'rgba(74,127,160,0.10)'),
+  accent:       cv('--color-accent',       '#A07830'),
+  warning:      cv('--color-warning',      '#B07030'),
+  border:       cv('--border-color-subtle','#EDE9E2'),
+  card:         cv('--bg-card',            '#FFFFFF'),
 };
 
-/* Chart options */
-const BAR_OPTS = {
+/* Shared chart base options */
+const baseBar = (horiz = false) => ({
+  indexAxis: horiz ? 'y' : 'x',
   responsive: true,
-  maintainAspectRatio: true,
-  plugins: { legend: { position: 'top', labels: { font: { size: 11 }, boxWidth: 10 } } },
-  scales: {
-    x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-    y: { beginAtZero: true, ticks: { stepSize: 1, font: { size: 10 } }, grid: { color: CHART_COLORS.borderSubtle } },
+  maintainAspectRatio: false,
+  interaction: { mode: 'index', intersect: false },
+  plugins: {
+    legend: { position: 'top', labels: { font: { size: 11, family: 'Inter' }, boxWidth: 10, padding: 12 } },
+    tooltip: { cornerRadius: 6, padding: 10, bodyFont: { size: 11 }, titleFont: { size: 11, weight: 'bold' } },
   },
-};
+  scales: {
+    x: {
+      grid: { display: horiz, color: C.border },
+      ticks: { font: { size: 10, family: 'Inter' }, maxRotation: 30 },
+      ...(horiz ? { beginAtZero: true } : {}),
+    },
+    y: {
+      grid: { display: !horiz, color: C.border },
+      ticks: { font: { size: 10, family: 'Inter' } },
+      ...(!horiz ? { beginAtZero: true } : {}),
+    },
+  },
+});
 
 const LINE_OPTS = {
   responsive: true,
-  maintainAspectRatio: true,
-  plugins: { legend: { position: 'top', labels: { font: { size: 11 }, boxWidth: 10 } } },
-  scales: {
-    x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-    y: { beginAtZero: true, ticks: { stepSize: 0.5, font: { size: 10 } }, grid: { color: CHART_COLORS.borderSubtle } },
-  },
-};
-
-const PIE_OPTS = {
-  responsive: true,
+  maintainAspectRatio: false,
+  interaction: { mode: 'index', intersect: false },
   plugins: {
-    legend: {
-      position: 'bottom',
-      labels: { font: { size: 11 }, boxWidth: 12, padding: 16 },
-    },
+    legend: { position: 'top', labels: { font: { size: 11, family: 'Inter' }, boxWidth: 10, padding: 12 } },
+    tooltip: { cornerRadius: 6, padding: 10, bodyFont: { size: 11 }, titleFont: { size: 11, weight: 'bold' } },
+  },
+  scales: {
+    x: { grid: { display: false }, ticks: { font: { size: 10, family: 'Inter' } } },
+    y: { beginAtZero: true, ticks: { font: { size: 10, family: 'Inter' } }, grid: { color: C.border } },
   },
 };
 
-/* ─────────────────── component ─────────────────── */
-export default function Reports() {
-  const [year, setYear] = useState('');
-  const [department, setDepartment] = useState('');
-  const [stage, setStage] = useState('');
+const DONUT_OPTS = {
+  responsive: true,
+  maintainAspectRatio: false,
+  cutout: '60%',
+  plugins: {
+    legend: { position: 'bottom', labels: { font: { size: 11, family: 'Inter' }, boxWidth: 12, padding: 14 } },
+    tooltip: { cornerRadius: 6, padding: 10, bodyFont: { size: 11 }, titleFont: { size: 11, weight: 'bold' } },
+  },
+};
 
-  const [stats, setStats] = useState(null);
-  const [depts, setDepts] = useState([]);
-  const [trend, setTrend] = useState([]);
-  const [budgetD, setBudgetD] = useState(null);
+const PALETTE = [C.info, C.success, C.primary, C.accent, C.warning, '#7C6DAB', '#C45E7A'];
+
+/* ─────────────────── sub-components ─────────────────── */
+
+function KpiCard({ label, value, icon, accentColor, loading }) {
+  return (
+    <div style={{
+      background: 'var(--bg-card)',
+      border: '1px solid var(--border-color)',
+      borderRadius: 14,
+      padding: '18px 20px',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: 12,
+      boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+      position: 'relative',
+      overflow: 'hidden',
+      transition: 'box-shadow 0.2s, transform 0.2s',
+    }}
+    onMouseEnter={e => { e.currentTarget.style.boxShadow = '0 4px 16px rgba(0,0,0,0.10)'; e.currentTarget.style.transform = 'translateY(-1px)'; }}
+    onMouseLeave={e => { e.currentTarget.style.boxShadow = '0 1px 3px rgba(0,0,0,0.06)'; e.currentTarget.style.transform = 'translateY(0)'; }}
+    >
+      {/* Accent stripe */}
+      <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: 3, background: accentColor }} />
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</span>
+        <div style={{ width: 34, height: 34, borderRadius: 9, background: `${accentColor}18`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <i className={icon} style={{ color: accentColor, fontSize: '0.875rem' }} />
+        </div>
+      </div>
+      <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.625rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1 }}>
+        {loading ? <span style={{ display: 'inline-block', width: 80, height: 28, borderRadius: 6, background: 'var(--border-color-subtle)', animation: 'pulse 1.4s ease infinite' }} /> : value}
+      </div>
+    </div>
+  );
+}
+
+function SectionHeader({ title, subtitle, icon }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14, margin: '40px 0 20px' }}>
+      <div style={{
+        width: 40, height: 40, borderRadius: 10,
+        background: 'var(--color-primary-light)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+      }}>
+        <i className={icon} style={{ color: 'var(--color-primary)', fontSize: '1rem' }} />
+      </div>
+      <div>
+        <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.0625rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 2px' }}>{title}</h2>
+        {subtitle && <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0 }}>{subtitle}</p>}
+      </div>
+      <div style={{ flex: 1, height: 1, background: 'var(--border-color)', alignSelf: 'center', marginLeft: 8 }} />
+    </div>
+  );
+}
+
+function ChartCard({ title, subtitle, children, style = {} }) {
+  return (
+    <div style={{
+      background: 'var(--bg-card)',
+      border: '1px solid var(--border-color)',
+      borderRadius: 14,
+      overflow: 'hidden',
+      boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+      display: 'flex',
+      flexDirection: 'column',
+      ...style,
+    }}>
+      <div style={{ padding: '18px 20px 14px', borderBottom: '1px solid var(--border-color-subtle)' }}>
+        <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '0.9375rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 2px' }}>{title}</h3>
+        {subtitle && <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: 0 }}>{subtitle}</p>}
+      </div>
+      <div style={{ flex: 1, padding: '16px 20px 20px' }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function DataTable({ columns, rows, loading, emptyText = 'No data.' }) {
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8125rem' }}>
+        <thead>
+          <tr>
+            {columns.map(c => (
+              <th key={c.key} style={{
+                padding: '9px 14px',
+                textAlign: 'left',
+                fontSize: '0.6875rem',
+                fontWeight: 600,
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                color: 'var(--text-muted)',
+                background: 'var(--bg-body)',
+                borderBottom: '1px solid var(--border-color)',
+                whiteSpace: 'nowrap',
+                ...(c.headerStyle || {}),
+              }}>
+                {c.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {loading
+            ? Array.from({ length: 3 }).map((_, i) => (
+              <tr key={i}>
+                {columns.map(c => (
+                  <td key={c.key} style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color-subtle)' }}>
+                    <span style={{ display: 'block', height: 14, borderRadius: 4, background: 'var(--border-color-subtle)', animation: 'pulse 1.4s ease infinite', width: '70%' }} />
+                  </td>
+                ))}
+              </tr>
+            ))
+            : rows.length === 0
+              ? <tr><td colSpan={columns.length} style={{ padding: '28px 14px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8125rem' }}>{emptyText}</td></tr>
+              : rows.map((row, i) => (
+                <tr key={i}
+                  style={{ transition: 'background 0.15s' }}
+                  onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-body)'}
+                  onMouseLeave={e => e.currentTarget.style.background = ''}
+                >
+                  {columns.map(c => (
+                    <td key={c.key} style={{ padding: '10px 14px', color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color-subtle)', ...(c.cellStyle || {}) }}>
+                      {c.render ? c.render(row, i) : (row[c.key] ?? '—')}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function RateBar({ value, color = 'var(--color-primary)' }) {
+  const pct = Math.min(100, Math.max(0, Number(value) || 0));
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 100 }}>
+      <div style={{ flex: 1, height: 6, background: 'var(--border-color-subtle)', borderRadius: 99, overflow: 'hidden' }}>
+        <div style={{
+          width: `${pct}%`, height: '100%',
+          background: pct > 0 ? color : 'transparent',
+          borderRadius: 99,
+          transition: 'width 0.6s ease',
+        }} />
+      </div>
+      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600, minWidth: 34, textAlign: 'right' }}>{pct}%</span>
+    </div>
+  );
+}
+
+function Badge({ label, color = 'var(--color-info)', bg = 'var(--color-info-light)' }) {
+  return (
+    <span style={{
+      display: 'inline-block',
+      padding: '2px 8px',
+      fontSize: '0.6875rem',
+      fontWeight: 600,
+      borderRadius: 99,
+      background: bg,
+      color,
+      whiteSpace: 'nowrap',
+    }}>{label}</span>
+  );
+}
+
+/** A small ranked list of stage → count, used for the outcomes breakdowns. */
+function StageBreakdownList({ rows, labels, color, emptyText }) {
+  if (!rows || rows.length === 0) {
+    return <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', margin: 0 }}>{emptyText}</p>;
+  }
+  const max = Math.max(...rows.map(r => Number(r.count) || 0), 1);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {rows.map(r => (
+        <div key={r.stage} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', minWidth: 110, flexShrink: 0 }}>
+            {labels[r.stage] || r.stage}
+          </span>
+          <div style={{ flex: 1, height: 8, background: 'var(--border-color-subtle)', borderRadius: 99, overflow: 'hidden' }}>
+            <div style={{
+              width: `${(Number(r.count) / max) * 100}%`, height: '100%',
+              background: color, borderRadius: 99, transition: 'width 0.6s ease',
+            }} />
+          </div>
+          <span style={{ fontSize: '0.8125rem', fontWeight: 700, color: 'var(--text-primary)', minWidth: 20, textAlign: 'right' }}>
+            {r.count}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SpinnerBox({ h = 240 }) {
+  return (
+    <div style={{ height: h, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div className="spinner" />
+    </div>
+  );
+}
+
+function EmptyChart({ h = 240, text }) {
+  return (
+    <div style={{ height: h, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+      <i className="fas fa-chart-bar" style={{ fontSize: '2rem', color: 'var(--border-color)' }} />
+      <p style={{ color: 'var(--text-muted)', fontSize: '0.8125rem', margin: 0 }}>{text}</p>
+    </div>
+  );
+}
+
+/* ─────────────────── main component ─────────────────── */
+const RANK_ORDER = [
+  'Professor II', 'Professor I',
+  'Associate Professor II', 'Associate Professor I',
+  'Assistant Professor III', 'Assistant Professor II', 'Assistant Professor I',
+  'Instructor III', 'Instructor II', 'Instructor I',
+];
+
+export default function Reports() {
+  /* ── filters ── */
+  const [year, setYear]           = useState('');
+  const [department, setDepartment] = useState('');
+  const [stage, setStage]         = useState('');
+  const [campus, setCampus]       = useState('');
+
+  /* ── data ── */
+  const [stats, setStats]           = useState(null);
+  const [depts, setDepts]           = useState([]);
+  const [trend, setTrend]           = useState([]);
+  const [budgetD, setBudgetD]       = useState(null);
   const [turnaround, setTurnaround] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [campusRows, setCampusRows] = useState([]);
+  const [rankRows, setRankRows]     = useState([]);
+  const [collegeRows, setCollegeRows] = useState([]);
+  const [pubStats, setPubStats]     = useState(null);
+  const [outcomes, setOutcomes]     = useState(null);
+  const [fundingSourceRows, setFundingSourceRows] = useState([]);
+
+  const [loading, setLoading]         = useState(true);
+  const [error, setError]             = useState('');
   const [exportingPdf, setExportingPdf] = useState(false);
 
   const fetchAll = useCallback(() => {
     setLoading(true); setError('');
     const q = new URLSearchParams();
-    if (year) q.set('year', year);
+    if (year)       q.set('year', year);
     if (department) q.set('department', department);
-    if (stage) q.set('stage', stage);
-    const qs = q.toString() ? '?' + q : '';
+    if (stage)      q.set('stage', stage);
+    if (campus)     q.set('campus', campus);
+    const p = Object.fromEntries(q);
 
     Promise.all([
-      reportsApi.stats(Object.fromEntries(q)),
-      reportsApi.byDepartment(Object.fromEntries(q)),
+      reportsApi.stats(p),
+      reportsApi.byDepartment(p),
       reportsApi.monthlyTrend(year ? { year } : {}),
       reportsApi.budgetDistribution(),
-      reportsApi.turnaround(Object.fromEntries(q)),
-    ])
-      .then(([s, d, t, b, ta]) => {
-        setStats(s.data);
-        setDepts(d.data);
-        setTrend(t.data);
-        setBudgetD(b.data);
-        setTurnaround(ta.data);
-      })
-      .catch(e => setError(e.response?.data?.error || 'Failed to load reports.'))
+      reportsApi.turnaround(p),
+      reportsApi.byCampus(p),
+      reportsApi.byRank(p),
+      reportsApi.byCollege(p),
+      reportsApi.publicationStats(year ? { year } : {}),
+      reportsApi.outcomesMonitoring(),
+      reportsApi.byFundingSource(),
+    ]).then(([s, d, t, b, ta, camp, rank, col, pub, outc, fund]) => {
+      setStats(s.data);
+      setDepts(d.data);
+      setTrend(t.data);
+      setBudgetD(b.data);
+      setTurnaround(ta.data);
+      setCampusRows(camp.data);
+      setRankRows(rank.data);
+      setCollegeRows(col.data);
+      setPubStats(pub.data);
+      setOutcomes(outc.data);
+      setFundingSourceRows(fund.data);
+    }).catch(e => setError(e.response?.data?.error || 'Failed to load reports.'))
       .finally(() => setLoading(false));
-  }, [year, department, stage]);
+  }, [year, department, stage, campus]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
   useEffect(() => { document.title = 'Reports & Analytics | EVSU RMEIMS'; }, []);
 
-  const proposals = stats?.proposals || {};
-  const years = stats?.years || [];
+  const proposals   = stats?.proposals  || {};
+  const years       = stats?.years      || [];
   const departments = stats?.departments || [];
 
+  /* ── export handlers ── */
   const handleExportExcel = () => {
     const q = new URLSearchParams();
-    if (year) q.set('year', year);
+    if (year)       q.set('year', year);
     if (department) q.set('department', department);
-    if (stage) q.set('stage', stage);
+    if (stage)      q.set('stage', stage);
+    if (campus)     q.set('campus', campus);
     window.open(reportsApi.exportExcelUrl(Object.fromEntries(q)), '_blank');
   };
 
-  /**
-   * html2pdf pulls in html2canvas and jsPDF — together the largest dependency
-   * on the page, and only ever needed by this one button. Importing it here
-   * rather than at the top keeps it out of the chunk that loads when someone
-   * merely opens Reports; the first click fetches it, the browser caches it
-   * from then on.
-   */
   const handleExportPdf = async () => {
-    const element = document.getElementById('reports-content');
-    if (!element) return;
-
     setExportingPdf(true);
     try {
       const { default: html2pdf } = await import('html2pdf.js');
-      const opt = {
+      await html2pdf().set({
         margin: 0.5,
-        filename: `evsu-research-reports-${new Date().toISOString().slice(0, 10)}.pdf`,
-        image: { type: 'jpeg', quality: 0.98 },
+        filename: `evsu-reports-${new Date().toISOString().slice(0, 10)}.pdf`,
+        image: { type: 'jpeg', quality: 0.97 },
         html2canvas: { scale: 2, useCORS: true },
-        jsPDF: { unit: 'in', format: 'a4', orientation: 'landscape' }
-      };
-      await html2pdf().set(opt).from(element).save();
-    } catch {
-      setError('Could not build the PDF. Please try again.');
-    } finally {
-      setExportingPdf(false);
-    }
+        jsPDF: { unit: 'in', format: 'a4', orientation: 'landscape' },
+      }).from(document.getElementById('reports-content')).save();
+    } catch { setError('Could not export PDF. Please try again.'); }
+    finally { setExportingPdf(false); }
   };
 
-  /* ── Chart Datasets ── */
-  const barDeptData = {
-    labels: depts.map(d => d.department?.length > 18 ? d.department.slice(0, 18) + '…' : d.department),
+  /* ── chart datasets ── */
+  const deptChartData = {
+    labels: depts.map(d => {
+      const n = d.department || '';
+      return n.length > 16 ? n.slice(0, 15) + '…' : n;
+    }),
     datasets: [
-      { label: 'Total', data: depts.map(d => Number(d.total)), backgroundColor: CHART_COLORS.info, borderRadius: 3 },
-      { label: 'Completed', data: depts.map(d => Number(d.completed)), backgroundColor: CHART_COLORS.success, borderRadius: 3 },
+      { label: 'Total', data: depts.map(d => Number(d.total)), backgroundColor: `${C.info}CC`, borderRadius: 4 },
+      { label: 'Completed', data: depts.map(d => Number(d.completed)), backgroundColor: `${C.success}CC`, borderRadius: 4 },
     ],
   };
 
-  const lineMonthData = {
-    labels: trend.map(t => t.label),
+  const trendLabels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const trendData = {
+    labels: trend.map(t => trendLabels[(t.month || 1) - 1]),
     datasets: [{
       label: 'Submissions',
       data: trend.map(t => t.submissions),
-      borderColor: CHART_COLORS.success,
-      backgroundColor: CHART_COLORS.successLight,
-      fill: true,
-      tension: 0.4,
-      pointBackgroundColor: CHART_COLORS.success,
-      pointRadius: 4,
-      pointHoverRadius: 6,
+      borderColor: C.primary,
+      backgroundColor: C.primaryLight,
+      fill: true, tension: 0.4,
+      pointBackgroundColor: C.primary,
+      pointRadius: 4, pointHoverRadius: 6,
     }],
   };
 
-  const pieData = {
-    labels: ['Below ₱100k', '₱100k–₱200k', '₱200k–₱500k', 'Above ₱500k'],
+  const budgetData = {
+    labels: ['Below ₱100k', '₱100k–200k', '₱200k–500k', 'Above ₱500k'],
     datasets: [{
       data: budgetD
         ? [budgetD.below_100k, budgetD.b100k_200k, budgetD.b200k_500k, budgetD.above_500k].map(Number)
         : [0, 0, 0, 0],
-      backgroundColor: [CHART_COLORS.warning, CHART_COLORS.success, CHART_COLORS.primary, CHART_COLORS.accent],
-      borderWidth: 2,
-      borderColor: CHART_COLORS.bgCard,
+      backgroundColor: [C.warning, C.success, C.primary, C.accent],
+      borderWidth: 3, borderColor: C.card, hoverOffset: 6,
     }],
   };
 
-  return (
-    <div id="reports-content" style={{ padding: '32px' }}>
+  const campusChartData = {
+    labels: campusRows.map(r => r.campus),
+    datasets: [
+      { label: 'Total', data: campusRows.map(r => Number(r.total)), backgroundColor: `${C.info}CC`, borderRadius: 4 },
+      { label: 'Completed', data: campusRows.map(r => Number(r.completed)), backgroundColor: `${C.success}CC`, borderRadius: 4 },
+    ],
+  };
 
-      {/* ── Header ── */}
-      <div className="content__header">
+  const collegeChartData = {
+    labels: collegeRows.map(r => (r.college || '').replace('College of ', '')),
+    datasets: [
+      { label: 'Total', data: collegeRows.map(r => Number(r.total)), backgroundColor: `${C.primary}CC`, borderRadius: 4 },
+      { label: 'Completed', data: collegeRows.map(r => Number(r.completed)), backgroundColor: `${C.success}CC`, borderRadius: 4 },
+    ],
+  };
+
+  const sortedRankRows = [...rankRows].sort((a, b) => {
+    const ai = RANK_ORDER.indexOf(a.rank), bi = RANK_ORDER.indexOf(b.rank);
+    if (ai === -1 && bi === -1) return 0;
+    if (ai === -1) return 1; if (bi === -1) return -1;
+    return ai - bi;
+  });
+  const rankChartData = {
+    labels: sortedRankRows.map(r => r.rank),
+    datasets: [
+      { label: 'Total', data: sortedRankRows.map(r => Number(r.total)), backgroundColor: `${C.accent}CC`, borderRadius: 4 },
+      { label: 'Completed', data: sortedRankRows.map(r => Number(r.completed)), backgroundColor: `${C.success}CC`, borderRadius: 4 },
+    ],
+  };
+
+  const pubIndexChart = pubStats?.byIndex?.length ? {
+    labels: pubStats.byIndex.map(r => r.index_label),
+    datasets: [{
+      data: pubStats.byIndex.map(r => Number(r.count)),
+      backgroundColor: PALETTE,
+      borderWidth: 3, borderColor: C.card, hoverOffset: 6,
+    }],
+  } : null;
+
+  const pubYearSorted = (pubStats?.byYear || []).slice().sort((a, b) => Number(a.year) - Number(b.year));
+  const pubYearChart = {
+    labels: pubYearSorted.map(r => String(r.year)),
+    datasets: [{
+      label: 'Publications',
+      data: pubYearSorted.map(r => Number(r.count)),
+      borderColor: C.primary,
+      backgroundColor: C.primaryLight,
+      fill: true, tension: 0.4,
+      pointBackgroundColor: C.primary,
+      pointRadius: 4, pointHoverRadius: 6,
+    }],
+  };
+
+  /* ── Shared select style ── */
+  const selStyle = {
+    width: '100%',
+    padding: '8px 32px 8px 10px',
+    border: '1px solid var(--border-color)',
+    borderRadius: 8,
+    background: 'var(--bg-input)',
+    color: 'var(--text-primary)',
+    fontSize: '0.8125rem',
+    appearance: 'none',
+    cursor: 'pointer',
+    outline: 'none',
+    transition: 'border-color 0.15s',
+  };
+  const selWrap = { position: 'relative' };
+  const chevron = {
+    position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)',
+    color: 'var(--text-muted)', fontSize: '0.65rem', pointerEvents: 'none',
+  };
+
+  const filterLabel = text => (
+    <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+      {text}
+    </label>
+  );
+
+  return (
+    <div id="reports-content" style={{ padding: '28px 32px', maxWidth: 1400, margin: '0 auto' }}>
+
+      {/* ── Page Header ── */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 24, flexWrap: 'wrap' }}>
         <div>
-          <h1 className="content__title">Reports &amp; Analytics</h1>
-          <p className="content__subtitle">Comprehensive overview of research activities across all departments.</p>
+          <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.375rem', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 4px' }}>
+            Reports &amp; Analytics
+          </h1>
+          <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', margin: 0 }}>
+            Research activity overview across departments, colleges, campuses, and academic ranks.
+          </p>
         </div>
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button className="btn btn--ghost" style={{ fontSize: '0.8125rem' }} onClick={handleExportPdf} disabled={exportingPdf}>
+        <div style={{ display: 'flex', gap: 10, flexShrink: 0 }}>
+          <button className="btn btn--ghost" style={{ fontSize: '0.8125rem', gap: 7 }} onClick={handleExportPdf} disabled={exportingPdf}>
             {exportingPdf
-              ? <><i className="fas fa-spinner fa-spin" /> Preparing…</>
-              : <><i className="fas fa-file-pdf" /> Export PDF</>}
+              ? <><i className="fas fa-spinner fa-spin" /> Exporting…</>
+              : <><i className="fas fa-file-pdf" /> PDF</>}
           </button>
-          <button className="btn btn--primary" style={{ fontSize: '0.8125rem' }} onClick={handleExportExcel}>
-            <i className="fas fa-file-excel" /> Export Excel
+          <button className="btn btn--primary" style={{ fontSize: '0.8125rem', gap: 7 }} onClick={handleExportExcel}>
+            <i className="fas fa-file-excel" /> Excel
           </button>
         </div>
       </div>
 
-      {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
+      {error && (
+        <div className="alert alert--danger" style={{ marginBottom: 20 }}>
+          <i className="fas fa-triangle-exclamation" style={{ marginRight: 8 }} />{error}
+        </div>
+      )}
 
-      {/* ── Filters ── */}
-      <div className="card" style={{ padding: '20px 24px', marginBottom: 24 }}>
-        <div className="grid-auto grid-auto--sm" style={{ gap: 16 }}>
-          {/* Academic Year */}
+      {/* ── Filter Bar ── */}
+      <div style={{
+        background: 'var(--bg-card)',
+        border: '1px solid var(--border-color)',
+        borderRadius: 14,
+        padding: '16px 20px',
+        marginBottom: 28,
+        boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+          <i className="fas fa-filter" style={{ color: 'var(--color-primary)', fontSize: '0.8rem' }} />
+          <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Filters</span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14 }}>
+
           <div>
-            <label htmlFor="filter-year" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-              Academic Year
-            </label>
-            <div style={{ position: 'relative' }}>
-              <select
-                id="filter-year"
-                className="form-input"
-                value={year}
-                onChange={e => setYear(e.target.value)}
-                style={{ appearance: 'none', paddingRight: 32 }}
-              >
+            {filterLabel('Academic Year')}
+            <div style={selWrap}>
+              <select id="filter-year" style={selStyle} value={year} onChange={e => setYear(e.target.value)}>
                 <option value="">All Years</option>
                 {years.map(y => <option key={y} value={y}>{y}</option>)}
               </select>
-              <i className="fas fa-chevron-down" style={{
-                position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
-                color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none',
-              }} />
+              <i className="fas fa-chevron-down" style={chevron} />
             </div>
           </div>
 
-          {/* Department */}
           <div>
-            <label htmlFor="filter-department" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-              Department
-            </label>
-            <div style={{ position: 'relative' }}>
-              <select
-                id="filter-department"
-                className="form-input"
-                value={department}
-                onChange={e => setDepartment(e.target.value)}
-                style={{ appearance: 'none', paddingRight: 32 }}
-              >
+            {filterLabel('Department')}
+            <div style={selWrap}>
+              <select id="filter-department" style={selStyle} value={department} onChange={e => setDepartment(e.target.value)}>
                 <option value="">All Departments</option>
                 {departments.map(d => <option key={d} value={d}>{d}</option>)}
               </select>
-              <i className="fas fa-chevron-down" style={{
-                position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
-                color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none',
-              }} />
+              <i className="fas fa-chevron-down" style={chevron} />
             </div>
           </div>
 
-          {/* Status */}
           <div>
-            <label htmlFor="filter-stage" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-              Stage
-            </label>
-            <div style={{ position: 'relative' }}>
-              <select
-                id="filter-stage"
-                className="form-input"
-                value={stage}
-                onChange={e => setStage(e.target.value)}
-                style={{ appearance: 'none', paddingRight: 32 }}
-              >
+            {filterLabel('Campus')}
+            <div style={selWrap}>
+              <select id="filter-campus" style={selStyle} value={campus} onChange={e => setCampus(e.target.value)}>
+                <option value="">All Campuses</option>
+                {CAMPUS_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <i className="fas fa-chevron-down" style={chevron} />
+            </div>
+          </div>
+
+          <div>
+            {filterLabel('Stage')}
+            <div style={selWrap}>
+              <select id="filter-stage" style={selStyle} value={stage} onChange={e => setStage(e.target.value)}>
                 <option value="">All Stages</option>
                 <option value="draft">Draft</option>
                 <option value="submitted">Submitted</option>
@@ -349,237 +618,311 @@ export default function Reports() {
                 <option value="ongoing">Ongoing</option>
                 <option value="completed">Completed</option>
               </select>
-              <i className="fas fa-chevron-down" style={{
-                position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
-                color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none',
-              }} />
+              <i className="fas fa-chevron-down" style={chevron} />
             </div>
           </div>
+
         </div>
       </div>
 
-      {/* ── Stat Cards ── */}
-      <div className="grid-auto" style={{ '--grid-min': '11rem', gap: 16, marginBottom: 16 }}>
-        {STAT_CARDS(proposals).map(card => (
-          <div key={card.label} style={{
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            borderTop: `3px solid ${card.border}`,
-            borderRadius: 12,
-            padding: '18px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 14,
-            boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
-            transition: 'box-shadow 0.2s',
-          }}>
-            <div style={{
-              width: 44, height: 44, borderRadius: 10,
-              background: card.iconBg, color: card.iconColor,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '1.125rem', flexShrink: 0,
-            }}>
-              <i className={card.icon} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 500, marginBottom: 2 }}>
-                {card.label}
-              </div>
-              <div style={{
-                fontSize: '1.5rem', fontWeight: 800,
-                color: 'var(--text-primary)', lineHeight: 1.1,
-                fontFamily: 'Outfit, sans-serif',
-              }}>
-                {loading ? '—' : card.value}
-              </div>
-            </div>
-          </div>
-        ))}
+      {/* ════════════════════════════════════════════════
+          § 1 — PROPOSAL OVERVIEW
+          ════════════════════════════════════════════════ */}
+      <SectionHeader title="Proposal Overview" subtitle="Filtered by the selections above" icon="fas fa-file-alt" />
+
+      {/* KPI row — 6 cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 14, marginBottom: 20 }}>
+        {[
+          { label: 'Total Proposals',   value: fmt(proposals.total, '', '', '0'),                 icon: 'fas fa-file-alt',       accentColor: C.info },
+          { label: 'Approval Rate',     value: proposals.approval_rate != null ? `${proposals.approval_rate}%` : '—', icon: 'fas fa-percent', accentColor: C.success },
+          { label: 'Avg. Budget',       value: fmtBudget(proposals.avg_budget),                   icon: 'fas fa-coins',          accentColor: C.accent },
+          { label: 'Avg. Duration',     value: fmtDays(proposals.avg_duration_days),              icon: 'fas fa-calendar-check', accentColor: C.warning },
+          { label: 'Avg. Review Time',  value: fmtDays(turnaround?.avg_review_days),              icon: 'fas fa-hourglass-half', accentColor: C.primary },
+          { label: 'Avg. Completion',   value: fmtDays(turnaround?.avg_completion_days),          icon: 'fas fa-flag-checkered', accentColor: '#7C6DAB' },
+        ].map(card => <KpiCard key={card.label} {...card} loading={loading} />)}
       </div>
 
-      {/* ── Turnaround Stat Cards ── */}
-      <div className="split split--even" style={{ gap: 16, marginBottom: 24 }}>
-        {TURNAROUND_CARDS(turnaround).map(card => (
-          <div key={card.label} style={{
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            borderTop: `3px solid ${card.border}`,
-            borderRadius: 12,
-            padding: '18px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 14,
-            boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
-          }}>
-            <div style={{
-              width: 44, height: 44, borderRadius: 10,
-              background: card.iconBg, color: card.iconColor,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '1.125rem', flexShrink: 0,
-            }}>
-              <i className={card.icon} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 500, marginBottom: 2 }}>
-                {card.label}
-              </div>
-              <div style={{
-                fontSize: '1.5rem', fontWeight: 800,
-                color: 'var(--text-primary)', lineHeight: 1.1,
-                fontFamily: 'Outfit, sans-serif',
-              }}>
-                {loading ? '—' : card.value}
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* ── Charts Row 1 ── */}
-      <div className="split split--even" style={{ gap: 20, marginBottom: 20 }}>
-
-        {/* Proposals by Department */}
-        <div className="card" style={{ padding: '20px 24px' }}>
-          <h3 style={{ fontSize: '0.9375rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 16 }}>
-            Proposals by Department
-          </h3>
+      {/* Charts row 1: dept bar + monthly trend */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
+        <ChartCard title="Proposals by Department" subtitle="Total vs completed per department">
           {loading
-            ? <div style={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <div className="spinner" />
-            </div>
-            : <Bar data={barDeptData} options={BAR_OPTS} height={220} />}
-        </div>
-
-        {/* Monthly Submission Trend */}
-        <div className="card" style={{ padding: '20px 24px' }}>
-          <h3 style={{ fontSize: '0.9375rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 16 }}>
-            Monthly Submission Trend
-          </h3>
+            ? <SpinnerBox />
+            : depts.filter(d => Number(d.total) > 0).length === 0
+              ? <EmptyChart text="No department data." />
+              : <div style={{ height: 240 }}><Bar data={deptChartData} options={baseBar()} /></div>}
+        </ChartCard>
+        <ChartCard title="Monthly Submission Trend" subtitle={year ? `Year ${year}` : 'All years combined'}>
           {loading
-            ? <div style={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <div className="spinner" />
-            </div>
-            : <Line data={lineMonthData} options={LINE_OPTS} height={220} />}
-        </div>
+            ? <SpinnerBox />
+            : trend.length === 0
+              ? <EmptyChart text="No submission data." />
+              : <div style={{ height: 240 }}><Line data={trendData} options={LINE_OPTS} /></div>}
+        </ChartCard>
       </div>
 
-      {/* ── Charts Row 2 ── */}
-      <div className="split split--even" style={{ gap: 20 }}>
-
-        {/* Budget Distribution */}
-        <div className="card" style={{ padding: '20px 24px' }}>
-          <h3 style={{ fontSize: '0.9375rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 16 }}>
-            Budget Distribution
-          </h3>
+      {/* Charts row 2: budget donut + dept table */}
+      <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 16, marginBottom: 0 }}>
+        <ChartCard title="Budget Distribution" subtitle="Proposals by budget range">
           {loading
-            ? <div style={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <div className="spinner" />
-            </div>
-            : <div style={{ maxWidth: 280, margin: '0 auto' }}>
-              <Pie data={pieData} options={PIE_OPTS} />
-            </div>}
-        </div>
-
-        {/* Department Summary Table */}
-        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-          <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border-color)' }}>
-            <h3 style={{ fontSize: '0.9375rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-              Department Summary
-            </h3>
-          </div>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
-              <thead>
-                <tr>
-                  {['Department', 'Total', 'Completed', 'Rate'].map(h => (
-                    <th key={h} style={{
-                      background: 'var(--text-muted)', color: 'var(--text-inverse)',
-                      padding: '10px 16px', textAlign: 'left',
-                      fontSize: '0.6875rem', fontWeight: 600,
-                      textTransform: 'uppercase', letterSpacing: '0.06em',
-                      whiteSpace: 'nowrap',
-                    }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {loading
-                  ? <tr><td colSpan={4} style={{ padding: 32, textAlign: 'center' }}><div className="spinner" style={{ margin: '0 auto' }} /></td></tr>
-                  : depts.filter(d => Number(d.total) > 0).map(d => {
-                    const rate = Number(d.rate) || 0;
-                    return (
-                      <tr key={d.department} style={{ borderBottom: '1px solid var(--border-color-subtle)' }}>
-                        <td style={{ padding: '12px 16px', fontWeight: 500, color: 'var(--text-primary)' }}>{d.department}</td>
-                        <td style={{ padding: '12px 16px', color: 'var(--text-secondary)' }}>{d.total}</td>
-                        <td style={{ padding: '12px 16px', color: Number(d.completed) > 0 ? 'var(--color-info)' : 'var(--text-muted)', fontWeight: 600 }}>
-                          {d.completed}
-                        </td>
-                        <td style={{ padding: '12px 16px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <div style={{ flex: 1, height: 4, background: 'var(--border-color)', borderRadius: 99, overflow: 'hidden', minWidth: 60 }}>
-                              <div style={{
-                                width: `${rate}%`, height: '100%',
-                                background: rate > 0 ? 'var(--color-primary)' : 'var(--border-color)',
-                                borderRadius: 99,
-                              }} />
-                            </div>
-                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 500, whiteSpace: 'nowrap', minWidth: 32 }}>
-                              {rate}%
-                            </span>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+            ? <SpinnerBox h={260} />
+            : <div style={{ height: 260 }}><Doughnut data={budgetData} options={DONUT_OPTS} /></div>}
+        </ChartCard>
+        <ChartCard title="Department Summary" subtitle="All departments with submissions">
+          <DataTable
+            loading={loading}
+            columns={[
+              { key: 'department', label: 'Department', cellStyle: { fontWeight: 500, color: 'var(--text-primary)' } },
+              { key: 'total', label: 'Total', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right', fontWeight: 600 } },
+              { key: 'completed', label: 'Done', headerStyle: { textAlign: 'right' },
+                cellStyle: { textAlign: 'right', fontWeight: 600, color: C.success },
+                render: r => Number(r.completed) > 0 ? <Badge label={r.completed} color={C.success} bg={`${C.success}18`} /> : '—' },
+              { key: 'rate', label: 'Rate', render: r => <RateBar value={r.rate} /> },
+              { key: 'total_budget', label: 'Budget', render: r => fmtBudget(r.total_budget) },
+            ]}
+            rows={depts.filter(d => Number(d.total) > 0)}
+            emptyText="No department submissions yet."
+          />
+        </ChartCard>
       </div>
 
-      {/* ── Stalled Proposals ── */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: 20 }}>
-        <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border-color)' }}>
-          <h3 style={{ fontSize: '0.9375rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-            Stalled Proposals
-          </h3>
-          <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-            Pending review for more than {turnaround?.stalled_threshold_days ?? 14} days.
-          </p>
-        </div>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
-            <thead>
-              <tr>
-                {['Title', 'Instructor', 'Department', 'Status', 'Days Pending'].map(h => (
-                  <th key={h} style={{
-                    background: 'var(--text-muted)', color: 'var(--text-inverse)',
-                    padding: '10px 16px', textAlign: 'left',
-                    fontSize: '0.6875rem', fontWeight: 600,
-                    textTransform: 'uppercase', letterSpacing: '0.06em',
-                    whiteSpace: 'nowrap',
-                  }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading
-                ? <tr><td colSpan={5} style={{ padding: 32, textAlign: 'center' }}><div className="spinner" style={{ margin: '0 auto' }} /></td></tr>
-                : (turnaround?.stalled?.length ?? 0) === 0
-                  ? <tr><td colSpan={5} style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>No stalled proposals — nice work.</td></tr>
-                  : turnaround.stalled.map(r => (
-                    <tr key={r.id} style={{ borderBottom: '1px solid var(--border-color-subtle)' }}>
-                      <td style={{ padding: '12px 16px', fontWeight: 500, color: 'var(--text-primary)' }}>{r.title}</td>
-                      <td style={{ padding: '12px 16px', color: 'var(--text-secondary)' }}>{r.instructor}</td>
-                      <td style={{ padding: '12px 16px', color: 'var(--text-secondary)' }}>{r.department}</td>
-                      <td style={{ padding: '12px 16px', color: 'var(--text-secondary)', textTransform: 'capitalize' }}>{STAGE_LABELS[r.stage] || r.stage}</td>
-                      <td style={{ padding: '12px 16px', color: 'var(--color-danger)', fontWeight: 600 }}>{r.days_pending} days</td>
-                    </tr>
-                  ))}
-            </tbody>
-          </table>
-        </div>
+      {/* ════════════════════════════════════════════════
+          § 2 — BY COLLEGE / SCHOOL
+          ════════════════════════════════════════════════ */}
+      <SectionHeader title="Research Output by College / School" subtitle="Proposals linked via department → college" icon="fas fa-university" />
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+        <ChartCard title="Submissions by College" subtitle="Total vs completed per college">
+          {loading
+            ? <SpinnerBox />
+            : collegeRows.length === 0
+              ? <EmptyChart text="No college data for the selected filters." />
+              : <div style={{ height: 260 }}><Bar data={collegeChartData} options={baseBar()} /></div>}
+        </ChartCard>
+        <ChartCard title="College Summary">
+          <DataTable
+            loading={loading}
+            columns={[
+              { key: 'college', label: 'College / School', cellStyle: { fontWeight: 500, color: 'var(--text-primary)' } },
+              { key: 'total', label: 'Total', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right', fontWeight: 600 } },
+              { key: 'completed', label: 'Done', render: r => Number(r.completed) > 0 ? <Badge label={r.completed} color={C.success} bg={`${C.success}18`} /> : '—' },
+              { key: 'pending', label: 'Pending', cellStyle: { color: 'var(--text-muted)' } },
+              { key: 'completion_rate', label: 'Rate', render: r => <RateBar value={r.completion_rate} /> },
+              { key: 'total_budget', label: 'Budget', render: r => fmtBudget(r.total_budget) },
+            ]}
+            rows={collegeRows.filter(r => Number(r.total) > 0)}
+            emptyText="No college submissions yet."
+          />
+        </ChartCard>
       </div>
+
+      {/* ════════════════════════════════════════════════
+          § 3 — BY CAMPUS
+          ════════════════════════════════════════════════ */}
+      <SectionHeader title="Research Output by Campus" subtitle="Across all 6 EVSU campuses" icon="fas fa-map-marker-alt" />
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+        <ChartCard title="Submissions by Campus" subtitle="Total vs completed per campus">
+          {loading
+            ? <SpinnerBox />
+            : campusRows.length === 0
+              ? <EmptyChart text="No campus data for the selected filters." />
+              : <div style={{ height: 260 }}><Bar data={campusChartData} options={baseBar()} /></div>}
+        </ChartCard>
+        <ChartCard title="Campus Summary">
+          <DataTable
+            loading={loading}
+            columns={[
+              { key: 'campus', label: 'Campus', cellStyle: { fontWeight: 500, color: 'var(--text-primary)' } },
+              { key: 'total', label: 'Total', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right', fontWeight: 600 } },
+              { key: 'completed', label: 'Done', render: r => Number(r.completed) > 0 ? <Badge label={r.completed} color={C.success} bg={`${C.success}18`} /> : '—' },
+              { key: 'pending', label: 'Pending', cellStyle: { color: 'var(--text-muted)' } },
+              { key: 'completion_rate', label: 'Rate', render: r => <RateBar value={r.completion_rate} /> },
+              { key: 'total_budget', label: 'Budget', render: r => fmtBudget(r.total_budget) },
+            ]}
+            rows={campusRows.filter(r => Number(r.total) > 0)}
+            emptyText="No campus submissions yet."
+          />
+        </ChartCard>
+      </div>
+
+      {/* ════════════════════════════════════════════════
+          § 4 — BY ACADEMIC RANK
+          ════════════════════════════════════════════════ */}
+      <SectionHeader title="Research Output by Academic Rank" subtitle="Who is producing research — from Instructor to Professor" icon="fas fa-user-graduate" />
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+        <ChartCard title="Submissions by Rank" subtitle="Sorted from full professor down to instructor">
+          {loading
+            ? <SpinnerBox h={300} />
+            : sortedRankRows.length === 0
+              ? <EmptyChart h={300} text="No rank data for the selected filters." />
+              : <div style={{ height: 300 }}><Bar data={rankChartData} options={baseBar(true)} /></div>}
+        </ChartCard>
+        <ChartCard title="Rank Summary">
+          <DataTable
+            loading={loading}
+            columns={[
+              { key: 'rank', label: 'Academic Rank', cellStyle: { fontWeight: 500, color: 'var(--text-primary)' } },
+              { key: 'total', label: 'Total', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right', fontWeight: 600 } },
+              { key: 'completed', label: 'Done', render: r => Number(r.completed) > 0 ? <Badge label={r.completed} color={C.success} bg={`${C.success}18`} /> : '—' },
+              { key: 'pending', label: 'Pending', cellStyle: { color: 'var(--text-muted)' } },
+              { key: 'completion_rate', label: 'Rate', render: r => <RateBar value={r.completion_rate} /> },
+            ]}
+            rows={sortedRankRows.filter(r => Number(r.total) > 0)}
+            emptyText="No rank submissions yet."
+          />
+        </ChartCard>
+      </div>
+
+      {/* ════════════════════════════════════════════════
+          § 5 — PUBLICATION OUTPUT
+          ════════════════════════════════════════════════ */}
+      <SectionHeader title="Publication Output" subtitle="Peer-reviewed works logged with status = Published" icon="fas fa-book-open" />
+
+      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 16, marginBottom: 16 }}>
+        <ChartCard title="By Index Type" subtitle="Scopus, WoS, ACI, Non-indexed">
+          {loading
+            ? <SpinnerBox h={260} />
+            : !pubIndexChart
+              ? <EmptyChart h={260} text="No publications recorded yet." />
+              : <div style={{ height: 260 }}><Doughnut data={pubIndexChart} options={DONUT_OPTS} /></div>}
+        </ChartCard>
+        <ChartCard title="Publications per Year" subtitle="Historical output trend (published only)">
+          {loading
+            ? <SpinnerBox h={260} />
+            : pubYearSorted.length === 0
+              ? <EmptyChart h={260} text="No publications with a year set." />
+              : <div style={{ height: 260 }}><Line data={pubYearChart} options={LINE_OPTS} /></div>}
+        </ChartCard>
+      </div>
+
+      {/* Top publishers full-width */}
+      <ChartCard
+        title="Top Publishers"
+        subtitle={`Faculty ranked by total published works${year ? ` in ${year}` : ''} (max 10)`}
+        style={{ marginBottom: 0 }}
+      >
+        <DataTable
+          loading={loading}
+          columns={[
+            { key: '_pos', label: '#', headerStyle: { width: 36 }, cellStyle: { color: 'var(--text-muted)', fontWeight: 700, width: 36 }, render: (_r, i) => i + 1 },
+            { key: 'name', label: 'Faculty Member', cellStyle: { fontWeight: 500, color: 'var(--text-primary)' } },
+            { key: 'department', label: 'Department', cellStyle: { color: 'var(--text-muted)' } },
+            { key: 'publications', label: 'Publications', headerStyle: { textAlign: 'right' },
+              cellStyle: { textAlign: 'right', fontWeight: 700, color: C.primary, fontSize: '0.9375rem' } },
+          ]}
+          rows={pubStats?.topPublishers || []}
+          emptyText="No publications recorded yet."
+        />
+      </ChartCard>
+
+      {/* ════════════════════════════════════════════════
+          § 6 — STALLED PROPOSALS
+          ════════════════════════════════════════════════ */}
+      <SectionHeader
+        title="Stalled Proposals"
+        subtitle={`Pending review for more than ${turnaround?.stalled_threshold_days ?? 14} days`}
+        icon="fas fa-triangle-exclamation"
+      />
+
+      <ChartCard title="Proposals requiring attention" style={{ marginBottom: 0 }}>
+        <DataTable
+          loading={loading}
+          columns={[
+            { key: 'title', label: 'Title', cellStyle: { fontWeight: 500, color: 'var(--text-primary)' } },
+            { key: 'instructor', label: 'Instructor', render: r => `${r.first_name || ''} ${r.last_name || ''}`.trim() || '—' },
+            { key: 'department', label: 'Department', cellStyle: { color: 'var(--text-muted)' } },
+            { key: 'stage', label: 'Stage', render: r => <Badge label={STAGE_LABELS[r.stage] || r.stage} color={C.warning} bg={`${C.warning}18`} /> },
+            { key: 'days_pending', label: 'Days Pending',
+              cellStyle: { fontWeight: 700, color: C.primary },
+              render: r => `${r.days_pending} days` },
+          ]}
+          rows={turnaround?.stalled || []}
+          emptyText="✓ No stalled proposals — all proposals are progressing well."
+        />
+      </ChartCard>
+
+      {/* ════════════════════════════════════════════════
+          § 7 — RESEARCH OUTCOMES MONITORING
+          ════════════════════════════════════════════════ */}
+      <SectionHeader
+        title="Research Outcomes Monitoring"
+        subtitle="What became of completed studies, institution-wide"
+        icon="fas fa-arrow-up-right-dots"
+      />
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 14, marginBottom: 20 }}>
+        {[
+          { label: 'Overdue Studies',   value: fmt(outcomes?.overdue, '', '', '0'),      icon: 'fas fa-clock',          accentColor: C.warning },
+          { label: 'Completed',         value: fmt(outcomes?.completed, '', '', '0'),    icon: 'fas fa-flag-checkered', accentColor: C.success },
+          { label: 'Published',         value: fmt(outcomes?.published, '', '', '0'),    icon: 'fas fa-book-open',      accentColor: C.info },
+          { label: 'Policy-Linked',     value: fmt(outcomes?.policy_linked, '', '', '0'), icon: 'fas fa-landmark',       accentColor: C.primary },
+        ].map(card => <KpiCard key={card.label} {...card} loading={loading} />)}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+        <ChartCard title="Tech Transfer by Stage" subtitle="Active tech-transfer cases across the pipeline">
+          {loading
+            ? <SpinnerBox h={200} />
+            : (
+              <StageBreakdownList
+                rows={outcomes?.tech_transfer_by_stage || []}
+                labels={TECH_TRANSFER_STAGES}
+                color={C.accent}
+                emptyText="No tech transfer cases recorded yet."
+              />
+            )}
+        </ChartCard>
+        <ChartCard title="Commercialization by Stage" subtitle="Commercialization records across the pipeline">
+          {loading
+            ? <SpinnerBox h={200} />
+            : (
+              <StageBreakdownList
+                rows={outcomes?.commercialization_by_stage || []}
+                labels={COMMERCIALIZATION_STAGES}
+                color={C.success}
+                emptyText="No commercialization records yet."
+              />
+            )}
+        </ChartCard>
+      </div>
+
+      {/* ════════════════════════════════════════════════
+          § 8 — FUNDING ALREADY RECEIVED, BY DOST SOURCE
+          ════════════════════════════════════════════════ */}
+      <SectionHeader
+        title="Funding by Source"
+        subtitle="Funding already received, per DOST Survey category — distinct from the funding/tech-transfer/commercialization potential tags on Research"
+        icon="fas fa-sack-dollar"
+      />
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 20 }}>
+        <ChartCard title="Proposals by Funding Source" subtitle="Count of proposals with at least one presenter entry in each category">
+          {loading
+            ? <SpinnerBox h={200} />
+            : (
+              <StageBreakdownList
+                rows={fundingSourceRows.map(r => ({ stage: r.source, count: r.proposal_count }))}
+                labels={FUNDING_SOURCE_LABELS}
+                color={C.primary}
+                emptyText="No funding sources recorded yet."
+              />
+            )}
+        </ChartCard>
+        <ChartCard title="Total Amount by Funding Source">
+          <DataTable
+            loading={loading}
+            columns={[
+              { key: 'source', label: 'Source', render: r => FUNDING_SOURCE_LABELS[r.source] || r.source },
+              { key: 'proposal_count', label: 'Proposals', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right', fontWeight: 600 } },
+              { key: 'total_amount', label: 'Total Amount', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right' }, render: r => fmtBudget(r.total_amount) },
+            ]}
+            rows={fundingSourceRows}
+            emptyText="No funding sources recorded yet."
+          />
+        </ChartCard>
+      </div>
+
     </div>
   );
 }

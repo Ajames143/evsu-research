@@ -46,6 +46,15 @@ router.patch('/:id/submit',
   auditLog('submit', 'proposal'),
   ProposalController.submit);
 
+// Forward-looking research-potential tags — independent metadata, not a
+// workflow stage. Staff is intentionally excluded (view-only everywhere else
+// per PERMISSIONS in client/src/utils/constants.js); ownership is enforced
+// in the service for faculty callers.
+router.patch('/:id/flags',
+  requireRole('faculty', 'admin', 'coordinator', 'director'),
+  auditLog('update_flags', 'proposal'),
+  ProposalController.updateFlags);
+
 router.patch('/:id/status',
   requireRole('admin', 'coordinator'),
   auditLog('status_change', 'proposal'),

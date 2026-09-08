@@ -111,6 +111,11 @@ const PolicyService = {
       throw new BadRequestError('The policy being superseded does not exist');
     }
 
+    const sourceProposalIdRaw = parseInt(body.source_proposal_id, 10);
+    const sourceProposalId = Number.isInteger(sourceProposalIdRaw) && sourceProposalIdRaw > 0
+      ? sourceProposalIdRaw
+      : null;
+
     let id;
     try {
       id = await policies.create({
@@ -123,6 +128,7 @@ const PolicyService = {
         reviewDate:    cleanDate(body.review_date),
         status,
         supersedesId:  supersedes,
+        sourceProposalId,
         version:       clean(body.version),
         ...attachmentColumns(file),
         createdBy:     user.id,
@@ -159,6 +165,11 @@ const PolicyService = {
     const pick = (key, transform = clean) =>
       (body[key] !== undefined ? transform(body[key]) : current[key]);
 
+    const parseProposalId = (value) => {
+      const id = parseInt(value, 10);
+      return Number.isInteger(id) && id > 0 ? id : null;
+    };
+
     try {
       await policies.update(id, {
         policyNumber:  pick('policy_number'),
@@ -170,6 +181,7 @@ const PolicyService = {
         reviewDate:    pick('review_date', cleanDate),
         status,
         version:       pick('version'),
+        sourceProposalId: pick('source_proposal_id', parseProposalId),
       }, file ? attachmentColumns(file) : null);
     } catch (err) {
       rethrowAsConflict(err);

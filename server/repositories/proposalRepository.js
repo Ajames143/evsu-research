@@ -57,7 +57,8 @@ class ProposalRepository extends BaseRepository {
     return this.rows(
       `SELECT rp.id, rp.title, rp.submission_type, rp.cycle_year, rp.quarter,
               rp.status, rp.stage, rp.progress_percent, rp.budget,
-              rp.submitted_at, rp.created_at,
+              rp.submitted_at, rp.created_at, rp.end_date,
+              rp.funding_eligible, rp.tech_transfer_potential, rp.commercialization_potential,
               i.first_name, i.last_name, i.photo,
               d.name AS department
        FROM research_proposals rp

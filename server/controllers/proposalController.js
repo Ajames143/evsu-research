@@ -35,6 +35,13 @@ const ProposalController = {
     res.json({ message: 'Proposal updated.' });
   }),
 
+  updateFlags: handle(async (req, res) => {
+    const id = proposalId(req);
+    res.locals.auditEntityId  = id;
+    res.locals.auditNewValues = await ProposalService.updateFlags(id, req.body, req.user);
+    res.json({ message: 'Flags updated.' });
+  }),
+
   submit: handle(async (req, res) => {
     const id = proposalId(req);
     res.locals.auditEntityId  = id;

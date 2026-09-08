@@ -23,6 +23,13 @@ router.get('/by-year',             ReportController.byYear);
 router.get('/turnaround',          ReportController.turnaround);
 router.get('/export-excel', exportLimiter, ReportController.exportExcel);
 
+router.get('/by-campus',          ReportController.byCampus);
+router.get('/by-rank',            ReportController.byRank);
+router.get('/by-college',         ReportController.byCollege);
+router.get('/publication-stats',  ReportController.publicationStats);
+router.get('/by-funding-source',  ReportController.byFundingSource);
+router.get('/outcomes-monitoring', ReportController.outcomesMonitoring);
+
 router.get('/reviewer-load', requireRole('admin', 'coordinator'), ReportController.reviewerLoad);
 
 module.exports = router;
