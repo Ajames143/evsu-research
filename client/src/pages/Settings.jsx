@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useFetch } from '../hooks/useFetch.js';
 import { useToast } from '../components/ui/Toast.jsx';
-import { getInitials, avatarColor } from '../utils/helpers.js';
+import { getInitials, avatarColor, formatDate } from '../utils/helpers.js';
 import { settingsApi } from '../api/settingsApi';
 import { siteSettingsApi } from '../api/siteSettingsApi';
 import { ACADEMIC_RANKS, CAMPUS_OPTIONS } from '../utils/constants.js';
@@ -278,6 +278,7 @@ export default function Settings() {
   const [profile, setProfile] = useState({
     first_name: '', last_name: '', academic_rank: '', campus: '', bio: '',
     google_scholar_url: '', orcid: '', scopus_url: '',
+    h_index: '', citation_count: '', current_research_focus: '', metrics_updated_at: null,
   });
   const [pwForm, setPwForm] = useState({
     current_password: '', new_password: '', new_password_confirm: '',
@@ -303,6 +304,10 @@ export default function Settings() {
           google_scholar_url: instr.google_scholar_url || '',
           orcid: instr.orcid || '',
           scopus_url: instr.scopus_url || '',
+          h_index: instr.h_index ?? '',
+          citation_count: instr.citation_count ?? '',
+          current_research_focus: instr.current_research_focus || '',
+          metrics_updated_at: instr.metrics_updated_at || null,
         });
       }
       // Pre-load notification preferences if returned by server
@@ -327,7 +332,13 @@ export default function Settings() {
     e.preventDefault();
     setSavingP(true);
     try {
-      await settingsApi.updateProfile(profile);
+      // metrics_updated_at is read-only display data — never sent back.
+      const { metrics_updated_at: _metrics_updated_at, h_index, citation_count, ...rest } = profile;
+      await settingsApi.updateProfile({
+        ...rest,
+        h_index: h_index === '' ? null : h_index,
+        citation_count: citation_count === '' ? null : citation_count,
+      });
       toast.success('Profile updated successfully.');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to update profile.');
@@ -560,6 +571,16 @@ export default function Settings() {
                     <p className="form-hint">Shown on your public profile as School/Campus.</p>
                   </div>
 
+                  <div className="form-group" style={{ marginBottom: 'var(--space-5)' }}>
+                    <label className="form-label">Currently Working On <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                    <Input
+                      value={profile.current_research_focus}
+                      onChange={e => setProfile(p => ({ ...p, current_research_focus: e.target.value.slice(0, 300) }))}
+                      placeholder="e.g. Currently conducting a study on X, preparing Y for submission"
+                    />
+                    <p className="form-hint">Shown on your public profile as a short, current status line.</p>
+                  </div>
+
                   <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)', marginTop: 'var(--space-5)' }}>
                     <h3 style={{ fontSize: '0.875rem', fontWeight: 600, marginBottom: 'var(--space-4)' }}>Links</h3>
                     <div className="form-group">
@@ -588,6 +609,40 @@ export default function Settings() {
                         placeholder="https://www.scopus.com/authid/detail.uri?authorId=..."
                       />
                     </div>
+                  </div>
+
+                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)', marginTop: 'var(--space-5)' }}>
+                    <h3 style={{ fontSize: '0.875rem', fontWeight: 600, marginBottom: 'var(--space-2)' }}>Impact Metrics</h3>
+                    <p className="form-hint" style={{ marginBottom: 'var(--space-4)' }}>
+                      Self-reported, like a CV line — EVSU RMEIMS does not auto-fetch these from Google Scholar, Scopus or ORCID.
+                    </p>
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label className="form-label">H-Index <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                        <Input
+                          type="number"
+                          min="0"
+                          value={profile.h_index}
+                          onChange={e => setProfile(p => ({ ...p, h_index: e.target.value }))}
+                          placeholder="e.g. 8"
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Citation Count <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                        <Input
+                          type="number"
+                          min="0"
+                          value={profile.citation_count}
+                          onChange={e => setProfile(p => ({ ...p, citation_count: e.target.value }))}
+                          placeholder="e.g. 120"
+                        />
+                      </div>
+                    </div>
+                    <p className="form-hint">
+                      {profile.metrics_updated_at
+                        ? `Last updated: ${formatDate(profile.metrics_updated_at)}`
+                        : 'Not yet reported.'}
+                    </p>
                   </div>
 
                   <button type="submit" className="btn btn--primary" disabled={savingP}>

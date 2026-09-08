@@ -484,6 +484,29 @@ export default function Reports() {
     }],
   } : null;
 
+  const pubByRankSorted = [...(pubStats?.byRank || [])].sort((a, b) => {
+    const ai = RANK_ORDER.indexOf(a.rank), bi = RANK_ORDER.indexOf(b.rank);
+    if (ai === -1 && bi === -1) return 0;
+    if (ai === -1) return 1; if (bi === -1) return -1;
+    return ai - bi;
+  });
+  const pubByRankChartData = {
+    labels: pubByRankSorted.map(r => r.rank),
+    datasets: [{ label: 'Publications', data: pubByRankSorted.map(r => Number(r.count)), backgroundColor: `${C.accent}CC`, borderRadius: 4 }],
+  };
+
+  const pubByCampusRows = pubStats?.byCampus || [];
+  const pubByCampusChartData = {
+    labels: pubByCampusRows.map(r => r.campus),
+    datasets: [{ label: 'Publications', data: pubByCampusRows.map(r => Number(r.count)), backgroundColor: `${C.info}CC`, borderRadius: 4 }],
+  };
+
+  const pubByCollegeRows = pubStats?.byCollege || [];
+  const pubByCollegeChartData = {
+    labels: pubByCollegeRows.map(r => (r.college || '').replace('College of ', '')),
+    datasets: [{ label: 'Publications', data: pubByCollegeRows.map(r => Number(r.count)), backgroundColor: `${C.primary}CC`, borderRadius: 4 }],
+  };
+
   const pubYearSorted = (pubStats?.byYear || []).slice().sort((a, b) => Number(a.year) - Number(b.year));
   const pubYearChart = {
     labels: pubYearSorted.map(r => String(r.year)),
@@ -713,6 +736,13 @@ export default function Reports() {
             emptyText="No college submissions yet."
           />
         </ChartCard>
+        <ChartCard title="Publications by College" subtitle="Published works per college (same year filter)">
+          {loading
+            ? <SpinnerBox />
+            : pubByCollegeRows.length === 0
+              ? <EmptyChart text="No publication data for the selected filters." />
+              : <div style={{ height: 260 }}><Bar data={pubByCollegeChartData} options={baseBar()} /></div>}
+        </ChartCard>
       </div>
 
       {/* ════════════════════════════════════════════════
@@ -743,6 +773,13 @@ export default function Reports() {
             emptyText="No campus submissions yet."
           />
         </ChartCard>
+        <ChartCard title="Publications by Campus" subtitle="Published works per campus (same year filter)">
+          {loading
+            ? <SpinnerBox />
+            : pubByCampusRows.length === 0
+              ? <EmptyChart text="No publication data for the selected filters." />
+              : <div style={{ height: 260 }}><Bar data={pubByCampusChartData} options={baseBar()} /></div>}
+        </ChartCard>
       </div>
 
       {/* ════════════════════════════════════════════════
@@ -771,6 +808,13 @@ export default function Reports() {
             rows={sortedRankRows.filter(r => Number(r.total) > 0)}
             emptyText="No rank submissions yet."
           />
+        </ChartCard>
+        <ChartCard title="Publications by Rank" subtitle="Published works per academic rank (same year filter)">
+          {loading
+            ? <SpinnerBox h={300} />
+            : pubByRankSorted.length === 0
+              ? <EmptyChart h={300} text="No publication data for the selected filters." />
+              : <div style={{ height: 300 }}><Bar data={pubByRankChartData} options={baseBar(true)} /></div>}
         </ChartCard>
       </div>
 

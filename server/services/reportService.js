@@ -165,15 +165,18 @@ const ReportService = {
     }));
   },
 
-  /** Publication counts grouped by index type and optional year. */
+  /** Publication counts grouped by index type, rank, campus, college and optional year. */
   async publicationStats(query) {
     const year = query.year ? Number(query.year) : null;
-    const [byIndex, byYear, topPublishers] = await Promise.all([
+    const [byIndex, byYear, topPublishers, byRank, byCampus, byCollege] = await Promise.all([
       reports.publicationsByIndex(year),
       reports.publicationsByYear(),
       reports.topPublishers(year),
+      reports.publicationsByRank(year),
+      reports.publicationsByCampus(year),
+      reports.publicationsByCollege(year),
     ]);
-    return { byIndex, byYear, topPublishers };
+    return { byIndex, byYear, topPublishers, byRank, byCampus, byCollege };
   },
 
   /** Institution-wide research-outcome monitoring: overdue studies and what became of completed ones. */

@@ -9,6 +9,10 @@ const STATUS_MAP = {
   rejected:          { label: 'Rejected',          color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },
   ongoing:           { label: 'Ongoing',           color: 'var(--color-secondary-vivid)', bg: 'var(--color-secondary-light)' },
   completed:         { label: 'Completed',         color: 'var(--color-success)', bg: 'var(--color-success-light)' },
+  // Research-requirement compliance statuses (not a proposal stage).
+  met:               { label: 'Met',               color: 'var(--color-success)', bg: 'var(--color-success-light)' },
+  not_met:           { label: 'Not Met',           color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },
+  no_requirement:    { label: 'No Requirement',    color: 'var(--text-muted)',    bg: 'var(--border-color-subtle)' },
 };
 
 /**

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Chart as ChartJS,
@@ -17,6 +17,7 @@ import { STAGE_LABELS, STAGE_COLORS, ROLE_LABELS } from '../utils/constants.js';
 import { timeAgo, getInitials, avatarColor } from '../utils/helpers.js';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
 import { DashboardSkeleton } from '../components/ui/Skeleton.jsx';
+import { researchRequirementsApi } from '../api/researchRequirementsApi';
 
 ChartJS.register(
   ArcElement, Tooltip, Legend,
@@ -47,6 +48,69 @@ function StatCard({ icon, iconBg, iconColor, label, value, trend, trendLabel, tr
     </div>
   );
   return to ? <Link to={to} style={{ textDecoration: 'none' }}>{inner}</Link> : inner;
+}
+
+/**
+ * Faculty-facing "how am I doing against my rank's requirement" card.
+ *
+ * Only metrics the RMEO Head has actually set a threshold for (min > 0) are
+ * shown — a rank with no threshold configured yet has nothing to report.
+ * Renders nothing at all once loaded if every metric is unset (status
+ * 'no_requirement') or the viewer has no linked faculty record.
+ */
+function FacultyComplianceCard({ year }) {
+  const [data, setData] = useState(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    researchRequirementsApi.complianceForMe({ year })
+      .then(r => { if (!cancelled) setData(r.data); })
+      .catch(() => { if (!cancelled) setData(null); })
+      .finally(() => { if (!cancelled) setLoaded(true); });
+    return () => { cancelled = true; };
+  }, [year]);
+
+  if (!loaded || !data || data.status === 'no_requirement') return null;
+
+  const metrics = [
+    { min: data.min_proposals, actual: data.actual_proposals, noun: 'proposal' },
+    { min: data.min_publications, actual: data.actual_publications, noun: 'publication' },
+    { min: data.min_completed_papers, actual: data.actual_completed, noun: 'completed paper' },
+  ].filter(m => Number(m.min) > 0);
+
+  if (metrics.length === 0) return null;
+
+  const notMet = data.status === 'not_met';
+
+  return (
+    <div
+      className="card animate-in"
+      style={{
+        padding: 'var(--space-5) var(--space-6)',
+        marginBottom: 'var(--space-5)',
+        borderLeft: `4px solid ${notMet ? 'var(--color-warning)' : 'var(--color-success)'}`,
+        background: notMet ? 'var(--color-warning-light)' : 'var(--color-success-light)',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+        <i
+          className={`fas ${notMet ? 'fa-triangle-exclamation' : 'fa-circle-check'}`}
+          style={{ color: notMet ? 'var(--color-warning)' : 'var(--color-success)' }}
+        />
+        <h3 className="card__title" style={{ margin: 0 }}>
+          Research Requirement — {data.academic_rank} ({data.year})
+        </h3>
+      </div>
+      <ul style={{ margin: 0, paddingLeft: 'var(--space-6)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+        {metrics.map(m => (
+          <li key={m.noun}>
+            As a {data.academic_rank}, you need {m.min} {m.noun}{m.min === 1 ? '' : 's'} this year — you have {m.actual}.
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 /* ── Dashboard ── */
@@ -122,6 +186,8 @@ export default function Dashboard() {
           trendUp={thisMonthData.completed >= prevMonthData.completed}
         />
       </div>
+
+      {user?.role === 'faculty' && <FacultyComplianceCard year={displayYear || new Date().getFullYear()} />}
 
       {/* Charts Row */}
       <div className="split" style={{ marginBottom: 'var(--space-5)' }}>

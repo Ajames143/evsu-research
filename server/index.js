@@ -107,6 +107,7 @@ app.use('/api/commercialization', require('./routes/commercialization'));
 app.use('/api/reminders',         require('./routes/reminders'));
 app.use('/api/audit',             require('./routes/audit'));
 app.use('/api/site-settings',     require('./routes/siteSettings'));
+app.use('/api/research-requirements', require('./routes/researchRequirements'));
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/api/health', (req, res) => res.json({ status: 'ok', ts: new Date() }));

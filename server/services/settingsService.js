@@ -13,8 +13,9 @@ const { CAMPUS_OPTIONS, ACADEMIC_RANKS } = require('../constants/workflow');
 /** bcrypt work factor, matching the rest of the system. */
 const BCRYPT_ROUNDS = 12;
 
-const MAX_NAME_LENGTH = 100;
-const MAX_BIO_LENGTH  = 300;
+const MAX_NAME_LENGTH  = 100;
+const MAX_BIO_LENGTH   = 300;
+const MAX_FOCUS_LENGTH = 300;
 
 const SettingsService = {
   /** Everything the settings screen shows about the signed-in user. */
@@ -32,16 +33,20 @@ const SettingsService = {
   },
 
   async updateProfile(userId, body) {
-    const { first_name, last_name, academic_rank, campus, bio,
-            google_scholar_url, orcid, scopus_url } = body;
+    const { first_name, last_name, academic_rank, campus, bio, current_research_focus,
+            google_scholar_url, orcid, scopus_url, h_index, citation_count } = body;
 
     if (!first_name || !last_name) throw new BadRequestError('First and last name are required.');
     if (first_name.trim().length > MAX_NAME_LENGTH || last_name.trim().length > MAX_NAME_LENGTH) {
       throw new BadRequestError(`Name fields must be ${MAX_NAME_LENGTH} characters or less.`);
     }
 
-    const sets   = ['first_name=?', 'last_name=?', 'bio=?', 'updated_at=NOW()'];
-    const params = [first_name.trim(), last_name.trim(), (bio || '').substring(0, MAX_BIO_LENGTH)];
+    const sets   = ['first_name=?', 'last_name=?', 'bio=?', 'current_research_focus=?', 'updated_at=NOW()'];
+    const params = [
+      first_name.trim(), last_name.trim(),
+      (bio || '').substring(0, MAX_BIO_LENGTH),
+      (current_research_focus || '').trim().substring(0, MAX_FOCUS_LENGTH),
+    ];
 
     // Rank is a fixed roster — reject anything off it so the value stays
     // consistent with what the admin-side faculty form writes.
@@ -74,6 +79,45 @@ const SettingsService = {
     if (scopus_url !== undefined) {
       sets.push('scopus_url=?');
       params.push(scopus_url ? scopus_url.substring(0, 255) : null);
+    }
+
+    // Self-reported impact metrics (see migration 062) — not live-synced from
+    // Google Scholar/Scopus/ORCID. Touching either one stamps today's date so
+    // the display can show how fresh the self-reported number is.
+    let metricsTouched = false;
+
+    if (h_index !== undefined) {
+      if (h_index === null || h_index === '') {
+        sets.push('h_index=?');
+        params.push(null);
+      } else {
+        const n = Number(h_index);
+        if (!Number.isInteger(n) || n < 0) {
+          throw new BadRequestError('H-index must be a non-negative whole number.');
+        }
+        sets.push('h_index=?');
+        params.push(n);
+      }
+      metricsTouched = true;
+    }
+
+    if (citation_count !== undefined) {
+      if (citation_count === null || citation_count === '') {
+        sets.push('citation_count=?');
+        params.push(null);
+      } else {
+        const n = Number(citation_count);
+        if (!Number.isInteger(n) || n < 0) {
+          throw new BadRequestError('Citation count must be a non-negative whole number.');
+        }
+        sets.push('citation_count=?');
+        params.push(n);
+      }
+      metricsTouched = true;
+    }
+
+    if (metricsTouched) {
+      sets.push('metrics_updated_at=CURDATE()');
     }
 
     const result = await settings.updateProfile(userId, sets, params);

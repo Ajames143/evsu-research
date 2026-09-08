@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
+import { formatDate } from '../../utils/helpers.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { chatApi } from '../../api/chatApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
@@ -170,6 +171,20 @@ export default function FacultyProfile() {
             <FieldsRow style={{ marginBottom: instr.specialization ? 'var(--space-5)' : 0 }}>
               <ContactRow icon="fa-award" label="Academic Rank" value={instr.academic_rank} />
               {instr.highest_degree && <ContactRow icon="fa-graduation-cap" label="Highest Degree" value={instr.highest_degree} />}
+              {instr.h_index != null && (
+                <ContactRow
+                  icon="fa-chart-line"
+                  label="H-Index"
+                  value={`${instr.h_index}${instr.metrics_updated_at ? ` (as of ${formatDate(instr.metrics_updated_at)})` : ''}`}
+                />
+              )}
+              {instr.citation_count != null && (
+                <ContactRow
+                  icon="fa-quote-right"
+                  label="Citations"
+                  value={`${instr.citation_count}${instr.metrics_updated_at ? ` (as of ${formatDate(instr.metrics_updated_at)})` : ''}`}
+                />
+              )}
             </FieldsRow>
 
             {instr.specialization && (
@@ -186,6 +201,20 @@ export default function FacultyProfile() {
               </div>
             )}
           </div>
+
+          {instr.current_research_focus && (
+            <div style={{
+              marginTop: 'var(--space-5)', paddingTop: 'var(--space-5)', borderTop: '1px solid var(--border-color)',
+            }}>
+              <SectionLabel>Currently Working On</SectionLabel>
+              <p style={{
+                fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0,
+                paddingLeft: 'var(--space-3)', borderLeft: '3px solid var(--color-primary-light)',
+              }}>
+                {instr.current_research_focus}
+              </p>
+            </div>
+          )}
 
           {instr.bio && (
             <div style={{

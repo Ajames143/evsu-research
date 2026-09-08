@@ -287,6 +287,22 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                 <span className="sidebar__link-text">Form Options</span>
               </NavLink>
             )}
+
+            {/* Admin-only: RMEO Head sets the rank-based thresholds here, and
+                reviews compliance against them on the dashboard next to it. */}
+            {isAdmin && (
+              <NavLink to="/research-requirements" end className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><i className="fas fa-clipboard-check" /></span>
+                <span className="sidebar__link-text">Research Requirements</span>
+              </NavLink>
+            )}
+
+            {isAdmin && (
+              <NavLink to="/research-requirements/compliance" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><i className="fas fa-chart-pie" /></span>
+                <span className="sidebar__link-text">Compliance Dashboard</span>
+              </NavLink>
+            )}
           </div>
         )}
 

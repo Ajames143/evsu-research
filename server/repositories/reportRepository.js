@@ -359,6 +359,55 @@ class ReportRepository extends BaseRepository {
     `);
   }
 
+  /** Published-work counts grouped by faculty academic rank, for a given year (optional). */
+  publicationsByRank(year) {
+    const yearCond = year ? 'AND p.publication_year = ?' : '';
+    const yearParam = year ? [year] : [];
+    return this.rows(`
+      SELECT
+        COALESCE(NULLIF(i.academic_rank,''),'Unknown') AS rank,
+        COUNT(*) AS count
+      FROM publications p
+      JOIN faculty i ON i.id = p.instructor_id
+      WHERE p.deleted_at IS NULL AND p.status='published' ${yearCond}
+      GROUP BY i.academic_rank
+      ORDER BY count DESC
+    `, yearParam);
+  }
+
+  /** Published-work counts grouped by EVSU campus, for a given year (optional). */
+  publicationsByCampus(year) {
+    const yearCond = year ? 'AND p.publication_year = ?' : '';
+    const yearParam = year ? [year] : [];
+    return this.rows(`
+      SELECT
+        COALESCE(NULLIF(i.campus,''),'Unknown') AS campus,
+        COUNT(*) AS count
+      FROM publications p
+      JOIN faculty i ON i.id = p.instructor_id
+      WHERE p.deleted_at IS NULL AND p.status='published' ${yearCond}
+      GROUP BY i.campus
+      ORDER BY count DESC
+    `, yearParam);
+  }
+
+  /** Published-work counts grouped by college/school, for a given year (optional). */
+  publicationsByCollege(year) {
+    const yearCond = year ? 'AND p.publication_year = ?' : '';
+    const yearParam = year ? [year] : [];
+    return this.rows(`
+      SELECT
+        COALESCE(NULLIF(d.college,''),'Unknown') AS college,
+        COUNT(*) AS count
+      FROM publications p
+      JOIN faculty i ON i.id = p.instructor_id
+      JOIN departments d ON d.id = i.department_id
+      WHERE p.deleted_at IS NULL AND p.status='published' ${yearCond}
+      GROUP BY d.college
+      ORDER BY count DESC
+    `, yearParam);
+  }
+
   /** Proposals whose end date has passed while still approved/ongoing. */
   overdueCount() {
     return this.value(`

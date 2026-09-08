@@ -1,0 +1,137 @@
+import { useState, useEffect, useCallback } from 'react';
+import { researchRequirementsApi } from '../../api/researchRequirementsApi';
+import { authApi } from '../../api/authApi';
+import StatusBadge from '../../components/ui/StatusBadge.jsx';
+import FlashMessage from '../../components/ui/FlashMessage.jsx';
+import { ACADEMIC_RANKS } from '../../utils/constants.js';
+
+const CURRENT_YEAR = new Date().getFullYear();
+const YEAR_OPTIONS = Array.from({ length: 6 }, (_, i) => CURRENT_YEAR - i);
+
+/** "actual / required" — dims to muted text when nothing was ever required. */
+function RatioCell({ actual, required }) {
+  const met = Number(required) === 0 || Number(actual) >= Number(required);
+  return (
+    <span style={{
+      fontWeight: 600,
+      color: Number(required) === 0 ? 'var(--text-muted)' : (met ? 'var(--color-success)' : 'var(--color-danger)'),
+    }}>
+      {actual} / {required}
+    </span>
+  );
+}
+
+/**
+ * Admin-only view of every faculty member's actual research output against
+ * their rank's threshold, for a chosen calendar/cycle year.
+ */
+export default function ComplianceDashboard() {
+  const [year, setYear] = useState(CURRENT_YEAR);
+  const [rank, setRank] = useState('');
+  const [department, setDepartment] = useState('');
+  const [departments, setDepartments] = useState([]);
+
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    authApi.departments().then(r => setDepartments(r.data)).catch(() => {});
+  }, []);
+
+  const fetchRows = useCallback(() => {
+    setLoading(true);
+    setError('');
+    const params = { year };
+    if (rank) params.rank = rank;
+    if (department) params.department = department;
+
+    researchRequirementsApi.complianceDashboard(params)
+      .then(r => setRows(r.data.rows || []))
+      .catch(e => setError(e.response?.data?.error || 'Failed to load the compliance dashboard.'))
+      .finally(() => setLoading(false));
+  }, [year, rank, department]);
+
+  useEffect(() => { fetchRows(); }, [fetchRows]);
+  useEffect(() => { document.title = 'Compliance Dashboard | EVSU RMEIMS'; }, []);
+
+  return (
+    <div className="content animate-in">
+      <div className="content__header">
+        <div>
+          <h1 className="content__title">Compliance Dashboard</h1>
+          <p className="content__subtitle">
+            Actual research output versus each faculty member's rank threshold, per calendar year.
+          </p>
+        </div>
+      </div>
+
+      <FlashMessage type="danger" message={error} onClose={() => setError('')} />
+
+      {/* Filters */}
+      <div className="cluster" style={{ gap: 12, marginBottom: 20 }}>
+        <div className="cluster__grow" style={{ flexBasis: '9rem', maxWidth: '12rem' }}>
+          <select className="form-input" value={year} onChange={e => setYear(Number(e.target.value))}>
+            {YEAR_OPTIONS.map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </div>
+        <div className="cluster__grow" style={{ flexBasis: '12rem', maxWidth: '18rem' }}>
+          <select className="form-input" value={rank} onChange={e => setRank(e.target.value)}>
+            <option value="">All Ranks</option>
+            {ACADEMIC_RANKS.map(r => <option key={r} value={r}>{r}</option>)}
+          </select>
+        </div>
+        <div className="cluster__grow" style={{ flexBasis: '12rem', maxWidth: '18rem' }}>
+          <select className="form-input" value={department} onChange={e => setDepartment(e.target.value)}>
+            <option value="">All Departments</option>
+            {departments.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
+          </select>
+        </div>
+      </div>
+
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div className="table-scroll">
+          <table className="table" style={{ minWidth: 820 }}>
+            <thead>
+              <tr>
+                <th style={{ paddingLeft: 24 }}>Name</th>
+                <th>Rank</th>
+                <th>Department</th>
+                <th>Proposals</th>
+                <th>Publications</th>
+                <th>Completed Papers</th>
+                <th style={{ paddingRight: 24 }}>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={7} style={{ padding: 40, textAlign: 'center' }}>
+                    <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
+                  </td>
+                </tr>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <i className="fas fa-clipboard-check" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
+                    No faculty found for the selected filters.
+                  </td>
+                </tr>
+              ) : rows.map(r => (
+                <tr key={r.faculty_id}>
+                  <td style={{ paddingLeft: 24, fontWeight: 500, color: 'var(--text-primary)' }}>{r.name}</td>
+                  <td style={{ color: 'var(--text-secondary)' }}>{r.academic_rank || '—'}</td>
+                  <td style={{ color: 'var(--text-secondary)' }}>{r.department || '—'}</td>
+                  <td><RatioCell actual={r.actual_proposals} required={r.min_proposals} /></td>
+                  <td><RatioCell actual={r.actual_publications} required={r.min_publications} /></td>
+                  <td><RatioCell actual={r.actual_completed} required={r.min_completed_papers} /></td>
+                  <td style={{ paddingRight: 24 }}><StatusBadge status={r.status} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
