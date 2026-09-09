@@ -49,15 +49,22 @@ export default function VerifyEmail() {
 
   return (
     <div className="auth-layout">
+      <div style={{ position: 'absolute', top: '1.25rem', left: '1.5rem', zIndex: 10 }}>
+        <Link to="/" className="auth-back-btn">
+          <i className="fas fa-arrow-left" /> Return to Portal
+        </Link>
+      </div>
+
       <div className="auth-card">
 
         {/* Header */}
         <div className="auth-card__header">
-          <img
-            src="/rmeims-logo3.png"
-            alt="EVSU Seal"
-            className="auth-card__logo-img"
-          />
+          <div className="auth-card__seals">
+            <img src="/evsu-logo.png" alt="EVSU Crest" className="auth-card__seal" />
+            <div className="auth-card__seal-divider" />
+            <img src="/rmeims-logo3.png" alt="RMEIMS Emblem" className="auth-card__seal" />
+          </div>
+          <div className="auth-card__institution">EASTERN VISAYAS STATE UNIVERSITY</div>
           <h1 className="auth-card__title">Email Verification</h1>
           <p className="auth-card__description">
             Confirming your EVSU Research Portal account
@@ -171,12 +178,16 @@ export default function VerifyEmail() {
           </>
         )}
 
-        <p style={{ textAlign: 'center', marginTop: 'var(--space-6)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+        <p style={{ textAlign: 'center', marginTop: 'var(--space-5)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
           <Link to="/login" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
             <i className="fas fa-arrow-left" /> Back to Login
           </Link>
         </p>
 
+        <div className="auth-card__trust">
+          <i className="fas fa-shield-halved" />
+          <span>Official System • Data Privacy Act of 2012 Compliant</span>
+        </div>
       </div>
     </div>
   );

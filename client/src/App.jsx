@@ -9,9 +9,9 @@ import AppLayout from './components/layout/AppLayout.jsx';
 import ChatWidget from './components/ui/ChatWidget.jsx';
 
 // Pages — login stays eager so the unauthenticated entry point paints
-// immediately; everything behind auth is split into its own chunk.
 import Login             from './pages/Login.jsx';
 
+const Landing           = lazy(() => import('./pages/Landing.jsx'));
 const Register          = lazy(() => import('./pages/Register.jsx'));
 const ForgotPassword    = lazy(() => import('./pages/ForgotPassword.jsx'));
 const ResetPassword     = lazy(() => import('./pages/ResetPassword.jsx'));
@@ -82,6 +82,7 @@ export default function App() {
         <Suspense fallback={<div className="loading-screen"><div className="spinner" /></div>}>
         <Routes>
           {/* Public */}
+          <Route path="/"                 element={<Landing />} />
           <Route path="/login"            element={<Login />} />
           <Route path="/register"         element={<Register />} />
           <Route path="/forgot-password"  element={<ForgotPassword />} />
@@ -90,7 +91,6 @@ export default function App() {
 
           {/* Protected — inside AppLayout + Socket + ChatWidget */}
           <Route element={<ProtectedApp />}>
-            <Route index              element={<Dashboard />} />
             <Route path="dashboard"  element={<Dashboard />} />
 
             <Route path="research"            element={<ProposalList />} />

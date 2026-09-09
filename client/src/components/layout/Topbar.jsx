@@ -30,9 +30,34 @@ export default function Topbar({ collapsed, onToggle }) {
   const [chatOpen, setChatOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [bubbleVisible, setBubbleVisible] = useState(() => localStorage.getItem(CHAT_BUBBLE_KEY) !== 'off');
+  const [pstTime, setPstTime] = useState('');
   const notifRef = useRef();
   const userRef = useRef();
   const chatRef = useRef();
+
+  // Philippine Standard Time live clock
+  useEffect(() => {
+    const updateTime = () => {
+      try {
+        const now = new Date();
+        const formatted = new Intl.DateTimeFormat('en-PH', {
+          timeZone: 'Asia/Manila',
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true,
+        }).format(now);
+        setPstTime(formatted);
+      } catch {
+        setPstTime(new Date().toLocaleTimeString());
+      }
+    };
+    updateTime();
+    const timer = setInterval(updateTime, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const { data, refetch } = useFetch('/notifications');
   const notifications = (data?.notifications || []).slice(0, 5);
@@ -145,6 +170,13 @@ export default function Topbar({ collapsed, onToggle }) {
 
       {/* Right */}
       <div className="topbar__right">
+        {/* Philippine Standard Time (PST) live clock */}
+        <div className="topbar__pst" title="Philippine Standard Time (Republic Act No. 10535)">
+          <i className="far fa-clock" />
+          <span className="topbar__pst-label">PST:</span>
+          <strong className="topbar__pst-val">{pstTime || 'Loading...'}</strong>
+        </div>
+
         {/* Messages Dropdown */}
         <div className="dropdown" ref={chatRef}>
           <button

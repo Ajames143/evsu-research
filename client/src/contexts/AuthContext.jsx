@@ -1,11 +1,15 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authApi } from '../api/authApi';
+import { useInactivityTimeout } from '../hooks/useInactivityTimeout';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user,    setUser]    = useState(null);
   const [loading, setLoading] = useState(true);
+
+  // Automatically signs out and prompts session expiry modal if inactive for 30 minutes
+  useInactivityTimeout(user, setUser);
 
   // Verify session on mount
   useEffect(() => {
@@ -18,12 +22,27 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (email, password, captchaToken) => {
     const res = await authApi.login(email, password, captchaToken);
     setUser(res.data.user);
+    try {
+      localStorage.setItem('rmeims_last_active', String(Date.now()));
+    } catch {
+      // Ignore storage errors
+    }
     return res.data;
   }, []);
 
   const logout = useCallback(async () => {
-    await authApi.logout();
-    setUser(null);
+    try {
+      await authApi.logout();
+    } catch {
+      // Ignore network / expired session errors on logout
+    } finally {
+      setUser(null);
+      try {
+        localStorage.removeItem('rmeims_last_active');
+      } catch {
+        // Ignore storage errors
+      }
+    }
   }, []);
 
   // Re-pulls /auth/me so changes made elsewhere (e.g. Settings' photo/profile

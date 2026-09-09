@@ -8,6 +8,7 @@ import { siteSettingsApi } from '../api/siteSettingsApi';
 import { ACADEMIC_RANKS, CAMPUS_OPTIONS } from '../utils/constants.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import RubricEditor from '../components/reviews/RubricEditor.jsx';
+import PasswordInput from '../components/ui/PasswordInput.jsx';
 
 /* ── Design-system-aware input ── */
 const Input = ({ value, onChange, disabled, readOnly, type = 'text', placeholder, style }) => (
@@ -22,35 +23,6 @@ const Input = ({ value, onChange, disabled, readOnly, type = 'text', placeholder
     style={{ width: '100%', opacity: disabled || readOnly ? 0.6 : 1, ...style }}
   />
 );
-
-/* ── Password input with show/hide toggle ── */
-function PasswordInput({ value, onChange, placeholder }) {
-  const [visible, setVisible] = useState(false);
-  return (
-    <div style={{ position: 'relative' }}>
-      <Input
-        type={visible ? 'text' : 'password'}
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-        style={{ paddingRight: 38 }}
-      />
-      <button
-        type="button"
-        onClick={() => setVisible(v => !v)}
-        tabIndex={-1}
-        aria-label={visible ? 'Hide password' : 'Show password'}
-        style={{
-          position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)',
-          background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)',
-          padding: 4, display: 'flex', alignItems: 'center', fontSize: '0.85rem',
-        }}
-      >
-        <i className={`fas ${visible ? 'fa-eye-slash' : 'fa-eye'}`} />
-      </button>
-    </div>
-  );
-}
 
 /* ── Password strength meter ── */
 function PasswordStrength({ password }) {

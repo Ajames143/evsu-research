@@ -7,6 +7,7 @@ import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
+import PasswordInput from '../../components/ui/PasswordInput.jsx';
 import { rowNumber } from '../../utils/helpers.js';
 import { ACADEMIC_RANKS, CAMPUS_OPTIONS } from '../../utils/constants.js';
 
@@ -668,29 +669,27 @@ export default function UserManagement() {
             </div>
             <div className="form-group" style={{ flex: 1 }}>
               <label className="form-label">Password {modalMode === 'edit' ? '(leave blank to keep current password)' : '*'}</label>
-              <input
-                type="password"
-                className="form-input"
+              <PasswordInput
                 value={form.password}
                 onChange={handleFormChange('password')}
                 placeholder={modalMode === 'edit' ? '••••••••' : 'Min. 8 characters'}
                 minLength={8}
                 required={modalMode === 'create'}
                 aria-label="Password"
+                autoComplete="new-password"
               />
             </div>
           </div>
 
           <div className="form-group">
             <label className="form-label">Confirm Password {modalMode === 'edit' ? '(only if changing password)' : '*'}</label>
-            <input
-              type="password"
-              className="form-input"
+            <PasswordInput
               value={form.password_confirm}
               onChange={handleFormChange('password_confirm')}
               placeholder={modalMode === 'edit' ? 'Repeat password if changing' : 'Repeat password'}
               minLength={modalMode === 'create' ? 8 : undefined}
               aria-label="Confirm password"
+              autoComplete="new-password"
             />
           </div>
 

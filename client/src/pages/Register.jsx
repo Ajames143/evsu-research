@@ -39,18 +39,25 @@ export default function Register() {
 
   return (
     <div className="auth-layout">
+      <div style={{ position: 'absolute', top: '1.25rem', left: '1.5rem', zIndex: 10 }}>
+        <Link to="/" className="auth-back-btn">
+          <i className="fas fa-arrow-left" /> Return to Portal
+        </Link>
+      </div>
+
       <div className="auth-card auth-card--register">
 
         {/* Header */}
         <div className="auth-card__header">
-          <img
-            src="/rmeims-logo3.png"
-            alt="EVSU Seal"
-            className="auth-card__logo-img"
-          />
-          <h1 className="auth-card__title">Create Account</h1>
+          <div className="auth-card__seals">
+            <img src="/evsu-logo.png" alt="EVSU Crest" className="auth-card__seal" />
+            <div className="auth-card__seal-divider" />
+            <img src="/rmeims-logo3.png" alt="RMEIMS Emblem" className="auth-card__seal" />
+          </div>
+          <div className="auth-card__institution">EASTERN VISAYAS STATE UNIVERSITY</div>
+          <h1 className="auth-card__title">Create Faculty Account</h1>
           <p className="auth-card__description">
-            Join EVSU RMEIMS to manage your research projects
+            Register to submit research proposals and track institutional evaluations
           </p>
         </div>
 
@@ -138,18 +145,18 @@ export default function Register() {
           {/* Department */}
           <div className="form-group">
             <label className="form-label" htmlFor="reg-department">
-              Department <span className="required">*</span>
+              Department / Academic Unit <span className="required">*</span>
             </label>
             <div className="form-input-wrapper">
+              <i className="fas fa-building form-input-icon" />
               <select
                 id="reg-department"
-                className="form-input"
+                className="form-input form-input--with-icon"
                 value={form.department_id}
                 onChange={upd('department_id')}
                 required
-                style={{ paddingLeft: 'var(--space-3)' }}
               >
-                <option value="">Select your department</option>
+                <option value="">Select your department or unit</option>
                 {departments.map(d => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
@@ -157,65 +164,66 @@ export default function Register() {
             </div>
           </div>
 
-          {/* Password */}
-          <div className="form-group">
-            <label className="form-label" htmlFor="reg-password">
-              Password <span className="required">*</span>
-            </label>
-            <div className="form-input-wrapper">
-              <i className="fas fa-lock form-input-icon" />
-              <input
-                id="reg-password"
-                type={showPw ? 'text' : 'password'}
-                className="form-input form-input--with-icon"
-                value={form.password}
-                onChange={upd('password')}
-                required
-                minLength={8}
-                placeholder="Min. 8 characters"
-                autoComplete="new-password"
-                style={{ paddingRight: '2.75rem' }}
-              />
-              <button
-                type="button"
-                className="form-input-action"
-                onClick={() => setShowPw(s => !s)}
-                tabIndex={-1}
-                aria-label={showPw ? 'Hide password' : 'Show password'}
-              >
-                <i className={`fas ${showPw ? 'fa-eye-slash' : 'fa-eye'}`} />
-              </button>
+          {/* Password & Confirm Password side-by-side */}
+          <div className="form-row">
+            <div className="form-group">
+              <label className="form-label" htmlFor="reg-password">
+                Password <span className="required">*</span>
+              </label>
+              <div className="form-input-wrapper">
+                <i className="fas fa-lock form-input-icon" />
+                <input
+                  id="reg-password"
+                  type={showPw ? 'text' : 'password'}
+                  className="form-input form-input--with-icon"
+                  value={form.password}
+                  onChange={upd('password')}
+                  required
+                  minLength={8}
+                  placeholder="Min. 8 chars"
+                  autoComplete="new-password"
+                  style={{ paddingRight: '2.5rem' }}
+                />
+                <button
+                  type="button"
+                  className="form-input-action"
+                  onClick={() => setShowPw(s => !s)}
+                  tabIndex={-1}
+                  aria-label={showPw ? 'Hide password' : 'Show password'}
+                >
+                  <i className={`fas ${showPw ? 'fa-eye-slash' : 'fa-eye'}`} />
+                </button>
+              </div>
             </div>
-          </div>
 
-          {/* Confirm Password */}
-          <div className="form-group">
-            <label className="form-label" htmlFor="reg-confirm-password">
-              Confirm Password <span className="required">*</span>
-            </label>
-            <div className="form-input-wrapper">
-              <i className="fas fa-lock form-input-icon" />
-              <input
-                id="reg-confirm-password"
-                type={showConfirmPw ? 'text' : 'password'}
-                className="form-input form-input--with-icon"
-                value={form.password_confirm}
-                onChange={upd('password_confirm')}
-                required
-                minLength={8}
-                placeholder="Confirm password"
-                autoComplete="new-password"
-                style={{ paddingRight: '2.75rem' }}
-              />
-              <button
-                type="button"
-                className="form-input-action"
-                onClick={() => setShowConfirmPw(s => !s)}
-                tabIndex={-1}
-                aria-label={showConfirmPw ? 'Hide confirm password' : 'Show confirm password'}
-              >
-                <i className={`fas ${showConfirmPw ? 'fa-eye-slash' : 'fa-eye'}`} />
-              </button>
+            <div className="form-group">
+              <label className="form-label" htmlFor="reg-confirm-password">
+                Confirm Password <span className="required">*</span>
+              </label>
+              <div className="form-input-wrapper">
+                <i className="fas fa-lock form-input-icon" />
+                <input
+                  id="reg-confirm-password"
+                  type={showConfirmPw ? 'text' : 'password'}
+                  className="form-input form-input--with-icon"
+                  value={form.password_confirm}
+                  onChange={upd('password_confirm')}
+                  required
+                  minLength={8}
+                  placeholder="Confirm password"
+                  autoComplete="new-password"
+                  style={{ paddingRight: '2.5rem' }}
+                />
+                <button
+                  type="button"
+                  className="form-input-action"
+                  onClick={() => setShowConfirmPw(s => !s)}
+                  tabIndex={-1}
+                  aria-label={showConfirmPw ? 'Hide confirm password' : 'Show confirm password'}
+                >
+                  <i className={`fas ${showConfirmPw ? 'fa-eye-slash' : 'fa-eye'}`} />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -226,7 +234,7 @@ export default function Register() {
               type="checkbox"
               checked={agreed}
               onChange={e => setAgreed(e.target.checked)}
-              style={{ marginTop: 2, accentColor: 'var(--color-primary)', width: 16, height: 16, flexShrink: 0, cursor: 'pointer' }}
+              style={{ marginTop: 3, accentColor: 'var(--color-primary)', width: 16, height: 16, flexShrink: 0, cursor: 'pointer' }}
             />
             <label htmlFor="reg-terms" style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', cursor: 'pointer', lineHeight: 1.5 }}>
               I agree to the{' '}
@@ -254,10 +262,15 @@ export default function Register() {
           </button>
         </form>
 
-        <p style={{ textAlign: 'center', marginTop: 'var(--space-6)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+        <p style={{ textAlign: 'center', marginTop: 'var(--space-5)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
           Already have an account?{' '}
-          <Link to="/login" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>Login</Link>
+          <Link to="/login" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>Login here</Link>
         </p>
+
+        <div className="auth-card__trust">
+          <i className="fas fa-shield-halved" />
+          <span>Official System • Data Privacy Act of 2012 Compliant</span>
+        </div>
 
       </div>
     </div>

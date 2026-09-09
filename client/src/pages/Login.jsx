@@ -44,16 +44,23 @@ export default function Login() {
 
   return (
     <div className="auth-layout">
+      <div style={{ position: 'absolute', top: '1.25rem', left: '1.5rem', zIndex: 10 }}>
+        <Link to="/" className="auth-back-btn">
+          <i className="fas fa-arrow-left" /> Return to Portal
+        </Link>
+      </div>
+
       <div className="auth-card">
         {/* Header */}
         <div className="auth-card__header">
-          <img
-            src="/rmeims-logo3.png"
-            alt="EVSU Seal"
-            className="auth-card__logo-img"
-          />
+          <div className="auth-card__seals">
+            <img src="/evsu-logo.png" alt="EVSU Crest" className="auth-card__seal" />
+            <div className="auth-card__seal-divider" />
+            <img src="/rmeims-logo3.png" alt="RMEIMS Emblem" className="auth-card__seal" />
+          </div>
+          <div className="auth-card__institution">EASTERN VISAYAS STATE UNIVERSITY</div>
           <h1 className="auth-card__title">Welcome Back</h1>
-          <p className="auth-card__description">Login to your RMEIMS account</p>
+          <p className="auth-card__description">Sign in to your RMEIMS researcher account</p>
         </div>
 
         {/* Error Alert */}
@@ -88,9 +95,14 @@ export default function Login() {
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="login-password">
-              Password <span className="required">*</span>
-            </label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-2)' }}>
+              <label className="form-label" htmlFor="login-password" style={{ marginBottom: 0 }}>
+                Password <span className="required">*</span>
+              </label>
+              <Link to="/forgot-password" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-primary)', fontWeight: 600, textDecoration: 'none' }}>
+                Forgot password?
+              </Link>
+            </div>
             <div className="form-input-wrapper">
               <i className="fas fa-lock form-input-icon" />
               <input
@@ -115,15 +127,9 @@ export default function Login() {
               </button>
             </div>
           </div>
-          {/* 
-          <div style={{ textAlign: 'right', marginBottom: 'var(--space-1)' }}>
-            <Link to="/forgot-password" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-primary)' }}>
-              Forgot password?
-            </Link>
-          </div> */}
 
           {captcha.enabled && (
-            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 'var(--space-4)' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 'var(--space-4)', marginBottom: 'var(--space-2)' }}>
               <TurnstileWidget
                 siteKey={captcha.siteKey}
                 onVerify={setCaptchaToken}
@@ -137,7 +143,7 @@ export default function Login() {
             id="login-submit"
             className="btn btn--primary btn--full btn--lg"
             disabled={loading || (captcha.enabled && !captchaToken)}
-            style={{ marginTop: 'var(--space-2)' }}
+            style={{ marginTop: 'var(--space-3)' }}
           >
             {loading
               ? <><div className="spinner" style={{ width: 18, height: 18, borderWidth: 2, marginRight: 'var(--space-2)' }} /> Logging in…</>
@@ -146,12 +152,14 @@ export default function Login() {
           </button>
         </form>
 
-        <p style={{ textAlign: 'center', marginTop: 'var(--space-6)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+        <p style={{ textAlign: 'center', marginTop: 'var(--space-5)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
           Don't have an account? <Link to="/register" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>Register here</Link>
         </p>
-        <p style={{ textAlign: 'center', marginTop: 'var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
-          <Link to="/forgot-password" style={{ color: 'var(--text-muted)' }}>Forgot your password?</Link>
-        </p>
+
+        <div className="auth-card__trust">
+          <i className="fas fa-shield-halved" />
+          <span>Official System • Data Privacy Act of 2012 Compliant</span>
+        </div>
       </div>
     </div>
   );

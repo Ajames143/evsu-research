@@ -3533,3 +3533,91 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* ── EVSU Institutional Dashboard Badge ── */
+.evsu-dashboard-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: rgba(124, 26, 34, 0.08);
+  color: var(--color-primary, #7c1a22);
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.35rem 0.85rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(124, 26, 34, 0.18);
+  margin-bottom: 0.65rem;
+}
+
+/* ── EVSU Auth Card Dual Seals & Institutional Styling ── */
+.auth-card__seals {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  margin-bottom: 0.85rem;
+}
+
+.auth-card__seal {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.12));
+}
+
+.auth-card__seal-divider {
+  width: 1px;
+  height: 30px;
+  background: #cbd5e1;
+}
+
+.auth-card__institution {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #7c1a22;
+  margin-bottom: 0.35rem;
+}
+
+.auth-card__trust {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #64748b;
+  margin-top: 1.5rem;
+  padding-top: 1.15rem;
+  border-top: 1px solid #f1f5f9;
+  text-align: center;
+}
+
+.auth-card__trust i {
+  color: #7c1a22;
+  font-size: 0.8rem;
+}
+
+.auth-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #ffffff;
+  text-decoration: none;
+  font-size: 0.825rem;
+  font-weight: 600;
+  background: rgba(0, 0, 0, 0.35);
+  padding: 0.45rem 0.95rem;
+  border-radius: 6px;
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  transition: all 0.15s ease;
+}
+
+.auth-back-btn:hover {
+  background: rgba(0, 0, 0, 0.55);
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #ffffff;
+  transform: translateX(-2px);
+}

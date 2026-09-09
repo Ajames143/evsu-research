@@ -103,7 +103,7 @@ const AuthService = {
 
     const claims = sessionClaims(user, email);
     const token = jwt.sign(claims, process.env.JWT_SECRET, {
-      expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+      expiresIn: process.env.JWT_EXPIRES_IN || '8h',
     });
 
     logger.info('Login successful', { userId: user.id, email, role: user.role });

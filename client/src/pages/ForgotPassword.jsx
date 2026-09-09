@@ -22,13 +22,20 @@ export default function ForgotPassword() {
 
   return (
     <div className="auth-layout">
+      <div style={{ position: 'absolute', top: '1.25rem', left: '1.5rem', zIndex: 10 }}>
+        <Link to="/login" className="auth-back-btn">
+          <i className="fas fa-arrow-left" /> Back to Login
+        </Link>
+      </div>
+
       <div className="auth-card">
         <div className="auth-card__header">
-          <img
-            src="/evsu-logo.png"
-            alt="EVSU Seal"
-            className="auth-card__logo-img"
-          />
+          <div className="auth-card__seals">
+            <img src="/evsu-logo.png" alt="EVSU Crest" className="auth-card__seal" />
+            <div className="auth-card__seal-divider" />
+            <img src="/rmeims-logo3.png" alt="RMEIMS Emblem" className="auth-card__seal" />
+          </div>
+          <div className="auth-card__institution">EASTERN VISAYAS STATE UNIVERSITY</div>
           <h1 className="auth-card__title">Forgot Password</h1>
           <p className="auth-card__description">
             Enter your registered email and we'll send you a reset link.
@@ -86,10 +93,15 @@ export default function ForgotPassword() {
           </form>
         )}
 
-        <p style={{ textAlign: 'center', marginTop: 'var(--space-6)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+        <p style={{ textAlign: 'center', marginTop: 'var(--space-5)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
           Remember your password?{' '}
-          <Link to="/login" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>Login</Link>
+          <Link to="/login" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>Login here</Link>
         </p>
+
+        <div className="auth-card__trust">
+          <i className="fas fa-shield-halved" />
+          <span>Official System • Data Privacy Act of 2012 Compliant</span>
+        </div>
       </div>
     </div>
   );

@@ -69,6 +69,7 @@ const verifyToken = async (req, res, next) => {
   try {
     payload = jwt.verify(token, process.env.JWT_SECRET);
   } catch {
+    res.clearCookie('token');
     return res.status(401).json({ error: 'Invalid or expired session. Please log in again.' });
   }
 

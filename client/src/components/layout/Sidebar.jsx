@@ -89,23 +89,30 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   return (
     <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`} id="sidebar">
       {/* Brand */}
-      <div className="sidebar__brand">
-        <img
-          src="/rmeims-logo2.png"
-          alt="RMEIMS"
-          className="sidebar__logo-img"
-        />
-        <div>
-          <div className="sidebar__title">EVSU RMEIMS</div>
-          <div className="sidebar__subtitle">Research M&amp;E</div>
+      <Link to="/dashboard" className="sidebar__brand" style={{ textDecoration: 'none' }}>
+        <div className="sidebar__brand-seals">
+          <img
+            src="/evsu-logo.png"
+            alt="EVSU Crest"
+            className="sidebar__logo-img"
+          />
+          <img
+            src="/rmeims-logo3.png"
+            alt="RMEIMS Seal"
+            className="sidebar__logo-img"
+          />
         </div>
-      </div>
+        <div className="sidebar__brand-titles">
+          <div className="sidebar__title">EVSU RMEIMS</div>
+          <div className="sidebar__subtitle">Research Portal</div>
+        </div>
+      </Link>
 
       {/* Navigation */}
       <nav className="sidebar__nav">
-        {/* ── Main ── */}
+        {/* ── Administrative ── */}
         <div className="sidebar__section">
-          <div className="sidebar__section-title">Main</div>
+          <div className="sidebar__section-title">ADMINISTRATIVE</div>
 
           <NavLink to="/dashboard" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
             <span className="sidebar__link-icon"><i className="fas fa-th-large" /></span>
@@ -252,7 +259,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
              here is Reviews. ── */}
         {(canViewReports || showReviewsLink) && (
           <div className="sidebar__section">
-            <div className="sidebar__section-title">Management</div>
+            <div className="sidebar__section-title">EVALUATION &amp; M&amp;E</div>
 
             {showReviewsLink && (
               <NavLink to="/reviews" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
@@ -313,7 +320,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
 
         {/* ── Account ── */}
         <div className="sidebar__section">
-          <div className="sidebar__section-title">Account</div>
+          <div className="sidebar__section-title">USER SETTINGS</div>
 
           <NavLink to="/notifications" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
             <span className="sidebar__link-icon">

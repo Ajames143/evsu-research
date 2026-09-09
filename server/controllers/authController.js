@@ -3,13 +3,7 @@ const { handle } = require('../core/http/handlers');
 const { turnstileConfig } = require('../middleware/turnstile');
 const { revokeSessions } = require('../middleware/auth');
 
-/** Session cookie settings, shared by every path that issues a token. */
-const SESSION_COOKIE = {
-  httpOnly: true,
-  secure:   process.env.NODE_ENV === 'production',
-  sameSite: 'lax',
-  maxAge:   7 * 24 * 60 * 60 * 1000,
-};
+const { getSessionCookieOptions } = require('../constants/session');
 
 const AuthController = {
   /**
@@ -23,14 +17,16 @@ const AuthController = {
 
   login: handle(async (req, res) => {
     const { claims, token } = await AuthService.login(req.body, req.ip);
-    res.cookie('token', token, SESSION_COOKIE);
+    res.cookie('token', token, getSessionCookieOptions());
     res.json({ user: claims, message: `Welcome back, ${claims.first_name}!` });
   }),
 
   logout: handle(async (req, res) => {
     // Bump token_version so any captured copy of the token is immediately dead,
     // even if the httpOnly cookie somehow persists or was copied elsewhere.
-    await revokeSessions(req.user.id);
+    if (req.user?.id) {
+      await revokeSessions(req.user.id).catch(() => {});
+    }
     res.clearCookie('token');
     res.json({ message: 'Logged out successfully.' });
   }),

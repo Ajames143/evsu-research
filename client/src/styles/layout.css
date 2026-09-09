@@ -20,14 +20,9 @@
   top: 0;
   left: 0;
   z-index: var(--z-sidebar);
-  background: var(--bg-sidebar);
-  border-right: 1px solid var(--border-on-brand);
-  /* The fixed sidebar's width and .main's matching margin-left are resolved
-     in separate layout passes, so fractional viewport units (clamp(...vw...))
-     can round to different device pixels at some zoom/DPI levels, leaving a
-     hairline gap that exposes --bg-body. Bleed the sidebar's own color 1px
-     past its edge so any such gap is covered instead of showing through. */
-  box-shadow: 1px 0 0 0 var(--bg-sidebar);
+  background: linear-gradient(180deg, #7c1a22 0%, #541116 100%);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 1px 0 0 0 #7c1a22;
   display: flex;
   flex-direction: column;
   transition: width var(--transition-base);
@@ -39,53 +34,56 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  border-bottom: 1px solid var(--border-on-brand);
-  /* Match the topbar's height exactly so its border-bottom and this one
-     form a single continuous line across the sidebar/topbar seam. */
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
   height: var(--topbar-height);
   box-sizing: border-box;
 }
 
+.sidebar__brand-seals {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .sidebar__logo-img {
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
   object-fit: contain;
   flex-shrink: 0;
   border-radius: 50%;
-  filter: drop-shadow(0 1px 4px rgba(40, 36, 32, 0.18));
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35));
 }
 
-.sidebar__logo {
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-md);
-  background: var(--color-primary);
+.sidebar__brand-titles {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   justify-content: center;
-  font-family: var(--font-heading);
-  font-weight: 700;
-  font-size: var(--text-lg);
-  color: var(--text-inverse);
-  flex-shrink: 0;
+  min-width: 0;
 }
 
 .sidebar__title {
   font-family: var(--font-heading);
-  font-size: var(--text-sm);
+  font-size: 0.9rem;
   font-weight: 800;
-  color: var(--text-on-brand);
+  letter-spacing: 0.01em;
+  color: #ffffff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.2;
 }
 
 .sidebar__subtitle {
-  font-size: var(--text-xs);
-  color: var(--text-on-brand-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #fde047;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.3;
 }
 
 /* Nav */
@@ -160,9 +158,9 @@
   left: 0;
   top: 50%;
   transform: translateY(-50%);
-  width: 3px;
-  height: 55%;
-  background: var(--text-on-brand);
+  width: 3.5px;
+  height: 60%;
+  background: #f59e0b;
   border-radius: 0 var(--radius-full) var(--radius-full) 0;
 }
 
@@ -343,7 +341,8 @@
   justify-content: space-between;
   gap: var(--space-3);
   background: var(--bg-topbar);
-  border-bottom: 1px solid var(--border-color);
+  border-bottom: 3px solid #7c1a22;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
   position: sticky;
   top: 0;
   z-index: var(--z-topbar);
@@ -416,6 +415,42 @@
   gap: var(--space-2);
   flex-shrink: 0;
   /* the actions stay reachable; the brand text truncates instead */
+}
+
+/* ── Live Philippine Standard Time Badge ── */
+.topbar__pst {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  padding: 5px 12px;
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+  margin-right: 4px;
+}
+
+.topbar__pst i {
+  color: var(--color-primary);
+  font-size: 0.85rem;
+}
+
+.topbar__pst-label {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.topbar__pst-val {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+@media (max-width: 768px) {
+  .topbar__pst {
+    display: none;
+  }
 }
 
 .topbar__search {

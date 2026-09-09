@@ -269,9 +269,13 @@ export default function Dashboard() {
       {/* Page Header */}
       <div className="content__header">
         <div>
-          <h1 className="content__title">Dashboard</h1>
+          <div className="evsu-dashboard-badge">
+            <i className="fas fa-landmark" />
+            <span>AY {displayYear || new Date().getFullYear()} • Research Monitoring &amp; Evaluation</span>
+          </div>
+          <h1 className="content__title">Faculty Research Dashboard</h1>
           <p className="content__subtitle">
-            Welcome back, <strong>{userName}</strong>! Here's an overview of the research system.
+            Welcome, <strong>{userName}</strong> • {ROLE_LABELS[user?.role] || user?.role} — Eastern Visayas State University
           </p>
         </div>
         <div className="content__actions">
@@ -292,28 +296,28 @@ export default function Dashboard() {
       {/* Stat Cards */}
       <div className="stat-cards animate-in">
         <StatCard
-          icon="fa-chalkboard-teacher"
-          iconBg="rgba(139,18,24,0.12)" iconColor="var(--color-primary)"
-          label="Total Faculty" value={stats.total_faculty}
+          icon="fa-users"
+          iconBg="rgba(124, 26, 34, 0.10)" iconColor="#7C1A22"
+          label="Faculty Proponents" value={stats.total_faculty}
         />
         <StatCard
-          icon="fa-file-alt"
-          iconBg="rgba(249,115,22,0.12)" iconColor="#F97316"
-          label="Total Proposals" value={stats.total_proposals}
+          icon="fa-file-lines"
+          iconBg="rgba(217, 119, 6, 0.10)" iconColor="#D97706"
+          label="Capsule Proposals" value={stats.total_proposals}
           trend={proposalTrend.value} trendLabel="new vs last month" trendUp={proposalTrend.up}
           to="/research"
         />
         <StatCard
-          icon="fa-clock"
-          iconBg="rgba(245,158,11,0.12)" iconColor="#F59E0B"
-          label="Ongoing" value={stats.ongoing}
+          icon="fa-clock-rotate-left"
+          iconBg="rgba(37, 99, 235, 0.10)" iconColor="#2563EB"
+          label="Ongoing Studies" value={stats.ongoing}
           to="/reviews"
         />
 
         <StatCard
-          icon="fa-check-circle"
-          iconBg="rgba(16,185,129,0.12)" iconColor="var(--color-success)"
-          label="Total Completed" value={stats.completed}
+          icon="fa-circle-check"
+          iconBg="rgba(5, 150, 105, 0.10)" iconColor="#059669"
+          label="Completed R&amp;D Projects" value={stats.completed}
           trend={String(thisMonthData.completed)} trendLabel="this month"
           trendUp={thisMonthData.completed >= prevMonthData.completed}
         />
