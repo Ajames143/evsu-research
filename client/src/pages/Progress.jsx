@@ -10,9 +10,9 @@ import ProposalComboBox  from '../components/ui/ProposalComboBox.jsx';
 /* ── helpers ──────────────────────────────────────────────────────────── */
 function pctColor(p) {
   if (p === 100) return 'var(--color-success)';
-  if (p >= 75)   return '#4A7FA0';          /* info-blue  */
-  if (p >= 40)   return 'var(--color-accent)';   /* amber      */
-  return 'var(--color-danger)';              /* red / low  */
+  if (p >= 75)   return 'var(--color-info)';
+  if (p >= 40)   return 'var(--color-accent)';
+  return 'var(--color-danger)';
 }
 
 function pctLabel(p) {
@@ -22,7 +22,12 @@ function pctLabel(p) {
   return           { text: 'Early stage',   cls: 'badge--danger'  };
 }
 
-
+/* Which filter bucket a project falls into, keyed off its latest percentage. */
+function bucketOf(pct) {
+  if (pct === 100) return 'complete';
+  if (pct >= 40)   return 'in-progress';
+  return 'early';
+}
 
 /* ── stat card ────────────────────────────────────────────────────────── */
 function StatCard({ icon, label, value, color }) {
@@ -39,100 +44,102 @@ function StatCard({ icon, label, value, color }) {
   );
 }
 
-/* ── Table row for a single progress update ──────────────────────────── */
-function UpdateRow({ u }) {
-  const [expanded, setExpanded] = useState(false);
-  const { text, cls } = pctLabel(u.percentage);
-  const color = pctColor(u.percentage);
+/* ── One entry in a project's milestone timeline ──────────────────────── */
+function TimelineEntry({ u, isLatest }) {
+  return (
+    <li className={`ongoing-timeline__item${isLatest ? ' ongoing-timeline__item--latest' : ''}`}>
+      <span className="ongoing-timeline__marker">
+        <i className={`fas ${u.percentage === 100 ? 'fa-check' : 'fa-circle'}`} />
+      </span>
+
+      <div className="ongoing-timeline__body">
+        <div className="ongoing-timeline__head">
+          <span className="ongoing-timeline__milestone">{u.milestone}</span>
+          <span className="ongoing-timeline__pct">{u.percentage}%</span>
+        </div>
+        <div className="ongoing-timeline__date">
+          <i className="fas fa-calendar-alt" />
+          {formatDate(u.created_at)}
+        </div>
+        {u.remarks && <p className="ongoing-timeline__remarks">{u.remarks}</p>}
+      </div>
+    </li>
+  );
+}
+
+/* ── One research project, with its milestone history ─────────────────── */
+function ProjectCard({ project }) {
+  const [open, setOpen] = useState(false);
+  const { latest, updates, researcher } = project;
+  const { text, cls } = pctLabel(latest.percentage);
+  const history = updates.length - 1;
 
   return (
-    <>
-      <tr
-        onClick={() => u.remarks && setExpanded(e => !e)}
-        style={{ cursor: u.remarks ? 'pointer' : 'default' }}
-        title={u.remarks ? (expanded ? 'Click to hide remarks' : 'Click to view remarks') : undefined}
-      >
-        {/* Expand chevron */}
-        <td style={{ width: 34, textAlign: 'center', color: '#9CA3AF' }}>
-          {u.remarks
-            ? <i className={`fas fa-chevron-${expanded ? 'down' : 'right'}`} style={{ fontSize: '0.7rem' }} />
-            : <i className="fas fa-minus" style={{ fontSize: '0.6rem', opacity: 0.3 }} />}
-        </td>
+    <article className="ongoing-card">
+      <header className="ongoing-card__head">
+        <div className="ongoing-card__heading">
+          <h3 className="ongoing-card__title">{project.title}</h3>
+          <p className="ongoing-card__meta">
+            {researcher && (
+              <>
+                <i className="fas fa-user" /> {researcher}
+                <span className="ongoing-card__dot" />
+              </>
+            )}
+            <i className="fas fa-clock-rotate-left" />
+            {updates.length} update{updates.length === 1 ? '' : 's'}
+            <span className="ongoing-card__dot" />
+            Last logged {formatDate(latest.created_at)}
+          </p>
+        </div>
+        <span className={`badge ${cls}`}>{text}</span>
+      </header>
 
-        {/* Proposal title */}
-        <td style={{ minWidth: 200, maxWidth: 340 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <i className="fas fa-file-alt" style={{ color: 'var(--color-primary)', opacity: 0.7, flexShrink: 0 }} />
-            <span style={{ fontWeight: 600, color: '#111827', lineHeight: 1.35 }}>
-              {u.proposal_title}
-            </span>
-          </div>
-        </td>
+      {/* Latest milestone — the headline fact for an ongoing project */}
+      <div className="ongoing-card__milestone">
+        <i
+          className={`fas ${latest.percentage === 100 ? 'fa-flag-checkered' : 'fa-location-arrow'} ongoing-card__milestone-icon`}
+        />
+        <span>{latest.milestone}</span>
+      </div>
 
-        {/* Milestone — the icon tracks the same percentage-derived color as
-            the progress bar and status badge, so it stops reading as "done"
-            for milestones that are 10% along */}
-        <td style={{ minWidth: 180, color: '#374151' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <i
-              className={`fas ${u.percentage === 100 ? 'fa-check-circle' : 'fa-circle-notch'}`}
-              style={{ color, fontSize: '0.8rem', flexShrink: 0 }}
-            />
-            <span style={{ fontSize: '0.875rem' }}>{u.milestone}</span>
-          </div>
-        </td>
+      <div className="ongoing-card__progress">
+        <div className="ongoing-card__bar">
+          <div
+            className="ongoing-card__bar-fill"
+            style={{ width: `${latest.percentage}%` }}
+          />
+        </div>
+        <span className="ongoing-card__pct">{latest.percentage}%</span>
+      </div>
 
-        {/* Progress bar + % */}
-        <td style={{ width: 160 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{ flex: 1, height: 6, borderRadius: 999, background: 'var(--border-color-subtle)', overflow: 'hidden' }}>
-              <div style={{
-                width: `${u.percentage}%`,
-                height: '100%',
-                background: color,
-                borderRadius: 999,
-                transition: 'width 0.6s ease-out',
-              }} />
-            </div>
-            <span style={{ fontSize: '0.78rem', fontWeight: 700, color, minWidth: 34, textAlign: 'right' }}>
-              {u.percentage}%
-            </span>
-          </div>
-        </td>
-
-        {/* Status badge */}
-        <td style={{ width: 120 }}>
-          <span className={`badge ${cls}`}>{text}</span>
-        </td>
-
-        {/* Date */}
-        <td style={{ width: 120, fontSize: '0.8rem', color: '#6B7280', whiteSpace: 'nowrap' }}>
-          <i className="fas fa-calendar-alt" style={{ marginRight: 5, opacity: 0.6 }} />
-          {formatDate(u.created_at)}
-        </td>
-      </tr>
-
-      {/* Expanded remarks row */}
-      {expanded && u.remarks && (
-        <tr style={{ background: '#FAFAFA' }}>
-          <td />
-          <td colSpan={5} style={{ paddingTop: 0, paddingBottom: 'var(--space-3)' }}>
-            <div style={{
-              background: 'var(--bg-surface)',
-              border: '1px solid var(--border-color-subtle)',
-              borderRadius: 'var(--radius-md)',
-              padding: 'var(--space-3) var(--space-4)',
-              fontSize: '0.875rem',
-              color: '#374151',
-              lineHeight: 1.6,
-            }}>
-              <i className="fas fa-comment-dots" style={{ color: 'var(--color-primary)', marginRight: 8 }} />
-              {u.remarks}
-            </div>
-          </td>
-        </tr>
+      {latest.remarks && (
+        <p className="ongoing-card__remarks">
+          <i className="fas fa-comment-dots" />
+          {latest.remarks}
+        </p>
       )}
-    </>
+
+      {history > 0 && (
+        <>
+          <button
+            type="button"
+            className="ongoing-card__toggle"
+            onClick={() => setOpen(o => !o)}
+            aria-expanded={open}
+          >
+            <i className={`fas fa-chevron-${open ? 'up' : 'down'}`} />
+            {open ? 'Hide milestone history' : `Show milestone history (${history})`}
+          </button>
+
+          {open && (
+            <ol className="ongoing-timeline">
+              {updates.map((u, i) => <TimelineEntry key={u.id} u={u} isLatest={i === 0} />)}
+            </ol>
+          )}
+        </>
+      )}
+    </article>
   );
 }
 
@@ -146,6 +153,7 @@ export default function Progress() {
   const [form, setF]  = useState({ proposal_id: '', milestone: '', percentage: '', remarks: '' });
   const [saving, setSaving]     = useState(false);
   const [filter, setFilter]     = useState('all'); // all | complete | in-progress | early
+  const [search, setSearch]     = useState('');
 
   /* ── Fetch ALL progress pages ─────────────────────────────────────── */
   const [updates,     setUpdates]     = useState([]);
@@ -199,22 +207,58 @@ export default function Progress() {
     } finally { setSaving(false); }
   };
 
-  /* Derived stats — total comes from server truth, not page-1 slice */
-  const stats = useMemo(() => {
-    const total    = serverTotal;
-    const complete = updates.filter(u => u.percentage === 100).length;
-    const avgPct   = updates.length ? Math.round(updates.reduce((s, u) => s + u.percentage, 0) / updates.length) : 0;
-    const inProg   = updates.filter(u => u.percentage > 0 && u.percentage < 100).length;
-    return { total, complete, avgPct, inProg };
-  }, [updates, serverTotal]);
+  /* ── Group the flat update feed into one entry per proposal ─────────
+     A project's current state is its newest update; the rest is history. */
+  const projects = useMemo(() => {
+    const byProposal = new Map();
+    for (const u of updates) {
+      const key = u.proposal_id;
+      if (!byProposal.has(key)) {
+        byProposal.set(key, {
+          id: key,
+          title: u.proposal_title,
+          researcher: [u.first_name, u.last_name].filter(Boolean).join(' '),
+          updates: [],
+        });
+      }
+      byProposal.get(key).updates.push(u);
+    }
+    return [...byProposal.values()]
+      .map(p => {
+        // Don't rely on ordering surviving the paged fetch — sort each history.
+        const sorted = [...p.updates].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+        return { ...p, updates: sorted, latest: sorted[0] };
+      })
+      .sort((a, b) => new Date(b.latest.created_at) - new Date(a.latest.created_at));
+  }, [updates]);
 
-  /* Filtered list */
+  /* Derived stats — project-centric, since the page now lists projects */
+  const stats = useMemo(() => {
+    const complete = projects.filter(p => p.latest.percentage === 100).length;
+    const avgPct   = projects.length
+      ? Math.round(projects.reduce((s, p) => s + p.latest.percentage, 0) / projects.length)
+      : 0;
+    return { active: projects.length - complete, complete, avgPct, total: serverTotal };
+  }, [projects, serverTotal]);
+
+  /* Per-bucket counts so each filter chip shows what it would yield */
+  const counts = useMemo(() => {
+    const c = { all: projects.length, complete: 0, 'in-progress': 0, early: 0 };
+    for (const p of projects) c[bucketOf(p.latest.percentage)] += 1;
+    return c;
+  }, [projects]);
+
+  /* Filtered + searched list */
   const filtered = useMemo(() => {
-    if (filter === 'complete')    return updates.filter(u => u.percentage === 100);
-    if (filter === 'in-progress') return updates.filter(u => u.percentage >= 40 && u.percentage < 100);
-    if (filter === 'early')       return updates.filter(u => u.percentage < 40);
-    return updates;
-  }, [updates, filter]);
+    const q = search.trim().toLowerCase();
+    return projects.filter(p => {
+      if (filter !== 'all' && bucketOf(p.latest.percentage) !== filter) return false;
+      if (!q) return true;
+      return p.title?.toLowerCase().includes(q)
+        || p.researcher?.toLowerCase().includes(q)
+        || p.latest.milestone?.toLowerCase().includes(q);
+    });
+  }, [projects, filter, search]);
 
   const FILTERS = [
     { key: 'all',         label: 'All',          icon: 'fa-list' },
@@ -228,8 +272,8 @@ export default function Progress() {
       {/* ── Page header ──────────────────────────────────────────────── */}
       <div className="content__header">
         <div>
-          <h1 className="content__title">Progress Updates</h1>
-          <p className="content__subtitle">Track milestone progress across research proposals.</p>
+          <h1 className="content__title">Ongoing Research</h1>
+          <p className="content__subtitle">Milestone progress across active research projects.</p>
         </div>
         {canWrite && (
           <div className="content__actions">
@@ -247,12 +291,12 @@ export default function Progress() {
       {flash && <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />}
 
       {/* ── Summary stats ─────────────────────────────────────────────── */}
-      {!loading && !error && updates.length > 0 && (
+      {!loading && !error && projects.length > 0 && (
         <div className="progress-stats-row">
-          <StatCard icon="fa-layer-group"   label="Total Updates"   value={stats.total}    color="var(--color-secondary)" />
-          <StatCard icon="fa-check-double"  label="Complete"        value={stats.complete} color="var(--color-success)"   />
-          <StatCard icon="fa-tasks"         label="In Progress"     value={stats.inProg}   color="var(--color-accent)"    />
-          <StatCard icon="fa-chart-pie"     label="Average Progress" value={`${stats.avgPct}%`} color="var(--color-primary)" />
+          <StatCard icon="fa-diagram-project" label="Active Projects"    value={stats.active}       color="var(--color-secondary)" />
+          <StatCard icon="fa-check-double"    label="Completed"          value={stats.complete}     color="var(--color-success)"   />
+          <StatCard icon="fa-chart-pie"       label="Average Completion" value={`${stats.avgPct}%`} color="var(--color-primary)"   />
+          <StatCard icon="fa-layer-group"     label="Updates Logged"     value={stats.total}        color="var(--color-accent)"    />
         </div>
       )}
 
@@ -364,11 +408,11 @@ export default function Progress() {
 
       {/* ── Content ─────────────────────────────────────────────────────── */}
       {!loading && !error && (
-        updates.length === 0 ? (
+        projects.length === 0 ? (
           <div className="card">
             <div className="empty-state">
               <i className="fas fa-chart-line empty-state__icon" />
-              <h3 className="empty-state__title">No progress updates yet</h3>
+              <h3 className="empty-state__title">No ongoing research yet</h3>
               <p className="empty-state__body">
                 {canWrite
                   ? 'Click "Log Update" above to record your first milestone.'
@@ -378,50 +422,46 @@ export default function Progress() {
           </div>
         ) : (
           <>
-            {/* Filter chips */}
-            <div className="filter-chips" style={{ marginBottom: 'var(--space-5)' }}>
-              {FILTERS.map(f => (
-                <button
-                  key={f.key}
-                  className={`filter-chip${filter === f.key ? ' filter-chip--active' : ''}`}
-                  onClick={() => setFilter(f.key)}
-                >
-                  <i className={`fas ${f.icon}`} />
-                  {f.label}
-                  {f.key === 'all' && (
-                    <span className="filter-chip__count">{updates.length}</span>
-                  )}
-                </button>
-              ))}
+            {/* Filters + search */}
+            <div className="ongoing-toolbar">
+              <div className="filter-chips">
+                {FILTERS.map(f => (
+                  <button
+                    key={f.key}
+                    className={`filter-chip${filter === f.key ? ' filter-chip--active' : ''}`}
+                    onClick={() => setFilter(f.key)}
+                  >
+                    <i className={`fas ${f.icon}`} />
+                    {f.label}
+                    <span className="filter-chip__count">{counts[f.key]}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="ongoing-toolbar__search">
+                <i className="fas fa-search" />
+                <input
+                  type="search"
+                  className="form-input"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search project, researcher or milestone…"
+                  aria-label="Search ongoing research"
+                />
+              </div>
             </div>
 
             {filtered.length === 0 ? (
               <div className="card">
                 <div className="empty-state" style={{ padding: 'var(--space-8) 0' }}>
                   <i className="fas fa-filter empty-state__icon" style={{ fontSize: '2rem' }} />
-                  <h3 className="empty-state__title">No results for this filter</h3>
-                  <p className="empty-state__body">Try a different category above.</p>
+                  <h3 className="empty-state__title">No projects match</h3>
+                  <p className="empty-state__body">Try a different filter or search term.</p>
                 </div>
               </div>
             ) : (
-              <div className="card" style={{ padding: 0 }}>
-                <div style={{ overflowX: 'auto' }}>
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th style={{ width: 34 }} aria-label="Expand" />
-                        <th>Proposal</th>
-                        <th>Milestone</th>
-                        <th style={{ width: 160 }}>Progress</th>
-                        <th style={{ width: 120 }}>Status</th>
-                        <th style={{ width: 120 }}>Date</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filtered.map(u => <UpdateRow key={u.id} u={u} />)}
-                    </tbody>
-                  </table>
-                </div>
+              <div className="ongoing-grid">
+                {filtered.map(p => <ProjectCard key={p.id} project={p} />)}
               </div>
             )}
           </>

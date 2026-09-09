@@ -393,13 +393,6 @@ const ProposalService = {
           presenterCollege: sanitize(body.presenter_college)?.trim() || null,
           proponents:       sanitize(body.proponents)?.trim() || null,
           title,
-          // Abstract/Objectives/Methodology were removed from the create form's
-          // UI (the EVSU forms don't ask for them) but remain NOT NULL columns,
-          // so they default to '' rather than being required of the client.
-          abstract:    body.abstract || '',
-          objectives:  body.objectives || '',
-          methodology: body.methodology || '',
-          expectedOutput: body.expected_output || null,
           budget:         (body.budget !== undefined && body.budget !== '' && !Number.isNaN(budgetNum)) ? budgetNum : 0,
           fundingSource:  body.funding_source || null,
           startDate:      body.start_date || null,
@@ -507,15 +500,12 @@ const ProposalService = {
     }
 
     const {
-      title, abstract, objectives, methodology, expected_output, budget,
+      title, budget,
       funding_source, start_date, end_date,
       presenter_name, presenter_campus, presenter_college, proponents,
     } = body;
 
-    // Title is the only field the create form guarantees. Abstract, objectives
-    // and methodology were dropped from the EVSU forms and are stored as '' on
-    // create, so requiring them here made every newly created proposal
-    // un-editable until the user filled in fields nothing had asked for.
+    // Title is the only narrative field the forms ask for.
     if (!title?.trim()) throw new BadRequestError('Title is required.');
     if (title.length > MAX_TITLE_LENGTH) {
       throw new BadRequestError(`Title must be ${MAX_TITLE_LENGTH} characters or less.`);
@@ -534,12 +524,11 @@ const ProposalService = {
     }
 
     const setClauses = [
-      'title=?', 'abstract=?', 'objectives=?', 'methodology=?', 'expected_output=?',
+      'title=?',
       'budget=?', 'funding_source=?', 'start_date=?', 'end_date=?', 'updated_at=NOW()',
     ];
     const setParams = [
-      title.trim(), (abstract || '').trim(), (objectives || '').trim(), (methodology || '').trim(),
-      expected_output?.trim() || null,
+      title.trim(),
       Number.isNaN(budgetNum) ? 0 : budgetNum, funding_source?.trim() || null,
       start_date || null, end_date || null,
     ];
@@ -582,10 +571,6 @@ const ProposalService = {
 
     return {
       title: title.trim(),
-      abstract: (abstract || '').trim(),
-      objectives: (objectives || '').trim(),
-      methodology: (methodology || '').trim(),
-      expected_output: expected_output?.trim() || null,
       budget: Number.isNaN(budgetNum) ? 0 : budgetNum,
       funding_source: funding_source?.trim() || null,
       start_date: start_date || null,

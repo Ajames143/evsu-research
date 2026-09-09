@@ -245,17 +245,17 @@ class ProposalRepository extends BaseRepository {
     const result = await this.run(
       `INSERT INTO research_proposals
        (instructor_id,submission_type,cycle_year,quarter,presenter_name,presenter_campus,presenter_college,proponents,
-        title,abstract,objectives,methodology,expected_output,
+        title,
         budget,funding_source,start_date,end_date,
         research_cluster,priority_agenda,socioeconomic_objective,
         type_of_research,urdea_agenda,urdea_target,urdea_indicator,
         is_ongoing_study,is_published_study,status,stage,created_at,updated_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft','draft',NOW(),NOW())`,
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft','draft',NOW(),NOW())`,
       [
         values.instructorId, values.submissionType, values.cycleYear, values.quarter,
         values.presenterName, values.presenterCampus, values.presenterCollege, values.proponents,
-        values.title, values.abstract, values.objectives, values.methodology,
-        values.expectedOutput, values.budget, values.fundingSource,
+        values.title,
+        values.budget, values.fundingSource,
         values.startDate, values.endDate,
         values.researchCluster, values.priorityAgenda, values.socioeconomicObjective,
         values.typeOfResearch, values.urdeaAgenda, values.urdeaTarget, values.urdeaIndicator,

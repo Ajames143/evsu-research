@@ -6,7 +6,7 @@ const AuditController = require('../controllers/auditController');
 /**
  * Audit log routes — admin only, read only.
  */
-router.use(verifyToken, requireRole('admin'));
+router.use(verifyToken, requireRole('admin', 'director'));
 
 router.get('/', AuditController.list);
 

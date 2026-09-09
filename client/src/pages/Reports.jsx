@@ -131,9 +131,9 @@ function KpiCard({ label, value, icon, accentColor, loading }) {
   );
 }
 
-function SectionHeader({ title, subtitle, icon }) {
+function SectionHeader({ id, title, subtitle, icon }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14, margin: '40px 0 20px' }}>
+    <div id={id} style={{ display: 'flex', alignItems: 'flex-start', gap: 14, margin: '40px 0 20px', scrollMarginTop: 80 }}>
       <div style={{
         width: 40, height: 40, borderRadius: 10,
         background: 'var(--color-primary-light)',
@@ -230,14 +230,15 @@ function DataTable({ columns, rows, loading, emptyText = 'No data.' }) {
   );
 }
 
-function RateBar({ value, color = 'var(--color-primary)' }) {
+function RateBar({ value, color }) {
   const pct = Math.min(100, Math.max(0, Number(value) || 0));
+  const barColor = color || (pct >= 50 ? 'var(--color-success)' : pct >= 25 ? 'var(--color-accent)' : 'var(--color-primary)');
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 100 }}>
       <div style={{ flex: 1, height: 6, background: 'var(--border-color-subtle)', borderRadius: 99, overflow: 'hidden' }}>
         <div style={{
           width: `${pct}%`, height: '100%',
-          background: pct > 0 ? color : 'transparent',
+          background: pct > 0 ? barColor : 'transparent',
           borderRadius: 99,
           transition: 'width 0.6s ease',
         }} />
@@ -338,6 +339,7 @@ export default function Reports() {
   const [loading, setLoading]         = useState(true);
   const [error, setError]             = useState('');
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   const fetchAll = useCallback(() => {
     setLoading(true); setError('');
@@ -383,14 +385,40 @@ export default function Reports() {
   const years       = stats?.years      || [];
   const departments = stats?.departments || [];
 
+  const hasActiveFilters = Boolean(year || department || stage || campus);
+  const resetFilters = () => {
+    setYear('');
+    setDepartment('');
+    setStage('');
+    setCampus('');
+  };
+
   /* ── export handlers ── */
-  const handleExportExcel = () => {
-    const q = new URLSearchParams();
-    if (year)       q.set('year', year);
-    if (department) q.set('department', department);
-    if (stage)      q.set('stage', stage);
-    if (campus)     q.set('campus', campus);
-    window.open(reportsApi.exportExcelUrl(Object.fromEntries(q)), '_blank');
+  const handleExportExcel = async () => {
+    setExportingExcel(true);
+    try {
+      const q = new URLSearchParams();
+      if (year)       q.set('year', year);
+      if (department) q.set('department', department);
+      if (stage)      q.set('stage', stage);
+      if (campus)     q.set('campus', campus);
+      const res = await reportsApi.exportExcelBlob(Object.fromEntries(q));
+      const blob = new Blob([res.data], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `evsu-proposals-report-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      setError('Could not export Excel spreadsheet. Please try again.');
+    } finally {
+      setExportingExcel(false);
+    }
   };
 
   const handleExportPdf = async () => {
@@ -548,28 +576,72 @@ export default function Reports() {
   );
 
   return (
-    <div id="reports-content" style={{ padding: '28px 32px', maxWidth: 1400, margin: '0 auto' }}>
+    <div id="reports-content" style={{ padding: 'var(--space-8)' }}>
 
       {/* ── Page Header ── */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 24, flexWrap: 'wrap' }}>
+      <div className="content__header" style={{ marginBottom: 'var(--space-5)' }}>
         <div>
-          <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.375rem', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 4px' }}>
-            Reports &amp; Analytics
-          </h1>
-          <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', margin: 0 }}>
-            Research activity overview across departments, colleges, campuses, and academic ranks.
+          <h1 className="content__title">Reports &amp; Analytics</h1>
+          <p className="content__subtitle">
+            Institutional research overview across departments, colleges, campuses, and academic ranks.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 10, flexShrink: 0 }}>
-          <button className="btn btn--ghost" style={{ fontSize: '0.8125rem', gap: 7 }} onClick={handleExportPdf} disabled={exportingPdf}>
+        <div className="content__actions">
+          <button className="btn btn--ghost" onClick={handleExportPdf} disabled={exportingPdf}>
             {exportingPdf
               ? <><i className="fas fa-spinner fa-spin" /> Exporting…</>
-              : <><i className="fas fa-file-pdf" /> PDF</>}
+              : <><i className="fas fa-file-pdf" /> Export PDF</>}
           </button>
-          <button className="btn btn--primary" style={{ fontSize: '0.8125rem', gap: 7 }} onClick={handleExportExcel}>
-            <i className="fas fa-file-excel" /> Excel
+          <button className="btn btn--primary" onClick={handleExportExcel} disabled={exportingExcel}>
+            {exportingExcel
+              ? <><i className="fas fa-spinner fa-spin" /> Exporting…</>
+              : <><i className="fas fa-file-excel" /> Export Excel</>}
           </button>
         </div>
+      </div>
+
+      {/* ── Quick Jump Navigation Pills ── */}
+      <div style={{
+        display: 'flex',
+        gap: 8,
+        overflowX: 'auto',
+        paddingBottom: 6,
+        marginBottom: 20,
+        scrollbarWidth: 'none',
+      }}>
+        {[
+          { id: 'sec-overview', label: 'Overview', icon: 'fa-file-alt' },
+          { id: 'sec-colleges', label: 'Colleges', icon: 'fa-university' },
+          { id: 'sec-campuses', label: 'Campuses', icon: 'fa-map-marker-alt' },
+          { id: 'sec-ranks', label: 'Academic Ranks', icon: 'fa-user-graduate' },
+          { id: 'sec-publications', label: 'Publications', icon: 'fa-book-open' },
+          { id: 'sec-stalled', label: 'Stalled', icon: 'fa-triangle-exclamation' },
+          { id: 'sec-outcomes', label: 'Outcomes', icon: 'fa-arrow-up-right-dots' },
+          { id: 'sec-funding', label: 'Funding', icon: 'fa-sack-dollar' },
+        ].map(item => (
+          <button
+            key={item.id}
+            type="button"
+            className="btn btn--ghost btn--sm"
+            style={{
+              borderRadius: 99,
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-color)',
+              fontSize: '0.75rem',
+              padding: '5px 12px',
+              whiteSpace: 'nowrap',
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+            }}
+            onClick={() => {
+              document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth' });
+            }}
+          >
+            <i className={`fas ${item.icon}`} style={{ marginRight: 6, opacity: 0.7 }} />
+            {item.label}
+          </button>
+        ))}
       </div>
 
       {error && (
@@ -587,9 +659,33 @@ export default function Reports() {
         marginBottom: 28,
         boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          <i className="fas fa-filter" style={{ color: 'var(--color-primary)', fontSize: '0.8rem' }} />
-          <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Filters</span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <i className="fas fa-filter" style={{ color: 'var(--color-primary)', fontSize: '0.8rem' }} />
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Filters</span>
+            {hasActiveFilters && (
+              <span style={{
+                background: 'var(--color-primary-light)',
+                color: 'var(--color-primary)',
+                fontSize: '0.6875rem',
+                fontWeight: 700,
+                padding: '2px 8px',
+                borderRadius: 99,
+              }}>
+                Filtered
+              </span>
+            )}
+          </div>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              style={{ fontSize: '0.75rem', padding: '3px 10px', color: 'var(--color-danger)' }}
+              onClick={resetFilters}
+            >
+              <i className="fas fa-rotate-left" style={{ marginRight: 5 }} /> Reset Filters
+            </button>
+          )}
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14 }}>
 
@@ -637,7 +733,6 @@ export default function Reports() {
                 <option value="in_house_review">In-House Review</option>
                 <option value="revision">Revision</option>
                 <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
                 <option value="ongoing">Ongoing</option>
                 <option value="completed">Completed</option>
               </select>
@@ -651,7 +746,7 @@ export default function Reports() {
       {/* ════════════════════════════════════════════════
           § 1 — PROPOSAL OVERVIEW
           ════════════════════════════════════════════════ */}
-      <SectionHeader title="Proposal Overview" subtitle="Filtered by the selections above" icon="fas fa-file-alt" />
+      <SectionHeader id="sec-overview" title="Proposal Overview" subtitle="Filtered by the selections above" icon="fas fa-file-alt" />
 
       {/* KPI row — 6 cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 14, marginBottom: 20 }}>
@@ -666,7 +761,7 @@ export default function Reports() {
       </div>
 
       {/* Charts row 1: dept bar + monthly trend */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 16, marginBottom: 16 }}>
         <ChartCard title="Proposals by Department" subtitle="Total vs completed per department">
           {loading
             ? <SpinnerBox />
@@ -684,7 +779,7 @@ export default function Reports() {
       </div>
 
       {/* Charts row 2: budget donut + dept table */}
-      <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 16, marginBottom: 0 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 0 }}>
         <ChartCard title="Budget Distribution" subtitle="Proposals by budget range">
           {loading
             ? <SpinnerBox h={260} />
@@ -711,30 +806,15 @@ export default function Reports() {
       {/* ════════════════════════════════════════════════
           § 2 — BY COLLEGE / SCHOOL
           ════════════════════════════════════════════════ */}
-      <SectionHeader title="Research Output by College / School" subtitle="Proposals linked via department → college" icon="fas fa-university" />
+      <SectionHeader id="sec-colleges" title="Research Output by College / School" subtitle="Proposals linked via department → college" icon="fas fa-university" />
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 16, marginBottom: 16 }}>
         <ChartCard title="Submissions by College" subtitle="Total vs completed per college">
           {loading
             ? <SpinnerBox />
             : collegeRows.length === 0
               ? <EmptyChart text="No college data for the selected filters." />
               : <div style={{ height: 260 }}><Bar data={collegeChartData} options={baseBar()} /></div>}
-        </ChartCard>
-        <ChartCard title="College Summary">
-          <DataTable
-            loading={loading}
-            columns={[
-              { key: 'college', label: 'College / School', cellStyle: { fontWeight: 500, color: 'var(--text-primary)' } },
-              { key: 'total', label: 'Total', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right', fontWeight: 600 } },
-              { key: 'completed', label: 'Done', render: r => Number(r.completed) > 0 ? <Badge label={r.completed} color={C.success} bg={`${C.success}18`} /> : '—' },
-              { key: 'pending', label: 'Pending', cellStyle: { color: 'var(--text-muted)' } },
-              { key: 'completion_rate', label: 'Rate', render: r => <RateBar value={r.completion_rate} /> },
-              { key: 'total_budget', label: 'Budget', render: r => fmtBudget(r.total_budget) },
-            ]}
-            rows={collegeRows.filter(r => Number(r.total) > 0)}
-            emptyText="No college submissions yet."
-          />
         </ChartCard>
         <ChartCard title="Publications by College" subtitle="Published works per college (same year filter)">
           {loading
@@ -745,33 +825,34 @@ export default function Reports() {
         </ChartCard>
       </div>
 
+      <ChartCard title="College Summary" subtitle="Department to college aggregated performance">
+        <DataTable
+          loading={loading}
+          columns={[
+            { key: 'college', label: 'College / School', cellStyle: { fontWeight: 500, color: 'var(--text-primary)' } },
+            { key: 'total', label: 'Total', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right', fontWeight: 600 } },
+            { key: 'completed', label: 'Done', render: r => Number(r.completed) > 0 ? <Badge label={r.completed} color={C.success} bg={`${C.success}18`} /> : '—' },
+            { key: 'pending', label: 'Pending', cellStyle: { color: 'var(--text-muted)' } },
+            { key: 'completion_rate', label: 'Rate', render: r => <RateBar value={r.completion_rate} /> },
+            { key: 'total_budget', label: 'Budget', render: r => fmtBudget(r.total_budget) },
+          ]}
+          rows={collegeRows.filter(r => Number(r.total) > 0)}
+          emptyText="No college submissions yet."
+        />
+      </ChartCard>
+
       {/* ════════════════════════════════════════════════
           § 3 — BY CAMPUS
           ════════════════════════════════════════════════ */}
-      <SectionHeader title="Research Output by Campus" subtitle="Across all 6 EVSU campuses" icon="fas fa-map-marker-alt" />
+      <SectionHeader id="sec-campuses" title="Research Output by Campus" subtitle="Across all 6 EVSU campuses" icon="fas fa-map-marker-alt" />
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 16, marginBottom: 16 }}>
         <ChartCard title="Submissions by Campus" subtitle="Total vs completed per campus">
           {loading
             ? <SpinnerBox />
             : campusRows.length === 0
               ? <EmptyChart text="No campus data for the selected filters." />
               : <div style={{ height: 260 }}><Bar data={campusChartData} options={baseBar()} /></div>}
-        </ChartCard>
-        <ChartCard title="Campus Summary">
-          <DataTable
-            loading={loading}
-            columns={[
-              { key: 'campus', label: 'Campus', cellStyle: { fontWeight: 500, color: 'var(--text-primary)' } },
-              { key: 'total', label: 'Total', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right', fontWeight: 600 } },
-              { key: 'completed', label: 'Done', render: r => Number(r.completed) > 0 ? <Badge label={r.completed} color={C.success} bg={`${C.success}18`} /> : '—' },
-              { key: 'pending', label: 'Pending', cellStyle: { color: 'var(--text-muted)' } },
-              { key: 'completion_rate', label: 'Rate', render: r => <RateBar value={r.completion_rate} /> },
-              { key: 'total_budget', label: 'Budget', render: r => fmtBudget(r.total_budget) },
-            ]}
-            rows={campusRows.filter(r => Number(r.total) > 0)}
-            emptyText="No campus submissions yet."
-          />
         </ChartCard>
         <ChartCard title="Publications by Campus" subtitle="Published works per campus (same year filter)">
           {loading
@@ -782,32 +863,34 @@ export default function Reports() {
         </ChartCard>
       </div>
 
+      <ChartCard title="Campus Summary" subtitle="Performance breakdown across all 6 EVSU campuses">
+        <DataTable
+          loading={loading}
+          columns={[
+            { key: 'campus', label: 'Campus', cellStyle: { fontWeight: 500, color: 'var(--text-primary)' } },
+            { key: 'total', label: 'Total', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right', fontWeight: 600 } },
+            { key: 'completed', label: 'Done', render: r => Number(r.completed) > 0 ? <Badge label={r.completed} color={C.success} bg={`${C.success}18`} /> : '—' },
+            { key: 'pending', label: 'Pending', cellStyle: { color: 'var(--text-muted)' } },
+            { key: 'completion_rate', label: 'Rate', render: r => <RateBar value={r.completion_rate} /> },
+            { key: 'total_budget', label: 'Budget', render: r => fmtBudget(r.total_budget) },
+          ]}
+          rows={campusRows.filter(r => Number(r.total) > 0)}
+          emptyText="No campus submissions yet."
+        />
+      </ChartCard>
+
       {/* ════════════════════════════════════════════════
           § 4 — BY ACADEMIC RANK
           ════════════════════════════════════════════════ */}
-      <SectionHeader title="Research Output by Academic Rank" subtitle="Who is producing research — from Instructor to Professor" icon="fas fa-user-graduate" />
+      <SectionHeader id="sec-ranks" title="Research Output by Academic Rank" subtitle="Who is producing research — from Instructor to Professor" icon="fas fa-user-graduate" />
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 16, marginBottom: 16 }}>
         <ChartCard title="Submissions by Rank" subtitle="Sorted from full professor down to instructor">
           {loading
             ? <SpinnerBox h={300} />
             : sortedRankRows.length === 0
               ? <EmptyChart h={300} text="No rank data for the selected filters." />
               : <div style={{ height: 300 }}><Bar data={rankChartData} options={baseBar(true)} /></div>}
-        </ChartCard>
-        <ChartCard title="Rank Summary">
-          <DataTable
-            loading={loading}
-            columns={[
-              { key: 'rank', label: 'Academic Rank', cellStyle: { fontWeight: 500, color: 'var(--text-primary)' } },
-              { key: 'total', label: 'Total', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right', fontWeight: 600 } },
-              { key: 'completed', label: 'Done', render: r => Number(r.completed) > 0 ? <Badge label={r.completed} color={C.success} bg={`${C.success}18`} /> : '—' },
-              { key: 'pending', label: 'Pending', cellStyle: { color: 'var(--text-muted)' } },
-              { key: 'completion_rate', label: 'Rate', render: r => <RateBar value={r.completion_rate} /> },
-            ]}
-            rows={sortedRankRows.filter(r => Number(r.total) > 0)}
-            emptyText="No rank submissions yet."
-          />
         </ChartCard>
         <ChartCard title="Publications by Rank" subtitle="Published works per academic rank (same year filter)">
           {loading
@@ -818,12 +901,27 @@ export default function Reports() {
         </ChartCard>
       </div>
 
+      <ChartCard title="Rank Summary" subtitle="Distribution of faculty ranks actively producing research">
+        <DataTable
+          loading={loading}
+          columns={[
+            { key: 'rank', label: 'Academic Rank', cellStyle: { fontWeight: 500, color: 'var(--text-primary)' } },
+            { key: 'total', label: 'Total', headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right', fontWeight: 600 } },
+            { key: 'completed', label: 'Done', render: r => Number(r.completed) > 0 ? <Badge label={r.completed} color={C.success} bg={`${C.success}18`} /> : '—' },
+            { key: 'pending', label: 'Pending', cellStyle: { color: 'var(--text-muted)' } },
+            { key: 'completion_rate', label: 'Rate', render: r => <RateBar value={r.completion_rate} /> },
+          ]}
+          rows={sortedRankRows.filter(r => Number(r.total) > 0)}
+          emptyText="No rank submissions yet."
+        />
+      </ChartCard>
+
       {/* ════════════════════════════════════════════════
           § 5 — PUBLICATION OUTPUT
           ════════════════════════════════════════════════ */}
-      <SectionHeader title="Publication Output" subtitle="Peer-reviewed works logged with status = Published" icon="fas fa-book-open" />
+      <SectionHeader id="sec-publications" title="Publication Output" subtitle="Peer-reviewed works logged with status = Published" icon="fas fa-book-open" />
 
-      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 16, marginBottom: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 16 }}>
         <ChartCard title="By Index Type" subtitle="Scopus, WoS, ACI, Non-indexed">
           {loading
             ? <SpinnerBox h={260} />
@@ -864,6 +962,7 @@ export default function Reports() {
           § 6 — STALLED PROPOSALS
           ════════════════════════════════════════════════ */}
       <SectionHeader
+        id="sec-stalled"
         title="Stalled Proposals"
         subtitle={`Pending review for more than ${turnaround?.stalled_threshold_days ?? 14} days`}
         icon="fas fa-triangle-exclamation"
@@ -890,6 +989,7 @@ export default function Reports() {
           § 7 — RESEARCH OUTCOMES MONITORING
           ════════════════════════════════════════════════ */}
       <SectionHeader
+        id="sec-outcomes"
         title="Research Outcomes Monitoring"
         subtitle="What became of completed studies, institution-wide"
         icon="fas fa-arrow-up-right-dots"
@@ -904,7 +1004,7 @@ export default function Reports() {
         ].map(card => <KpiCard key={card.label} {...card} loading={loading} />)}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: 16 }}>
         <ChartCard title="Tech Transfer by Stage" subtitle="Active tech-transfer cases across the pipeline">
           {loading
             ? <SpinnerBox h={200} />
@@ -935,12 +1035,13 @@ export default function Reports() {
           § 8 — FUNDING ALREADY RECEIVED, BY DOST SOURCE
           ════════════════════════════════════════════════ */}
       <SectionHeader
+        id="sec-funding"
         title="Funding by Source"
         subtitle="Funding already received, per DOST Survey category — distinct from the funding/tech-transfer/commercialization potential tags on Research"
         icon="fas fa-sack-dollar"
       />
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: 16, marginBottom: 20 }}>
         <ChartCard title="Proposals by Funding Source" subtitle="Count of proposals with at least one presenter entry in each category">
           {loading
             ? <SpinnerBox h={200} />

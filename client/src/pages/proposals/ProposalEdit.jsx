@@ -42,8 +42,8 @@ export default function ProposalEdit() {
   const { data, loading, error: fetchError } = useFetch(`/proposals/${id}`);
 
   const [form, setF] = useState({
-    title: '', abstract: '', objectives: '', methodology: '',
-    expected_output: '', budget: '', funding_source: '',
+    title: '',
+    budget: '', funding_source: '',
     start_date: '', end_date: '', cycle_year: '', quarter: '',
     presenter_name: '', presenter_campus: '', presenter_college: '', proponents: '',
   });
@@ -76,10 +76,6 @@ export default function ProposalEdit() {
       const p = data.proposal;
       setF({
         title:              p.title || '',
-        abstract:           p.abstract || '',
-        objectives:         p.objectives || '',
-        methodology:        p.methodology || '',
-        expected_output:    p.expected_output || '',
         budget:             p.budget || '',
         funding_source:     p.funding_source || '',
         start_date:         p.start_date ? p.start_date.substring(0, 10) : '',
@@ -216,27 +212,6 @@ export default function ProposalEdit() {
               <div className="form-group">
                 <label className="form-label">Research Title <span style={{ color: 'var(--color-danger)' }}>*</span></label>
                 <input className="form-input" style={inputStyle} value={form.title} onChange={upd('title')} required placeholder="Enter the full title of your research" />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Abstract <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                <textarea className="form-input form-textarea" rows={5} style={inputStyle} value={form.abstract} onChange={upd('abstract')} placeholder="A brief summary of your research (150–300 words)" />
-                <span className="form-hint">{form.abstract.split(/\s+/).filter(Boolean).length} words</span>
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Objectives <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                <textarea className="form-input form-textarea" rows={5} style={inputStyle} value={form.objectives} onChange={upd('objectives')} placeholder="List your research objectives (one per line)" />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Methodology <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                <textarea className="form-input form-textarea" rows={5} style={inputStyle} value={form.methodology} onChange={upd('methodology')} placeholder="Describe your research methodology" />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Expected Output</label>
-                <textarea className="form-input form-textarea" rows={3} style={inputStyle} value={form.expected_output} onChange={upd('expected_output')} placeholder="What are the expected deliverables?" />
               </div>
             </div>
 

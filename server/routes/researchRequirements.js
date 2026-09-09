@@ -12,9 +12,9 @@ const ResearchRequirementController = require('../controllers/researchRequiremen
  */
 router.use(verifyToken);
 
-router.get('/',              requireRole('admin'), ResearchRequirementController.list);
-router.put('/',               requireRole('admin'), auditLog('update', 'research_requirements'), ResearchRequirementController.upsertAll);
-router.get('/compliance',    requireRole('admin'), ResearchRequirementController.complianceDashboard);
+router.get('/',              requireRole('admin', 'director'), ResearchRequirementController.list);
+router.put('/',               requireRole('admin', 'director'), auditLog('update', 'research_requirements'), ResearchRequirementController.upsertAll);
+router.get('/compliance',    requireRole('admin', 'director'), ResearchRequirementController.complianceDashboard);
 router.get('/compliance/me', ResearchRequirementController.complianceForMe);
 
 module.exports = router;

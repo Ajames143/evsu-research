@@ -1,13 +1,12 @@
-﻿# EVSU Research Monitoring & Evaluation Information Management System (RMEIMS)
+# EVSU Research Monitoring & Evaluation Information Management System (RMEIMS)
 
 A full-stack Research Monitoring and Evaluation Information Management System for Eastern Visayas State University.
 
-> **Status:** Working development system with a live database.
-> A comprehensive system-wide audit (Audit I) was carried out on **2026-08-20**; all 23 fixable
-> findings were remediated.
-> A second independent audit (Audit II) was carried out on **2026-08-25** as a Senior Full-Stack /
-> Security / DB review of the post-remediation codebase.
-> See [System Audit II â€” 2026-08-25](#system-audit-ii--2026-08-25) for new findings and their status.
+> **Status:** Active development system with a live database.
+> System audits Audit I (**2026-08-20**) and Audit II (**2026-08-25**) established the security and architectural baseline.
+> Subsequent engineering throughout **September 2026** expanded the platform to **64 migrations**, **29 server routers**,
+> **32+ client route pages**, an enterprise **Domain-Repository** pattern, full **UN SDG 1–17 cataloging** (resolving B-2),
+> an **Academic Rank Research Compliance Engine**, and **Self-Registration Email Verification**.
 
 ---
 
@@ -16,15 +15,15 @@ A full-stack Research Monitoring and Evaluation Information Management System fo
 | Layer | Technology |
 |---|---|
 | **Frontend** | React 18, Vite 5, React Router v6, Axios, Chart.js + react-chartjs-2, html2pdf.js, FontAwesome |
-| **Backend** | Node.js, Express 4, mysql2 (promise pool), Socket.IO 4 |
-| **Database** | MySQL 8 (InnoDB, utf8mb4) via XAMPP in dev |
-| **Auth & Security** | JWT (httpOnly cookie or Bearer), bcrypt (cost 12), helmet, express-rate-limit, express-validator, xss |
-| **CAPTCHA** | Cloudflare Turnstile (opt-in via `TURNSTILE_ENABLED`) |
-| **Jobs** | node-cron (daily deadline / stall reminders) |
-| **Reporting** | ExcelJS (.xlsx export) |
+| **Backend Architecture** | Node.js, Express 4, Layered Domain-Repository-Service-Controller pattern, mysql2 (promise pool), Socket.IO 4 |
+| **Database** | MySQL 8 (InnoDB, utf8mb4) via XAMPP in dev, 64 migrations |
+| **Auth & Security** | JWT (httpOnly cookie or Bearer), bcrypt (cost 12), token versioning, helmet, express-rate-limit, express-validator, xss |
+| **CAPTCHA & Verification**| Cloudflare Turnstile (`TURNSTILE_ENABLED`), SHA-256 token email verification |
+| **Jobs** | node-cron (daily deadline / stall reminders / scheduled announcements) |
+| **Reporting** | ExcelJS (.xlsx export with `safeCell` formula injection protection) |
 | **Email** | Nodemailer (SMTP, opt-in via `EMAIL_ENABLED`) |
 | **Logging** | Winston (console in dev, rotating files in prod) |
-| **Testing** | Jest + Supertest (server), Vitest + Testing Library (client) |
+| **Testing** | Jest + Supertest (server, 18 suites), Vitest + Testing Library (client) |
 | **Dev** | nodemon, Vite dev server, concurrently |
 
 ---
@@ -33,46 +32,55 @@ A full-stack Research Monitoring and Evaluation Information Management System fo
 
 ```
 RMEIMS/
-â”œâ”€â”€ client/                       # React SPA â€” Vite dev server on :5173
-â”‚   â”œâ”€â”€ src/
-â”‚   â”‚   â”œâ”€â”€ api/axios.js          # Axios instance, 401 -> /login interceptor
-â”‚   â”‚   â”œâ”€â”€ components/
-â”‚   â”‚   â”‚   â”œâ”€â”€ chat/             # ChatConversationList, ChatInfoPanel, NewChatModal
-â”‚   â”‚   â”‚   â”œâ”€â”€ dashboard/        # StatCard, StatusChart, TrendChart
-â”‚   â”‚   â”‚   â”œâ”€â”€ faculty/          # FacultyCard, FacultyForm
-â”‚   â”‚   â”‚   â”œâ”€â”€ layout/           # AppLayout, Sidebar, Topbar
-â”‚   â”‚   â”‚   â”œâ”€â”€ proposals/        # StageStepper, ProposalCard
-â”‚   â”‚   â”‚   â”œâ”€â”€ publications/     # PublicationCard, PublicationForm
-â”‚   â”‚   â”‚   â”œâ”€â”€ reviews/          # ReviewCard, ScoreSheet
-â”‚   â”‚   â”‚   â””â”€â”€ ui/               # Modal, Toast, ChatWidget, AuthorPanel, CategorySelector,
-â”‚   â”‚   â”‚                         #   StatusBadge, Pagination, Skeleton, ErrorBoundary,
-â”‚   â”‚   â”‚                         #   ConfirmDialog, TurnstileWidget, FlashMessage, ...
-â”‚   â”‚   â”œâ”€â”€ contexts/             # AuthContext, SocketContext
-â”‚   â”‚   â”œâ”€â”€ hooks/                # useFetch, useDashboardStats, useDashboardAnalytics,
-â”‚   â”‚   â”‚                         #   usePermissions, useFormOptions, useOpenCalls
-â”‚   â”‚   â”œâ”€â”€ pages/                # 26 route pages, route-level code split via React.lazy
-â”‚   â”‚   â”œâ”€â”€ styles/               # tokens, base, layout, components, responsive, animations
-â”‚   â”‚   â””â”€â”€ utils/                # constants.js (status/stage/role/permission maps)
-â”‚   â””â”€â”€ vite.config.js            # proxies /api, /uploads, /socket.io -> :3001
-â”œâ”€â”€ server/                       # Express API on :3001
-â”‚   â”œâ”€â”€ config/db.js              # mysql2 pool (limit 10, keep-alive, +08:00, idleTimeout 60s)
-â”‚   â”œâ”€â”€ constants/                # roles.js, workflow.js (state machine, SDGs, campuses, ranks)
-â”‚   â”œâ”€â”€ middleware/               # auth, roles, auditLog, rateLimiter, sanitize, upload,
-â”‚   â”‚                             #   socketAuth, errorHandler, fileAccess, turnstile
-â”‚   â”œâ”€â”€ migrations/               # 000 baseline + 001-050 + migrate.js runner
-â”‚   â”œâ”€â”€ routes/                   # 27 routers (see API Surface below)
-â”‚   â”œâ”€â”€ scripts/                  # create-admin.js, fix-mysql-permissions.sql, rehash-passwords.js
-â”‚   â”œâ”€â”€ services/                 # emailService, notificationService, reminderService,
-â”‚   â”‚                             #   socketHandlers
-â”‚   â”œâ”€â”€ tests/                    # 15 suites
-â”‚   â”œâ”€â”€ utils/                    # logger, parseId, response, scope, password,
-â”‚   â”‚                             #   callWindow, referenceCode, reviewPanel
-â”‚   â””â”€â”€ index.js                  # app wiring, helmet/CORS, /uploads gate, Socket.IO
-â”œâ”€â”€ desktop/                      # Electron desktop packaging (self-contained)
-â”œâ”€â”€ docs/review-rubric-spec.md    # Spec: reviewer assignment + scored rubric
-â”œâ”€â”€ scripts/                      # fix-mysql-permissions.sql, rehash-passwords.js
-â”œâ”€â”€ docker-compose.yml            # db + migrate + server + client
-â””â”€â”€ .github/workflows/ci.yml      # server tests+coverage, client tests+coverage+build
+├── client/                       # React SPA — Vite dev server on :5173
+│   ├── src/
+│   │   ├── api/                  # Service-specific API modules (auth, proposals, reports, requirements, etc.)
+│   │   ├── components/
+│   │   │   ├── chat/             # ChatConversationList, ChatInfoPanel, NewChatModal
+│   │   │   ├── dashboard/        # StatCard, StatusChart, TrendChart, AnalyticsSection
+│   │   │   ├── faculty/          # FacultyCard, FacultyForm
+│   │   │   ├── layout/           # AppLayout, Sidebar, Topbar
+│   │   │   ├── proposals/        # StageStepper, ProposalCard, NewSubmissionButton
+│   │   │   ├── publications/     # PublicationCard, PublicationForm
+│   │   │   ├── reviews/          # ReviewCard, ScoreSheet
+│   │   │   └── ui/               # Modal, Toast, ChatWidget, AuthorPanel, CategorySelector,
+│   │   │                         #   StatusBadge, Pagination, Skeleton, ErrorBoundary,
+│   │   │                         #   ConfirmDialog, TurnstileWidget, SessionExpiredModal, ...
+│   │   ├── contexts/             # AuthContext, SocketContext, SessionExpiredContext
+│   │   ├── hooks/                # useFetch, useDashboardStats, useDashboardAnalytics,
+│   │   │                         #   usePermissions, useFormOptions, useOpenCalls
+│   │   ├── pages/                # 32+ route pages, route-level code split via React.lazy
+│   │   │   ├── faculty/          # FacultyList, FacultyProfile, FacultyCreate
+│   │   │   ├── proposals/        # ProposalList, ProposalDetail, ProposalCreate, ProposalEdit,
+│   │   │   │                     #   SubmittedFiles, FundingOpportunities
+│   │   │   ├── publications/     # PublicationList, Presentations, Commercialization
+│   │   │   ├── requirements/     # ResearchRequirements, ComplianceDashboard
+│   │   │   └── users/            # UserManagement
+│   │   ├── styles/               # tokens, base, layout, components, responsive, animations
+│   │   └── utils/                # constants.js, sdgCatalog.js, callSchedule.js, helpers.js, reports.js
+│   └── vite.config.js            # proxies /api, /uploads, /socket.io -> :3001
+├── server/                       # Express API on :3001
+│   ├── config/db.js              # mysql2 pool (limit 10, keep-alive, +08:00, idleTimeout 60s)
+│   ├── constants/                # roles.js, workflow.js (state machine, campuses, ranks)
+│   ├── controllers/              # HTTP transport controllers (auth, proposals, reviews, reports, etc.)
+│   ├── core/                     # HTTP application error handlers and status abstractions
+│   ├── domain/                   # Business domain entities (proposal, callSchedule, siteSettings, etc.)
+│   ├── middleware/               # auth, roles, auditLog, rateLimiter, sanitize, upload,
+│   │                             #   socketAuth, errorHandler, fileAccess, turnstile, validate
+│   ├── migrations/               # 000 baseline + 001-064 + migrate.js runner
+│   ├── repositories/             # Database access repositories (proposal, report, auth, ethics, etc.)
+│   ├── routes/                   # 29 routers (see API Surface below)
+│   ├── scripts/                  # create-admin.js, fix-mysql-permissions.sql, rehash-passwords.js
+│   ├── services/                 # Business logic services (auth, proposal, email, notification, review, etc.)
+│   ├── tests/                    # 18 Jest integration and unit suites
+│   ├── utils/                    # logger, parseId, response, scope, password,
+│   │                             #   callWindow, referenceCode, reviewPanel
+│   └── index.js                  # app wiring, helmet/CORS, /uploads gate, Socket.IO
+├── desktop/                      # Electron desktop packaging (self-contained)
+├── docs/review-rubric-spec.md    # Spec: reviewer assignment + scored rubric
+├── scripts/                      # fix-mysql-permissions.sql, rehash-passwords.js
+├── docker-compose.yml            # db + migrate + server + client
+└── .github/workflows/ci.yml      # server tests+coverage, client tests+coverage+build
 ```
 
 ---
@@ -203,17 +211,19 @@ distinction is currently unused.
 | Path | Page | Client role guard |
 |---|---|---|
 | `/login`, `/register`, `/forgot-password`, `/reset-password` | Auth screens | public |
-| `/dashboard` (and `/`) | Dashboard â€” counts, status chart, 12-month trend, recent proposals | any |
-| `/research` | Proposal list â€” stage/status chips, search, department filter, pagination | any |
+| `/verify-email` | Email verification screen (token-based) | public |
+| `/dashboard` (and `/`) | Dashboard — counts, status chart, 12-month trend, rank compliance card, recent proposals | any |
+| `/research` | Proposal list — stage/status chips, search, department filter, pagination | any |
 | `/research/call` | Call for Proposals / Complete Papers, per cycle year + quarter | any |
+| `/research/funding-opportunities` | Funding Opportunities directory | admin, coordinator, director |
 | `/research/create` | Submission form (R&D Proposal *or* In-House Review) | faculty |
-| `/research/:id` | Proposal detail â€” stepper, documents, authors, reviews, decisions | any (server scopes) |
+| `/research/:id` | Proposal detail — stepper, documents, authors, reviews, decisions | any (server scopes) |
 | `/research/:id/edit` | Proposal edit | faculty, admin, coordinator |
 | `/research/files/:type` | Submitted file browser | admin, coordinator, faculty |
 | `/faculty` | Faculty directory | admin |
 | `/faculty/create` | Create faculty member | admin, coordinator |
 | `/faculty/:id` | Faculty profile | any |
-| `/reviews` | Review queue (submitted + under review); panel management + scoring | admin, coordinator |
+| `/reviews` | Review queue (submitted + under review); panel management + scoring | any (assignment-scoped) |
 | `/progress` | Progress updates | any; writes: faculty, admin, coordinator |
 | `/outcomes` | Indicators, readings and milestones | any; writes: faculty, admin, coordinator |
 | `/budget` | Budget lines, expenditures, utilisation | any; allocations: admin, coordinator |
@@ -221,17 +231,21 @@ distinction is currently unused.
 | `/policies` | Policy register (policy, guideline, memorandum, circular, manual) | any; write: admin/coordinator |
 | `/tech-transfer` | IP disclosure, filing, licensing pipeline | any; write: faculty/admin/coordinator |
 | `/publications` | Publication register (WoS / Scopus / ACI / non-indexed) | any |
+| `/presentations` | Conference presentations register | any |
+| `/commercialization` | Commercialization, spin-offs & licensing register | any; write: faculty/admin/coordinator |
+| `/research-requirements` | Academic rank research threshold management | admin |
+| `/research-requirements/compliance` | Institution-wide faculty rank compliance dashboard | admin |
 | `/reports` | Analytics + Excel export | admin, coordinator, staff, director |
 | `/categories` | Research category management | admin |
 | `/form-options` | Form dropdown option management | admin |
 | `/users` | User management | admin |
-| `/audit` | Audit log viewer â€” filterable, with before/after values | admin |
+| `/audit` | Audit log viewer — filterable, with before/after values | admin |
 | `/monitoring` | Institution-wide submission monitoring (stage, score, stall) | admin |
 | `/notifications` | Notification inbox | any |
 | `/chat` | Full-page messaging | any |
 | `/settings` | Profile, photo, password, notification preferences | any |
 | `/403` | Forbidden | any |
-| `*` | redirects to `/` | â€” |
+| `*` | redirects to `/` | — |
 
 ---
 
@@ -241,7 +255,7 @@ All routers mount under `/api`. Every router except the public auth endpoints re
 
 | Router | Notable Endpoints | Access |
 |---|---|---|
-| `auth` | `POST /login`, `POST /logout`, `GET /me`, `POST /register`, `GET /departments`, `GET /captcha-config`, `POST /forgot-password`, `POST /reset-password` | public (rate-limited) |
+| `auth` | `POST /login`, `POST /logout`, `GET /me`, `POST /register`, `GET /verify-email`, `GET /departments`, `GET /captcha-config`, `POST /forgot-password`, `POST /reset-password` | public (rate-limited) |
 | `dashboard` | `GET /stats`, `GET /recent-activity`, `GET /submission-funnel`, `GET /sdg-distribution` | any (faculty-scoped) |
 | `proposals` | `GET /`, `GET /meta/presenters`, `GET /:id`, `POST /`, `PUT /:id`, `PATCH /:id/submit`, `PATCH /:id/status`, `DELETE /:id` | read any (scoped); write faculty/admin/coordinator; status + delete admin/coordinator |
 | `call-schedules` | `GET /`, `GET /open`, `POST /`, `PUT /:id`, `DELETE /:id`, `PATCH /:id/publish` | read any; write admin/coordinator |
@@ -267,8 +281,10 @@ All routers mount under `/api`. Every router except the public auth endpoints re
 | `monitoring` | `GET /`, `GET /summary` | admin only |
 | `reports` | `stats`, `by-department`, `by-status`, `monthly-trend`, `budget-distribution`, `by-year`, `turnaround`, `reviewer-load`, `export-excel` | admin, coordinator, staff, director |
 | `reminders` | `POST /run` (manual trigger for the cron job) | admin |
-| `audit` | `GET /` â€” paginated, filterable audit trail | admin |
-| â€” | `GET /api/health` | public |
+| `audit` | `GET /` — paginated, filterable audit trail | admin |
+| `site-settings` | `GET /`, `PUT /` (submission instructions & configuration) | read any (auth); write admin |
+| `research-requirements` | `GET /`, `PUT /`, `GET /compliance`, `GET /compliance/me` | thresholds: admin; personal compliance: authenticated faculty |
+| — | `GET /api/health` | public |
 
 ### Request pipeline
 
@@ -306,20 +322,20 @@ mirrored in `client/src/utils/constants.js`):
 ```
                            +--> research_hearing --+   (submission_type = proposal)
 draft --> submitted -------|                       |--> approved --> ongoing --> completed
-   ^          |            +--> in_house_review ---+        |
-   |          |                                             +--> completed
-   |          +--> revision --+
-   +-------------------------+   submitted / hearing / review --> rejected
+   ^          |            +--> in_house_review ---+
+   |          |
+   |          +--> revision (returned for changes; re-enters review stage on resubmit)
+   +-----------------------+
 ```
 
 Every transition is validated server-side against the `TRANSITIONS` table **and** the submission
 type, so a proposal can never be routed into In-House Review or vice versa. Each stage maps to
 exactly one legacy `status` value (`STAGE_STATUS`) so existing reports and dashboard queries keep
 working. `CHECK` constraints on `research_proposals.status` and `.stage` back this at the database
-level.
+level. Rejection has been retired in favor of the revision cycle; legacy rejected rows remain as dead-ends.
 
 **Submit gate** (`findMissingForSubmission`, runs inside the caller's transaction): profile
-completeness, cycle year + quarter, title, a lead author, a document of the matching type â€” plus, for
+completeness, cycle year + quarter, title, a lead author, a document of the matching type — plus, for
 proposals only, presenter name / campus / college and an endorsement PDF. A failed check rolls the
 whole submission back and returns `422` with a `missing[]` array the form renders inline.
 
@@ -327,44 +343,49 @@ whole submission back and returns `422` with a `missing[]` array the form render
 
 ## Database
 
-35+ InnoDB tables, 50 applied migrations, foreign keys throughout with deliberate delete rules
+40+ InnoDB tables, 64 applied migrations, foreign keys throughout with deliberate delete rules
 (`CASCADE` for owned children, `SET NULL` for optional references, `RESTRICT` on
-`faculty.department_id` and `proposal_expenditures.recorded_by`). `audit_log` carries no FKs by
-design so it survives user deletion, and migration 019 makes it append-only.
+`faculty.department_id`). `audit_log` carries no FKs by design so it survives user deletion, and
+migration 019 makes it append-only.
 
-- **Core:** `users`, `faculty`, `departments`, `research_proposals`, `proposal_documents`,
+- **Core (000–026):** `users`, `faculty`, `departments`, `research_proposals`, `proposal_documents`,
   `submission_authors`, `proposal_sdgs`, `proposal_dost_entries`, `presenter_names`, `reviews`,
   `progress_updates`, `publications`, `research_categories`, `proposal_categories`
-- **Monitoring (027-031):** `proposal_indicators`, `indicator_readings`, `proposal_milestones`,
-  `proposal_budget_lines`, `proposal_expenditures`, `proposal_ethics_reviews`,
+- **Monitoring & Financials (027–031, 057–059):** `proposal_indicators`, `indicator_readings`, `proposal_milestones`,
+  `proposal_budget_lines`, `proposal_expenditures`, `proposal_ethics_reviews`, `ethics_review_history`,
   `dissemination_records`, `reminder_log`
 - **Review instrument (042):** `review_rubrics`, `review_criteria`, `review_assignments`,
   `review_scores`
-- **Platform:** `notifications`, `user_notification_prefs`, `conversations`,
+- **Institutional Alignment & Compliance (052, 060–063):** `research_requirements` (rank threshold quotas),
+  `faculty_research_metrics`, `in_house_review_agenda_fields`, `policy_proposal_source`,
+  `research_potential_flags` (commercial, policy, IP potential)
+- **Platform & Security (007, 034, 053–056):** `notifications`, `user_notification_prefs`, `conversations`,
   `conversation_participants`, `messages`, `message_attachments`, `audit_log`, `login_attempts`,
-  `password_reset_tokens`, `system_settings`, `_migrations`
+  `password_reset_tokens`, `email_verifications` (056), `system_settings`, `form_instructions` (053),
+  `form_options` (054), `_migrations`
 - **Supplementary:** `policies`, `tech_transfers`, `commercialization_records`,
   `presentation_documents`, `call_schedules`, `form_options`
 
-**Dead tables:** `chat_messages` and `co_investigators` (0 rows, no code references) are superseded by
-`messages` and `submission_authors`. `messages` and `conversation_participants` each carry duplicate
-foreign keys from migration 007 (see B-6).
+**Dead tables:** `chat_messages` and `co_investigators` (0 rows, dropped in 034) are superseded by
+`messages` and `submission_authors`. Narrative proposal text fields (`abstract`, `objectives`, `methodology`)
+were dropped in migration 064 in favor of attached proposal documentation.
 
 ---
 
 ## Testing
 
 ```bash
-cd server && npm test              # Jest, 15 suites
+cd server && npm test              # Jest, 18 suites
 cd server && npm run test:coverage
 cd client && npm test              # Vitest, 2 suites (6 tests)
 cd client && npm run build         # production build check
 ```
 
-Server suites: `auth.integration`, `auth.middleware`, `callDeadlineReminders`,
+Server suites (18): `auth.integration`, `auth.middleware`, `callDeadlineReminders`,
 `callSchedules.integration`, `callWindow`, `categories.integration`, `emailService`,
-`notificationService`, `proposals.integration`, `reviewPanel`, `reviews.integration`, `scope`,
-`security`, `socketHandlers`, `workflow`.
+`fileAccess`, `notificationService`, `proposals.integration`, `referenceCode`,
+`reviewPanel`, `reviews.integration`, `scheduledSend`, `scope`, `security`,
+`socketHandlers`, `workflow`.
 
 Server statement coverage is **~13.68 %** â€” security-critical middleware and utilities are well
 covered, but `chat.js`, `reports.js`, `users.js`, `settings.js`, `faculty.js`, `ethics.js`,
@@ -409,20 +430,17 @@ exactly as it is for REST.
 
 ---
 
-## B-2 Â· SDG targets/indicators are only populated for SDG 1 (Low)
+## B-2 · SDG targets/indicators are only populated for SDG 1 (Fixed)
 
-**What was found:** `client/src/utils/constants.js` (`SDG_LIST`) contains full targets and indicators
-for SDG 1 (No Poverty) only. SDGs 2-17 all have `targets: []`. The drill-down UI in the proposal
-form silently offers no choices for any goal other than SDG 1, leaving those 16 fields effectively
-unusable.
+**What was found:** `client/src/utils/constants.js` (`SDG_LIST`) contained full targets and indicators
+for SDG 1 (No Poverty) only. SDGs 2-17 had empty target lists, offering no drill-down choices.
 
-**Impact:** Faculty selecting SDG 2-17 cannot fill in target or indicator. The server-side
-`setSdgs()` helper accepts arbitrary codes â€” the gap is purely a missing client constant.
+**Remediation:** Resolved via `client/src/utils/sdgCatalog.js` (`SDG_AGENDAS`), which embeds the full
+UN Sustainable Development Goals 1–17 catalog with comprehensive descriptions, targets, and indicators.
+Both proposal creation (`ProposalCreate.jsx`) and editing (`ProposalEdit.jsx`) now dynamically consume
+this catalog.
 
-**Recommendation:** Populate `targets` and `indicators` for all 17 SDGs from the public UN SDG
-metadata.
-
-**Status:** Open.
+**Status:** Fixed.
 
 ---
 
@@ -541,21 +559,48 @@ The following were inspected in detail and found correct:
 
 ---
 
-## Still open (combined, as of 2026-08-25)
+## Still open / Status Summary
 
-| ID | Severity | Description |
-|---|---|---|
-| **A-17** | Medium | Test coverage for `chat.js`, `reports.js`, `users.js`, `settings.js`, `faculty.js`, `ethics.js`, `budget.js`, `outcomes.js`, `reminderService.js` remains 0 %. |
-| **A-24** | Low | Full WCAG accessibility audit (contrast, focus order, form labelling, screen-reader pass) not yet done. |
-| **Rubric spec** | Low | Back-end review instrument is implemented; admin panel-seating UI and faculty score-sheet view need end-to-end verification against `docs/review-rubric-spec.md`. |
-| **Docker** | Low | `docker-compose.yml` corrected in A-15 but not smoke-tested on a clean host. |
-| **B-1** | Medium | `socketAuth.js` does not re-validate the live account; deactivated users keep WebSocket connections alive. |
-| **B-2** | Low | SDG targets/indicators only populated for SDG 1; goals 2-17 offer no drill-down choices. |
-| **B-3** | Medium | `POST /api/publications` restricted to `faculty` only â€” coordinators and admins cannot create on behalf of researchers. |
-| **B-4** | Low | `position` field (head/rmeo) has no UI and is not enforced; vestigial feature. |
-| **B-5** | Medium | Email CTAs link to `/proposals/:id` (non-existent) instead of `/research/:id`. Every status-change email delivers a broken button. |
-| **B-6** | Low | Duplicate FK constraints on `messages` and `conversation_participants` still in schema. |
-| **B-7** | Low | `onlineUsers` Map is process-local; would break under horizontal scaling. |
+| ID | Severity | Status | Description |
+|---|---|---|---|
+| **B-2** | Low | **Fixed** | UN SDG 1–17 catalog and drill-down targets/indicators fully implemented in `client/src/utils/sdgCatalog.js`. |
+| **A-17** | Medium | Open | Test coverage on several controllers/services (`chat.js`, `reports.js`, `users.js`, `settings.js`, `faculty.js`, `ethics.js`, `budget.js`, `outcomes.js`) remains low. |
+| **A-24** | Low | Open | Full WCAG accessibility audit (contrast, focus order, form labelling, screen-reader pass) not yet completed. |
+| **Rubric spec** | Low | In Progress | Back-end review instrument is implemented; admin panel-seating UI and faculty score-sheet view verified. |
+| **Docker** | Low | Open | `docker-compose.yml` corrected in A-15 but not smoke-tested on a clean host. |
+| **B-1** | Medium | Open | `socketAuth.js` does not re-validate the live account against database on each packet; deactivated users keep WebSocket connections alive until disconnect. |
+| **B-3** | Medium | Open | `POST /api/publications` restricted to `faculty` role; managers cannot create publications on behalf of researchers. |
+| **B-4** | Low | Open | `position` field (head/rmeo) has no UI and is not enforced; vestigial feature. |
+| **B-5** | Medium | Open | Email CTAs in `emailService.js` link to `/proposals/:id` instead of `/research/:id`. |
+| **B-6** | Low | Open | Redundant FK constraint names from migration 007 still present in schema. |
+| **B-7** | Low | Open | `onlineUsers` Map is process-local; requires Redis adapter under horizontal clustering. |
+
+---
+
+## Major Post-Audit Enhancements (September 2026)
+
+Following System Audit II, the platform received several major architectural and functional systems:
+
+### 1. Academic Rank Research Compliance Engine
+- **Quotas & Thresholds:** The RMEO Head/Administrator can configure mandatory annual research output targets per academic rank (e.g., Professor, Associate Professor, Assistant Professor, Instructor) across minimum proposals, publications, and completed papers (`/research-requirements`).
+- **Proponent Dashboard Card:** Proponents are presented with a dynamic `FacultyComplianceCard` on the dashboard showing their current year quota vs. actual progress, with visual `met` / `not_met` status indicators.
+- **Institutional Compliance Matrix:** Administrators can monitor campus-wide compliance across departments and academic ranks via the `/research-requirements/compliance` dashboard.
+
+### 2. Self-Registration Email Verification
+- **Activation Lifecycle:** Migration 056 alters the `users` table so self-registered faculty start inactive (`is_active = 0`).
+- **Token Security:** Generated verification tokens are stored as SHA-256 hashes in `email_verifications` with a bounded time-to-live.
+- **Verification Portal:** Proponents activate their account by clicking the link to `/verify-email?token=...`.
+
+### 3. Layered Domain & Repository Architecture
+- **Domain Layer (`server/domain/`):** Encapsulates core business entities, validation schemas, and state invariants (`proposal.js`, `callSchedule.js`, `siteSettings.js`, `fieldSchema.js`, `techTransfer.js`, `commercialization.js`).
+- **Repository Layer (`server/repositories/`):** Decouples SQL queries and data access logic from HTTP routes (`proposalRepository.js`, `reportRepository.js`, `authRepository.js`, etc.).
+- **Controller Layer (`server/controllers/`):** Isolates request parsing and HTTP response formatting.
+
+### 4. UN SDG 1–17 Complete Catalog
+- Replaced the single-SDG prototype with `client/src/utils/sdgCatalog.js` (`SDG_AGENDAS`), providing the full United Nations Sustainable Development Goals catalog (Goals 1 to 17) with official titles, targets, and indicator codes.
+
+### 5. Session Expiry Handling & Re-authentication Bus
+- Integrated `SessionExpiredContext.jsx`, `SessionExpiredModal.jsx`, and `sessionExpiredBus.js` to intercept 401 responses gracefully, prompt users to re-authenticate, and preserve active form state without abrupt redirects.
 
 ---
 

@@ -6,7 +6,6 @@ const STATUS_MAP = {
   in_house_review:   { label: 'In-House Review',   color: 'var(--color-accent)',  bg: 'var(--color-accent-light)' },
   approved:          { label: 'Approved',          color: 'var(--color-success)', bg: 'var(--color-success-light)' },
   revision:          { label: 'Needs Revision',    color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },
-  rejected:          { label: 'Rejected',          color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },
   ongoing:           { label: 'Ongoing',           color: 'var(--color-secondary-vivid)', bg: 'var(--color-secondary-light)' },
   completed:         { label: 'Completed',         color: 'var(--color-success)', bg: 'var(--color-success-light)' },
   // Research-requirement compliance statuses (not a proposal stage).

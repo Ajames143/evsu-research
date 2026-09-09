@@ -9,7 +9,6 @@ export const STATUS_LABELS = {
   under_review: 'Under Review',
   approved: 'Approved',
   revision: 'Revision',
-  rejected: 'Rejected',
   ongoing: 'Ongoing',
   completed: 'Completed',
 };
@@ -20,7 +19,6 @@ export const STATUS_COLORS = {
   under_review: '#F59E0B',
   approved: '#10B981',
   revision: '#F97316',
-  rejected: '#EF4444',
   ongoing: '#06B6D4',
   completed: '#8B5CF6',
 };
@@ -148,7 +146,6 @@ export const STAGE_LABELS = {
   approved: 'Approved',
   ongoing: 'Ongoing',
   completed: 'Completed',
-  rejected: 'Rejected',
 };
 
 export const STAGE_COLORS = {
@@ -160,7 +157,6 @@ export const STAGE_COLORS = {
   approved: '#10B981',
   ongoing: '#06B6D4',
   completed: '#8B5CF6',
-  rejected: '#EF4444',
 };
 
 // Ordered stage stepper per submission type.
@@ -301,7 +297,6 @@ export const REVIEW_FILTERS = [
 export const REVIEW_DECISIONS = [
   { key: 'approve', label: 'Approve', icon: 'fa-check', btnClass: 'btn--success' },
   { key: 'revise', label: 'Request Revision', icon: 'fa-rotate-left', btnClass: 'btn--warning' },
-  { key: 'reject', label: 'Reject', icon: 'fa-times', btnClass: 'btn--danger' },
 ];
 
 export const STATUS_ACTIONS = [
@@ -316,7 +311,6 @@ export const STATUS_ACTIONS = [
 export const REVIEW_RECOMMENDATIONS = {
   approve: { label: 'Recommend approval', color: 'var(--color-success)', icon: 'fa-check' },
   revise: { label: 'Recommend revision', color: 'var(--color-warning)', icon: 'fa-rotate-left' },
-  reject: { label: 'Recommend rejection', color: 'var(--color-danger)', icon: 'fa-times' },
 };
 
 export const ASSIGNMENT_STATUS = {
@@ -486,5 +480,4 @@ export const presentationDocLabel = (key) =>
 export const ETHICS_DECISIONS = [
   { key: 'approved', label: 'Approve', icon: 'fa-check', btnClass: 'btn--success' },
   { key: 'revision_required', label: 'Request Revision', icon: 'fa-rotate-left', btnClass: 'btn--warning' },
-  { key: 'rejected', label: 'Reject', icon: 'fa-times', btnClass: 'btn--danger' },
 ];

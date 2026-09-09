@@ -221,7 +221,7 @@ function AttentionPanel({ attention, count, threshold }) {
 function BudgetPanel({ rows, allocated, spent, utilization }) {
   return (
     <Panel
-      title="Budget Utilisation"
+      title="Budget Utilization"
       hint={`${peso(spent)} of ${peso(allocated)} released (${utilization}%)`}
       action={(
         <Link to="/budget" className="btn btn--ghost btn--sm">
@@ -352,7 +352,6 @@ function ReviewActivityPanel({ rows }) {
             <span className="rank-list__stats">
               <span title="Approved" style={{ color: 'var(--color-success)' }}><i className="fas fa-check" /> {r.approvals}</span>
               <span title="Revisions requested" style={{ color: 'var(--color-warning)' }}><i className="fas fa-rotate-left" /> {r.revisions}</span>
-              <span title="Rejected" style={{ color: 'var(--color-danger)' }}><i className="fas fa-times" /> {r.rejections}</span>
             </span>
           </div>
         ))}
@@ -393,6 +392,45 @@ export default function AnalyticsSection({ analytics }) {
 
   return (
     <section className="analytics" aria-label="Institutional analytics">
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 12,
+        marginBottom: 'var(--space-4)',
+        paddingBottom: 'var(--space-2)',
+        borderBottom: '1px solid var(--border-color-subtle)',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{
+            width: 36, height: 36, borderRadius: 'var(--radius-md)',
+            background: 'var(--color-primary-light)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            color: 'var(--color-primary)', fontSize: '0.9375rem',
+          }}>
+            <i className="fas fa-chart-pie" />
+          </div>
+          <div>
+            <h2 style={{
+              fontFamily: 'var(--font-heading)',
+              fontSize: '1.125rem',
+              fontWeight: 700,
+              color: 'var(--text-primary)',
+              margin: 0,
+            }}>
+              Institutional Analytics &amp; Oversight
+            </h2>
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '2px 0 0' }}>
+              University-wide operational indicators, review throughput, and resource allocation
+            </p>
+          </div>
+        </div>
+        <Link to="/reports" className="btn btn--outline btn--sm" style={{ gap: 6, fontSize: '0.78rem' }}>
+          <i className="fas fa-chart-line" /> Full Reports &amp; Analytics
+        </Link>
+      </div>
+
       <MetricsStrip kpis={kpis} />
 
       {/* Panels are paired by natural height — two compact summaries, then two

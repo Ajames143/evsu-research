@@ -18,7 +18,7 @@ const FILTERS = [
   { key: 'under_review', label: 'Under Review' },
 ];
 
-const DECISION_COLORS = { approve: 'btn--success', revise: 'btn--warning', reject: 'btn--danger' };
+const DECISION_COLORS = { approve: 'btn--success', revise: 'btn--warning' };
 
 export default function Reviews() {
   const { user } = useAuth();
@@ -452,7 +452,6 @@ function PanelManagement({ onFlash }) {
                 {[
                   { key: 'approve', label: 'Approve', icon: 'fa-check' },
                   { key: 'revise',  label: 'Request Revision', icon: 'fa-rotate-left' },
-                  { key: 'reject',  label: 'Reject', icon: 'fa-times' },
                 ].map(opt => (
                   <button key={opt.key} type="button"
                     className={`btn btn--sm ${decision === opt.key ? DECISION_COLORS[opt.key] : 'btn--ghost'}`}

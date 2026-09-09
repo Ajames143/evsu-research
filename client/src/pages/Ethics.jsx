@@ -12,7 +12,6 @@ const STATUS_LABELS = {
   pending: 'Pending Review',
   approved: 'Approved',
   revision_required: 'Revision Required',
-  rejected: 'Rejected',
 };
 
 const STATUS_STYLE = {
@@ -20,7 +19,6 @@ const STATUS_STYLE = {
   pending:             { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
   approved:            { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
   revision_required:   { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
-  rejected:            { bg: 'var(--color-danger-light)',  color: 'var(--color-danger)' },
 };
 
 function StatusBadge({ status }) {

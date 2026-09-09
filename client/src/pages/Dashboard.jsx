@@ -50,13 +50,30 @@ function StatCard({ icon, iconBg, iconColor, label, value, trend, trendLabel, tr
   return to ? <Link to={to} style={{ textDecoration: 'none' }}>{inner}</Link> : inner;
 }
 
+const METRIC_CONFIG = {
+  proposal: {
+    label: 'Research Proposals',
+    icon: 'fa-file-alt',
+    to: '/research/call',
+  },
+  publication: {
+    label: 'Publications',
+    icon: 'fa-book-open',
+    to: '/publications',
+  },
+  'completed paper': {
+    label: 'Completed Papers',
+    icon: 'fa-file-circle-check',
+    to: '/research/call',
+  },
+};
+
 /**
  * Faculty-facing "how am I doing against my rank's requirement" card.
  *
- * Only metrics the RMEO Head has actually set a threshold for (min > 0) are
- * shown — a rank with no threshold configured yet has nothing to report.
- * Renders nothing at all once loaded if every metric is unset (status
- * 'no_requirement') or the viewer has no linked faculty record.
+ * Renders an interactive KPI progress tracker with mini progress bars per metric.
+ * Only metrics the RMEO Head has actually set a threshold for (min > 0) are shown.
+ * Renders nothing if all metrics are unset or viewer has no linked faculty record.
  */
 function FacultyComplianceCard({ year }) {
   const [data, setData] = useState(null);
@@ -73,42 +90,152 @@ function FacultyComplianceCard({ year }) {
 
   if (!loaded || !data || data.status === 'no_requirement') return null;
 
-  const metrics = [
-    { min: data.min_proposals, actual: data.actual_proposals, noun: 'proposal' },
-    { min: data.min_publications, actual: data.actual_publications, noun: 'publication' },
-    { min: data.min_completed_papers, actual: data.actual_completed, noun: 'completed paper' },
+  const rawMetrics = [
+    { key: 'proposal', min: data.min_proposals, actual: data.actual_proposals, noun: 'proposal' },
+    { key: 'publication', min: data.min_publications, actual: data.actual_publications, noun: 'publication' },
+    { key: 'completed paper', min: data.min_completed_papers, actual: data.actual_completed, noun: 'completed paper' },
   ].filter(m => Number(m.min) > 0);
 
-  if (metrics.length === 0) return null;
+  if (rawMetrics.length === 0) return null;
 
-  const notMet = data.status === 'not_met';
+  const metrics = rawMetrics.map(m => {
+    const cfg = METRIC_CONFIG[m.key] || { label: m.noun, icon: 'fa-chart-line', to: '/research' };
+    const min = Number(m.min);
+    const actual = Number(m.actual);
+    const percent = Math.min(100, Math.round((actual / min) * 100));
+    const isMet = actual >= min;
+    const remaining = Math.max(0, min - actual);
+    return { ...m, ...cfg, min, actual, percent, isMet, remaining };
+  });
+
+  const metCount = metrics.filter(m => m.isMet).length;
+  const allMet = metCount === metrics.length;
 
   return (
     <div
       className="card animate-in"
       style={{
         padding: 'var(--space-5) var(--space-6)',
-        marginBottom: 'var(--space-5)',
-        borderLeft: `4px solid ${notMet ? 'var(--color-warning)' : 'var(--color-success)'}`,
-        background: notMet ? 'var(--color-warning-light)' : 'var(--color-success-light)',
+        marginBottom: 'var(--space-6)',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-        <i
-          className={`fas ${notMet ? 'fa-triangle-exclamation' : 'fa-circle-check'}`}
-          style={{ color: notMet ? 'var(--color-warning)' : 'var(--color-success)' }}
-        />
-        <h3 className="card__title" style={{ margin: 0 }}>
-          Research Requirement — {data.academic_rank} ({data.year})
-        </h3>
+      {/* Header with Title and Overall Status Badge */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 'var(--space-4)' }}>
+        <div>
+          <h3 className="card__title" style={{ margin: 0, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+            Research Output Commitment — {data.academic_rank}
+            <span style={{ fontSize: '0.8rem', fontWeight: 400, color: 'var(--text-muted)' }}>({data.year})</span>
+          </h3>
+          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 2 }}>
+            University rank-based output quota tracked against approved research outputs.
+          </div>
+        </div>
+
+        {/* Status Pill Badge */}
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '4px 12px',
+            borderRadius: 9999,
+            background: allMet ? 'var(--color-success-light)' : 'var(--color-warning-light)',
+            color: allMet ? 'var(--color-success)' : 'var(--color-warning)',
+            fontWeight: 600,
+            fontSize: 'var(--text-xs)',
+          }}
+        >
+          <i className={`fas ${allMet ? 'fa-check' : 'fa-hourglass-half'}`} />
+          {allMet ? 'Annual Quota Met' : `In Progress (${metCount} of ${metrics.length} Complete)`}
+        </span>
       </div>
-      <ul style={{ margin: 0, paddingLeft: 'var(--space-6)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+
+      {/* Progress Cards Grid */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gap: 'var(--space-4)',
+        }}
+      >
         {metrics.map(m => (
-          <li key={m.noun}>
-            As a {data.academic_rank}, you need {m.min} {m.noun}{m.min === 1 ? '' : 's'} this year — you have {m.actual}.
-          </li>
+          <div
+            key={m.key}
+            style={{
+              background: 'var(--bg-secondary, #F9FAFB)',
+              border: '1px solid var(--border-color, #E5E7EB)',
+              borderRadius: 'var(--radius-md, 8px)',
+              padding: 'var(--space-4)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            {/* Top Label & Status */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span
+                style={{
+                  fontSize: 'var(--text-xs)',
+                  fontWeight: 600,
+                  color: 'var(--text-secondary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <i className={`fas ${m.icon}`} style={{ color: m.isMet ? 'var(--color-success)' : 'var(--color-primary)' }} />
+                {m.label}
+              </span>
+              {m.isMet ? (
+                <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--color-success)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <i className="fas fa-check" /> Met
+                </span>
+              ) : (
+                <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--color-warning)' }}>
+                  {m.remaining} more needed
+                </span>
+              )}
+            </div>
+
+            {/* Numbers */}
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+              <span style={{ fontSize: '1.4rem', fontWeight: 700, color: 'var(--text-primary)' }}>{m.actual}</span>
+              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>/ {m.min} required</span>
+              <span
+                style={{
+                  marginLeft: 'auto',
+                  fontSize: 'var(--text-xs)',
+                  fontWeight: 700,
+                  color: m.isMet ? 'var(--color-success)' : 'var(--text-muted)',
+                }}
+              >
+                {m.percent}%
+              </span>
+            </div>
+
+            {/* Visual Progress Bar */}
+            <div
+              style={{
+                width: '100%',
+                height: 6,
+                background: 'rgba(0,0,0,0.06)',
+                borderRadius: 3,
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  width: `${m.percent}%`,
+                  height: '100%',
+                  background: m.isMet ? 'var(--color-success)' : 'var(--color-primary)',
+                  borderRadius: 3,
+                  transition: 'width 0.4s ease-in-out',
+                }}
+              />
+            </div>
+          </div>
         ))}
-      </ul>
+      </div>
     </div>
   );
 }
@@ -157,6 +284,11 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* Faculty Research Requirement & Quota Tracker (Hero position) */}
+      {user?.role === 'faculty' && (
+        <FacultyComplianceCard year={displayYear || new Date().getFullYear()} />
+      )}
+
       {/* Stat Cards */}
       <div className="stat-cards animate-in">
         <StatCard
@@ -186,8 +318,6 @@ export default function Dashboard() {
           trendUp={thisMonthData.completed >= prevMonthData.completed}
         />
       </div>
-
-      {user?.role === 'faculty' && <FacultyComplianceCard year={displayYear || new Date().getFullYear()} />}
 
       {/* Charts Row */}
       <div className="split" style={{ marginBottom: 'var(--space-5)' }}>

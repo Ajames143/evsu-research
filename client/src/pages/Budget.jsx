@@ -37,6 +37,11 @@ export default function Budget() {
   const totalApproved = expenditures
     .filter(x => x.approval_status === 'approved')
     .reduce((sum, x) => sum + Number(x.amount || 0), 0);
+  const totalPending = expenditures
+    .filter(x => x.approval_status === 'pending')
+    .reduce((sum, x) => sum + Number(x.amount || 0), 0);
+  const remainingBudget = Math.max(0, totalAllocated - totalApproved);
+  const burPercent = totalAllocated > 0 ? Math.min(100, Math.round((totalApproved / totalAllocated) * 100)) : 0;
 
   const updLine = (k) => (e) => setLineForm(f => ({ ...f, [k]: e.target.value }));
   const updExpense = (k) => (e) => setExpenseForm(f => ({ ...f, [k]: e.target.value }));
@@ -85,7 +90,6 @@ export default function Budget() {
   const STATUS_STYLE = {
     pending:  { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
     approved: { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
-    rejected: { bg: 'var(--color-danger-light)',  color: 'var(--color-danger)' },
   };
 
   return (
@@ -127,7 +131,20 @@ export default function Budget() {
               <div className="form-group">
                 <label className="form-label">Category <span className="required">*</span></label>
                 <input className="form-input" value={lineForm.category} onChange={updLine('category')} required
-                       placeholder="e.g. Personnel, Supplies, Travel" />
+                       placeholder="e.g. Personnel Services (PS), MOOE, Capital Outlay (CO)" />
+                <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                  {['Personnel Services (PS)', 'MOOE', 'Capital Outlay (CO)'].map(cat => (
+                    <button
+                      key={cat}
+                      type="button"
+                      className="btn btn--sm btn--ghost"
+                      style={{ padding: '2px 8px', fontSize: '0.72rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)' }}
+                      onClick={() => setLineForm(f => ({ ...f, category: cat }))}
+                    >
+                      + {cat}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="form-group">
                 <label className="form-label">Allocated Amount <span className="required">*</span></label>
@@ -192,6 +209,94 @@ export default function Budget() {
 
       {!loading && !error && (
         <>
+          {/* ── Budget Utilization Rate (BUR) Overview Card ── */}
+          <div className="card" style={{ padding: 'var(--space-5) var(--space-6)', marginBottom: 'var(--space-6)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 'var(--space-4)' }}>
+              <div>
+                <h3 className="card__title" style={{ margin: 0, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  Financial Execution &amp; Budget Utilization
+                </h3>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 2 }}>
+                  Live tracking of institutional research grant disbursements against approved allocations.
+                </div>
+              </div>
+
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '4px 12px',
+                  borderRadius: 9999,
+                  background: burPercent >= 90 ? 'var(--color-warning-light)' : 'rgba(16, 185, 129, 0.1)',
+                  color: burPercent >= 90 ? 'var(--color-warning)' : 'var(--color-success)',
+                  fontWeight: 600,
+                  fontSize: 'var(--text-xs)',
+                }}
+              >
+                <i className={`fas ${burPercent >= 90 ? 'fa-triangle-exclamation' : 'fa-chart-pie'}`} />
+                {burPercent}% Utilization Rate
+              </span>
+            </div>
+
+            {/* KPI Summary Tiles */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                gap: 'var(--space-4)',
+                marginBottom: 'var(--space-5)',
+              }}
+            >
+              <div style={{ background: 'var(--bg-secondary)', padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>Total Allocation</div>
+                <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>{peso(totalAllocated)}</div>
+              </div>
+
+              <div style={{ background: 'var(--bg-secondary)', padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>Disbursed (Approved)</div>
+                <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--color-success)', marginTop: 2 }}>{peso(totalApproved)}</div>
+              </div>
+
+              <div style={{ background: 'var(--bg-secondary)', padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>Pending Claims</div>
+                <div style={{ fontSize: '1.25rem', fontWeight: 700, color: totalPending > 0 ? 'var(--color-warning)' : 'var(--text-muted)', marginTop: 2 }}>{peso(totalPending)}</div>
+              </div>
+
+              <div style={{ background: 'var(--bg-secondary)', padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>Remaining Balance</div>
+                <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>{peso(remainingBudget)}</div>
+              </div>
+            </div>
+
+            {/* Visual BUR Progress Bar */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, fontSize: 'var(--text-xs)', fontWeight: 600 }}>
+              <span style={{ color: 'var(--text-secondary)' }}>Budget Utilization Rate (BUR)</span>
+              <span style={{ color: burPercent >= 90 ? 'var(--color-warning)' : 'var(--color-success)' }}>
+                {peso(totalApproved)} of {peso(totalAllocated)} ({burPercent}%)
+              </span>
+            </div>
+            <div
+              style={{
+                width: '100%',
+                height: 10,
+                background: 'rgba(0,0,0,0.06)',
+                borderRadius: 5,
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  width: `${burPercent}%`,
+                  height: '100%',
+                  background: burPercent >= 90 ? 'var(--color-warning)' : 'var(--color-primary)',
+                  borderRadius: 5,
+                  transition: 'width 0.5s ease-in-out',
+                }}
+              />
+            </div>
+          </div>
+
           <h3 style={{ marginBottom: 'var(--space-3)', color: 'var(--text-primary)' }}>Allocations</h3>
           <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 'var(--space-6)' }}>
             {lines.length === 0 ? (
@@ -284,9 +389,6 @@ export default function Budget() {
                               <div style={{ display: 'flex', gap: 4 }}>
                                 <button className="btn btn--success btn--icon btn--sm" title="Approve" onClick={() => handleApproval(x, 'approved')}>
                                   <i className="fas fa-check" />
-                                </button>
-                                <button className="btn btn--danger btn--icon btn--sm" title="Reject" onClick={() => handleApproval(x, 'rejected')}>
-                                  <i className="fas fa-times" />
                                 </button>
                               </div>
                             ) : (

@@ -9,6 +9,7 @@ export const reportsApi = {
   byYear: () => api.get('/reports/by-year'),
   turnaround: (params) => api.get('/reports/turnaround', { params }),
   exportExcelUrl: (params) => `/api/reports/export-excel${params ? `?${new URLSearchParams(params)}` : ''}`,
+  exportExcelBlob: (params) => api.get('/reports/export-excel', { params, responseType: 'blob' }),
   reviewerLoad: () => api.get('/reports/reviewer-load'),
   byCampus: (params) => api.get('/reports/by-campus', { params }),
   byRank: (params) => api.get('/reports/by-rank', { params }),

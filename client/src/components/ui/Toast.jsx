@@ -62,40 +62,88 @@ const COLORS = {
 function ToastContainer({ toasts, onClose }) {
   return (
     <div style={{
-      position: 'fixed', bottom: 24, right: 16, left: 16, zIndex: 9999,
-      display: 'flex', flexDirection: 'column-reverse', alignItems: 'flex-end', gap: 10,
+      position: 'fixed', top: 20, right: 20, zIndex: 99999,
+      display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10,
       pointerEvents: 'none',
     }}>
       {toasts.map(t => {
         const c = COLORS[t.type] || COLORS.info;
         return (
           <div key={t.id}
+            role="alert"
             style={{
-              display: 'flex', alignItems: 'flex-start', gap: 12,
-              padding: '12px 16px', borderRadius: 10,
-              background: c.bg, border: `1px solid ${c.border}`,
-              boxShadow: '0 4px 16px rgba(0,0,0,0.1)',
-              animation: 'toastSlideIn 0.3s ease-out',
-              pointerEvents: 'auto', width: 'min(400px, 100%)',
+              pointerEvents: 'auto',
+              width: 'min(340px, calc(100vw - 32px))',
+              background: '#FFFFFF',
+              borderRadius: 12,
+              border: '1px solid rgba(0, 0, 0, 0.12)',
+              boxShadow: '0 12px 28px -4px rgba(0, 0, 0, 0.16), 0 6px 12px -4px rgba(0, 0, 0, 0.08)',
+              padding: '12px 14px 12px 14px',
+              fontFamily: 'var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif)',
+              animation: 'notifySlideDown 0.24s cubic-bezier(0.16, 1, 0.3, 1)',
             }}
           >
-            <i className={`fas ${ICONS[t.type]}`} style={{ color: c.icon, fontSize: '1.1rem', marginTop: 2, flexShrink: 0 }} />
-            <span style={{ flex: 1, fontSize: '0.8125rem', color: c.text, fontWeight: 500, lineHeight: 1.5 }}>
-              {t.message}
-            </span>
-            <button
-              onClick={() => onClose(t.id)}
-              style={{
-                background: 'none', border: 'none', cursor: 'pointer', padding: 0,
-                color: c.text, opacity: 0.5, fontSize: '0.875rem', flexShrink: 0, marginTop: 1,
-              }}
-              aria-label="Dismiss"
-            >
-              <i className="fas fa-times" />
-            </button>
+            {/* Header: origin + close button */}
+            <div style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              paddingBottom: 8, marginBottom: 8, borderBottom: '1px solid #F1F5F9',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78rem', fontWeight: 600, color: '#334155' }}>
+                <i className="fas fa-lock" style={{ fontSize: '0.72rem', color: '#64748b' }} />
+                <span>evsu.edu.ph</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onClose(t.id)}
+                style={{
+                  background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px',
+                  color: '#94a3b8', fontSize: '0.8125rem', lineHeight: 1, display: 'flex', alignItems: 'center',
+                  borderRadius: 4, transition: 'color 0.15s',
+                }}
+                aria-label="Dismiss"
+                onMouseEnter={e => e.currentTarget.style.color = '#0f172a'}
+                onMouseLeave={e => e.currentTarget.style.color = '#94a3b8'}
+              >
+                <i className="fas fa-times" />
+              </button>
+            </div>
+
+            {/* Message Body with status icon */}
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '4px 0 10px 0' }}>
+              <div style={{
+                width: 28, height: 28, borderRadius: '50%', background: c.bg,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 1,
+              }}>
+                <i className={`fas ${ICONS[t.type]}`} style={{ color: c.icon, fontSize: '0.85rem' }} />
+              </div>
+              <div style={{
+                flex: 1, fontSize: '0.84rem', color: '#1e293b', lineHeight: 1.45,
+                fontWeight: 500, wordBreak: 'break-word', paddingTop: 3,
+              }}>
+                {t.message}
+              </div>
+            </div>
+
+            {/* Action button */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 2 }}>
+              <button
+                type="button"
+                onClick={() => onClose(t.id)}
+                style={{
+                  padding: '4px 14px', borderRadius: 6, border: '1px solid #cbd5e1',
+                  background: '#ffffff', color: '#334155', fontSize: '0.78rem', fontWeight: 500,
+                  cursor: 'pointer', transition: 'all 0.15s ease', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
+                }}
+                onMouseEnter={e => { e.currentTarget.style.background = '#f8fafc'; e.currentTarget.style.borderColor = '#94a3b8'; }}
+                onMouseLeave={e => { e.currentTarget.style.background = '#ffffff'; e.currentTarget.style.borderColor = '#cbd5e1'; }}
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         );
       })}
     </div>
   );
 }
+

@@ -130,10 +130,10 @@ export default function App() {
             <Route path="categories"    element={<ProtectedRoute roles={['admin']}><Categories /></ProtectedRoute>} />
             <Route path="form-options"  element={<ProtectedRoute roles={['admin']}><FormOptions /></ProtectedRoute>} />
             <Route path="users"         element={<ProtectedRoute roles={['admin']}><UserManagement /></ProtectedRoute>} />
-            <Route path="audit"         element={<ProtectedRoute roles={['admin']}><AuditLog /></ProtectedRoute>} />
-            <Route path="monitoring"    element={<ProtectedRoute roles={['admin']}><Monitoring /></ProtectedRoute>} />
-            <Route path="research-requirements"             element={<ProtectedRoute roles={['admin']}><ResearchRequirements /></ProtectedRoute>} />
-            <Route path="research-requirements/compliance"  element={<ProtectedRoute roles={['admin']}><ComplianceDashboard /></ProtectedRoute>} />
+            <Route path="audit"         element={<ProtectedRoute roles={['admin', 'director']}><AuditLog /></ProtectedRoute>} />
+            <Route path="monitoring"    element={<ProtectedRoute roles={['admin', 'director']}><Monitoring /></ProtectedRoute>} />
+            <Route path="research-requirements"             element={<ProtectedRoute roles={['admin', 'director']}><ResearchRequirements /></ProtectedRoute>} />
+            <Route path="research-requirements/compliance"  element={<ProtectedRoute roles={['admin', 'director']}><ComplianceDashboard /></ProtectedRoute>} />
             <Route path="settings"      element={<Settings />} />
             <Route path="chat"          element={<ChatPage />} />
             <Route path="403"           element={<Forbidden />} />

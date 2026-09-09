@@ -3239,84 +3239,92 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
   padding: var(--space-6);
 }
 
-/* ── Update card ─────────────────────────────────────────────────────── */
-.progress-update-card {
+
+/* ── Ongoing research: toolbar (filters + search) ───────────────────── */
+.ongoing-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.ongoing-toolbar__search {
   position: relative;
+  flex: 0 1 22rem;
+  min-width: 14rem;
+}
+
+.ongoing-toolbar__search > i {
+  position: absolute;
+  left: var(--space-3);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  pointer-events: none;
+}
+
+.ongoing-toolbar__search .form-input {
+  padding-left: var(--space-8);
+}
+
+/* ── Ongoing research: project cards ────────────────────────────────── */
+.ongoing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.ongoing-card {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
-  overflow: hidden;
+  padding: var(--space-5) var(--space-6);
   box-shadow: var(--shadow-xs);
   transition: box-shadow var(--transition-base), transform var(--transition-base),
     border-color var(--transition-base);
 }
 
-.progress-update-card:hover {
+.ongoing-card:hover {
   box-shadow: var(--shadow-md);
   transform: translateY(-2px);
-  border-color: var(--border-color-hover);
 }
 
-/* Coloured left accent bar */
-.progress-update-card__inner {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  padding: var(--space-5) var(--space-6);
-}
-
-.progress-update-card__content {
-  flex: 1;
-  min-width: 0;
-}
-
-.progress-update-card__top {
+.ongoing-card__head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
   margin-bottom: var(--space-3);
-  flex-wrap: wrap;
 }
 
-.progress-update-card__title {
+.ongoing-card__heading {
+  min-width: 0;
+}
+
+.ongoing-card__title {
   font-size: var(--text-md);
   font-weight: 700;
-  color: var(--text-primary);
-  margin: 0 0 4px;
   font-family: var(--font-heading);
+  color: var(--text-primary);
   line-height: 1.3;
+  margin: 0 0 var(--space-1);
 }
 
-.progress-update-card__meta {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  margin: 0;
+.ongoing-card__meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
 }
 
-/* "What was done" row */
-.progress-update-card__done {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-primary);
-  font-weight: 500;
-  line-height: 1.45;
-  margin-bottom: var(--space-2);
-}
-
-.progress-update-card__done-icon {
-  color: var(--color-success);
-  margin-top: 2px;
-  flex-shrink: 0;
-}
-
-.progress-update-card__dot {
+.ongoing-card__dot {
   display: inline-block;
   width: 3px;
   height: 3px;
@@ -3326,74 +3334,199 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
   flex-shrink: 0;
 }
 
-/* Thin progress bar inside card */
-.progress-update-card__bar-wrap {
-  height: 5px;
-  background: var(--border-color-subtle);
-  border-radius: var(--radius-full);
-  overflow: hidden;
+/* Latest milestone — the headline fact for each project */
+.ongoing-card__milestone {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.45;
   margin-bottom: var(--space-3);
 }
 
-.progress-update-card__bar-fill {
+.ongoing-card__milestone-icon {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.ongoing-card__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.ongoing-card__bar {
+  flex: 1;
+  height: 6px;
+  background: var(--border-color-subtle);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.ongoing-card__bar-fill {
   height: 100%;
+  background: var(--text-secondary);
   border-radius: var(--radius-full);
   transition: width 0.6s ease-out;
 }
 
-/* Remarks toggle */
-.progress-update-card__toggle {
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  font-size: var(--text-xs);
-  color: var(--color-primary);
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  transition: color var(--transition-fast);
-}
-
-.progress-update-card__toggle:hover {
-  color: var(--color-primary-hover);
-}
-
-.progress-update-card__remarks {
-  margin: var(--space-2) 0 0;
+.ongoing-card__pct {
   font-size: var(--text-sm);
-  color: var(--text-muted);
+  font-weight: 700;
+  color: var(--text-primary);
+  min-width: 2.5rem;
+  text-align: right;
+}
+
+.ongoing-card__remarks {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3) var(--space-4);
   background: var(--bg-input);
   border: 1px solid var(--border-color-subtle);
   border-radius: var(--radius-md);
-  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
   line-height: 1.55;
+}
+
+.ongoing-card__remarks > i {
+  color: var(--color-primary);
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.ongoing-card__toggle {
+  background: none;
+  border: none;
+  padding: 0;
+  margin-top: var(--space-4);
+  cursor: pointer;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  transition: color var(--transition-fast);
+}
+
+.ongoing-card__toggle:hover {
+  color: var(--color-primary-hover);
+}
+
+/* ── Ongoing research: milestone timeline ───────────────────────────── */
+.ongoing-timeline {
+  list-style: none;
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4) 0 0;
+  border-top: 1px solid var(--border-color-subtle);
   animation: fadeIn 0.18s ease-out;
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
+.ongoing-timeline__item {
+  position: relative;
+  display: flex;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+}
 
-  to {
-    opacity: 1;
-  }
+.ongoing-timeline__item:last-child {
+  padding-bottom: 0;
+}
+
+/* Connector line between markers, stopping at the last entry */
+.ongoing-timeline__item:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 18px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--border-color);
+}
+
+.ongoing-timeline__marker {
+  position: relative;
+  z-index: 1;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  border: 1.5px solid var(--border-color);
+  color: var(--text-muted);
+  font-size: 0.35rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ongoing-timeline__item--latest .ongoing-timeline__marker {
+  background: var(--text-primary);
+  border-color: var(--text-primary);
+  color: var(--bg-card);
+}
+
+.ongoing-timeline__body {
+  min-width: 0;
+  flex: 1;
+}
+
+.ongoing-timeline__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ongoing-timeline__milestone {
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.ongoing-timeline__pct {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.ongoing-timeline__date {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.ongoing-timeline__remarks {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  line-height: 1.55;
 }
 
 /* ── Responsive tweaks ──────────────────────────────────────────────── */
 @media (max-width: 560px) {
-  .progress-update-card__inner {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-3);
-    padding: var(--space-4) var(--space-4) var(--space-4) calc(var(--space-4) + 4px);
+  .ongoing-card {
+    padding: var(--space-4);
   }
 
-  .progress-update-card__top {
+  .ongoing-card__head {
     flex-direction: column;
     gap: var(--space-2);
+  }
+
+  .ongoing-toolbar__search {
+    flex: 1 1 100%;
   }
 
   .progress-stats-row {

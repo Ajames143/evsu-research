@@ -16,7 +16,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   // dropdown but the API scopes it to their own submissions (routes/proposals.js).
   const showFilesLinks = isManager || isFaculty;
 
-  // Research group: Proposals, Complete Papers, and Ongoing (Progress) live
+  // Research group: Proposals, Complete Papers, and Ongoing live
   // under one dropdown — start open when the user is already on one of those
   // pages. The call-for-proposals calendar is a separate, single link.
   const onResearchSection = (location.pathname.startsWith('/research') && !location.pathname.startsWith('/research/call'))
@@ -126,6 +126,12 @@ export default function Sidebar({ collapsed, mobileOpen }) {
 
             {researchOpen && (
               <div className="sidebar__subnav">
+                {isFaculty && (
+                  <NavLink to="/research/create" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
+                    <span className="sidebar__link-icon"><i className="fas fa-plus-circle" /></span>
+                    <span className="sidebar__link-text">New Submission</span>
+                  </NavLink>
+                )}
                 <NavLink to={showFilesLinks ? '/research/files/proposal' : '/research'} className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
                   <span className="sidebar__link-icon"><i className="fas fa-file-lines" /></span>
                   <span className="sidebar__link-text">{isFaculty ? 'My Proposals' : 'Proposals'}</span>
@@ -139,7 +145,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
 
                 <NavLink to="/progress" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
                   <span className="sidebar__link-icon"><i className="fas fa-tasks" /></span>
-                  <span className="sidebar__link-text">Progress</span>
+                  <span className="sidebar__link-text">Ongoing</span>
                 </NavLink>
 
                 {(isManager || role === 'director') && (
@@ -288,16 +294,15 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               </NavLink>
             )}
 
-            {/* Admin-only: RMEO Head sets the rank-based thresholds here, and
-                reviews compliance against them on the dashboard next to it. */}
-            {isAdmin && (
+            {/* RMEO Head (Director) & Admin: set rank-based thresholds and review compliance */}
+            {(isAdmin || role === 'director') && (
               <NavLink to="/research-requirements" end className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
                 <span className="sidebar__link-icon"><i className="fas fa-clipboard-check" /></span>
                 <span className="sidebar__link-text">Research Requirements</span>
               </NavLink>
             )}
 
-            {isAdmin && (
+            {(isAdmin || role === 'director') && (
               <NavLink to="/research-requirements/compliance" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
                 <span className="sidebar__link-icon"><i className="fas fa-chart-pie" /></span>
                 <span className="sidebar__link-text">Compliance Dashboard</span>
@@ -372,8 +377,8 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             </NavLink>
           )}
 
-          {/* Admin-only: the audit trail was written but unreadable until now */}
-          {isAdmin && (
+          {/* Admin & Director: audit trail review */}
+          {(isAdmin || role === 'director') && (
             <NavLink to="/audit" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
               <span className="sidebar__link-icon"><i className="fas fa-clipboard-list" /></span>
               <span className="sidebar__link-text">Audit Log</span>

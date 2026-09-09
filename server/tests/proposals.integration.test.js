@@ -110,10 +110,11 @@ describe('Proposals API', () => {
       expect(res.status).toBe(409);
     });
 
-    // ── A-11: create stores abstract/objectives/methodology as ''; update used
-    //          to reject all three as required, so a freshly created proposal
-    //          could never be saved from the edit form.
-    it('accepts an update that omits abstract, objectives and methodology', async () => {
+    // ── A-11: update used to reject abstract/objectives/methodology as
+    //          required, so a freshly created proposal could never be saved
+    //          from the edit form. Those fields are gone now (migration 064);
+    //          title is the only one an update has to carry.
+    it('accepts an update that carries nothing but a title', async () => {
       const conn = {
         query: jest.fn().mockResolvedValue([{}]),
         beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn(),

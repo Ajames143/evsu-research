@@ -29,7 +29,6 @@ const STAGE_ACCENT = {
   research_hearing: { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
   in_house_review:  { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
   revision:         { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' },
-  rejected:         { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' }, // legacy — same as revision
   approved:         { bg: 'rgba(78,138,110,0.1)',   border: '#4E8A6E', label: '#4E8A6E' },
   ongoing:          { bg: 'rgba(74,127,160,0.1)',   border: '#4A7FA0', label: '#4A7FA0' },
   completed:        { bg: 'rgba(124,51,56,0.1)',    border: '#7C3338', label: '#7C3338' },
@@ -552,8 +551,8 @@ export default function ProposalDetail() {
                   <EmptyState icon="fa-clipboard-list" title="No reviews yet" body="Panel reviews and decisions will appear here once the review process begins." />
                 </div>
               ) : reviews.map(r => {
-                const dc = r.decision === 'approve' ? 'var(--color-success)' : r.decision === 'reject' ? 'var(--color-danger)' : 'var(--color-warning)';
-                const db = r.decision === 'approve' ? 'var(--color-success-light)' : r.decision === 'reject' ? 'var(--color-danger-light)' : 'var(--color-warning-light)';
+                const dc = r.decision === 'approve' ? 'var(--color-success)' : 'var(--color-warning)';
+                const db = r.decision === 'approve' ? 'var(--color-success-light)' : 'var(--color-warning-light)';
                 return (
                   <div key={r.id} className="card" style={{ padding: 'var(--space-5)', borderLeft: `4px solid ${dc}` }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-3)', gap: 'var(--space-3)', flexWrap: 'wrap' }}>

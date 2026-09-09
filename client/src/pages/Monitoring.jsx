@@ -21,7 +21,7 @@ import StatusBadge       from '../components/ui/StatusBadge.jsx';
 
 const STAGE_ORDER = [
   'draft', 'submitted', 'research_hearing', 'in_house_review',
-  'revision', 'approved', 'ongoing', 'completed', 'rejected',
+  'revision', 'approved', 'ongoing', 'completed',
 ];
 
 const STAGE_LABELS = {
@@ -33,7 +33,6 @@ const STAGE_LABELS = {
   approved:         'Approved',
   ongoing:          'Ongoing',
   completed:        'Completed',
-  rejected:         'Rejected',
 };
 
 const TYPE_LABELS = {

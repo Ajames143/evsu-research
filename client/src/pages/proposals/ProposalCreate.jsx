@@ -106,8 +106,8 @@ export default function ProposalCreate() {
   const prefillQuarter = ['1', '2', '3', '4'].includes(searchParams.get('quarter')) ? searchParams.get('quarter') : '';
 
   const [form, setF] = useState({
-    title: '', abstract: '', objectives: '', methodology: '',
-    expected_output: '', budget: '', funding_source: '',
+    title: '',
+    budget: '', funding_source: '',
     start_date: '', end_date: '',
     submission_type: prefillType, cycle_year: prefillYear, quarter: prefillQuarter,
     presenter_name: '', presenter_campus: '', presenter_college: '', proponents: '',

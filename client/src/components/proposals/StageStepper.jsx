@@ -11,11 +11,8 @@ import { PROPOSAL_TRACKS, STAGE_LABELS } from '../../utils/constants.js';
 export default function StageStepper({ submissionType, stage }) {
   const track = PROPOSAL_TRACKS[submissionType] || PROPOSAL_TRACKS.proposal;
 
-  // Both 'revision' and legacy 'rejected' rows are shown as an amber callout.
-  // 'rejected' can no longer be reached going forward; it only exists in old data.
-  if (stage === 'revision' || stage === 'rejected') {
-    const isRevision = stage === 'revision';
-    const label = isRevision ? STAGE_LABELS.revision : 'Revision Needed (Legacy)';
+  // Off-track stages (revision) are shown as an amber callout.
+  if (stage === 'revision') {
     return (
       <div style={{
         display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
@@ -25,7 +22,7 @@ export default function StageStepper({ submissionType, stage }) {
         fontSize: 'var(--text-sm)', fontWeight: 600,
       }}>
         <i className="fas fa-rotate-left" />
-        {label}
+        {STAGE_LABELS.revision}
       </div>
     );
   }
