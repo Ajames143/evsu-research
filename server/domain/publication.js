@@ -7,7 +7,20 @@
  */
 
 const VALID_INDEX_TYPES  = ['web_of_science', 'scopus', 'aci', 'non_indexed'];
-const VALID_STATUSES     = ['ongoing', 'completed'];
+/**
+ * A publication row records work that has been published, so it has only one
+ * state: completed. The constant stays so writers have a single place to read
+ * the value from instead of spelling the string out at each call site.
+ */
+const PUBLICATION_STATUS = 'completed';
+
+/**
+ * What happened to the output after publication — a second fact about the row,
+ * not a status of its own. A paper is "completed, and technology transferred";
+ * it is never technology-transferred *instead* of completed. Most are 'none'.
+ */
+const UTILIZATION_NONE = 'none';
+const VALID_UTILIZATIONS = ['none', 'technology_transfer', 'commercialized'];
 
 /**
  * The three kinds of output faculty report, and the bibliographic columns that
@@ -82,19 +95,98 @@ function normalizeCoAuthorIds(value, ownerId) {
   return ids;
 }
 
-/** True when a year is plausible for a published work. */
-function isValidPublicationYear(year) {
-  return !(year && (year < 1900 || year > new Date().getFullYear()));
+/**
+ * Co-authors from outside the institution have no account to link them to, so
+ * they are kept as one free-text line instead of a table of rows. Each of them
+ * has to carry both halves of an attribution — the full name and the school
+ * they belong to — written as "Full Name (School)" and separated by commas. A
+ * school whose own name contains a comma still reads back correctly because
+ * the split only cuts at commas outside the parentheses.
+ */
+function splitExternalCoAuthors(line) {
+  const entries = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of String(line)) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) { entries.push(current); current = ''; }
+    else current += ch;
+  }
+  entries.push(current);
+  return entries.map(e => e.trim()).filter(Boolean);
 }
+
+/** "Full Name (School)" — neither half may be blank, and neither may nest. */
+const EXTERNAL_CO_AUTHOR = /^([^(),]+?)\s*\(\s*([^()]+?)\s*\)$/;
+
+/**
+ * Canonicalises the other-co-author line. Accepts the stored string or the
+ * list of { name, school } objects the form holds, and returns the line as it
+ * should be stored: "Full Name (School), Full Name (School)".
+ *
+ * Returns undefined when the request did not mention them at all, and null
+ * when an entry is missing its name or its school, so the service can reject a
+ * half-filled attribution rather than store one.
+ */
+function normalizeExternalCoAuthors(value) {
+  if (value === undefined) return undefined;
+  if (value === null) return '';
+
+  const entries = Array.isArray(value)
+    ? value.map(v => (v && typeof v === 'object' ? `${v.name ?? ''} (${v.school ?? ''})` : String(v)))
+           .map(e => e.trim())
+           .filter(e => e && e !== '()')
+    : splitExternalCoAuthors(value);
+
+  const parts = [];
+  for (const entry of entries) {
+    const match = EXTERNAL_CO_AUTHOR.exec(entry);
+    if (!match) return null;
+    parts.push(`${match[1].trim()} (${match[2].trim()})`);
+  }
+  return parts.join(', ');
+}
+
+/**
+ * The date of publication, as the form sends it: 'YYYY-MM-DD'. Anything that
+ * is not that shape, names a day that does not exist (2025-02-30 rolls over in
+ * Date), predates 1900 or lies in the future is rejected — a paper cannot be
+ * published tomorrow.
+ *
+ * Returns the canonical string, or null when the input is not a usable date.
+ */
+function parsePublicationDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return null;
+
+  const text = value.trim();
+  const date = new Date(`${text}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return null;
+  // Round-trip: catches 2025-02-30, which Date silently moves to 2 March.
+  if (date.toISOString().slice(0, 10) !== text) return null;
+
+  const today = new Date().toISOString().slice(0, 10);
+  if (text < '1900-01-01' || text > today) return null;
+
+  return text;
+}
+
+/** The year a dated publication counts towards, for the yearly reports. */
+const yearOf = (date) => Number(date.slice(0, 4));
 
 module.exports = {
   VALID_INDEX_TYPES,
-  VALID_STATUSES,
+  PUBLICATION_STATUS,
+  UTILIZATION_NONE,
+  VALID_UTILIZATIONS,
   VALID_PUBLICATION_TYPES,
   TYPE_FIELDS,
   ALL_TYPE_FIELDS,
   normalizeIndexTypes,
   typeFieldValues,
   normalizeCoAuthorIds,
-  isValidPublicationYear,
+  splitExternalCoAuthors,
+  normalizeExternalCoAuthors,
+  parsePublicationDate,
+  yearOf,
 };

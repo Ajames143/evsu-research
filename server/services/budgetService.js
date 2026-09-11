@@ -82,12 +82,18 @@ const BudgetService = {
     return budget.findExpenditures(where, params);
   },
 
-  async createExpenditure({ proposal_id, budget_line_id, amount, expense_date, description }, user) {
+  async createExpenditure({ proposal_id, budget_line_id, amount, expense_date, description, reference_no }, user) {
     if (!proposal_id || amount === undefined || !expense_date || !description || !description.trim()) {
       throw new BadRequestError('proposal_id, amount, expense_date, and description are required.');
     }
     if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
       throw new BadRequestError('amount must be a finite positive number.');
+    }
+    // Required on new records only — rows predating migration 065 keep a NULL
+    // rather than being backfilled with a number nobody can vouch for.
+    const referenceNo = (reference_no || '').trim();
+    if (!referenceNo) {
+      throw new BadRequestError('reference_no is required — record the voucher, receipt, or purchase order number.');
     }
     await assertOwnsProposal(user, proposal_id, OWNERSHIP_MESSAGE);
 
@@ -97,9 +103,10 @@ const BudgetService = {
       amount,
       expenseDate: expense_date,
       description: description.trim(),
+      referenceNo,
       recordedBy: user.id,
     });
-    return { id, audit: { proposal_id, amount, expense_date } };
+    return { id, audit: { proposal_id, amount, expense_date, reference_no: referenceNo } };
   },
 
   async decideExpenditure(expenditureId, { decision }, user) {

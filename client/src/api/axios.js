@@ -16,13 +16,14 @@ const api = axios.create({
  * and password reset were unreachable, because the redirect fired before the
  * form could render.
  */
-const PUBLIC_ROUTES = ['/login', '/register', '/forgot-password', '/reset-password'];
+const PUBLIC_ROUTES = ['/login', '/register', '/forgot-password', '/reset-password', '/landing'];
 
 const onPublicRoute = () =>
+  window.location.pathname === '/' ||
   PUBLIC_ROUTES.some((route) => window.location.pathname.startsWith(route));
 
-// Response interceptor — notify the SessionExpiredContext on 401 so it can
-// show an in-app modal without destroying the page (and its form state).
+// Response interceptor — announce a 401 on the bus so SessionExpiredWatcher can
+// raise a toast without destroying the page (and its form state).
 // Hard-navigating to /login is intentionally avoided here: a full page reload
 // wipes all React state, including anything the user was typing in a form.
 api.interceptors.response.use(

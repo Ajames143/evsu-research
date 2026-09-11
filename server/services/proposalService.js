@@ -5,6 +5,7 @@ const techTransferRepository = require('../repositories/techTransferRepository')
 const commercializationRepository = require('../repositories/commercializationRepository');
 const NotificationService = require('./notificationService');
 const EmailService = require('./emailService');
+const ResearchRequirementService = require('./researchRequirementService');
 const {
   setSdgs, applyFormOptions, setDostEntries,
 } = require('./proposalClassificationService');
@@ -25,6 +26,21 @@ const {
 } = require('../domain/proposal');
 
 const DOCUMENT_TYPES = ['proposal', 'complete_paper'];
+
+/**
+ * A `YYYY-MM-DD` bound from a date-range filter, or null when absent.
+ *
+ * Anything else is rejected rather than passed through: MySQL turns a
+ * malformed date into NULL, which silently drops every row instead of saying
+ * the filter was wrong.
+ */
+function dateBound(value, field) {
+  if (!value) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new BadRequestError(`${field} must be a date in YYYY-MM-DD format.`);
+  }
+  return value;
+}
 
 /** The review stages a revision can re-enter directly. */
 const RESUMABLE_STAGES = ['research_hearing', 'in_house_review'];
@@ -74,6 +90,24 @@ async function assertWindowOpen(cycleYear, quarter, submissionType, conn) {
   if (inactive) {
     throw new AppError(inactive.message, 422, { payload: { reason: inactive.reason } });
   }
+}
+
+/**
+ * A rank whose yearly research requirement is already met blocks further
+ * hand-ins for that track until the next cycle year.
+ *
+ * Sits beside the window gate rather than inside findMissingForSubmission()
+ * because it is not a missing field the member can go and fill in — nothing
+ * about this entry can unblock it, so it is reported as its own refusal with
+ * its own message instead of as another key in the `missing` list.
+ */
+async function assertQuotaAvailable(instructorId, proposalId, cycleYear, submissionType, conn) {
+  await ResearchRequirementService.assertSubmissionAllowed(instructorId, {
+    cycleYear,
+    submissionType,
+    excludeProposalId: proposalId,
+    conn,
+  });
 }
 
 /**
@@ -208,6 +242,22 @@ const ProposalService = {
     if (query.quarter)         { conditions.push('rp.quarter = ?');         params.push(query.quarter); }
     if (query.search)          { conditions.push('rp.title LIKE ?');        params.push(`%${query.search}%`); }
     if (query.department)      { conditions.push('d.name = ?');             params.push(query.department); }
+    // School — the college a department rolls up to, one level above department.
+    if (query.college)         { conditions.push('d.college = ?');          params.push(query.college); }
+
+    // Submission date range, both bounds inclusive. Drafts have no
+    // submitted_at, so they fall back to when the record was created — the
+    // same date the list itself shows in its Submitted column.
+    const dateFrom = dateBound(query.date_from, 'date_from');
+    const dateTo   = dateBound(query.date_to, 'date_to');
+    if (dateFrom) {
+      conditions.push('COALESCE(rp.submitted_at, rp.created_at) >= ?');
+      params.push(dateFrom);
+    }
+    if (dateTo) {
+      conditions.push('COALESCE(rp.submitted_at, rp.created_at) < DATE_ADD(?, INTERVAL 1 DAY)');
+      params.push(dateTo);
+    }
 
     // Funding already received, per the DOST survey — validated against the
     // 5 known keys rather than trusted blind, even though it's parameterized,
@@ -240,6 +290,7 @@ const ProposalService = {
     const statusCounts = await proposals.countsByStatus(chipWhere, chipParams);
     const stageCounts  = await proposals.countsByStage(chipWhere, chipParams);
     const departments  = await proposals.departmentNames();
+    const colleges     = await proposals.collegeNames();
 
     return {
       data: rows,
@@ -247,6 +298,7 @@ const ProposalService = {
       status_counts: statusCounts,
       stage_counts: stageCounts,
       departments: departments.map(r => r.name),
+      colleges: colleges.map(r => r.college),
     };
   },
 
@@ -279,18 +331,33 @@ const ProposalService = {
       const like = `%${query.search}%`;
       params.push(like, like, like);
     }
-    if (query.department) { conditions.push('d.name = ?'); params.push(query.department); }
+    if (query.department) { conditions.push('d.name = ?');    params.push(query.department); }
+    // School — the college a department rolls up to, one level above department.
+    if (query.college)    { conditions.push('d.college = ?'); params.push(query.college); }
+    // The call cycle the file was filed against. The track is already fixed by
+    // `type` above, since a submission's documents carry its own doc_type.
+    if (query.cycle_year) { conditions.push('rp.cycle_year = ?'); params.push(query.cycle_year); }
+    if (query.quarter)    { conditions.push('rp.quarter = ?');    params.push(query.quarter); }
+
+    // Upload date range, both bounds inclusive — the date this page's
+    // Submitted column shows, which for a file is when it was uploaded.
+    const dateFrom = dateBound(query.date_from, 'date_from');
+    const dateTo   = dateBound(query.date_to, 'date_to');
+    if (dateFrom) { conditions.push('pd.created_at >= ?'); params.push(dateFrom); }
+    if (dateTo)   { conditions.push('pd.created_at < DATE_ADD(?, INTERVAL 1 DAY)'); params.push(dateTo); }
 
     const where = `WHERE ${conditions.join(' AND ')}`;
 
     const total       = await proposals.countDocuments(where, params);
     const rows        = await proposals.findDocumentPage(where, params, pagination);
     const departments = await proposals.departmentNames();
+    const colleges    = await proposals.collegeNames();
 
     return {
       data: rows,
       meta: buildMeta(total, pagination),
       departments: departments.map(r => r.name),
+      colleges: colleges.map(r => r.college),
     };
   },
 
@@ -445,6 +512,7 @@ const ProposalService = {
           // Re-checked inside the transaction: the window was open when the
           // request arrived, but a deadline can pass mid-request.
           await assertWindowOpen(cycleYear, quarter, submissionType, conn);
+          await assertQuotaAvailable(instructorId, proposalId, cycleYear, submissionType, conn);
           assertReadyToSubmit(await findMissingForSubmission(conn, proposalId));
 
           await proposals.markSubmitted(proposalId, conn);
@@ -642,6 +710,13 @@ const ProposalService = {
       // can't be handed in once that window has closed, and a draft left over
       // from a window that was never published can't be handed in at all.
       await assertWindowOpen(existing.cycle_year, existing.quarter, existing.submission_type, conn);
+      // Only a first hand-in is capped. A revision coming back is the same
+      // entry returning — it spent its slot when it was first submitted, and
+      // gating it again would lock a member out of the very revision the
+      // reviewer asked them for.
+      if (existing.status === 'draft') {
+        await assertQuotaAvailable(user.instructor_id, proposalId, existing.cycle_year, existing.submission_type, conn);
+      }
       assertReadyToSubmit(await findMissingForSubmission(conn, proposalId));
 
       // A revision sent back mid-hearing re-enters that same review stage, so

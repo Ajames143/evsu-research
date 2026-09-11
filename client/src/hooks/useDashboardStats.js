@@ -40,38 +40,32 @@ export function useDashboardStats() {
 
   const proposalTrend = computeTrend(thisMonthData.submitted, prevMonthData.submitted);
 
-  /* ── Line chart config ────────────────────────────────────────── */
-  const lineData = {
+  /* ── Bar chart config ─────────────────────────────────────────── */
+  const barData = {
     labels: MONTHS,
     datasets: [
       {
         label: 'Submitted',
         data: monthly_trend.map((m) => m.submitted),
-        borderColor: '#8B1218',
-        backgroundColor: 'rgba(139,18,24,0.12)',
-        borderWidth: 2,
-        pointBackgroundColor: '#8B1218',
-        pointRadius: 4,
-        pointHoverRadius: 6,
-        fill: true,
-        tension: 0.4,
+        backgroundColor: '#8B1218',
+        hoverBackgroundColor: '#A6151C',
+        borderRadius: 4,
+        borderSkipped: false,
+        maxBarThickness: 18,
       },
       {
         label: 'Completed',
         data: monthly_trend.map((m) => m.completed),
-        borderColor: '#10B981',
-        backgroundColor: 'rgba(16,185,129,0.08)',
-        borderWidth: 2,
-        pointBackgroundColor: '#10B981',
-        pointRadius: 4,
-        pointHoverRadius: 6,
-        fill: true,
-        tension: 0.4,
+        backgroundColor: '#10B981',
+        hoverBackgroundColor: '#34D399',
+        borderRadius: 4,
+        borderSkipped: false,
+        maxBarThickness: 18,
       },
     ],
   };
 
-  const lineOptions = {
+  const barOptions = {
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
@@ -79,7 +73,10 @@ export function useDashboardStats() {
       tooltip: { mode: 'index', intersect: false },
     },
     scales: {
-      x: { grid: { display: false }, ticks: { font: { family: 'Inter', size: 11 } } },
+      x: {
+        grid: { display: false },
+        ticks: { font: { family: 'Inter', size: 11 } },
+      },
       y: {
         beginAtZero: true,
         ticks: { stepSize: 2, font: { family: 'Inter', size: 11 } },
@@ -163,7 +160,7 @@ export function useDashboardStats() {
     // trends
     proposalTrend, thisMonthData, prevMonthData,
     // chart configs
-    lineData, lineOptions, doughnutData, doughnutOptions,
+    barData, barOptions, doughnutData, doughnutOptions,
     // year toggle
     yearMode, setYearMode,
     // export

@@ -4,10 +4,10 @@ import {
   Chart as ChartJS,
   ArcElement, Tooltip, Legend,
   CategoryScale, LinearScale,
-  PointElement, LineElement,
-  Filler, Title,
+  BarElement,
+  Title,
 } from 'chart.js';
-import { Doughnut, Line } from 'react-chartjs-2';
+import { Doughnut, Bar } from 'react-chartjs-2';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import NewSubmissionButton from '../components/proposals/NewSubmissionButton.jsx';
 import { useDashboardStats } from '../hooks/useDashboardStats.js';
@@ -22,8 +22,7 @@ import { researchRequirementsApi } from '../api/researchRequirementsApi';
 ChartJS.register(
   ArcElement, Tooltip, Legend,
   CategoryScale, LinearScale,
-  PointElement, LineElement,
-  Filler, Title
+  BarElement, Title
 );
 
 /* ── Stat Card ── */
@@ -50,11 +49,20 @@ function StatCard({ icon, iconBg, iconColor, label, value, trend, trendLabel, tr
   return to ? <Link to={to} style={{ textDecoration: 'none' }}>{inner}</Link> : inner;
 }
 
+/**
+ * Each tile links to the page that owns the records it counts, so clicking a
+ * number lands on the rows that produced it.
+ *
+ * Completed Papers deliberately points at the proposal list and NOT at
+ * /research/files/complete_paper: the metric counts proposals that reached
+ * stage 'completed', while that route filters by submission_type, which is a
+ * different set — a completed R&D Proposal would be missing from it.
+ */
 const METRIC_CONFIG = {
   proposal: {
     label: 'Research Proposals',
     icon: 'fa-file-alt',
-    to: '/research/call',
+    to: '/research',
   },
   publication: {
     label: 'Publications',
@@ -64,7 +72,7 @@ const METRIC_CONFIG = {
   'completed paper': {
     label: 'Completed Papers',
     icon: 'fa-file-circle-check',
-    to: '/research/call',
+    to: '/research',
   },
 };
 
@@ -159,8 +167,11 @@ function FacultyComplianceCard({ year }) {
         }}
       >
         {metrics.map(m => (
-          <div
+          <Link
             key={m.key}
+            to={m.to}
+            className="card--hover"
+            title={`View ${m.label}`}
             style={{
               background: 'var(--bg-secondary, #F9FAFB)',
               border: '1px solid var(--border-color, #E5E7EB)',
@@ -169,6 +180,8 @@ function FacultyComplianceCard({ year }) {
               display: 'flex',
               flexDirection: 'column',
               gap: 8,
+              textDecoration: 'none',
+              color: 'inherit',
             }}
           >
             {/* Top Label & Status */}
@@ -233,7 +246,7 @@ function FacultyComplianceCard({ year }) {
                 }}
               />
             </div>
-          </div>
+          </Link>
         ))}
       </div>
     </div>
@@ -247,7 +260,7 @@ export default function Dashboard() {
     loading, error,
     stats, stage_chart, recent_proposals, displayYear,
     proposalTrend, thisMonthData, prevMonthData,
-    lineData, lineOptions, doughnutData, doughnutOptions,
+    barData, barOptions, doughnutData, doughnutOptions,
     yearMode, setYearMode,
     exporting, handleExport,
   } = useDashboardStats();
@@ -261,7 +274,7 @@ export default function Dashboard() {
   if (loading) return <DashboardSkeleton />;
   if (error) return <div className="alert alert--danger" style={{ margin: 'var(--space-8)' }}>{error}</div>;
 
-  const userName  = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || 'System';
+  const userName = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || 'System';
 
   return (
     <div style={{ padding: 'var(--space-8)' }}>
@@ -298,12 +311,12 @@ export default function Dashboard() {
         <StatCard
           icon="fa-users"
           iconBg="rgba(124, 26, 34, 0.10)" iconColor="#7C1A22"
-          label="Faculty Proponents" value={stats.total_faculty}
+          label="Faculty's" value={stats.total_faculty}
         />
         <StatCard
           icon="fa-file-lines"
           iconBg="rgba(217, 119, 6, 0.10)" iconColor="#D97706"
-          label="Capsule Proposals" value={stats.total_proposals}
+          label="Research Proposals" value={stats.total_proposals}
           trend={proposalTrend.value} trendLabel="new vs last month" trendUp={proposalTrend.up}
           to="/research"
         />
@@ -317,7 +330,7 @@ export default function Dashboard() {
         <StatCard
           icon="fa-circle-check"
           iconBg="rgba(5, 150, 105, 0.10)" iconColor="#059669"
-          label="Completed R&amp;D Projects" value={stats.completed}
+          label="Completed Papers" value={stats.completed}
           trend={String(thisMonthData.completed)} trendLabel="this month"
           trendUp={thisMonthData.completed >= prevMonthData.completed}
         />
@@ -326,7 +339,7 @@ export default function Dashboard() {
       {/* Charts Row */}
       <div className="split" style={{ marginBottom: 'var(--space-5)' }}>
 
-        {/* Line Chart */}
+        {/* Bar Chart */}
         <div className="card" style={{ padding: 'var(--space-6)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-4)' }}>
             <h3 className="card__title">
@@ -358,7 +371,7 @@ export default function Dashboard() {
           </div>
 
           <div style={{ height: 'clamp(180px, 30vw, 260px)' }}>
-            <Line data={lineData} options={lineOptions} />
+            <Bar data={barData} options={barOptions} />
           </div>
         </div>
 
@@ -414,11 +427,11 @@ export default function Dashboard() {
                   </td>
                 </tr>
               ) : recent_proposals.map((p) => {
-                const initials  = getInitials(p.first_name, p.last_name);
-                const bgColor   = avatarColor(p.first_name + p.last_name);
-                const name      = [p.first_name, p.last_name].filter(Boolean).join(' ');
+                const initials = getInitials(p.first_name, p.last_name);
+                const bgColor = avatarColor(p.first_name + p.last_name);
+                const name = [p.first_name, p.last_name].filter(Boolean).join(' ');
                 const titleText = p.title?.length > 55 ? p.title.substring(0, 55) + '…' : p.title;
-                const dateVal   = p.submitted_at || p.created_at;
+                const dateVal = p.submitted_at || p.created_at;
 
                 return (
                   <tr key={p.id} className="animate-in">

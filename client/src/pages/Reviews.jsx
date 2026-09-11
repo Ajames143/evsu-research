@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link }       from 'react-router-dom';
 import { useFetch }   from '../hooks/useFetch.js';
 import { useAuth }    from '../contexts/AuthContext.jsx';
 import { reviewsApi } from '../api/reviewsApi';
@@ -11,6 +12,7 @@ import AssignPanelModal from '../components/reviews/AssignPanelModal.jsx';
 import PanelSummary     from '../components/reviews/PanelSummary.jsx';
 import RubricScoreSheet from '../components/reviews/RubricScoreSheet.jsx';
 import { SUBMISSION_TYPES, STAGE_LABELS, ASSIGNMENT_STATUS } from '../utils/constants.js';
+import { rowNumber } from '../utils/helpers.js';
 
 const FILTERS = [
   { key: 'all',          label: 'All Pending' },
@@ -130,46 +132,68 @@ function MyAssignments({ onFlash }) {
 
   return (
     <>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-        {assignments.map(a => {
-          const status = ASSIGNMENT_STATUS[a.status] || { label: a.status, color: 'var(--text-muted)' };
-          return (
-            <div key={a.id} className="card" style={{
-              padding: 'var(--space-5)', display: 'flex', alignItems: 'center',
-              gap: 'var(--space-4)', flexWrap: 'wrap',
-              borderLeft: a.overdue ? '3px solid var(--color-danger)' : undefined,
-            }}>
-              <div style={{ flex: 1, minWidth: '12rem' }}>
-                <h4 style={{ margin: 0, fontSize: 'var(--text-base)', fontWeight: 600 }}>{a.title}</h4>
-                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', margin: '4px 0 0' }}>
-                  {SUBMISSION_TYPES[a.submission_type]} · {STAGE_LABELS[a.stage] || a.stage}
-                  {a.round > 1 && ` · round ${a.round}`}
-                  {a.due_date && ` · due ${new Date(a.due_date).toLocaleDateString()}`}
-                </p>
-                <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: status.color }}>
-                  {status.label}
-                  {a.total_score != null && ` · ${a.total_score}%`}
-                </span>
-                {a.overdue && (
-                  <span style={{ marginLeft: 8, fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--color-danger)' }}>
-                    <i className="fas fa-triangle-exclamation" /> {a.days_past_due} day(s) overdue
-                  </span>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', gap: 'var(--space-2)', flexShrink: 0 }}>
-                {a.status === 'pending' && (
-                  <button className="btn btn--ghost btn--sm" onClick={() => setDeclineFor(a.id)}>
-                    <i className="fas fa-user-slash" /> Decline
-                  </button>
-                )}
-                <button className="btn btn--primary btn--sm" onClick={() => openSheet(a.id)}>
-                  <i className="fas fa-pen-to-square" /> {a.status === 'submitted' ? 'View' : 'Score'}
-                </button>
-              </div>
-            </div>
-          );
-        })}
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div className="table-scroll">
+          <table className="table" style={{ minWidth: 860 }}>
+            <thead>
+              <tr>
+                <th className="table__rownum" style={{ paddingLeft: 24 }}>#</th>
+                <th>Submission</th>
+                <th>Type / Stage</th>
+                <th>Due</th>
+                <th>Status</th>
+                <th style={{ paddingRight: 24, textAlign: 'right' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {assignments.map((a, i) => {
+                const status = ASSIGNMENT_STATUS[a.status] || { label: a.status, color: 'var(--text-muted)' };
+                return (
+                  // An overdue assignment keeps the red edge it carried as a card, so the
+                  // row still reads as urgent at a glance.
+                  <tr key={a.id} style={{ boxShadow: a.overdue ? 'inset 3px 0 0 var(--color-danger)' : undefined }}>
+                    <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i, meta)}</td>
+                    <td style={{ fontWeight: 600 }}>
+                      {a.title}
+                      {a.round > 1 && (
+                        <span style={{ marginLeft: 6, fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                          round {a.round}
+                        </span>
+                      )}
+                    </td>
+                    <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
+                      {SUBMISSION_TYPES[a.submission_type]} · {STAGE_LABELS[a.stage] || a.stage}
+                    </td>
+                    <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
+                      {a.due_date ? new Date(a.due_date).toLocaleDateString() : '—'}
+                      {a.overdue && (
+                        <span style={{ display: 'block', fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--color-danger)' }}>
+                          <i className="fas fa-triangle-exclamation" /> {a.days_past_due} day(s) overdue
+                        </span>
+                      )}
+                    </td>
+                    <td style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: status.color, whiteSpace: 'nowrap' }}>
+                      {status.label}
+                      {a.total_score != null && ` · ${a.total_score}%`}
+                    </td>
+                    <td style={{ paddingRight: 24 }}>
+                      <div className="table__actions" style={{ justifyContent: 'flex-end' }}>
+                        {a.status === 'pending' && (
+                          <button className="btn btn--ghost btn--sm" onClick={() => setDeclineFor(a.id)}>
+                            <i className="fas fa-user-slash" /> Decline
+                          </button>
+                        )}
+                        <button className="btn btn--primary btn--sm" onClick={() => openSheet(a.id)}>
+                          <i className="fas fa-pen-to-square" /> {a.status === 'submitted' ? 'View' : 'Score'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <Pagination meta={meta} onPageChange={setPage} />
@@ -341,56 +365,87 @@ function PanelManagement({ onFlash }) {
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-          {proposals.map(p => {
-            const seated = Number(p.panel_assigned) || 0;
-            const filed  = Number(p.panel_submitted) || 0;
-            const inReview = p.stage === 'research_hearing' || p.stage === 'in_house_review';
-            const short = inReview && filed < minReviewers;
-            return (
-              <div key={p.id} className="card" style={{
-                padding: 'var(--space-5)', display: 'flex', alignItems: 'center',
-                gap: 'var(--space-4)', flexWrap: 'wrap',
-              }}>
-                <div style={{ flex: 1, minWidth: '12rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-2)', flexWrap: 'wrap' }}>
-                    <h4 style={{ margin: 0, fontSize: 'var(--text-base)', fontWeight: 600 }}>{p.title}</h4>
-                    <StatusBadge status={p.stage} />
-                  </div>
-                  <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', margin: 0 }}>
-                    {p.first_name} {p.last_name} · {p.department} ·
-                    Submitted: {p.submitted_at ? new Date(p.submitted_at).toLocaleDateString() : '—'}
-                  </p>
-                  {inReview && (
-                    <p style={{
-                      margin: '4px 0 0', fontSize: 'var(--text-xs)', fontWeight: 600,
-                      color: short ? 'var(--color-warning)' : 'var(--color-success)',
-                    }}>
-                      <i className={`fas ${short ? 'fa-hourglass-half' : 'fa-circle-check'}`} />{' '}
-                      {filed}/{seated} reviews in
-                      {minReviewers > 0 && ` · ${minReviewers} required`}
-                    </p>
-                  )}
-                </div>
-
-                <div style={{ display: 'flex', gap: 'var(--space-2)', flexShrink: 0, flexWrap: 'wrap' }}>
-                  {p.stage === 'submitted' && (
-                    <button className="btn btn--ghost btn--sm" onClick={() => handleMarkReviewing(p.id)}>
-                      <i className="fas fa-play" /> Start Review
-                    </button>
-                  )}
-                  {inReview && (
-                    <button className="btn btn--ghost btn--sm" onClick={() => setAssignFor(p)}>
-                      <i className="fas fa-user-plus" /> Assign Panel
-                    </button>
-                  )}
-                  <button className="btn btn--primary btn--sm" onClick={() => openDecision(p)}>
-                    <i className="fas fa-gavel" /> Decide
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="table-scroll">
+            <table className="table" style={{ minWidth: 1000 }}>
+              <thead>
+                <tr>
+                  <th className="table__rownum" style={{ paddingLeft: 24 }}>#</th>
+                  <th>Submission</th>
+                  <th>Proponent</th>
+                  <th>Submitted</th>
+                  <th>Stage</th>
+                  <th>Panel</th>
+                  <th style={{ paddingRight: 24, textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {proposals.map((p, i) => {
+                  const seated = Number(p.panel_assigned) || 0;
+                  const filed  = Number(p.panel_submitted) || 0;
+                  const inReview = p.stage === 'research_hearing' || p.stage === 'in_house_review';
+                  const short = inReview && filed < minReviewers;
+                  return (
+                    <tr key={p.id}>
+                      <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i, meta)}</td>
+                      {/* The queue is a working list, so the title is the way into the
+                          submission itself — the stage stepper, the documents and the
+                          panel history all live on the detail page. */}
+                      <td style={{ fontWeight: 600 }}>
+                        <Link to={`/research/${p.id}`} style={{ color: 'var(--text-primary)' }}>
+                          {p.title}
+                        </Link>
+                      </td>
+                      <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
+                        {p.first_name} {p.last_name}
+                        <span style={{ display: 'block', fontSize: 'var(--text-xs)' }}>{p.department}</span>
+                      </td>
+                      <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
+                        {p.submitted_at ? new Date(p.submitted_at).toLocaleDateString() : '—'}
+                      </td>
+                      <td><StatusBadge status={p.stage} /></td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        {inReview ? (
+                          <span style={{
+                            fontSize: 'var(--text-xs)', fontWeight: 600,
+                            color: short ? 'var(--color-warning)' : 'var(--color-success)',
+                          }}>
+                            <i className={`fas ${short ? 'fa-hourglass-half' : 'fa-circle-check'}`} />{' '}
+                            {filed}/{seated} reviews in
+                            {minReviewers > 0 && ` · ${minReviewers} required`}
+                          </span>
+                        ) : (
+                          <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>—</span>
+                        )}
+                      </td>
+                      <td style={{ paddingRight: 24 }}>
+                        <div className="table__actions" style={{ justifyContent: 'flex-end' }}>
+                          {/* Explicit route into the submission, next to the actions — the
+                              linked title alone is easy to miss. */}
+                          <Link to={`/research/${p.id}`} className="btn btn--ghost btn--sm">
+                            <i className="fas fa-folder-open" /> Open
+                          </Link>
+                          {p.stage === 'submitted' && (
+                            <button className="btn btn--ghost btn--sm" onClick={() => handleMarkReviewing(p.id)}>
+                              <i className="fas fa-play" /> Start Review
+                            </button>
+                          )}
+                          {inReview && (
+                            <button className="btn btn--ghost btn--sm" onClick={() => setAssignFor(p)}>
+                              <i className="fas fa-user-plus" /> Assign Panel
+                            </button>
+                          )}
+                          <button className="btn btn--primary btn--sm" onClick={() => openDecision(p)}>
+                            <i className="fas fa-gavel" /> Decide
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

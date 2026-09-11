@@ -6,7 +6,8 @@ const { parsePagination, buildMeta } = require('../core/pagination');
 const { BadRequestError, NotFoundError, ConflictError } = require('../core/AppError');
 const { validatePassword } = require('../utils/password');
 const { ROLES, ADMIN_POSITIONS } = require('../constants/roles');
-const { CAMPUS_OPTIONS, ACADEMIC_RANKS } = require('../constants/workflow');
+const OrgUnitService = require('./orgUnitService');
+const { ACADEMIC_RANKS } = require('../constants/workflow');
 
 const BCRYPT_ROUNDS = 12;
 
@@ -15,9 +16,10 @@ const BCRYPT_ROUNDS = 12;
  * pickers actually offer — this writes straight into the faculty profile that
  * reports and the DOST survey read from.
  */
-function assertRosterFields({ academic_rank, campus }) {
+async function assertRosterFields({ academic_rank, campus }) {
   if (academic_rank && !ACADEMIC_RANKS.includes(academic_rank)) throw new BadRequestError('Invalid academic rank.');
-  if (campus && !CAMPUS_OPTIONS.includes(campus)) throw new BadRequestError('Invalid campus.');
+  // Campuses are admin-managed data now (migration 069), not a constant.
+  await OrgUnitService.assertKnown('campus', campus);
 }
 
 /** A position is a title an admin carries; nobody else has one. */
@@ -90,7 +92,7 @@ const UserService = {
       throw new BadRequestError('First name, last name, and department are required for faculty.');
     }
     assertPosition(position, role);
-    assertRosterFields(body);
+    await assertRosterFields(body);
 
     if (await users.findByEmail(email)) throw new ConflictError('Email already in use.');
 
@@ -123,7 +125,7 @@ const UserService = {
     if (!email || !role) throw new BadRequestError('Email and role are required.');
     if (!ROLES.includes(role)) throw new BadRequestError('Invalid role.');
     assertPosition(position, role);
-    assertRosterFields(body);
+    await assertRosterFields(body);
 
     if (password) {
       const passwordError = validatePassword(password);

@@ -6,7 +6,8 @@ const { parsePagination, buildMeta } = require('../core/pagination');
 const { buildPatch } = require('../core/sqlPatch');
 const { BadRequestError, NotFoundError, ConflictError } = require('../core/AppError');
 const { validatePassword } = require('../utils/password');
-const { ACADEMIC_RANKS, CAMPUS_OPTIONS } = require('../constants/workflow');
+const OrgUnitService = require('./orgUnitService');
+const { ACADEMIC_RANKS } = require('../constants/workflow');
 
 const BCRYPT_ROUNDS = 12;
 
@@ -15,13 +16,12 @@ const BCRYPT_ROUNDS = 12;
  * values; the admin-side form did not, so the same column could hold "Prof I"
  * from one screen and "Professor I" from the other.
  */
-function assertRosterFields({ academic_rank, campus }) {
+async function assertRosterFields({ academic_rank, campus }) {
   if (academic_rank && !ACADEMIC_RANKS.includes(academic_rank)) {
     throw new BadRequestError('Invalid academic rank selection.');
   }
-  if (campus && !CAMPUS_OPTIONS.includes(campus)) {
-    throw new BadRequestError('Invalid campus selection.');
-  }
+  // Campuses are admin-managed data now (migration 069), not a constant.
+  await OrgUnitService.assertKnown('campus', campus);
 }
 
 /** Reject a department_id that does not exist rather than surfacing an FK error as a 500. */
@@ -88,7 +88,7 @@ const FacultyService = {
       throw new BadRequestError('Required fields missing.');
     }
 
-    assertRosterFields(body);
+    await assertRosterFields(body);
     await assertDepartmentExists(department_id);
 
     const passwordError = validatePassword(password);
@@ -133,7 +133,7 @@ const FacultyService = {
 
     if (!await faculty.findById(facultyId)) throw new NotFoundError('Faculty member not found.');
 
-    assertRosterFields(body);
+    await assertRosterFields(body);
 
     if (department_id !== undefined && department_id !== null) {
       await assertDepartmentExists(department_id);

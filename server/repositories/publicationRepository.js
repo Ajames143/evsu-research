@@ -42,18 +42,39 @@ class PublicationRepository extends BaseRepository {
     return this.row('SELECT instructor_id FROM publications WHERE id = ?', [pubId]);
   }
 
-  async create({ instructorId, coAuthors, title, publicationType, typeFields, indexTypes, status, publicationYear, url }) {
+  async create({ instructorId, coAuthors, title, publicationType, typeFields, indexTypes, status,
+                 utilization, publicationYear, publicationDate, url }) {
     const result = await this.run(
       `INSERT INTO publications
          (instructor_id, co_authors, title, publication_type, journal_name, volume_no, issue_no,
-          publisher, isbn, index_type, status, publication_year, url, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+          publisher, isbn, index_type, status, utilization, publication_year, publication_date, url,
+          created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
       [instructorId, coAuthors, title, publicationType,
        typeFields.journal_name, typeFields.volume_no, typeFields.issue_no,
        typeFields.publisher, typeFields.isbn,
-       indexTypes, status, publicationYear, url]
+       indexTypes, status, utilization, publicationYear, publicationDate, url]
     );
     return result.insertId;
+  }
+
+  /** The stored PDF of a publication, or nulls when it carries none. */
+  findFile(pubId) {
+    return this.row(
+      'SELECT file_name, file_path, file_size FROM publications WHERE id = ? AND deleted_at IS NULL',
+      [pubId]
+    );
+  }
+
+  /** Files the uploaded PDF against a publication, replacing any it already had. */
+  setFile(pubId, { fileName, filePath, fileSize }) {
+    return this.run(
+      `UPDATE publications
+          SET file_name = ?, file_path = ?, file_size = ?,
+              uploaded_at = ?, updated_at = NOW()
+        WHERE id = ?`,
+      [fileName, filePath, fileSize, filePath ? new Date() : null, pubId]
+    );
   }
 
   patch(pubId, { clause, params }) {

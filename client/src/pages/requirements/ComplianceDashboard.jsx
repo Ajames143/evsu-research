@@ -29,7 +29,12 @@ export default function ComplianceDashboard() {
   const [year, setYear] = useState(CURRENT_YEAR);
   const [rank, setRank] = useState('');
   const [department, setDepartment] = useState('');
+  const [college, setCollege] = useState('');
+  const [campus, setCampus] = useState('');
   const [departments, setDepartments] = useState([]);
+  // Served by the compliance endpoint from the roster itself — CAMPUS_OPTIONS
+  // has drifted from the campus names the faculty records actually use.
+  const [campuses, setCampuses] = useState([]);
 
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -39,18 +44,27 @@ export default function ComplianceDashboard() {
     authApi.departments().then(r => setDepartments(r.data)).catch(() => {});
   }, []);
 
+  // The departments payload already carries each department's college, so the
+  // college list is derived from it rather than costing a second request.
+  const colleges = [...new Set(departments.map(d => d.college).filter(Boolean))].sort();
+
   const fetchRows = useCallback(() => {
     setLoading(true);
     setError('');
     const params = { year };
     if (rank) params.rank = rank;
     if (department) params.department = department;
+    if (college) params.college = college;
+    if (campus) params.campus = campus;
 
     researchRequirementsApi.complianceDashboard(params)
-      .then(r => setRows(r.data.rows || []))
+      .then(r => {
+        setRows(r.data.rows || []);
+        setCampuses(r.data.campuses || []);
+      })
       .catch(e => setError(e.response?.data?.error || 'Failed to load the compliance dashboard.'))
       .finally(() => setLoading(false));
-  }, [year, rank, department]);
+  }, [year, rank, department, college, campus]);
 
   useEffect(() => { fetchRows(); }, [fetchRows]);
   useEffect(() => { document.title = 'Compliance Dashboard | EVSU RMEIMS'; }, []);
@@ -87,16 +101,30 @@ export default function ComplianceDashboard() {
             {departments.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
           </select>
         </div>
+        <div className="cluster__grow" style={{ flexBasis: '12rem', maxWidth: '18rem' }}>
+          <select className="form-input" value={college} onChange={e => setCollege(e.target.value)}>
+            <option value="">All Colleges</option>
+            {colleges.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
+        <div className="cluster__grow" style={{ flexBasis: '9rem', maxWidth: '14rem' }}>
+          <select className="form-input" value={campus} onChange={e => setCampus(e.target.value)}>
+            <option value="">All Campuses</option>
+            {campuses.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
       </div>
 
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-scroll">
-          <table className="table" style={{ minWidth: 820 }}>
+          <table className="table" style={{ minWidth: 1040 }}>
             <thead>
               <tr>
                 <th style={{ paddingLeft: 24 }}>Name</th>
                 <th>Rank</th>
                 <th>Department</th>
+                <th>College</th>
+                <th>Campus</th>
                 <th>Proposals</th>
                 <th>Publications</th>
                 <th>Completed Papers</th>
@@ -106,13 +134,13 @@ export default function ComplianceDashboard() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} style={{ padding: 40, textAlign: 'center' }}>
+                  <td colSpan={9} style={{ padding: 40, textAlign: 'center' }}>
                     <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan={9} style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>
                     <i className="fas fa-clipboard-check" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
                     No faculty found for the selected filters.
                   </td>
@@ -122,6 +150,8 @@ export default function ComplianceDashboard() {
                   <td style={{ paddingLeft: 24, fontWeight: 500, color: 'var(--text-primary)' }}>{r.name}</td>
                   <td style={{ color: 'var(--text-secondary)' }}>{r.academic_rank || '—'}</td>
                   <td style={{ color: 'var(--text-secondary)' }}>{r.department || '—'}</td>
+                  <td style={{ color: 'var(--text-secondary)' }}>{r.college || '—'}</td>
+                  <td style={{ color: 'var(--text-secondary)' }}>{r.campus || '—'}</td>
                   <td><RatioCell actual={r.actual_proposals} required={r.min_proposals} /></td>
                   <td><RatioCell actual={r.actual_publications} required={r.min_publications} /></td>
                   <td><RatioCell actual={r.actual_completed} required={r.min_completed_papers} /></td>

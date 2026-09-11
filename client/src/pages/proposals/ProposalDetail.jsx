@@ -11,6 +11,7 @@ import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
 import StageStepper from '../../components/proposals/StageStepper.jsx';
 import InHouseReviewPanel from '../../components/proposals/InHouseReviewPanel.jsx';
+import ProposalFormPanel from '../../components/proposals/ProposalFormPanel.jsx';
 import PanelSummary from '../../components/reviews/PanelSummary.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 import { getInitials, formatDate, formatBudget } from '../../utils/helpers.js';
@@ -122,18 +123,6 @@ export default function ProposalDetail() {
     presenter_entries = [], co_author_entries = [], outcome_links = {},
   } = data || {};
   if (!proposal) return null;
-
-  // ── Derived data ───────────────────────────────────────────────────────────
-  const optionsFor = (listKey) => form_options.filter(o => o.list_key === listKey);
-
-  const CLASSIFICATION_PANELS = [
-    { listKey: 'sdg_goal',                title: 'Sustainable Development Goals', icon: 'fa-bullseye',      prefix: 'SDG ' },
-    { listKey: 'sdg_target',              title: 'SDG Targets',                   icon: 'fa-crosshairs',    prefix: '' },
-    { listKey: 'sdg_indicator',           title: 'SDG Indicators',                icon: 'fa-chart-simple',  prefix: '' },
-    { listKey: 'cluster',                 title: 'Research Cluster',              icon: 'fa-layer-group',   prefix: '' },
-    { listKey: 'priority_agenda',         title: 'Priority Agenda',               icon: 'fa-flag',          prefix: '' },
-    { listKey: 'socioeconomic_objective', title: 'Socioeconomic Objective',       icon: 'fa-globe',         prefix: '' },
-  ];
 
   const canReview = (user?.role === 'admin' || user?.role === 'coordinator') &&
     ['submitted', 'under_review', 'approved', 'ongoing'].includes(proposal.status);
@@ -461,34 +450,12 @@ export default function ProposalDetail() {
                 coAuthorEntries={co_author_entries}
               />
 
-              {/* Classification panels */}
-              {proposal.submission_type === 'proposal' && CLASSIFICATION_PANELS.map(panel => {
-                const selected = optionsFor(panel.listKey);
-                if (!selected.length) return null;
-                const asChips = panel.listKey !== 'sdg_target' && panel.listKey !== 'sdg_indicator';
-                return (
-                  <div key={panel.listKey} className="card" style={{ padding: 'var(--space-5)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--space-4)' }}>
-                      <div style={{ width: 30, height: 30, borderRadius: 'var(--radius-sm)', background: 'var(--color-accent-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                        <i className={`fas ${panel.icon}`} style={{ color: 'var(--color-accent)', fontSize: '0.8rem' }} />
-                      </div>
-                      <span style={{ fontWeight: 700, fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{panel.title}</span>
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', flexDirection: asChips ? 'row' : 'column', gap: asChips ? 6 : 'var(--space-2)' }}>
-                      {selected.map(o => asChips ? (
-                        <span key={o.id} style={{ fontSize: 'var(--text-xs)', fontWeight: 600, padding: '4px 12px', borderRadius: 'var(--radius-full)', background: 'var(--color-primary-light)', color: 'var(--color-primary)', border: '1px solid var(--color-primary-border)' }}>
-                          {o.code ? `${panel.prefix}${o.code} · ` : ''}{o.label}
-                        </span>
-                      ) : (
-                        <div key={o.id} style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', borderLeft: '3px solid var(--color-accent)' }}>
-                          {o.code && <strong style={{ color: 'var(--text-primary)', marginRight: 6 }}>{o.code}</strong>}
-                          {o.label}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
+              {/* The R&D Proposal form's own answers — proposals only */}
+              <ProposalFormPanel
+                proposal={proposal}
+                documents={documents}
+                formOptions={form_options}
+              />
 
               {/* Review Panel */}
               {panelData && panelData.assigned_count > 0 && (
@@ -643,12 +610,12 @@ export default function ProposalDetail() {
                 { icon: 'fa-calendar-day',        label: 'Start Date', value: proposal.start_date ? formatDate(proposal.start_date) : null },
                 { icon: 'fa-calendar-check',      label: 'End Date',   value: proposal.end_date   ? formatDate(proposal.end_date)   : null },
                 { icon: 'fa-wallet',              label: 'Budget',     value: proposal.budget ? formatBudget(proposal.budget) : null },
-                { icon: 'fa-map-marker-alt',      label: 'Campus',     value: proposal.presenter_campus || null },
-                ...(proposal.submission_type === 'proposal' ? [
-                  { icon: 'fa-chalkboard-teacher', label: 'Presenter',  value: proposal.presenter_name },
-                  { icon: 'fa-university',         label: 'College',    value: proposal.presenter_college },
-                  { icon: 'fa-users',              label: 'Proponents', value: proposal.proponents },
-                ] : []),
+                // Presenter name, campus, college and proponents are a section of
+                // the Proposal form, so ProposalFormPanel shows them for that
+                // track. The paper form has no such section — campus stays here.
+                ...(proposal.submission_type === 'proposal' ? [] : [
+                  { icon: 'fa-map-marker-alt', label: 'Campus', value: proposal.presenter_campus || null },
+                ]),
               ].filter(r => r.value).map(row => (
                 <div key={row.label} style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-3)', padding: 'var(--space-2) var(--space-5)', fontSize: 'var(--text-sm)', transition: 'background var(--transition-fast)' }}
                   onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}

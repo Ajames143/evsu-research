@@ -3621,3 +3621,20 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
   color: #ffffff;
   transform: translateX(-2px);
 }
+
+/* ── System Configuration: existing pages embedded as sections ──
+   The Users, Categories and Form Options sections mount those pages whole
+   (client/src/pages/admin/SystemConfiguration.jsx). Each brings its own
+   `.content` wrapper, which would otherwise apply the page gutters a second
+   time inside a page that already has them. */
+.sysconfig__embed > .content {
+  padding: 0;
+  max-width: 100%;
+  margin-inline: 0;
+}
+
+/* Their page title becomes this tab's section heading, so it drops to the
+   size of one. */
+.sysconfig__embed .content__title {
+  font-size: var(--text-xl);
+}

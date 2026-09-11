@@ -8,7 +8,8 @@ const { PHOTO_DIR } = require('../middleware/photoUpload');
 const { removeFile } = require('../infrastructure/fileStore');
 const { BadRequestError, NotFoundError } = require('../core/AppError');
 const { validatePassword } = require('../utils/password');
-const { CAMPUS_OPTIONS, ACADEMIC_RANKS } = require('../constants/workflow');
+const OrgUnitService = require('./orgUnitService');
+const { ACADEMIC_RANKS } = require('../constants/workflow');
 
 /** bcrypt work factor, matching the rest of the system. */
 const BCRYPT_ROUNDS = 12;
@@ -58,12 +59,11 @@ const SettingsService = {
       params.push(academic_rank || null);
     }
 
-    // Campus is a fixed roster — reject anything off it so the column stays
-    // comparable with the presenter_campus values recorded on proposals.
+    // Campus is admin-managed data (migration 069) — reject anything that is
+    // not an active campus, so the column stays comparable with the
+    // presenter_campus values recorded on proposals.
     if (campus !== undefined) {
-      if (campus && !CAMPUS_OPTIONS.includes(campus)) {
-        throw new BadRequestError('Invalid campus selection.');
-      }
+      await OrgUnitService.assertKnown('campus', campus);
       sets.push('campus=?');
       params.push(campus || null);
     }

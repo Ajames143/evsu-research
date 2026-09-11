@@ -35,6 +35,17 @@ export const PUBLICATION_TYPES = {
   book: 'Book',
 };
 
+/**
+ * What happened to a publication after it was published — a second fact about
+ * the row, alongside its status, which is always Completed. A paper is
+ * "completed, and technology transferred", never one instead of the other.
+ */
+export const PUBLICATION_UTILIZATIONS = {
+  none: 'Not yet utilized',
+  technology_transfer: 'Technology Transferred',
+  commercialized: 'Commercialized',
+};
+
 export const PUBLICATION_INDEX_TYPES = {
   web_of_science: 'Web of Science',
   scopus: 'Scopus',
@@ -212,10 +223,14 @@ export const SDG_LIST = [
   { number: 17, label: 'Partnerships for the Goals', targets: [] },
 ];
 
-// EVSU campuses — mirrors server/constants/workflow.js CAMPUS_OPTIONS.
+// EVSU campuses — superseded by the admin-managed campuses table
+// (migration 069). Kept as the seed list and as the fallback the
+// useOrgUnits hook falls back to when the API is unreachable; screens read
+// the live list from that hook instead of importing this.
 export const CAMPUS_OPTIONS = ['Main', 'Burauen', 'Carigara', 'Dulag', 'Ormoc', 'Tanauan'];
 
-// Host schools offered on the call-for-proposals schedule form.
+// Host schools — same story as CAMPUS_OPTIONS: seed and offline fallback for
+// the admin-managed schools table.
 export const SCHOOL_OPTIONS = [
   'School of Technology',
   'School of Arts & Science',

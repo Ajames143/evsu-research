@@ -17,6 +17,22 @@ class ResearchRequirementRepository extends BaseRepository {
     );
   }
 
+  /**
+   * The campuses faculty are actually recorded under.
+   *
+   * Read from the data rather than from CAMPUS_OPTIONS because the two have
+   * drifted: the roster records the main campus as "Tacloban" while the
+   * constant calls it "Main". Offering the constant would hide every faculty
+   * member on the main campus behind a filter value that matches no row.
+   */
+  distinctCampuses() {
+    return this.rows(
+      `SELECT DISTINCT campus FROM faculty
+        WHERE campus IS NOT NULL AND campus <> ''
+        ORDER BY campus`
+    );
+  }
+
   /** Upserts every row inside one transaction — either all apply or none do. */
   async upsertMany(rows, userId, conn) {
     for (const row of rows) {
@@ -39,9 +55,13 @@ class ResearchRequirementRepository extends BaseRepository {
   /**
    * One row per faculty member: their rank's requirement alongside their
    * actual output for `year`. `extraWhere` is an optional, already-built
-   * `AND ...` clause (rank/department/faculty-id filters); `params` holds the
-   * placeholders it introduces, appended after the three `year` placeholders
-   * the base query itself needs.
+   * `AND ...` clause (rank/department/college/campus/faculty-id filters);
+   * `params` holds the placeholders it introduces, appended after the three
+   * `year` placeholders the base query itself needs.
+   *
+   * Campus reads from `faculty.campus` and college from `departments.college`,
+   * matching how reportRepository groups the same two dimensions — otherwise
+   * the Reports page and this dashboard would disagree about who sits where.
    */
   complianceRows(year, extraWhere = '', params = []) {
     return this.rows(`
@@ -50,10 +70,12 @@ class ResearchRequirementRepository extends BaseRepository {
         CONCAT(f.first_name, ' ', f.last_name) AS name,
         f.academic_rank,
         d.name AS department,
+        d.college,
+        f.campus,
         rr.min_proposals, rr.min_publications, rr.min_completed_papers,
         COUNT(DISTINCT CASE WHEN rp.cycle_year = ? THEN rp.id END) AS actual_proposals,
         COUNT(DISTINCT CASE WHEN rp.cycle_year = ? AND rp.stage = 'completed' THEN rp.id END) AS actual_completed,
-        (SELECT COUNT(*) FROM publications p WHERE p.instructor_id = f.id AND p.publication_year = ? AND p.status = 'published' AND p.deleted_at IS NULL) AS actual_publications
+        (SELECT COUNT(*) FROM publications p WHERE p.instructor_id = f.id AND p.publication_year = ? AND p.status = 'completed' AND p.deleted_at IS NULL) AS actual_publications
       FROM faculty f
       LEFT JOIN departments d ON d.id = f.department_id
       LEFT JOIN research_requirements rr ON rr.academic_rank = f.academic_rank
@@ -61,6 +83,45 @@ class ResearchRequirementRepository extends BaseRepository {
       ${extraWhere}
       GROUP BY f.id
     `, [year, year, year, ...params]);
+  }
+  /**
+   * One faculty member's rank thresholds alongside how many entries they have
+   * already handed in for `cycleYear` — the numbers the submit-quota gate in
+   * proposalService decides on.
+   *
+   * Counted deliberately differently from complianceRows() above, which
+   * measures *credit earned* while this measures *slots consumed*:
+   *
+   *  - Drafts are excluded. A saved draft has not been handed in, and counting
+   *    it would let three saved drafts lock a faculty member out of submitting
+   *    any of the three.
+   *  - 'rejected' is excluded (a legacy tombstone stage — see TRANSITIONS). A
+   *    refused entry earns no compliance credit, so it must not burn a slot
+   *    either, or one rejection would end that member's year.
+   *  - `excludeProposalId` drops the entry being handed in right now, so a
+   *    revision coming back in never counts itself and trips its own gate.
+   *
+   * Split by submission_type because the two tracks carry separate thresholds.
+   */
+  submissionQuota(instructorId, cycleYear, excludeProposalId, conn) {
+    return this.row(`
+      SELECT
+        f.academic_rank,
+        COALESCE(rr.min_proposals, 0)        AS min_proposals,
+        COALESCE(rr.min_completed_papers, 0) AS min_completed_papers,
+        COUNT(DISTINCT CASE WHEN rp.submission_type = 'proposal'       THEN rp.id END) AS used_proposals,
+        COUNT(DISTINCT CASE WHEN rp.submission_type = 'complete_paper' THEN rp.id END) AS used_complete_papers
+      FROM faculty f
+      LEFT JOIN research_requirements rr ON rr.academic_rank = f.academic_rank
+      LEFT JOIN research_proposals rp
+             ON rp.instructor_id = f.id
+            AND rp.deleted_at IS NULL
+            AND rp.cycle_year = ?
+            AND rp.stage NOT IN ('draft', 'rejected')
+            AND rp.id <> ?
+      WHERE f.id = ?
+      GROUP BY f.id
+    `, [cycleYear, excludeProposalId || 0, instructorId], conn);
   }
 }
 

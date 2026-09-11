@@ -570,7 +570,7 @@ The following were inspected in detail and found correct:
 | **Docker** | Low | Open | `docker-compose.yml` corrected in A-15 but not smoke-tested on a clean host. |
 | **B-1** | Medium | Open | `socketAuth.js` does not re-validate the live account against database on each packet; deactivated users keep WebSocket connections alive until disconnect. |
 | **B-3** | Medium | Open | `POST /api/publications` restricted to `faculty` role; managers cannot create publications on behalf of researchers. |
-| **B-4** | Low | Open | `position` field (head/rmeo) has no UI and is not enforced; vestigial feature. |
+| **B-4** | Low | **Fixed** | `position` field (head/rmeo) is now surfaced and enforced. UI: the User Management form exposes it for admins and `RoleBadge` renders it via `POSITION_LABELS`. Backend: `assertPosition()` in `userService.js` rejects any position on a non-admin role or off the `ADMIN_POSITIONS` roster, and `positionFor()` nulls it for every other role. |
 | **B-5** | Medium | Open | Email CTAs in `emailService.js` link to `/proposals/:id` instead of `/research/:id`. |
 | **B-6** | Low | Open | Redundant FK constraint names from migration 007 still present in schema. |
 | **B-7** | Low | Open | `onlineUsers` Map is process-local; requires Redis adapter under horizontal clustering. |

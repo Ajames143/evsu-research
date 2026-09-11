@@ -67,79 +67,93 @@ function TimelineEntry({ u, isLatest }) {
   );
 }
 
-/* ── One research project, with its milestone history ─────────────────── */
-function ProjectCard({ project }) {
+/* ── One research project as a table row, with expandable history ───── */
+function ProjectRow({ project, index }) {
   const [open, setOpen] = useState(false);
   const { latest, updates, researcher } = project;
   const { text, cls } = pctLabel(latest.percentage);
   const history = updates.length - 1;
 
   return (
-    <article className="ongoing-card">
-      <header className="ongoing-card__head">
-        <div className="ongoing-card__heading">
-          <h3 className="ongoing-card__title">{project.title}</h3>
-          <p className="ongoing-card__meta">
-            {researcher && (
-              <>
-                <i className="fas fa-user" /> {researcher}
-                <span className="ongoing-card__dot" />
-              </>
-            )}
-            <i className="fas fa-clock-rotate-left" />
-            {updates.length} update{updates.length === 1 ? '' : 's'}
-            <span className="ongoing-card__dot" />
-            Last logged {formatDate(latest.created_at)}
-          </p>
-        </div>
-        <span className={`badge ${cls}`}>{text}</span>
-      </header>
+    <>
+      <tr>
+        <td className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>{index}</td>
 
-      {/* Latest milestone — the headline fact for an ongoing project */}
-      <div className="ongoing-card__milestone">
-        <i
-          className={`fas ${latest.percentage === 100 ? 'fa-flag-checkered' : 'fa-location-arrow'} ongoing-card__milestone-icon`}
-        />
-        <span>{latest.milestone}</span>
-      </div>
+        <td style={{ paddingLeft: 16, paddingRight: 16, maxWidth: 320 }}>
+          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{project.title}</div>
+          {researcher && (
+            <div style={{ marginTop: 2, fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+              <i className="fas fa-user" /> {researcher}
+            </div>
+          )}
+        </td>
 
-      <div className="ongoing-card__progress">
-        <div className="ongoing-card__bar">
-          <div
-            className="ongoing-card__bar-fill"
-            style={{ width: `${latest.percentage}%` }}
-          />
-        </div>
-        <span className="ongoing-card__pct">{latest.percentage}%</span>
-      </div>
+        {/* Latest milestone — the headline fact for an ongoing project */}
+        <td style={{ paddingLeft: 16, paddingRight: 16, maxWidth: 280 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <i
+              className={`fas ${latest.percentage === 100 ? 'fa-flag-checkered' : 'fa-location-arrow'}`}
+              style={{ color: pctColor(latest.percentage) }}
+            />
+            {latest.milestone}
+          </span>
+          {latest.remarks && (
+            <div style={{ marginTop: 2, fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+              {latest.remarks}
+            </div>
+          )}
+        </td>
 
-      {latest.remarks && (
-        <p className="ongoing-card__remarks">
-          <i className="fas fa-comment-dots" />
-          {latest.remarks}
-        </p>
-      )}
+        <td style={{ paddingLeft: 16, paddingRight: 16, minWidth: 170 }}>
+          <div className="ongoing-card__progress">
+            <div className="ongoing-card__bar">
+              <div
+                className="ongoing-card__bar-fill"
+                style={{ width: `${latest.percentage}%` }}
+              />
+            </div>
+            <span className="ongoing-card__pct">{latest.percentage}%</span>
+          </div>
+        </td>
 
-      {history > 0 && (
-        <>
-          <button
-            type="button"
-            className="ongoing-card__toggle"
-            onClick={() => setOpen(o => !o)}
-            aria-expanded={open}
-          >
-            <i className={`fas fa-chevron-${open ? 'up' : 'down'}`} />
-            {open ? 'Hide milestone history' : `Show milestone history (${history})`}
-          </button>
+        <td style={{ paddingLeft: 16, paddingRight: 16 }}>
+          <span className={`badge ${cls}`}>{text}</span>
+        </td>
 
-          {open && (
+        <td style={{ paddingLeft: 16, paddingRight: 16, textAlign: 'center' }}>{updates.length}</td>
+
+        <td style={{ paddingLeft: 16, paddingRight: 16, whiteSpace: 'nowrap' }}>
+          {formatDate(latest.created_at)}
+        </td>
+
+        <td className="table__actions" style={{ paddingLeft: 16, paddingRight: 24 }}>
+          {history > 0 ? (
+            <button
+              type="button"
+              className="btn btn--icon btn--ghost"
+              onClick={() => setOpen(o => !o)}
+              aria-expanded={open}
+              title={open ? 'Hide milestone history' : `Show milestone history (${history})`}
+              aria-label={open ? 'Hide milestone history' : `Show milestone history (${history})`}
+            >
+              <i className={`fas fa-chevron-${open ? 'up' : 'down'}`} />
+            </button>
+          ) : (
+            <span style={{ color: 'var(--text-muted)' }}>—</span>
+          )}
+        </td>
+      </tr>
+
+      {open && history > 0 && (
+        <tr>
+          <td colSpan={8} style={{ padding: '0 24px 16px', background: 'var(--bg-card-hover)' }}>
             <ol className="ongoing-timeline">
               {updates.map((u, i) => <TimelineEntry key={u.id} u={u} isLatest={i === 0} />)}
             </ol>
-          )}
-        </>
+          </td>
+        </tr>
       )}
-    </article>
+    </>
   );
 }
 
@@ -460,8 +474,28 @@ export default function Progress() {
                 </div>
               </div>
             ) : (
-              <div className="ongoing-grid">
-                {filtered.map(p => <ProjectCard key={p.id} project={p} />)}
+              <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="table" style={{ minWidth: 980 }}>
+                    <thead>
+                      <tr>
+                        <th className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>#</th>
+                        <th style={{ paddingLeft: 16, paddingRight: 16 }}>Project</th>
+                        <th style={{ paddingLeft: 16, paddingRight: 16 }}>Latest Milestone</th>
+                        <th style={{ paddingLeft: 16, paddingRight: 16 }}>Progress</th>
+                        <th style={{ paddingLeft: 16, paddingRight: 16 }}>Status</th>
+                        <th style={{ paddingLeft: 16, paddingRight: 16, textAlign: 'center' }}>Updates</th>
+                        <th style={{ paddingLeft: 16, paddingRight: 16 }}>Last Logged</th>
+                        <th style={{ paddingLeft: 16, paddingRight: 24 }}>History</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtered.map((p, i) => (
+                        <ProjectRow key={p.id} project={p} index={i + 1} />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </>

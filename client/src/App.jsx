@@ -1,7 +1,7 @@
 import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext.jsx';
-import { SessionExpiredProvider } from './contexts/SessionExpiredContext.jsx';
+import SessionExpiredWatcher from './components/ui/SessionExpiredWatcher.jsx';
 import { SocketProvider } from './contexts/SocketContext.jsx';
 import { ToastProvider } from './components/ui/Toast.jsx';
 import ErrorBoundary from './components/ui/ErrorBoundary.jsx';
@@ -19,6 +19,7 @@ const VerifyEmail       = lazy(() => import('./pages/VerifyEmail.jsx'));
 const Dashboard         = lazy(() => import('./pages/Dashboard.jsx'));
 const CallForProposals  = lazy(() => import('./pages/CallForProposals.jsx'));
 const ProposalList      = lazy(() => import('./pages/proposals/ProposalList.jsx'));
+const ResearchHub       = lazy(() => import('./pages/proposals/ResearchHub.jsx'));
 const ProposalDetail    = lazy(() => import('./pages/proposals/ProposalDetail.jsx'));
 const ProposalCreate    = lazy(() => import('./pages/proposals/ProposalCreate.jsx'));
 const ProposalEdit      = lazy(() => import('./pages/proposals/ProposalEdit.jsx'));
@@ -29,9 +30,11 @@ const FacultyProfile    = lazy(() => import('./pages/faculty/FacultyProfile.jsx'
 const FacultyCreate     = lazy(() => import('./pages/faculty/FacultyCreate.jsx'));
 const Reviews           = lazy(() => import('./pages/Reviews.jsx'));
 const Progress          = lazy(() => import('./pages/Progress.jsx'));
+const Compliance        = lazy(() => import('./pages/Compliance.jsx'));
 const Outcomes          = lazy(() => import('./pages/Outcomes.jsx'));
 const Budget            = lazy(() => import('./pages/Budget.jsx'));
 const Ethics            = lazy(() => import('./pages/Ethics.jsx'));
+const Plans             = lazy(() => import('./pages/Plans.jsx'));
 const Policies          = lazy(() => import('./pages/Policies.jsx'));
 const TechTransfer      = lazy(() => import('./pages/TechTransfer.jsx'));
 const PublicationList   = lazy(() => import('./pages/publications/PublicationList.jsx'));
@@ -42,6 +45,7 @@ const Notifications     = lazy(() => import('./pages/Notifications.jsx'));
 const Categories        = lazy(() => import('./pages/Categories.jsx'));
 const FormOptions       = lazy(() => import('./pages/FormOptions.jsx'));
 const UserManagement    = lazy(() => import('./pages/users/UserManagement.jsx'));
+const SystemConfiguration = lazy(() => import('./pages/admin/SystemConfiguration.jsx'));
 const AuditLog          = lazy(() => import('./pages/AuditLog.jsx'));
 const Settings          = lazy(() => import('./pages/Settings.jsx'));
 const Forbidden         = lazy(() => import('./pages/Forbidden.jsx'));
@@ -77,12 +81,14 @@ export default function App() {
     <BrowserRouter>
       <ErrorBoundary>
       <AuthProvider>
-      <SessionExpiredProvider>
       <ToastProvider>
+        <SessionExpiredWatcher />
         <Suspense fallback={<div className="loading-screen"><div className="spinner" /></div>}>
         <Routes>
           {/* Public */}
-          <Route path="/"                 element={<Landing />} />
+          {/* Landing temporarily moved off "/" — default entry is Login for now. */}
+          <Route path="/"                 element={<Login />} />
+          <Route path="/landing"          element={<Landing />} />
           <Route path="/login"            element={<Login />} />
           <Route path="/register"         element={<Register />} />
           <Route path="/forgot-password"  element={<ForgotPassword />} />
@@ -94,6 +100,9 @@ export default function App() {
             <Route path="dashboard"  element={<Dashboard />} />
 
             <Route path="research"            element={<ProposalList />} />
+            {/* One shell with a view dropdown covering what used to be the
+                Research sidebar sub-links; the per-view routes stay below. */}
+            <Route path="research/hub"        element={<ResearchHub />} />
             <Route path="research/call"       element={<CallForProposals />} />
             <Route path="research/files/:type" element={<ProtectedRoute roles={['admin', 'coordinator', 'faculty']}><SubmittedFiles /></ProtectedRoute>} />
             <Route path="research/create"     element={<ProtectedRoute roles={['faculty']}><ProposalCreate /></ProtectedRoute>} />
@@ -113,11 +122,18 @@ export default function App() {
             {/* Open to every role: Staff and Director read them, and both the
                 pages and the API withhold the write actions from those roles. */}
             <Route path="progress"      element={<Progress />} />
+            {/* One shell with a view dropdown covering what used to be the
+                Compliance sidebar sub-links; the per-view routes stay below. */}
+            <Route path="compliance"    element={<Compliance />} />
             <Route path="outcomes"      element={<Outcomes />} />
             <Route path="budget"        element={<Budget />} />
             <Route path="ethics"        element={<Ethics />} />
             {/* Every role reads the register; the API withholds drafts and the
                 write actions from anyone but admin/coordinator. */}
+            {/* One shell with a view dropdown covering everything that used to
+                be a separate Plans sidebar link. The per-view routes below stay
+                so old links and in-app redirects keep resolving. */}
+            <Route path="plans"         element={<Plans />} />
             <Route path="policies"      element={<Policies />} />
             {/* Same as the other record modules: the API scopes faculty to
                 their own cases and withholds writes from staff/director. */}
@@ -130,8 +146,14 @@ export default function App() {
             <Route path="categories"    element={<ProtectedRoute roles={['admin']}><Categories /></ProtectedRoute>} />
             <Route path="form-options"  element={<ProtectedRoute roles={['admin']}><FormOptions /></ProtectedRoute>} />
             <Route path="users"         element={<ProtectedRoute roles={['admin']}><UserManagement /></ProtectedRoute>} />
+            {/* Admin hub for campuses, schools, users, forms and rubrics.
+                The pages it embeds keep their own routes above. */}
+            <Route path="system-configuration" element={<ProtectedRoute roles={['admin']}><SystemConfiguration /></ProtectedRoute>} />
             <Route path="audit"         element={<ProtectedRoute roles={['admin', 'director']}><AuditLog /></ProtectedRoute>} />
-            <Route path="monitoring"    element={<ProtectedRoute roles={['admin', 'director']}><Monitoring /></ProtectedRoute>} />
+            {/* Admin only, matching routes/monitoring.js and the sidebar. A stray
+                'director' here let the page mount and then fail on its own fetches
+                with 403 instead of routing to /403. */}
+            <Route path="monitoring"    element={<ProtectedRoute roles={['admin']}><Monitoring /></ProtectedRoute>} />
             <Route path="research-requirements"             element={<ProtectedRoute roles={['admin', 'director']}><ResearchRequirements /></ProtectedRoute>} />
             <Route path="research-requirements/compliance"  element={<ProtectedRoute roles={['admin', 'director']}><ComplianceDashboard /></ProtectedRoute>} />
             <Route path="settings"      element={<Settings />} />
@@ -144,7 +166,6 @@ export default function App() {
         </Routes>
         </Suspense>
       </ToastProvider>
-      </SessionExpiredProvider>
       </AuthProvider>
       </ErrorBoundary>
     </BrowserRouter>

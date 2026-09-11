@@ -1,20 +1,41 @@
 const publications = require('../repositories/publicationRepository');
+const { removeStored } = require('../infrastructure/fileStore');
+const { validateMagicBytes } = require('../middleware/upload');
+const { storedPathFor, MAX_BYTES } = require('../middleware/publicationUpload');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { buildPatch } = require('../core/sqlPatch');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { isScoped, scopedInstructorId, isManager } = require('../utils/scope');
 const {
-  VALID_STATUSES,
+  PUBLICATION_STATUS,
+  UTILIZATION_NONE,
+  VALID_UTILIZATIONS,
   VALID_PUBLICATION_TYPES,
   ALL_TYPE_FIELDS,
   normalizeIndexTypes,
   typeFieldValues,
   normalizeCoAuthorIds,
-  isValidPublicationYear,
+  normalizeExternalCoAuthors,
+  parsePublicationDate,
+  yearOf,
 } = require('../domain/publication');
 
-/** Free-text co-author line, as stored. */
-const coAuthorText = (value) => value?.trim().substring(0, 500) || null;
+/**
+ * The other-co-author line, as stored. Every co-author from outside the
+ * institution has to name both themselves and their school, so a half-filled
+ * attribution is rejected here rather than written as a bare name.
+ */
+function coAuthorText(value) {
+  const line = normalizeExternalCoAuthors(value);
+  if (line === undefined) return undefined;
+  if (line === null) {
+    throw new BadRequestError('Each other co-author must give a full name and a school, as "Full Name (School)".');
+  }
+  if (line.length > 500) {
+    throw new BadRequestError('The other co-author list is too long — keep it under 500 characters.');
+  }
+  return line || null;
+}
 
 /** Validates the co-author ids a request carried and checks they exist. */
 async function resolveCoAuthorIds(raw, ownerId) {
@@ -42,9 +63,9 @@ const PublicationService = {
       params.push(scopedInstructorId(user), scopedInstructorId(user));
     }
 
-    if (query.status && VALID_STATUSES.includes(query.status)) {
-      where += ' AND p.status = ?';
-      params.push(query.status);
+    if (query.utilization && VALID_UTILIZATIONS.includes(query.utilization)) {
+      where += ' AND p.utilization = ?';
+      params.push(query.utilization);
     }
     if (query.type && VALID_PUBLICATION_TYPES.includes(query.type)) {
       where += ' AND p.publication_type = ?';
@@ -62,7 +83,7 @@ const PublicationService = {
   },
 
   async create(body, user) {
-    const { title, publication_type, index_type, status, publication_year, url, co_authors } = body;
+    const { title, publication_type, index_type, utilization, publication_date, url, co_authors } = body;
 
     if (!title || !title.trim()) throw new BadRequestError('Title is required.');
 
@@ -72,22 +93,31 @@ const PublicationService = {
     const indexTypes = normalizeIndexTypes(index_type ?? []);
     if (indexTypes === null) throw new BadRequestError('Invalid index_type.');
 
-    if (!VALID_STATUSES.includes(status)) throw new BadRequestError('Invalid status.');
-    if (!isValidPublicationYear(publication_year)) {
-      throw new BadRequestError('Publication year must be between 1900 and current year.');
+    const pubUse = utilization === undefined ? UTILIZATION_NONE : utilization;
+    if (!VALID_UTILIZATIONS.includes(pubUse)) throw new BadRequestError('Invalid utilization.');
+
+    // The exact day, not the year: a paper has one date of publication, and the
+    // year the yearly reports group by is read back off it.
+    const pubDate = parsePublicationDate(publication_date);
+    if (!pubDate) {
+      throw new BadRequestError('Publication date must be a real date between 1900 and today.');
     }
 
     const coAuthorIds = await resolveCoAuthorIds(body.co_author_ids ?? [], user.instructor_id);
 
     const id = await publications.create({
       instructorId:    user.instructor_id,
-      coAuthors:       coAuthorText(co_authors),
+      coAuthors:       coAuthorText(co_authors) ?? null,
       title:           title.trim(),
       publicationType: pubType,
       typeFields:      typeFieldValues(pubType, body),
       indexTypes,
-      status,
-      publicationYear: publication_year || null,
+      // Published work is published: the row has no other state to be in, so
+      // the client does not get to choose one.
+      status:          PUBLICATION_STATUS,
+      utilization:     pubUse,
+      publicationYear: yearOf(pubDate),
+      publicationDate: pubDate,
       url:             url?.trim() || null,
     });
 
@@ -95,12 +125,15 @@ const PublicationService = {
 
     return {
       id,
-      audit: { title, publication_type: pubType, index_type: indexTypes, status, publication_year },
+      audit: {
+        title, publication_type: pubType, index_type: indexTypes,
+        status: PUBLICATION_STATUS, utilization: pubUse, publication_date: pubDate,
+      },
     };
   },
 
   async update(pubId, body, user) {
-    const { title, publication_type, index_type, status, publication_year, url, co_authors } = body;
+    const { title, publication_type, index_type, utilization, publication_date, url, co_authors } = body;
 
     const pub = await publications.findLiveOwner(pubId);
     if (!pub) throw new NotFoundError('Publication not found.');
@@ -116,9 +149,15 @@ const PublicationService = {
     const indexTypes = index_type === undefined ? undefined : normalizeIndexTypes(index_type);
     if (indexTypes === null) throw new BadRequestError('Invalid index_type.');
 
-    if (status && !VALID_STATUSES.includes(status)) throw new BadRequestError('Invalid status.');
-    if (!isValidPublicationYear(publication_year)) {
-      throw new BadRequestError('Publication year must be between 1900 and current year.');
+    if (utilization !== undefined && !VALID_UTILIZATIONS.includes(utilization)) {
+      throw new BadRequestError('Invalid utilization.');
+    }
+
+    // An omitted date leaves the row's date alone; a supplied one has to be
+    // real, and drags publication_year along with it so the two never disagree.
+    const pubDate = publication_date === undefined ? undefined : parsePublicationDate(publication_date);
+    if (pubDate === null) {
+      throw new BadRequestError('Publication date must be a real date between 1900 and today.');
     }
 
     const coAuthorIds = await resolveCoAuthorIds(body.co_author_ids, pub.instructor_id);
@@ -126,8 +165,9 @@ const PublicationService = {
     const assignments = {
       title:            title !== undefined ? title.trim() : undefined,
       index_type:       indexTypes,
-      status,
-      publication_year: publication_year,
+      utilization,
+      publication_date: pubDate,
+      publication_year: pubDate === undefined ? undefined : yearOf(pubDate),
       // A cleared box arrives as '' — store the absence as NULL, not as a
       // zero-length string that renders as a dead link.
       url:              url !== undefined ? (url?.trim() || null) : undefined,
@@ -147,7 +187,70 @@ const PublicationService = {
 
     if (coAuthorIds !== undefined) await publications.setCoAuthors(pubId, coAuthorIds);
 
-    return { title, publication_type, index_type: indexTypes, status, publication_year, url };
+    return { title, publication_type, index_type: indexTypes, utilization, publication_date: pubDate, url };
+  },
+
+  /**
+   * Files the uploaded PDF against a publication. Whoever may edit the row may
+   * attach to it, and a second upload replaces the first — the stored file of
+   * the old one is deleted, since nothing else points at it.
+   */
+  async attachDocument(pubId, file, user) {
+    if (!file) throw new BadRequestError('No file was uploaded.');
+
+    try {
+      const pub = await publications.findLiveOwner(pubId);
+      if (!pub) throw new NotFoundError('Publication not found.');
+
+      const isOwner = pub.instructor_id === user.instructor_id;
+      if (!isOwner && !isManager(user)) {
+        throw new ForbiddenError('You can only attach files to your own publications.');
+      }
+
+      // Multer has already written the file, so the content check happens here,
+      // before the path reaches the database — the same check the proposal,
+      // policy and presentation uploads make.
+      if (!validateMagicBytes(file.path, file.mimetype)) {
+        throw new BadRequestError('The uploaded file is not a valid PDF.');
+      }
+      if (file.size > MAX_BYTES) {
+        throw new BadRequestError(`The file exceeds ${Math.round(MAX_BYTES / (1024 * 1024))} MB.`);
+      }
+
+      const previous = await publications.findFile(pubId);
+
+      await publications.setFile(pubId, {
+        fileName: file.originalname,
+        filePath: storedPathFor(file.filename),
+        fileSize: file.size,
+      });
+
+      if (previous?.file_path) removeStored(previous.file_path);
+
+      return { file_name: file.originalname, file_size: file.size };
+    } catch (err) {
+      // A request rejected after multer wrote to disk has to clean up after
+      // itself, or the folder fills with files no row refers to.
+      removeStored(file.path);
+      throw err;
+    }
+  },
+
+  /** Detaches and deletes the PDF, leaving the publication itself in place. */
+  async removeDocument(pubId, user) {
+    const pub = await publications.findLiveOwner(pubId);
+    if (!pub) throw new NotFoundError('Publication not found.');
+
+    const isOwner = pub.instructor_id === user.instructor_id;
+    if (!isOwner && !isManager(user)) {
+      throw new ForbiddenError('You can only remove files from your own publications.');
+    }
+
+    const existing = await publications.findFile(pubId);
+    if (!existing?.file_path) throw new NotFoundError('This publication has no file.');
+
+    await publications.setFile(pubId, { fileName: null, filePath: null, fileSize: null });
+    removeStored(existing.file_path);
   },
 
   async remove(pubId, user) {

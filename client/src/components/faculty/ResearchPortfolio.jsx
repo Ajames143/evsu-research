@@ -7,22 +7,17 @@ import {
   parseIndexTypes,
 } from '../../utils/constants.js';
 
-/* The groups the research office reports a researcher's output in.
-   "Presentations" sits *under* Publications rather than beside it because an
-   in-house review presentation is a stage of the paper on its way to
-   publication, not a separate kind of output; "Conference" stands on its own
-   because it is external dissemination of finished work. */
 const PORTFOLIO_TABS = [
-  { key: 'proposals',    label: 'Proposals',        icon: 'fa-file-lines' },
-  { key: 'papers',       label: 'Completed Papers', icon: 'fa-file-circle-check' },
-  { key: 'publications', label: 'Publications',     icon: 'fa-book-open' },
-  { key: 'conference',   label: 'Conference',       icon: 'fa-microphone-lines' },
+  { key: 'proposals',    label: 'R&D Proposals',     icon: 'fa-file-lines' },
+  { key: 'papers',       label: 'Completed Papers',  icon: 'fa-file-circle-check' },
+  { key: 'publications', label: 'Publications',      icon: 'fa-book-open' },
+  { key: 'conference',   label: 'Conferences',        icon: 'fa-microphone-lines' },
 ];
 
 const PUBLICATION_TABS = [
-  { key: 'scopus',        label: 'Scopus' },
+  { key: 'scopus',        label: 'Scopus Indexed' },
   { key: 'non_scopus',    label: 'Non-Scopus' },
-  { key: 'presentations', label: 'Presentations' },
+  { key: 'presentations', label: 'In-House Presentations' },
 ];
 
 const MUTED  = { fontSize: 'var(--text-xs)', color: 'var(--text-muted)' };
@@ -32,8 +27,6 @@ const fmtDate = (v) => (v
   ? new Date(v).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
   : '');
 
-/* The published call calendar writes an activity as a range ("September
-   16-17, 2026"); a same-day range collapses back to a single date. */
 function fmtRange(start, end) {
   if (!start) return '';
   if (!end || end === start) return fmtDate(start);
@@ -46,20 +39,19 @@ function CountPill({ value, active }) {
   return (
     <span style={{
       marginLeft: 6, fontSize: '0.7rem', fontWeight: 700,
-      padding: '1px 7px', borderRadius: 'var(--radius-full)',
-      background: active ? 'var(--color-primary-light)' : 'var(--bg-hover)',
-      color: active ? 'var(--color-primary)' : 'var(--text-muted)',
+      padding: '1px 8px', borderRadius: 'var(--radius-full)',
+      background: active ? 'var(--color-primary)' : 'var(--bg-hover)',
+      color: active ? '#ffffff' : 'var(--text-muted)',
+      transition: 'all 0.15s ease',
     }}>
       {value}
     </span>
   );
 }
 
-/* Pill-style second level inside the Publications tab — deliberately not
-   `.tabs` a second time, so two underlined tab rows never stack. */
 function SubTabs({ value, onChange, tabs, counts }) {
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: 'var(--space-5)' }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: 'var(--space-4)' }}>
       {tabs.map((t) => {
         const active = value === t.key;
         return (
@@ -69,10 +61,14 @@ function SubTabs({ value, onChange, tabs, counts }) {
             onClick={() => onChange(t.key)}
             className="btn btn--sm"
             style={{
+              borderRadius: 'var(--radius-full)',
               border: `1px solid ${active ? 'var(--color-primary)' : 'var(--border-color)'}`,
-              background: active ? 'var(--color-primary-light)' : 'transparent',
+              background: active ? 'var(--color-primary-light)' : '#ffffff',
               color: active ? 'var(--color-primary)' : 'var(--text-secondary)',
               fontWeight: 600,
+              fontSize: '0.78rem',
+              padding: '4px 12px',
+              transition: 'all 0.15s ease',
             }}
           >
             {t.label}
@@ -84,65 +80,96 @@ function SubTabs({ value, onChange, tabs, counts }) {
   );
 }
 
+function EmptyState({ message }) {
+  return (
+    <div style={{
+      padding: 'var(--space-8) var(--space-4)',
+      textAlign: 'center',
+      background: 'var(--bg-body)',
+      borderRadius: 'var(--radius-lg)',
+      border: '1px dashed var(--border-color)',
+      margin: 'var(--space-2) 0',
+    }}>
+      <i className="fas fa-folder-open" style={{ fontSize: '2rem', color: 'var(--text-muted)', opacity: 0.5, marginBottom: 'var(--space-2)', display: 'block' }} />
+      <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>
+        {message}
+      </p>
+    </div>
+  );
+}
+
 function DataTable({ headers, rows, empty, children }) {
   if (!rows.length) {
-    return (
-      <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 0, padding: 'var(--space-4) 0' }}>
-        {empty}
-      </p>
-    );
+    return <EmptyState message={empty} />;
   }
   return (
-    <div className="table-scroll">
-      <table className="table">
-        <thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+    <div className="table-scroll" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
+      <table className="table" style={{ margin: 0 }}>
+        <thead style={{ background: 'var(--bg-body)' }}>
+          <tr>{headers.map((h) => <th key={h} style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{h}</th>)}</tr>
+        </thead>
         <tbody>{children}</tbody>
       </table>
     </div>
   );
 }
 
-function ProgressBar({ percent }) {
+function ProgressBar({ percent = 0 }) {
+  const isComplete = percent >= 100;
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 110 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 100 }}>
       <div style={{ flex: 1, height: 6, borderRadius: 'var(--radius-full)', background: 'var(--border-color-subtle)', overflow: 'hidden' }}>
-        <div style={{ width: `${percent || 0}%`, height: '100%', background: 'var(--color-primary)' }} />
+        <div style={{
+          width: `${percent}%`,
+          height: '100%',
+          background: isComplete ? 'var(--color-success)' : 'var(--color-primary)',
+          borderRadius: 'var(--radius-full)',
+          transition: 'width 0.3s ease',
+        }} />
       </div>
-      <span style={{ ...MUTED, fontWeight: 600 }}>{percent || 0}%</span>
+      <span style={{ fontSize: '0.72rem', color: isComplete ? 'var(--color-success)' : 'var(--text-muted)', fontWeight: 700 }}>
+        {percent}%
+      </span>
     </div>
   );
 }
 
-/* The scheduled in-house review for a submission. The date is not on the
-   submission — it comes off the published call calendar for that submission's
-   (year, quarter, type) window, which is why a draft with no cycle yet reads
-   "Not scheduled". */
 function ScheduleCell({ row }) {
-  if (!row.review_start) return <span style={MUTED}>Not scheduled</span>;
+  if (!row.review_start) return <span style={{ ...MUTED, fontStyle: 'italic' }}>Not scheduled</span>;
   return (
-    <>
-      <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-primary)' }}>
+    <div>
+      <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 5 }}>
+        <i className="fas fa-calendar-day" style={{ color: 'var(--color-primary)', fontSize: '0.75rem' }} />
         {fmtRange(row.review_start, row.review_end)}
       </div>
       {row.review_host && (
-        <div style={{ ...MUTED, overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.review_host}</div>
+        <div style={{ ...MUTED, overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2, paddingLeft: 16 }}>
+          {row.review_host}
+        </div>
       )}
-    </>
+    </div>
   );
 }
 
-/* Proposals and Completed Papers are the same record with a different
-   submission_type, so one table renders both. */
 function SubmissionTable({ rows, empty }) {
   return (
-    <DataTable headers={['Title', 'Cycle', 'Scheduled In-House Review', 'Status', 'Progress']} rows={rows} empty={empty}>
+    <DataTable headers={['Title', 'Quarter / Cycle', 'In-House Review', 'Workflow Status', 'Progress']} rows={rows} empty={empty}>
       {rows.map((p) => (
         <tr key={p.id}>
-          <td>
-            <Link to={`/research/${p.id}`} style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{p.title}</Link>
+          <td style={{ minWidth: 240 }}>
+            <Link to={`/research/${p.id}`} style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.875rem' }}>
+              {p.title}
+            </Link>
           </td>
-          <td style={NOWRAP}>{cycleLabel(p)}</td>
-          <td style={{ minWidth: 170 }}><ScheduleCell row={p} /></td>
+          <td style={NOWRAP}>
+            <span style={{
+              fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: 4,
+              background: 'var(--bg-hover)', color: 'var(--text-secondary)', border: '1px solid var(--border-color-subtle)',
+            }}>
+              {cycleLabel(p)}
+            </span>
+          </td>
+          <td style={{ minWidth: 160 }}><ScheduleCell row={p} /></td>
           <td><StatusBadge status={p.status} /></td>
           <td><ProgressBar percent={p.progress_percent} /></td>
         </tr>
@@ -154,7 +181,7 @@ function SubmissionTable({ rows, empty }) {
 function PublicationTable({ rows, scopus }) {
   return (
     <DataTable
-      headers={['Title', 'Type', 'Outlet', 'Index', 'Status', 'Year']}
+      headers={['Publication Title', 'Type', 'Journal / Publisher', 'Indexing', 'Utilization', 'Year']}
       rows={rows}
       empty={scopus
         ? 'No Scopus-indexed publications recorded yet.'
@@ -162,42 +189,72 @@ function PublicationTable({ rows, scopus }) {
     >
       {rows.map((pub) => (
         <tr key={pub.id}>
-          <td>
-            {pub.url
-              ? <a href={pub.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{pub.title}</a>
-              : <span style={{ fontWeight: 600 }}>{pub.title}</span>}
+          <td style={{ minWidth: 240 }}>
+            {pub.url ? (
+              <a href={pub.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.875rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {pub.title}
+                <i className="fas fa-arrow-up-right-from-square" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }} />
+              </a>
+            ) : (
+              <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>{pub.title}</span>
+            )}
           </td>
           <td style={MUTED}>{PUBLICATION_TYPES[pub.publication_type] || '—'}</td>
-          <td style={MUTED}>{pub.journal_name || pub.publisher || '—'}</td>
-          <td style={{ fontSize: 'var(--text-xs)' }}>
-            {parseIndexTypes(pub.index_type).map((t) => PUBLICATION_INDEX_TYPES[t] || t).join(', ') || '—'}
+          <td style={{ ...MUTED, fontWeight: 500, color: 'var(--text-primary)' }}>{pub.journal_name || pub.publisher || '—'}</td>
+          <td>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+              {parseIndexTypes(pub.index_type).map((t) => (
+                <span
+                  key={t}
+                  style={{
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    padding: '1px 6px',
+                    borderRadius: 4,
+                    background: t.toLowerCase().includes('scopus') ? 'rgba(217, 119, 6, 0.12)' : 'var(--bg-hover)',
+                    color: t.toLowerCase().includes('scopus') ? '#B45309' : 'var(--text-secondary)',
+                  }}
+                >
+                  {PUBLICATION_INDEX_TYPES[t] || t}
+                </span>
+              ))}
+            </div>
           </td>
-          <td><StatusBadge status={pub.status} /></td>
-          <td style={MUTED}>{pub.publication_year || '—'}</td>
+          {/* A published paper is always Completed; the column carries what
+              happened to it afterwards, and is empty for most. */}
+          <td><StatusBadge status={pub.utilization || 'none'} /></td>
+          <td style={{ ...NOWRAP, fontWeight: 600 }}>{pub.publication_year || '—'}</td>
         </tr>
       ))}
     </DataTable>
   );
 }
 
-/* In-house review presentations: the submissions that have a published
-   activity date on the call calendar — the ones this researcher is scheduled
-   to present (or has presented) to the RMEC panel. */
 function PresentationTable({ rows }) {
   return (
     <DataTable
-      headers={['Title', 'Submission', 'Cycle', 'Review Date', 'Host', 'Status']}
+      headers={['Presentation Title', 'Submission Type', 'Cycle', 'Review Schedule', 'Host Campus / Venue', 'Status']}
       rows={rows}
       empty="No in-house review presentations scheduled yet."
     >
       {rows.map((p) => (
         <tr key={p.id}>
-          <td>
-            <Link to={`/research/${p.id}`} style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{p.title}</Link>
+          <td style={{ minWidth: 220 }}>
+            <Link to={`/research/${p.id}`} style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.875rem' }}>
+              {p.title}
+            </Link>
           </td>
-          <td style={MUTED}>{p.submission_type === 'complete_paper' ? 'Complete Paper' : 'Proposal'}</td>
-          <td style={NOWRAP}>{cycleLabel(p)}</td>
+          <td style={MUTED}>{p.submission_type === 'complete_paper' ? 'Complete Paper' : 'R&D Proposal'}</td>
+          <td style={NOWRAP}>
+            <span style={{
+              fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: 4,
+              background: 'var(--bg-hover)', color: 'var(--text-secondary)', border: '1px solid var(--border-color-subtle)',
+            }}>
+              {cycleLabel(p)}
+            </span>
+          </td>
           <td style={{ ...NOWRAP, fontWeight: 600, color: 'var(--text-primary)' }}>
+            <i className="fas fa-calendar-day" style={{ color: 'var(--color-primary)', marginRight: 6, fontSize: '0.75rem' }} />
             {fmtRange(p.review_start, p.review_end)}
           </td>
           <td style={MUTED}>{p.review_host || '—'}</td>
@@ -211,23 +268,32 @@ function PresentationTable({ rows }) {
 function ConferenceTable({ rows }) {
   return (
     <DataTable
-      headers={['Paper Presented', 'Conference / Venue', 'Date', 'Related Work']}
+      headers={['Presented Paper', 'Conference / External Venue', 'Presentation Date', 'Linked Institutional Project']}
       rows={rows}
       empty="No conference presentations recorded yet."
     >
       {rows.map((c) => (
         <tr key={c.id}>
-          <td>
-            {c.url
-              ? <a href={c.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{c.title}</a>
-              : <span style={{ fontWeight: 600 }}>{c.title}</span>}
+          <td style={{ minWidth: 220 }}>
+            {c.url ? (
+              <a href={c.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.875rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {c.title}
+                <i className="fas fa-arrow-up-right-from-square" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }} />
+              </a>
+            ) : (
+              <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>{c.title}</span>
+            )}
           </td>
-          <td style={{ fontSize: 'var(--text-sm)' }}>{c.venue_or_outlet || '—'}</td>
-          <td style={NOWRAP}>{c.event_date ? fmtDate(c.event_date) : '—'}</td>
+          <td style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)', fontWeight: 500 }}>{c.venue_or_outlet || '—'}</td>
+          <td style={{ ...NOWRAP, fontWeight: 600 }}>{c.event_date ? fmtDate(c.event_date) : '—'}</td>
           <td style={MUTED}>
-            {c.proposal_id
-              ? <Link to={`/research/${c.proposal_id}`} style={{ color: 'var(--color-primary)' }}>{c.proposal_title || 'View submission'}</Link>
-              : '—'}
+            {c.proposal_id ? (
+              <Link to={`/research/${c.proposal_id}`} style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
+                {c.proposal_title || 'View Proposal'}
+              </Link>
+            ) : (
+              '—'
+            )}
           </td>
         </tr>
       ))}
@@ -235,25 +301,16 @@ function ConferenceTable({ rows }) {
   );
 }
 
-/**
- * Everything a researcher has produced, grouped the way it is reported:
- * Proposals · Completed Papers · Publications (Scopus / Non-Scopus /
- * Presentations) · Conference. Each submission row carries the in-house
- * review activity published for its call window, so the profile answers
- * "what are they presenting, and when?" on its own.
- */
 export default function ResearchPortfolio({ proposals = [], publications = [], conferences = [] }) {
-  const [tab, setTab]       = useState('proposals');
-  const [pubTab, setPubTab] = useState('scopus');
+  const [tab, setTab]             = useState('proposals');
+  const [pubTab, setPubTab]       = useState('scopus');
+  const [searchQuery, setSearch]  = useState('');
 
   const groups = useMemo(() => {
-    const proposalRows = proposals.filter((p) => p.submission_type !== 'complete_paper');
-    const paperRows    = proposals.filter((p) => p.submission_type === 'complete_paper');
-    // A publication counts as Scopus when Scopus is anywhere in its index
-    // list — index_type is a comma-separated set (Scopus + Web of Science is
-    // the common pairing), so a plain equality check would undercount.
-    const scopusRows    = publications.filter((p) => parseIndexTypes(p.index_type).includes('scopus'));
-    const nonScopusRows = publications.filter((p) => !parseIndexTypes(p.index_type).includes('scopus'));
+    const proposalRows     = proposals.filter((p) => p.submission_type !== 'complete_paper');
+    const paperRows        = proposals.filter((p) => p.submission_type === 'complete_paper');
+    const scopusRows       = publications.filter((p) => parseIndexTypes(p.index_type).includes('scopus'));
+    const nonScopusRows    = publications.filter((p) => !parseIndexTypes(p.index_type).includes('scopus'));
     const presentationRows = proposals.filter((p) => p.review_start);
     return { proposalRows, paperRows, scopusRows, nonScopusRows, presentationRows };
   }, [proposals, publications]);
@@ -271,22 +328,62 @@ export default function ResearchPortfolio({ proposals = [], publications = [], c
     presentations: groups.presentationRows.length,
   };
 
+  // Optional search query filter
+  const filterBySearch = (list) => {
+    if (!searchQuery.trim()) return list;
+    const q = searchQuery.toLowerCase();
+    return list.filter((item) => {
+      const titleMatch = (item.title || '').toLowerCase().includes(q);
+      const venueMatch = (item.venue_or_outlet || item.journal_name || item.publisher || item.review_host || '').toLowerCase().includes(q);
+      return titleMatch || venueMatch;
+    });
+  };
+
   return (
-    <div className="card" style={{ padding: 'var(--space-6)' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-3)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
-        <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 600, margin: 0 }}>Research Portfolio</h2>
-        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>
-          Scheduled in-house review &amp; research output
-        </span>
+    <div className="card" style={{ padding: 'var(--space-6)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-xs)' }}>
+      {/* Portfolio Header & Search Bar */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-4)', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+        <div>
+          <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, fontFamily: 'var(--font-heading)', color: 'var(--text-primary)', margin: 0 }}>
+            Research &amp; Creative Portfolio
+          </h2>
+          <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 500 }}>
+            Verified institutional track record, dissemination, and peer-reviewed outputs
+          </span>
+        </div>
+
+        {/* Quick Search */}
+        <div style={{ position: 'relative', width: 'min(240px, 100%)' }}>
+          <i className="fas fa-search" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontSize: '0.78rem' }} />
+          <input
+            type="text"
+            className="form-input form-input--sm"
+            placeholder="Search in portfolio..."
+            value={searchQuery}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ paddingLeft: 28, height: 32, fontSize: '0.78rem', borderRadius: 'var(--radius-md)' }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 0 }}
+            >
+              <i className="fas fa-times" />
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="tabs">
+      {/* Main Tab Switcher */}
+      <div className="tabs" style={{ marginBottom: 'var(--space-4)' }}>
         {PORTFOLIO_TABS.map((t) => (
           <button
             key={t.key}
             type="button"
             className={`tabs__item${tab === t.key ? ' active' : ''}`}
             onClick={() => setTab(t.key)}
+            style={{ fontWeight: 600, fontSize: '0.84rem' }}
           >
             <i className={`fas ${t.icon}`} style={{ marginRight: 6 }} />
             {t.label}
@@ -295,24 +392,44 @@ export default function ResearchPortfolio({ proposals = [], publications = [], c
         ))}
       </div>
 
+      {/* Tab Content Panes */}
       {tab === 'proposals' && (
-        <SubmissionTable rows={groups.proposalRows} empty="No proposals submitted yet." />
+        <SubmissionTable
+          rows={filterBySearch(groups.proposalRows)}
+          empty={searchQuery ? `No proposals matching "${searchQuery}".` : 'No R&D proposals submitted yet.'}
+        />
       )}
 
       {tab === 'papers' && (
-        <SubmissionTable rows={groups.paperRows} empty="No completed papers submitted yet." />
+        <SubmissionTable
+          rows={filterBySearch(groups.paperRows)}
+          empty={searchQuery ? `No completed papers matching "${searchQuery}".` : 'No completed papers submitted yet.'}
+        />
       )}
 
       {tab === 'publications' && (
         <>
           <SubTabs value={pubTab} onChange={setPubTab} tabs={PUBLICATION_TABS} counts={pubCounts} />
-          {pubTab === 'presentations'
-            ? <PresentationTable rows={groups.presentationRows} />
-            : <PublicationTable rows={pubTab === 'scopus' ? groups.scopusRows : groups.nonScopusRows} scopus={pubTab === 'scopus'} />}
+          {pubTab === 'presentations' ? (
+            <PresentationTable
+              rows={filterBySearch(groups.presentationRows)}
+              empty={searchQuery ? `No presentations matching "${searchQuery}".` : 'No in-house review presentations scheduled yet.'}
+            />
+          ) : (
+            <PublicationTable
+              rows={filterBySearch(pubTab === 'scopus' ? groups.scopusRows : groups.nonScopusRows)}
+              scopus={pubTab === 'scopus'}
+            />
+          )}
         </>
       )}
 
-      {tab === 'conference' && <ConferenceTable rows={conferences} />}
+      {tab === 'conference' && (
+        <ConferenceTable
+          rows={filterBySearch(conferences)}
+          empty={searchQuery ? `No conference presentations matching "${searchQuery}".` : 'No external conference presentations recorded yet.'}
+        />
+      )}
     </div>
   );
 }

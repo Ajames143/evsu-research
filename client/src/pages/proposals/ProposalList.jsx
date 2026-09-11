@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import NewSubmissionButton from '../../components/proposals/NewSubmissionButton.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
+import DateRangeFilter from '../../components/ui/DateRangeFilter.jsx';
 import { getInitials, timeAgo, formatBudget, avatarColor, rowNumber } from '../../utils/helpers.js';
 import { STAGE_FILTER_CHIPS, QUARTERS, isProposalOverdue, FUNDING_SOURCE_LABELS } from '../../utils/constants.js';
 import { proposalsApi } from '../../api/proposalsApi';
@@ -59,10 +60,13 @@ export default function ProposalList({ mode = 'default' }) {
   const [search, setSearch] = useState('');
   const [stage, setStage] = useState('');
   const [department, setDepartment] = useState('');
+  const [college, setCollege] = useState('');
   const [submissionType, setSubmissionType] = useState('');
   const [cycleYear, setCycleYear] = useState('');
   const [quarter, setQuarter] = useState('');
   const [fundingSource, setFundingSource] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [tags, setTags] = useState(() => (isFundingView ? TAG_FILTERS.map(t => t.key) : []));
   const [page, setPage] = useState(1);
 
@@ -83,17 +87,20 @@ export default function ProposalList({ mode = 'default' }) {
     params.set('stage', stage || VISIBLE_STAGE_KEYS.join(','));
     if (debouncedSearch) params.set('search', debouncedSearch);
     if (department) params.set('department', department);
+    if (college) params.set('college', college);
     if (submissionType) params.set('submission_type', submissionType);
     if (cycleYear) params.set('cycle_year', cycleYear);
     if (quarter) params.set('quarter', quarter);
     if (fundingSource) params.set('funding_source', fundingSource);
+    if (dateFrom) params.set('date_from', dateFrom);
+    if (dateTo) params.set('date_to', dateTo);
     if (tags.length) params.set('tags', tags.join(','));
 
     proposalsApi.list(Object.fromEntries(params))
       .then(r => setData(r.data))
       .catch(e => setError(e.response?.data?.error || 'Failed to load proposals.'))
       .finally(() => setLoading(false));
-  }, [page, stage, debouncedSearch, department, submissionType, cycleYear, quarter, fundingSource, tags]);
+  }, [page, stage, debouncedSearch, department, college, submissionType, cycleYear, quarter, fundingSource, dateFrom, dateTo, tags]);
 
   useEffect(() => { fetchProposals(); }, [fetchProposals]);
   useEffect(() => { document.title = 'Research | EVSU RMEIMS'; }, []);
@@ -114,6 +121,7 @@ export default function ProposalList({ mode = 'default' }) {
   const meta = data?.meta || {};
   const stageCounts = data?.stage_counts || [];
   const departments = data?.departments || [];
+  const colleges = data?.colleges || [];
 
   // "All" sums only the stages that actually have a chip, matching what
   // fetchProposals actually requests when no chip is selected.
@@ -129,11 +137,14 @@ export default function ProposalList({ mode = 'default' }) {
 
   const handleChip = (key) => { setStage(key); setPage(1); };
   const handleDept = (e) => { setDepartment(e.target.value); setPage(1); };
+  const handleCollege = (e) => { setCollege(e.target.value); setPage(1); };
   const handleStageFilter = (e) => { setStage(e.target.value); setPage(1); };
   const handleTypeTab = (key) => { setSubmissionType(key); setPage(1); };
   const handleYear = (e) => { setCycleYear(e.target.value); setPage(1); };
   const handleQuarter = (e) => { setQuarter(e.target.value); setPage(1); };
   const handleFundingSource = (e) => { setFundingSource(e.target.value); setPage(1); };
+  const handleDateFrom = (v) => { setDateFrom(v); setPage(1); };
+  const handleDateTo = (v) => { setDateTo(v); setPage(1); };
   const handleTagToggle = (key) => {
     setTags(prev => prev.includes(key) ? prev.filter(t => t !== key) : [...prev, key]);
     setPage(1);
@@ -244,6 +255,23 @@ export default function ProposalList({ mode = 'default' }) {
           }} />
         </div>
 
+        {/* School dropdown — the college a department rolls up to */}
+        <div style={{ position: 'relative' }}>
+          <select
+            className="form-input"
+            value={college}
+            onChange={handleCollege}
+            style={{ paddingRight: 36, minWidth: 180, appearance: 'none', cursor: 'pointer' }}
+          >
+            <option value="">All Schools</option>
+            {colleges.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <i className="fas fa-chevron-down" style={{
+            position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
+            color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none'
+          }} />
+        </div>
+
         {/* Department dropdown */}
         <div style={{ position: 'relative' }}>
           <select
@@ -279,6 +307,15 @@ export default function ProposalList({ mode = 'default' }) {
             color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none'
           }} />
         </div>
+
+        {/* Submission date range — last in the same row as the dropdowns */}
+        <DateRangeFilter
+          from={dateFrom}
+          to={dateTo}
+          onFromChange={handleDateFrom}
+          onToChange={handleDateTo}
+          label="Submitted"
+        />
       </div>
 
       {/* ── Research Potential tag filters — combine with stage/type/department, don't replace them ── */}

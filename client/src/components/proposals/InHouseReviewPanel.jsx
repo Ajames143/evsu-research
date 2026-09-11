@@ -1,5 +1,6 @@
 import { FUNDING_SOURCE_LABELS } from '../../utils/constants.js';
 import { formatDate, formatBudget } from '../../utils/helpers.js';
+import { CARD, GRID, PanelHeader, Field, LongField } from './submissionPanelUi.jsx';
 
 /**
  * The EVSU In-House Review Submission form's own answers, read back.
@@ -14,59 +15,6 @@ import { formatDate, formatBudget } from '../../utils/helpers.js';
  * form_options catalogue instead, and ProposalDetail renders those as its
  * own chips — so this panel is for complete papers only.
  */
-
-const CARD = { padding: 'var(--space-5)' };
-
-/** Section heading, matching the classification panels on ProposalDetail. */
-function PanelHeader({ icon, title, subtitle }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--space-4)' }}>
-      <div style={{
-        width: 30, height: 30, borderRadius: 'var(--radius-sm)', background: 'var(--color-accent-light)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-      }}>
-        <i className={`fas ${icon}`} style={{ color: 'var(--color-accent)', fontSize: '0.8rem' }} />
-      </div>
-      <div>
-        <div style={{ fontWeight: 700, fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-          {title}
-        </div>
-        {subtitle && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{subtitle}</div>}
-      </div>
-    </div>
-  );
-}
-
-/** A short label/value pair. Unanswered questions render as an em dash. */
-function Field({ label, value }) {
-  return (
-    <div>
-      <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 2 }}>{label}</div>
-      <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)' }}>{value || '—'}</div>
-    </div>
-  );
-}
-
-/** A full sentence of UN wording — too long for a chip, so it gets its own block. */
-function LongField({ label, value }) {
-  if (!value) return null;
-  return (
-    <div>
-      <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4 }}>{label}</div>
-      <div style={{
-        fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', lineHeight: 1.6,
-        padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-sm)',
-        background: 'var(--bg-input)', borderLeft: '3px solid var(--color-accent)',
-      }}>
-        {value}
-      </div>
-    </div>
-  );
-}
-
-const GRID = {
-  display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(11rem, 1fr))', gap: 'var(--space-4)',
-};
 
 /** "Yes"/"No" from the tinyint the radio group is stored as. */
 const yesNo = (value) => (value === null || value === undefined ? null : (Number(value) ? 'Yes' : 'No'));

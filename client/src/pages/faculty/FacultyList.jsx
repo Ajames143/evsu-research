@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { facultyApi } from '../../api/facultyApi';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
-import { ACADEMIC_RANKS, CAMPUS_OPTIONS } from '../../utils/constants.js';
+import { ACADEMIC_RANKS } from '../../utils/constants.js';
+import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 
 /* Rows per page — the roster only pages once it outgrows the chosen size.
    Capped at 100 because that is the server's own per_page ceiling. */
@@ -200,6 +201,8 @@ function FacultyRow({ faculty }) {
 
 /* ── Main Component ── */
 export default function FacultyList() {
+  // Campuses and schools are admin-managed data (System Configuration).
+  const { campusNames } = useOrgUnits();
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
   const [campus, setCampus] = useState('');
@@ -311,7 +314,7 @@ export default function FacultyList() {
           style={{ flex: '0 1 160px' }}
         >
           <option value="">All Campuses</option>
-          {CAMPUS_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+          {campusNames.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
 
         <select

@@ -44,11 +44,11 @@ export default function Login() {
 
   return (
     <div className="auth-layout">
-      <div style={{ position: 'absolute', top: '1.25rem', left: '1.5rem', zIndex: 10 }}>
-        <Link to="/" className="auth-back-btn">
-          <i className="fas fa-arrow-left" /> Return to Portal
+      {/*<div style={{ position: 'absolute', top: '1.25rem', left: '1.5rem', zIndex: 10 }}>
+        <Link to="/landing" className="auth-back-btn">
+          <i className="fas fa-arrow-left" /> Back
         </Link>
-      </div>
+      </div>*/}
 
       <div className="auth-card">
         {/* Header */}

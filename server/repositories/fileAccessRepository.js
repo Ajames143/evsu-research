@@ -58,6 +58,22 @@ class FileAccessRepository extends BaseRepository {
     );
   }
 
+  /**
+   * The faculty member whose publication this PDF belongs to, along with the
+   * linked co-authors — a co-author on the paper may read the paper.
+   */
+  findPublicationFileOwner(storedPath) {
+    return this.row(
+      `SELECT p.id, p.instructor_id,
+              (SELECT GROUP_CONCAT(pca.faculty_id)
+                 FROM publication_co_authors pca
+                WHERE pca.publication_id = p.id) AS co_author_ids
+       FROM publications p
+      WHERE p.file_path = ? AND p.deleted_at IS NULL`,
+      [storedPath]
+    );
+  }
+
   /** Truthy when this filename is some faculty member's current profile photo. */
   findPhotoOwner(storedFilename) {
     return this.row('SELECT user_id FROM faculty WHERE photo = ? LIMIT 1', [storedFilename]);

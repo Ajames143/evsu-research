@@ -89,6 +89,16 @@ class ProposalRepository extends BaseRepository {
     );
   }
 
+  /** The schools/colleges the departments roll up to — the School filter. */
+  collegeNames() {
+    return this.rows(
+      `SELECT DISTINCT d.college FROM departments d
+         JOIN faculty i ON i.department_id = d.id
+        WHERE d.college IS NOT NULL AND d.college <> ''
+        ORDER BY d.college`
+    );
+  }
+
   /** The roster behind the "Name of Presenter" dropdown. */
   presenterNames() {
     return this.rows('SELECT id, name FROM presenter_names ORDER BY name');

@@ -94,7 +94,10 @@ const SDG_LIST = [
 ];
 const SDG_NUMBERS = SDG_LIST.map(s => s.number);
 
-// EVSU campuses — mirrors client/src/utils/constants.js CAMPUS_OPTIONS.
+// EVSU campuses — superseded by the admin-managed `campuses` table
+// (migration 069). Kept only as the list that table was seeded from; nothing
+// validates against it any more. Use OrgUnitService.assertKnown('campus', …)
+// so a campus an admin adds is accepted and one they retire is not.
 const CAMPUS_OPTIONS = ['Main', 'Burauen', 'Carigara', 'Dulag', 'Ormoc', 'Tanauan'];
 
 // Academic ranks — mirrors client/src/utils/constants.js ACADEMIC_RANKS.

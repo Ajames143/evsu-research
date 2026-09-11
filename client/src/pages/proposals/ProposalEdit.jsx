@@ -7,7 +7,8 @@ import { useToast } from '../../components/ui/Toast.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
-import { QUARTERS, CAMPUS_OPTIONS } from '../../utils/constants.js';
+import { QUARTERS } from '../../utils/constants.js';
+import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
 import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
 import SdgAgendaSections, { SdgAgendaPicker } from '../../components/proposals/SdgAgendaSections.jsx';
@@ -36,6 +37,8 @@ const currentYear = new Date().getFullYear();
 const YEAR_OPTIONS = [currentYear - 1, currentYear, currentYear + 1];
 
 export default function ProposalEdit() {
+  // Campuses and schools are admin-managed data (System Configuration).
+  const { campusNames } = useOrgUnits();
   const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
@@ -228,7 +231,7 @@ export default function ProposalEdit() {
                 <div className="form-group">
                   <label className="form-label">Campus of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
-                    {CAMPUS_OPTIONS.map(c => (
+                    {campusNames.map(c => (
                       <label key={c} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
                         <input type="radio" name="presenter_campus" value={c} checked={form.presenter_campus === c}
                                onChange={upd('presenter_campus')}

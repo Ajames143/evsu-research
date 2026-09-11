@@ -62,12 +62,12 @@ class BudgetRepository extends BaseRepository {
   }
 
   /** approval_status is forced to 'pending' here — never taken from the client. */
-  async createExpenditure({ proposalId, budgetLineId, amount, expenseDate, description, recordedBy }) {
+  async createExpenditure({ proposalId, budgetLineId, amount, expenseDate, description, referenceNo, recordedBy }) {
     const result = await this.run(
       `INSERT INTO proposal_expenditures
-         (proposal_id, budget_line_id, amount, expense_date, description, recorded_by, approval_status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', NOW(), NOW())`,
-      [proposalId, budgetLineId, amount, expenseDate, description, recordedBy]
+         (proposal_id, budget_line_id, amount, expense_date, description, reference_no, recorded_by, approval_status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NOW(), NOW())`,
+      [proposalId, budgetLineId, amount, expenseDate, description, referenceNo, recordedBy]
     );
     return result.insertId;
   }

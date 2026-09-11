@@ -12,38 +12,38 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   const isCoordinator = role === 'coordinator';
   const isManager = isAdmin || isCoordinator;
   const isFaculty = role === 'faculty';
-  // Admin/coordinator see every researcher's files; faculty see the same
-  // dropdown but the API scopes it to their own submissions (routes/proposals.js).
-  const showFilesLinks = isManager || isFaculty;
 
-  // Research group: Proposals, Complete Papers, and Ongoing live
-  // under one dropdown — start open when the user is already on one of those
-  // pages. The call-for-proposals calendar is a separate, single link.
-  const onResearchSection = (location.pathname.startsWith('/research') && !location.pathname.startsWith('/research/call'))
+  // Research is a single link now: Proposals, Complete Papers, Ongoing and
+  // New Submission are picked from the dropdown on /research/hub rather than
+  // from separate sidebar items. The old per-view routes still resolve, so
+  // keep highlighting Research on them. The call-for-proposals calendar and
+  // Funding Opportunities (now under Plans) stay outside the group.
+  const onResearchSection = (location.pathname.startsWith('/research')
+    && !location.pathname.startsWith('/research/call')
+    && !location.pathname.startsWith('/research/funding-opportunities'))
     || location.pathname.startsWith('/progress');
-  // Note: /publications is intentionally excluded here — it belongs to Plans.
-  const [researchOpen, setResearchOpen] = useState(onResearchSection);
-  useEffect(() => { if (onResearchSection) setResearchOpen(true); }, [onResearchSection]);
 
   const callLabel = isFaculty ? 'Call for Proposals' : 'Calendar';
 
-  // Plans group: Policy, Technology Transfer, and the three Research Outputs
-  // tabs (Publication/Commercialization/Presentation) all live under one
-  // dropdown instead of five separate top-level links.
-  const onPlansSection = location.pathname.startsWith('/policies')
+  // Plans is a single link now: Policy, Technology Transfer, Funding
+  // Opportunities and the three Research Outputs views are picked from the
+  // dropdown on /plans itself rather than from six sidebar items. The old
+  // per-view routes still resolve, so keep highlighting Plans on them.
+  const onPlansSection = location.pathname.startsWith('/plans')
+    || location.pathname.startsWith('/policies')
+    || location.pathname.startsWith('/research/funding-opportunities')
     || location.pathname.startsWith('/tech-transfer')
     || location.pathname.startsWith('/publications')
     || location.pathname.startsWith('/commercialization')
     || location.pathname.startsWith('/presentations');
-  const [plansOpen, setPlansOpen] = useState(onPlansSection);
-  useEffect(() => { if (onPlansSection) setPlansOpen(true); }, [onPlansSection]);
 
-  // Compliance group: Outcomes, Budget, Ethics
-  const onComplianceSection = location.pathname.startsWith('/outcomes')
+  // Compliance is a single link now: Outcomes, Budget and Ethics are picked
+  // from the dropdown on /compliance rather than from three sidebar items.
+  // The old per-view routes still resolve, so keep highlighting it on them.
+  const onComplianceSection = location.pathname.startsWith('/compliance')
+    || location.pathname.startsWith('/outcomes')
     || location.pathname.startsWith('/budget')
     || location.pathname.startsWith('/ethics');
-  const [complianceOpen, setComplianceOpen] = useState(onComplianceSection);
-  useEffect(() => { if (onComplianceSection) setComplianceOpen(true); }, [onComplianceSection]);
 
   // Settings group: Profile, Security and Notifications (plus admin-only
   // Review Rubrics / Form Instructions) live under one dropdown, deep-linking
@@ -54,6 +54,15 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   const settingsTab = new URLSearchParams(location.search).get('tab') || 'profile';
   const [settingsOpen, setSettingsOpen] = useState(onSettingsSection);
   useEffect(() => { if (onSettingsSection) setSettingsOpen(true); }, [onSettingsSection]);
+
+  // System Configuration is a single link: the section is picked from the
+  // dropdown on the page itself. Categories, Form Options and User Management
+  // have no sidebar entries of their own — they are sections of this hub — but
+  // their routes still resolve, so highlight it when one is open directly.
+  const onConfigSection = location.pathname.startsWith('/system-configuration')
+    || location.pathname.startsWith('/categories')
+    || location.pathname.startsWith('/form-options')
+    || location.pathname.startsWith('/users');
 
   const canViewReports = isManager || role === 'staff' || role === 'director';
 
@@ -119,51 +128,10 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             <span className="sidebar__link-text">Dashboard</span>
           </NavLink>
 
-          <div className="sidebar__group">
-            <button
-              type="button"
-              className={`sidebar__link sidebar__link--toggle ${onResearchSection ? 'active' : ''}`}
-              onClick={() => setResearchOpen(o => !o)}
-              aria-expanded={researchOpen}
-            >
-              <span className="sidebar__link-icon"><i className="fas fa-file-alt" /></span>
-              <span className="sidebar__link-text">Research</span>
-              <i className={`fas fa-chevron-${researchOpen ? 'up' : 'down'}`} style={{ fontSize: '0.7rem', marginLeft: 'auto' }} />
-            </button>
-
-            {researchOpen && (
-              <div className="sidebar__subnav">
-                {isFaculty && (
-                  <NavLink to="/research/create" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-plus-circle" /></span>
-                    <span className="sidebar__link-text">New Submission</span>
-                  </NavLink>
-                )}
-                <NavLink to={showFilesLinks ? '/research/files/proposal' : '/research'} className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-file-lines" /></span>
-                  <span className="sidebar__link-text">{isFaculty ? 'My Proposals' : 'Proposals'}</span>
-                </NavLink>
-                {showFilesLinks && (
-                  <NavLink to="/research/files/complete_paper" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-file-circle-check" /></span>
-                    <span className="sidebar__link-text">{isFaculty ? 'My Completed Papers' : 'Complete Papers'}</span>
-                  </NavLink>
-                )}
-
-                <NavLink to="/progress" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-tasks" /></span>
-                  <span className="sidebar__link-text">Ongoing</span>
-                </NavLink>
-
-                {(isManager || role === 'director') && (
-                  <NavLink to="/research/funding-opportunities" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-hand-holding-dollar" /></span>
-                    <span className="sidebar__link-text">Funding Opportunities</span>
-                  </NavLink>
-                )}
-              </div>
-            )}
-          </div>
+          <NavLink to="/research/hub" className={() => `sidebar__link ${onResearchSection ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><i className="fas fa-file-alt" /></span>
+            <span className="sidebar__link-text">Research</span>
+          </NavLink>
 
           <NavLink to="/research/call" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
             <span className="sidebar__link-icon"><i className="fas fa-calendar-alt" /></span>
@@ -177,81 +145,20 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             </NavLink>
           )}
 
-          <div className="sidebar__group">
-            <button
-              type="button"
-              className={`sidebar__link sidebar__link--toggle ${onPlansSection ? 'active' : ''}`}
-              onClick={() => setPlansOpen(o => !o)}
-              aria-expanded={plansOpen}
-            >
-              <span className="sidebar__link-icon"><i className="fas fa-diagram-project" /></span>
-              <span className="sidebar__link-text">Plans</span>
-              <i className={`fas fa-chevron-${plansOpen ? 'up' : 'down'}`} style={{ fontSize: '0.7rem', marginLeft: 'auto' }} />
-            </button>
+          <NavLink to="/plans" className={() => `sidebar__link ${onPlansSection ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><i className="fas fa-diagram-project" /></span>
+            <span className="sidebar__link-text">Plans</span>
+          </NavLink>
 
-            {plansOpen && (
-              <div className="sidebar__subnav">
-                <NavLink to="/policies" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-gavel" /></span>
-                  <span className="sidebar__link-text">Policies</span>
-                </NavLink>
-                <NavLink to="/tech-transfer" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-lightbulb" /></span>
-                  <span className="sidebar__link-text">Technology Transfer</span>
-                </NavLink>
-
-                <NavLink to="/publications" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-book" /></span>
-                  <span className="sidebar__link-text">Publication</span>
-                </NavLink>
-                <NavLink to="/commercialization" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-store" /></span>
-                  <span className="sidebar__link-text">Commercialization</span>
-                </NavLink>
-                <NavLink to="/presentations" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-chalkboard" /></span>
-                  <span className="sidebar__link-text">Presentation</span>
-                </NavLink>
-              </div>
+          <NavLink to="/compliance" className={() => `sidebar__link ${onComplianceSection ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><i className="fas fa-shield-halved" /></span>
+            <span className="sidebar__link-text">Compliance</span>
+            {isManager && pendingEthicsCount > 0 && (
+              <span className="sidebar__link-badge" title={`${pendingEthicsCount} protocol${pendingEthicsCount === 1 ? '' : 's'} awaiting review`}>
+                {pendingEthicsCount > 99 ? '99+' : pendingEthicsCount}
+              </span>
             )}
-          </div>
-
-          <div className="sidebar__group">
-            <button
-              type="button"
-              className={`sidebar__link sidebar__link--toggle ${onComplianceSection ? 'active' : ''}`}
-              onClick={() => setComplianceOpen(o => !o)}
-              aria-expanded={complianceOpen}
-            >
-              <span className="sidebar__link-icon"><i className="fas fa-shield-halved" /></span>
-              <span className="sidebar__link-text">Compliance</span>
-              <i className={`fas fa-chevron-${complianceOpen ? 'up' : 'down'}`} style={{ fontSize: '0.7rem', marginLeft: 'auto' }} />
-            </button>
-
-            {complianceOpen && (
-              <div className="sidebar__subnav">
-                <NavLink to="/outcomes" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-bullseye" /></span>
-                  <span className="sidebar__link-text">Outcomes</span>
-                </NavLink>
-
-                <NavLink to="/budget" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-wallet" /></span>
-                  <span className="sidebar__link-text">Budget</span>
-                </NavLink>
-
-                <NavLink to="/ethics" className={({ isActive }) => `sidebar__link sidebar__link--sub ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-balance-scale" /></span>
-                  <span className="sidebar__link-text">Ethics</span>
-                  {isManager && pendingEthicsCount > 0 && (
-                    <span className="sidebar__link-badge" title={`${pendingEthicsCount} protocol${pendingEthicsCount === 1 ? '' : 's'} awaiting review`}>
-                      {pendingEthicsCount > 99 ? '99+' : pendingEthicsCount}
-                    </span>
-                  )}
-                </NavLink>
-              </div>
-            )}
-          </div>
+          </NavLink>
         </div>
 
         {/* ── Management (Admin + Coordinator, plus read-only for Staff/Director).
@@ -287,17 +194,12 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               </NavLink>
             )}
 
+            {/* One hub for every configurable list: campuses, schools, user
+                accounts, categories, the submission forms and the rubrics. */}
             {isAdmin && (
-              <NavLink to="/categories" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-                <span className="sidebar__link-icon"><i className="fas fa-tags" /></span>
-                <span className="sidebar__link-text">Categories</span>
-              </NavLink>
-            )}
-
-            {isAdmin && (
-              <NavLink to="/form-options" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-                <span className="sidebar__link-icon"><i className="fas fa-list-check" /></span>
-                <span className="sidebar__link-text">Form Options</span>
+              <NavLink to="/system-configuration" className={() => `sidebar__link ${onConfigSection ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><i className="fas fa-sliders" /></span>
+                <span className="sidebar__link-text">System Configuration</span>
               </NavLink>
             )}
 
@@ -360,29 +262,15 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                   <span className="sidebar__link-icon"><i className="fas fa-bell" /></span>
                   <span className="sidebar__link-text">Notifications</span>
                 </Link>
-                {isAdmin && (
-                  <>
-                    <Link to="/settings?tab=rubrics" className={`sidebar__link sidebar__link--sub ${onSettingsSection && settingsTab === 'rubrics' ? 'active' : ''}`}>
-                      <span className="sidebar__link-icon"><i className="fas fa-list-check" /></span>
-                      <span className="sidebar__link-text">Review Rubrics</span>
-                    </Link>
-                    <Link to="/settings?tab=instructions" className={`sidebar__link sidebar__link--sub ${onSettingsSection && settingsTab === 'instructions' ? 'active' : ''}`}>
-                      <span className="sidebar__link-icon"><i className="fas fa-file-lines" /></span>
-                      <span className="sidebar__link-text">Form Instructions</span>
-                    </Link>
-                  </>
-                )}
+                {/* Review Rubrics and Form Instructions moved to System
+                    Configuration, where the rest of the system-wide settings
+                    live. Their /settings?tab= routes still work. */}
               </div>
             )}
           </div>
 
-          {/* Admin-only: User Management */}
-          {isAdmin && (
-            <NavLink to="/users" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-              <span className="sidebar__link-icon"><i className="fas fa-users-cog" /></span>
-              <span className="sidebar__link-text">User Management</span>
-            </NavLink>
-          )}
+          {/* User Management is the Users tab of System Configuration now,
+              alongside the other admin-maintained lists. */}
 
           {/* Admin & Director: audit trail review */}
           {(isAdmin || role === 'director') && (

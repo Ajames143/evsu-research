@@ -14,7 +14,7 @@ import { useState, useCallback, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useFetch }      from '../hooks/useFetch.js';
 import { formatDate }    from '../utils/helpers.js';
-import { CAMPUS_OPTIONS } from '../utils/constants.js';
+import { useOrgUnits } from '../hooks/useOrgUnits.js';
 import StatusBadge       from '../components/ui/StatusBadge.jsx';
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -98,6 +98,8 @@ function SummaryTile({ icon, label, value, sub, color, loading }) {
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function Monitoring() {
+  // Campuses and schools are admin-managed data (System Configuration).
+  const { campusNames } = useOrgUnits();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Controlled filter state — read from URL so the page is bookmarkable and
@@ -277,7 +279,7 @@ export default function Monitoring() {
             onChange={e => setFilter('campus', e.target.value)}
           >
             <option value="">All Campuses</option>
-            {CAMPUS_OPTIONS.map(c => (
+            {campusNames.map(c => (
               <option key={c} value={c}>{c}</option>
             ))}
           </select>

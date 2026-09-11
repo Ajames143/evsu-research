@@ -8,7 +8,8 @@ import Modal from '../components/ui/Modal.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
-import { SUBMISSION_TYPES, QUARTERS, CAMPUS_OPTIONS, SCHOOL_OPTIONS } from '../utils/constants.js';
+import { SUBMISSION_TYPES, QUARTERS } from '../utils/constants.js';
+import { useOrgUnits } from '../hooks/useOrgUnits.js';
 import { formatDay, formatDayRange, formatDateTime, deadlineStatus, DEADLINE_TONE_COLOR } from '../utils/callSchedule.js';
 
 const currentYear = new Date().getFullYear();
@@ -476,6 +477,8 @@ function nowLocal() {
 }
 
 function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
+  // Campuses and schools are admin-managed data (System Configuration).
+  const { campusNames, schoolNames } = useOrgUnits();
   const toast = useToast();
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
@@ -676,7 +679,7 @@ function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
           label="Host campus"
           items={form.host_campuses}
           onChange={list => setForm(f => ({ ...f, host_campuses: list }))}
-          options={CAMPUS_OPTIONS.map(c => `${c} Campus`)}
+          options={campusNames.map(c => `${c} Campus`)}
           addLabel="Add campus"
           placeholder="Select a campus…"
         />
@@ -685,7 +688,7 @@ function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
           label="Host school"
           items={form.host_institutions}
           onChange={list => setForm(f => ({ ...f, host_institutions: list }))}
-          options={SCHOOL_OPTIONS}
+          options={schoolNames}
           addLabel="Add school"
           placeholder="Select a school…"
         />

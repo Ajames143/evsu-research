@@ -345,7 +345,7 @@ Date: ___________________________         Date: ___________________________
       {/* ── 2. Primary University Masthead / Header ── */}
       <header className="evsu-masthead" id="top">
         <div className="evsu-masthead__container">
-          <Link to="/" className="evsu-masthead__brand">
+          <Link to="/landing" className="evsu-masthead__brand">
             <div className="evsu-masthead__seals">
               <img src="/evsu-logo.png" alt="EVSU Seal" className="evsu-masthead__seal" />
               <div className="evsu-masthead__divider" />

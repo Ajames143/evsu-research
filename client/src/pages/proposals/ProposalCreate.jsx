@@ -8,7 +8,8 @@ import { formatDayRange } from '../../utils/callSchedule.js';
 import { useToast } from '../../components/ui/Toast.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { formatDay, deadlineStatus, DEADLINE_TONE_COLOR } from '../../utils/callSchedule.js';
-import { SUBMISSION_TYPES, QUARTERS, CAMPUS_OPTIONS, SCHOOL_OPTIONS, FUNDING_SOURCE_LABELS } from '../../utils/constants.js';
+import { SUBMISSION_TYPES, QUARTERS, FUNDING_SOURCE_LABELS } from '../../utils/constants.js';
+import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
 import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
 import SdgAgendaSections, { SdgAgendaPicker } from '../../components/proposals/SdgAgendaSections.jsx';
@@ -95,6 +96,8 @@ const FUNDING_SOURCE_OPTIONS = Object.entries(FUNDING_SOURCE_LABELS)
   .map(([value, label]) => ({ value, label }));
 
 export default function ProposalCreate() {
+  // Campuses and schools are admin-managed data (System Configuration).
+  const { campusNames, schoolNames } = useOrgUnits();
   const navigate = useNavigate();
   const toast = useToast();
   const [searchParams] = useSearchParams();
@@ -238,6 +241,24 @@ export default function ProposalCreate() {
   const soleWindow = openCalls.windows.length === 1 ? openCalls.windows[0] : null;
   const activeWindow = boundWindow || soleWindow;
 
+  // The rank quota for this cycle year. A member whose rank requirement for
+  // this track is already met will have the hand-in refused by the server, so
+  // the form says so up front — and still lets the entry be saved as a draft
+  // for the next cycle rather than throwing the work away.
+  // Fails open: a quota that could not be read leaves the form usable, because
+  // the server enforces the same rule again on submit.
+  const { data: quota } = useFetch(
+    activeWindow ? '/research-requirements/quota/me' : '',
+    { cycle_year: activeWindow?.cycle_year }
+  );
+  const quotaTrack   = activeWindow ? quota?.[activeWindow.submission_type] : null;
+  const quotaBlocked = !!quotaTrack?.blocked;
+  const quotaNotice  = quotaBlocked
+    ? `You have already met the ${quota.academic_rank} requirement of ${quotaTrack.min} ` +
+      `${activeWindow.submission_type === 'complete_paper' ? 'complete paper' : 'research proposal'}` +
+      `${quotaTrack.min === 1 ? '' : 's'} for ${quota.cycle_year}.`
+    : '';
+
   // Keep the form's copy of the window in step with the one it is bound to.
   useEffect(() => {
     if (!activeWindow) return;
@@ -257,6 +278,12 @@ export default function ProposalCreate() {
 
   const handleSubmit = async (e, action = 'draft') => {
     e.preventDefault();
+    // Saving a draft stays open — only handing it in is capped.
+    if (action === 'submit' && quotaBlocked) {
+      setError(`${quotaNotice} Save this as a draft and submit it in the next cycle year instead.`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     setError(''); setMissing([]); setSaving(true);
     try {
       const fd = new FormData();
@@ -451,6 +478,18 @@ export default function ProposalCreate() {
           ))}
         </ol>
       </div>
+
+      {quotaBlocked && (
+        <div className="alert alert--warning" style={{ marginBottom: 'var(--space-4)' }}>
+          <strong>Yearly research requirement already met.</strong>
+          <p style={{ margin: 'var(--space-2) 0 0' }}>
+            {quotaNotice} No further entries can be submitted this cycle year unless the
+            RMEO raises the requirement for your rank. You can still fill this in and
+            <strong> Save as Draft</strong> — the draft can be submitted once the next
+            cycle year opens.
+          </p>
+        </div>
+      )}
 
       {missing.length > 0 && (
         <div className="alert alert--warning" style={{ marginBottom: 'var(--space-4)' }}>
@@ -980,7 +1019,7 @@ export default function ProposalCreate() {
                   </h3>
                   <select className="form-input" style={inputStyle} value={form.presenter_campus} onChange={upd('presenter_campus')}>
                     <option value="">Select campus…</option>
-                    {CAMPUS_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+                    {campusNames.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
 
@@ -990,7 +1029,7 @@ export default function ProposalCreate() {
                   </h3>
                   <select className="form-input" style={inputStyle} value={form.presenter_college} onChange={upd('presenter_college')}>
                     <option value="">Select college…</option>
-                    {SCHOOL_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                    {schoolNames.map(s => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </div>
               </div>
@@ -1076,7 +1115,7 @@ export default function ProposalCreate() {
                 <label className="form-label">Campus of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
                 <select className="form-input" style={inputStyle} value={form.presenter_campus} onChange={upd('presenter_campus')}>
                   <option value="">Select campus…</option>
-                  {CAMPUS_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+                  {campusNames.map(c => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
 
@@ -1084,7 +1123,7 @@ export default function ProposalCreate() {
                 <label className="form-label">College of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
                 <select className="form-input" style={inputStyle} value={form.presenter_college} onChange={upd('presenter_college')}>
                   <option value="">Select college…</option>
-                  {SCHOOL_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                  {schoolNames.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
 
@@ -1140,8 +1179,17 @@ export default function ProposalCreate() {
             <button type="button" className="btn btn--ghost btn--lg" disabled={saving} style={{ flex: '1 1 160px', justifyContent: 'center' }} onClick={e => handleSubmit(e, 'draft')}>
               <i className="fas fa-floppy-disk" /> Save as Draft
             </button>
-            <button type="submit" className="btn btn--primary btn--lg" disabled={saving} style={{ flex: '1 1 160px', justifyContent: 'center' }}>
+            {/* Capped by the rank's yearly requirement — Save as Draft above
+                  stays enabled so the work is never lost, only held. */}
+            <button
+              type="submit"
+              className="btn btn--primary btn--lg"
+              disabled={saving || quotaBlocked}
+              title={quotaBlocked ? quotaNotice : undefined}
+              style={{ flex: '1 1 160px', justifyContent: 'center' }}
+            >
               {saving ? <><i className="fas fa-spinner fa-spin" /> Submitting…</>
+                : quotaBlocked ? <><i className="fas fa-lock" /> Requirement Met</>
                 : <><i className="fas fa-paper-plane" /> Submit Proposal</>}
             </button>
           </div>

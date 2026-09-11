@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  STAGE_LABELS, CAMPUS_OPTIONS, TECH_TRANSFER_STAGES, COMMERCIALIZATION_STAGES,
+  STAGE_LABELS, TECH_TRANSFER_STAGES, COMMERCIALIZATION_STAGES,
   FUNDING_SOURCE_LABELS,
 } from '../utils/constants.js';
+import { useOrgUnits } from '../hooks/useOrgUnits.js';
 import {
   Chart as ChartJS,
   ArcElement, Tooltip, Legend,
@@ -317,6 +318,8 @@ const RANK_ORDER = [
 ];
 
 export default function Reports() {
+  // Campuses and schools are admin-managed data (System Configuration).
+  const { campusNames } = useOrgUnits();
   /* ── filters ── */
   const [year, setYear]           = useState('');
   const [department, setDepartment] = useState('');
@@ -716,7 +719,7 @@ export default function Reports() {
             <div style={selWrap}>
               <select id="filter-campus" style={selStyle} value={campus} onChange={e => setCampus(e.target.value)}>
                 <option value="">All Campuses</option>
-                {CAMPUS_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+                {campusNames.map(c => <option key={c} value={c}>{c}</option>)}
               </select>
               <i className="fas fa-chevron-down" style={chevron} />
             </div>

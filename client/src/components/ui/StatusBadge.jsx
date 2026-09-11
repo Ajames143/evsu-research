@@ -9,6 +9,12 @@ const STATUS_MAP = {
   revision:          { label: 'Needs Revision',    color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },
   ongoing:           { label: 'Ongoing',           color: 'var(--color-secondary-vivid)', bg: 'var(--color-secondary-light)' },
   completed:         { label: 'Completed',         color: 'var(--color-success)', bg: 'var(--color-success-light)' },
+  // Publication utilization — what happened to the output after publication.
+  // 'none' is the column's own value, not a missing one, so it is labelled
+  // rather than left blank: most papers were never taken any further.
+  none:                { label: 'Not yet utilized',      color: 'var(--text-muted)',   bg: 'var(--border-color-subtle)' },
+  technology_transfer: { label: 'Technology Transferred', color: 'var(--color-info)',   bg: 'var(--color-info-light)' },
+  commercialized:      { label: 'Commercialized',         color: 'var(--color-accent)', bg: 'var(--color-accent-light)' },
   // Research-requirement compliance statuses (not a proposal stage).
   met:               { label: 'Met',               color: 'var(--color-success)', bg: 'var(--color-success-light)' },
   not_met:           { label: 'Not Met',           color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },

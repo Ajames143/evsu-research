@@ -1,7 +1,7 @@
 const requirements = require('../repositories/researchRequirementRepository');
 const { withTransaction } = require('../data/transaction');
 const { ACADEMIC_RANKS } = require('../constants/workflow');
-const { BadRequestError, NotFoundError } = require('../core/AppError');
+const { AppError, BadRequestError, NotFoundError } = require('../core/AppError');
 
 /** A rank with no saved row yet reads as "no threshold set" rather than being omitted. */
 function defaultRow(academic_rank) {
@@ -13,6 +13,18 @@ function defaultRow(academic_rank) {
     updated_at: null,
   };
 }
+
+/**
+ * Which rank threshold caps which submission track. The two submission types
+ * this system accepts — 'proposal' (Research Hearing) and 'complete_paper'
+ * (In-House Review) — map onto the editor's first and third columns; the
+ * second, min_publications, belongs to the publications module and is not
+ * part of the submit path.
+ */
+const QUOTA_FIELDS = {
+  proposal:       { min: 'min_proposals',        used: 'used_proposals',       label: 'research proposal' },
+  complete_paper: { min: 'min_completed_papers', used: 'used_complete_papers', label: 'complete paper' },
+};
 
 function isNonNegativeInt(v) {
   return Number.isInteger(v) && v >= 0;
@@ -35,8 +47,18 @@ function computeStatus(required, actual) {
   return allMet ? 'met' : 'not_met';
 }
 
-/** Builds the optional rank/department (and, for a single-faculty lookup, id) filter. */
-function buildExtraWhere({ rank, department, facultyId } = {}) {
+/**
+ * Builds the optional rank/department/college/campus (and, for a single-faculty
+ * lookup, id) filter.
+ *
+ * Rank is validated against its constant list because it is a closed set.
+ * Department, college and campus are free text held in the roster, so an
+ * unknown value simply matches nothing rather than being an error — campus in
+ * particular has drifted from CAMPUS_OPTIONS (see the repository's
+ * distinctCampuses), and validating against the constant would reject the very
+ * value the dropdown offers.
+ */
+function buildExtraWhere({ rank, department, college, campus, facultyId } = {}) {
   const conds = [];
   const params = [];
 
@@ -48,6 +70,14 @@ function buildExtraWhere({ rank, department, facultyId } = {}) {
   if (department) {
     conds.push('d.name = ?');
     params.push(department);
+  }
+  if (college) {
+    conds.push('d.college = ?');
+    params.push(college);
+  }
+  if (campus) {
+    conds.push('f.campus = ?');
+    params.push(campus);
   }
   if (facultyId) {
     conds.push('f.id = ?');
@@ -88,13 +118,86 @@ const ResearchRequirementService = {
 
   computeStatus,
 
+  /**
+   * The submit-quota state for one faculty member in `cycleYear`: their rank's
+   * threshold per submission track, how much of it is already spent, and
+   * whether another entry of that track may still be handed in.
+   *
+   * A threshold of 0 reads as "no quota set" — the same meaning computeStatus()
+   * gives it — so it is unlimited, never a cap of zero. Otherwise every rank
+   * left at the default would be barred from submitting anything at all.
+   */
+  async submissionQuota(instructorId, { cycleYear, excludeProposalId = null, conn } = {}) {
+    if (!instructorId) throw new NotFoundError('No linked faculty record.');
+    const year = cycleYear || new Date().getFullYear();
+
+    const row = await requirements.submissionQuota(instructorId, year, excludeProposalId, conn);
+    if (!row) throw new NotFoundError('No linked faculty record.');
+
+    const forTrack = (type) => {
+      const { min: minKey, used: usedKey } = QUOTA_FIELDS[type];
+      const min  = Number(row[minKey])  || 0;
+      const used = Number(row[usedKey]) || 0;
+      return {
+        min,
+        used,
+        remaining: min > 0 ? Math.max(0, min - used) : null,
+        blocked:   min > 0 && used >= min,
+      };
+    };
+
+    return {
+      cycle_year:    year,
+      academic_rank: row.academic_rank,
+      proposal:       forTrack('proposal'),
+      complete_paper: forTrack('complete_paper'),
+    };
+  },
+
+  /**
+   * Refuses a hand-in once the member's rank has already filled its yearly
+   * quota for that track. Called from proposalService's two submit paths
+   * inside their transaction, so a refusal rolls the attempt back whole.
+   *
+   * An entry with no cycle year yet cannot be counted against any year, and
+   * the readiness gate rejects it seconds later anyway — so it passes here
+   * rather than being blocked with a quota message that would not explain it.
+   */
+  async assertSubmissionAllowed(instructorId, { cycleYear, submissionType, excludeProposalId = null, conn } = {}) {
+    if (!cycleYear || !QUOTA_FIELDS[submissionType]) return;
+
+    const quota = await ResearchRequirementService.submissionQuota(
+      instructorId, { cycleYear, excludeProposalId, conn }
+    );
+    const track = quota[submissionType];
+    if (!track.blocked) return;
+
+    const { label } = QUOTA_FIELDS[submissionType];
+    const noun = track.min === 1 ? label : `${label}s`;
+    throw new AppError(
+      `You have already met the ${quota.academic_rank} requirement of ${track.min} ${noun} for ${cycleYear}. ` +
+      "No further entries can be submitted this cycle year unless the RMEO raises the requirement for your rank.",
+      422,
+      { payload: { reason: 'quota_met', quota: { ...track, submission_type: submissionType, cycle_year: cycleYear, academic_rank: quota.academic_rank } } }
+    );
+  },
+
   async complianceDashboard(query) {
     const year = query.year ? parseInt(query.year, 10) : new Date().getFullYear();
-    const { extraWhere, params } = buildExtraWhere({ rank: query.rank, department: query.department });
+    const { extraWhere, params } = buildExtraWhere({
+      rank: query.rank,
+      department: query.department,
+      college: query.college,
+      campus: query.campus,
+    });
+
+    // Unfiltered, so narrowing the table never shrinks the dropdown itself.
+    const campusRows = await requirements.distinctCampuses();
 
     const rows = await requirements.complianceRows(year, extraWhere, params);
     return {
       year,
+      campuses: campusRows.map(r => r.campus),
       rows: rows.map(r => ({
         ...r,
         actual_proposals: Number(r.actual_proposals),

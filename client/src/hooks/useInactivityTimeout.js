@@ -17,7 +17,8 @@ const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'scroll', 'touchstart', 'mousem
 
 /**
  * useInactivityTimeout — Automatically logs out the user when inactive for a period,
- * synchronizing across tabs via localStorage and triggering SessionExpiredModal.
+ * synchronizing across tabs via localStorage and announcing it on
+ * sessionExpiredBus, which SessionExpiredWatcher surfaces as a toast.
  *
  * @param {object|null} user - Current user from AuthContext
  * @param {function} setUser - State setter from AuthContext

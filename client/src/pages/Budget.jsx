@@ -7,7 +7,7 @@ import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
 
 const emptyLineForm = { proposal_id: '', category: '', allocated_amount: '', notes: '' };
-const emptyExpenseForm = { proposal_id: '', budget_line_id: '', amount: '', expense_date: '', description: '' };
+const emptyExpenseForm = { proposal_id: '', budget_line_id: '', amount: '', expense_date: '', description: '', reference_no: '' };
 
 function peso(n) {
   return `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -194,6 +194,14 @@ export default function Budget() {
               <input className="form-input" value={expenseForm.description} onChange={updExpense('description')} required
                      placeholder="e.g. Field supplies for data collection" />
             </div>
+            <div className="form-group">
+              <label className="form-label">Voucher / Receipt No. <span className="required">*</span></label>
+              <input className="form-input" value={expenseForm.reference_no} onChange={updExpense('reference_no')} required
+                     maxLength={100} placeholder="e.g. DV-2026-0451 or OR-88213" />
+              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }}>
+                The disbursement voucher, official receipt, or purchase order this expense is supported by.
+              </div>
+            </div>
             <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
               <button type="submit" className="btn btn--primary" disabled={saving}>
                 {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : <><i className="fas fa-save" /> Save Expenditure</>}
@@ -353,11 +361,12 @@ export default function Budget() {
               </div>
             ) : (
               <div className="table-scroll">
-                <table className="table" style={{ minWidth: 880 }}>
+                <table className="table" style={{ minWidth: 980 }}>
                   <thead>
                     <tr>
                       <th className="table__rownum" style={{ paddingLeft: 24 }}>#</th>
                       <th>Description</th>
+                      <th>Voucher / Receipt</th>
                       <th>Proposal</th>
                       <th>Expense Date</th>
                       <th>Status</th>
@@ -372,6 +381,9 @@ export default function Budget() {
                         <tr key={x.id}>
                           <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i)}</td>
                           <td style={{ fontWeight: 600 }}>{x.description}</td>
+                          <td style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: 'var(--text-sm)', color: x.reference_no ? 'var(--text-secondary)' : 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                            {x.reference_no || '—'}
+                          </td>
                           <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>{x.proposal_title}</td>
                           <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{formatDate(x.expense_date)}</td>
                           <td>
@@ -401,7 +413,7 @@ export default function Budget() {
                   </tbody>
                   <tfoot>
                     <tr>
-                      <td colSpan={5} style={{ paddingLeft: 24, fontWeight: 600, color: 'var(--text-muted)' }}>Total approved</td>
+                      <td colSpan={6} style={{ paddingLeft: 24, fontWeight: 600, color: 'var(--text-muted)' }}>Total approved</td>
                       <td style={{ textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{peso(totalApproved)}</td>
                       <td style={{ paddingRight: 24 }} />
                     </tr>

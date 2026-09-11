@@ -6,7 +6,7 @@ import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
-import { PUBLICATION_TYPES, PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
+import { PUBLICATION_TYPES, PUBLICATION_UTILIZATIONS, PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
 import { rowNumber } from '../../utils/helpers.js';
 
 const emptyForm = {
@@ -22,13 +22,16 @@ const emptyForm = {
   isbn: '',
   // A list: a paper indexed in both Scopus and Web of Science says so.
   index_types: ['non_indexed'],
-  status: 'ongoing',
-  publication_year: new Date().getFullYear(),
+  // The exact day the work was published. The year the reports group by is
+  // derived from it server-side, so the form only asks for the date.
+  publication_date: '',
+  utilization: 'none',
   url: '',
   // Co-authors who hold a faculty account, as [{ id, name }] — see
   // CoAuthorPicker. Co-authors from outside the institution have no account
-  // to link to, so they are kept as a list of plain names and flattened to
-  // the API's comma-separated `co_authors` string on save.
+  // to link to, so they are kept as [{ name, school }] — both halves are
+  // required — and flattened to the API's comma-separated `co_authors`
+  // string of "Full Name (School)" entries on save.
   co_author_links: [],
   external_co_authors: [],
 };
@@ -52,11 +55,39 @@ function parseCoAuthorLinks(p) {
 
 /**
  * Co-authors from outside the institution are stored as one comma-separated
- * string (there is no record to link them to); the form edits them as a list.
+ * string of "Full Name (School)" entries (there is no record to link them to);
+ * the form edits them as a list of { name, school }.
+ *
+ * The split only cuts at commas outside the parentheses, so a school whose own
+ * name contains one ("UP Tacloban, Leyte") survives the round trip. Entries
+ * saved before the school became required come back with an empty school, and
+ * the form makes the author fill it in before it will save again.
  */
 function parseExternalCoAuthors(value) {
-  return String(value || '').split(',').map(s => s.trim()).filter(Boolean);
+  const entries = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of String(value || '')) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) { entries.push(current); current = ''; }
+    else current += ch;
+  }
+  entries.push(current);
+
+  return entries
+    .map(e => e.trim())
+    .filter(Boolean)
+    .map(entry => {
+      const match = /^(.*?)\s*\(\s*(.*?)\s*\)$/.exec(entry);
+      return match
+        ? { name: match[1].trim(), school: match[2].trim() }
+        : { name: entry, school: '' };
+    });
 }
+
+/** The one-line form of an outside co-author, as the API stores it. */
+const formatExternalCoAuthor = (a) => `${a.name} (${a.school})`;
 
 /**
  * The one-line citation detail under a title: journal, volume and issue for
@@ -75,6 +106,34 @@ function displayName(u) {
   if (u.first_name || u.last_name)
     return [u.first_name, u.last_name].filter(Boolean).join(' ');
   return u.email?.split('@')[0] || 'User';
+}
+
+/** The multipart body the upload route expects: one file on the "document" field. */
+function toFileData(file) {
+  const data = new FormData();
+  data.append('document', file);
+  return data;
+}
+
+/** Today as 'YYYY-MM-DD', for the date field's ceiling. */
+const todayISO = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * A date column value as the date input wants it. MySQL hands back either a
+ * 'YYYY-MM-DD' string or a Date, and toISOString() on a Date parsed in local
+ * time can slip to the previous day, so the string is cut rather than re-parsed.
+ */
+function toDateInput(value) {
+  if (!value) return '';
+  if (typeof value === 'string') return value.slice(0, 10);
+  return new Date(value).toISOString().slice(0, 10);
+}
+
+/** Human-readable file size for the attachment line. */
+function fmtBytes(bytes) {
+  if (!bytes) return '';
+  const kb = bytes / 1024;
+  return kb < 1024 ? `${Math.round(kb)} KB` : `${(kb / 1024).toFixed(1)} MB`;
 }
 
 function fmtDate(ds) {
@@ -264,54 +323,49 @@ function CoAuthorPicker({ value, onChange, excludeId }) {
  * to its own chip on Enter, Tab, a comma, or when the field loses focus.
  */
 function ExternalCoAuthorInput({ value, onChange }) {
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState({ name: '', school: '' });
 
-  // Names are matched case-insensitively so "dela cruz" cannot be added
-  // beside "Dela Cruz", but the spelling the user typed is what is kept.
-  const commit = (raw) => {
-    const name = raw.trim().replace(/,+$/, '').trim();
-    if (!name) return true;
-    const dup = value.some(v => v.toLowerCase() === name.toLowerCase());
-    if (!dup) onChange([...value, name]);
-    setDraft('');
+  // Commas and parentheses are what separate one co-author from the next, and
+  // a name from its school, in the single column these are stored in — so they
+  // are stripped rather than allowed to break the line apart on the way back.
+  const clean = (raw) => raw.replace(/[(),]/g, ' ').replace(/\s+/g, ' ').trim();
+
+  // A co-author is only added once both halves are filled in: an attribution
+  // without a school is exactly what this field exists to prevent.
+  // Names are matched case-insensitively so "dela cruz" cannot be added beside
+  // "Dela Cruz", but the spelling the user typed is what is kept.
+  const commit = () => {
+    const name = clean(draft.name);
+    const school = clean(draft.school);
+    if (!name || !school) return false;
+    const dup = value.some(v => v.name.toLowerCase() === name.toLowerCase());
+    if (!dup) onChange([...value, { name, school }]);
+    setDraft({ name: '', school: '' });
     return !dup;
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter' || e.key === ',' || (e.key === 'Tab' && draft.trim())) {
-      // Enter would submit the surrounding form, and Tab would leave the
-      // field, before the name in the box ever became a chip.
+    if (e.key === 'Enter') {
+      // Enter would submit the surrounding form before the pair in the boxes
+      // ever became a chip.
       e.preventDefault();
-      commit(draft);
-    } else if (e.key === 'Backspace' && !draft && value.length) {
+      commit();
+    } else if (e.key === 'Backspace' && !draft.name && !draft.school && value.length) {
       onChange(value.slice(0, -1));
     }
   };
 
-  // Pasting "Jane Dela Cruz, Mark Santos" adds both rather than one long name.
-  const handlePaste = (e) => {
-    const text = e.clipboardData.getData('text');
-    if (!text.includes(',')) return;
-    e.preventDefault();
-    const names = text.split(',').map(t => t.trim()).filter(Boolean);
-    const seen = new Set(value.map(v => v.toLowerCase()));
-    const added = [];
-    for (const n of names) {
-      if (seen.has(n.toLowerCase())) continue;
-      seen.add(n.toLowerCase());
-      added.push(n);
-    }
-    if (added.length) onChange([...value, ...added]);
-  };
+  const upd = (key) => (e) => setDraft(d => ({ ...d, [key]: e.target.value }));
+  const ready = draft.name.trim() && draft.school.trim();
 
   return (
     <div>
       {value.length > 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-          {value.map((name, i) => (
+          {value.map((a, i) => (
             <CoAuthorChip
-              key={`${name}-${i}`}
-              label={name}
+              key={`${a.name}-${i}`}
+              label={a.school ? `${a.name} · ${a.school}` : `${a.name} · school missing`}
               tone="external"
               onRemove={() => onChange(value.filter((_, j) => j !== i))}
             />
@@ -319,28 +373,38 @@ function ExternalCoAuthorInput({ value, onChange }) {
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <input
           type="text"
           className="form-input"
-          value={draft}
-          placeholder="Co-author outside EVSU, e.g. Jane Dela Cruz"
-          onChange={e => setDraft(e.target.value)}
+          style={{ flex: '1 1 12rem' }}
+          value={draft.name}
+          placeholder="Full name, e.g. Jane Dela Cruz"
+          onChange={upd('name')}
           onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          onBlur={() => commit(draft)}
+          onBlur={() => { if (ready) commit(); }}
+        />
+        <input
+          type="text"
+          className="form-input"
+          style={{ flex: '1 1 12rem' }}
+          value={draft.school}
+          placeholder="School, e.g. Leyte Normal University"
+          onChange={upd('school')}
+          onKeyDown={handleKeyDown}
+          onBlur={() => { if (ready) commit(); }}
         />
         <button
           type="button"
           className="btn btn--outline"
-          onClick={() => commit(draft)}
-          disabled={!draft.trim()}
+          onClick={commit}
+          disabled={!ready}
         >
           <i className="fas fa-plus" /> Add
         </button>
       </div>
       <div style={{ fontSize: '0.75rem', color: '#9CA3AF', marginTop: 6 }}>
-        Press Enter or comma to add another name.
+        Both the full name and the school are required. Press Enter to add another co-author.
       </div>
     </div>
   );
@@ -355,7 +419,7 @@ export default function PublicationList() {
   const canCreate = isFaculty;
 
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
+  const [utilization, setUtilization] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [page, setPage] = useState(1);
 
@@ -371,6 +435,11 @@ export default function PublicationList() {
   const [formSuccess, setFormSuccess] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // The PDF the modal is about to send, and whether the one already on the
+  // record is to be dropped. Both are cleared with the rest of the form.
+  const [pubFile, setPubFile] = useState(null);
+  const [removeFile, setRemoveFile] = useState(false);
+
   const [confirm, setConfirm] = useState(null);
   const [actionError, setActionError] = useState('');
 
@@ -385,23 +454,31 @@ export default function PublicationList() {
     setError('');
     const q = new URLSearchParams({ page, per_page: 20 });
     if (debSearch) q.set('search', debSearch);
-    if (status) q.set('status', status);
+    if (utilization) q.set('utilization', utilization);
     if (typeFilter) q.set('type', typeFilter);
 
     publicationsApi.list(Object.fromEntries(q))
       .then(r => setData(r.data))
       .catch(e => setError(e.response?.data?.error || 'Failed to load publications.'))
       .finally(() => setLoading(false));
-  }, [page, debSearch, status, typeFilter]);
+  }, [page, debSearch, utilization, typeFilter]);
 
   useEffect(() => { fetchPublications(); }, [fetchPublications]);
   useEffect(() => { document.title = 'Publications | EVSU RMEIMS'; }, []);
 
   const pubs = data?.data || [];
+
+  // The PDF already filed against the record being edited, if any. A new
+  // publication has none until it has been saved.
+  const existingFile = modalMode === 'edit' && selectedPub?.file_path
+    ? { name: selectedPub.file_name || 'Publication PDF', size: selectedPub.file_size }
+    : null;
   const meta = data?.meta || {};
 
   const resetForm = () => {
     setForm(emptyForm);
+    setPubFile(null);
+    setRemoveFile(false);
     setFormError('');
     setFormSuccess('');
     setSelectedPub(null);
@@ -426,12 +503,14 @@ export default function PublicationList() {
       index_types: parseIndexTypes(p.index_type).length
         ? parseIndexTypes(p.index_type)
         : ['non_indexed'],
-      status: p.status || 'ongoing',
-      publication_year: p.publication_year || new Date().getFullYear(),
+      publication_date: toDateInput(p.publication_date),
+      utilization: p.utilization || 'none',
       url: p.url || '',
       co_author_links: parseCoAuthorLinks(p),
       external_co_authors: parseExternalCoAuthors(p.co_authors),
     });
+    setPubFile(null);
+    setRemoveFile(false);
     setFormError('');
     setFormSuccess('');
     setModalMode('edit');
@@ -468,11 +547,19 @@ export default function PublicationList() {
     try {
       if (!form.title.trim())
         throw new Error('Title is required.');
-      if (!form.publication_year || form.publication_year < 1900 || form.publication_year > new Date().getFullYear())
-        throw new Error('Publication year must be between 1900 and current year.');
+      if (!form.publication_date)
+        throw new Error('Date published is required.');
+      if (form.publication_date < '1900-01-01' || form.publication_date > todayISO())
+        throw new Error('Date published must be between 1900 and today.');
+      // A co-author from outside the institution is only an attribution once
+      // both halves are there. Rows saved before the school became required
+      // come back with it blank, so the check runs on edit, not just on add.
+      const missingSchool = form.external_co_authors.filter(a => !a.school.trim());
+      if (missingSchool.length)
+        throw new Error(`Give the school of ${missingSchool.map(a => a.name).join(', ')} — every other co-author needs a full name and a school.`);
       // The column holds 500 characters and the server truncates silently,
       // which would cut the last name in half rather than reject the list.
-      const externalCoAuthors = form.external_co_authors.join(', ');
+      const externalCoAuthors = form.external_co_authors.map(formatExternalCoAuthor).join(', ');
       if (externalCoAuthors.length > 500)
         throw new Error('Too many other co-authors — the list must be under 500 characters.');
 
@@ -480,8 +567,8 @@ export default function PublicationList() {
         title: form.title.trim(),
         publication_type: form.publication_type,
         index_type: form.index_types,
-        status: form.status,
-        publication_year: form.publication_year ? parseInt(form.publication_year) : null,
+        publication_date: form.publication_date,
+        utilization: form.utilization,
         // Sent even when empty: on PATCH an omitted field means "leave as is",
         // so clearing the box has to travel as an empty string to stick.
         url: form.url.trim(),
@@ -492,12 +579,30 @@ export default function PublicationList() {
       for (const f of TYPE_FIELDS[form.publication_type] || [])
         payload[f] = form[f].trim() || null;
 
+      // The record is saved first, then its PDF: the upload is addressed to a
+      // publication id, which a new record only has once it exists. A file that
+      // fails to upload leaves the saved record in place and says so, rather
+      // than pretending nothing was saved.
+      let pubId = selectedPub?.id;
       if (modalMode === 'create') {
-        await publicationsApi.create(payload);
+        const res = await publicationsApi.create(payload);
+        pubId = res.data.id;
         setFormSuccess('Publication created successfully.');
       } else if (selectedPub) {
         await publicationsApi.update(selectedPub.id, payload);
         setFormSuccess('Publication updated successfully.');
+      }
+
+      try {
+        if (pubFile) await publicationsApi.uploadDocument(pubId, toFileData(pubFile));
+        else if (removeFile) await publicationsApi.removeDocument(pubId);
+      } catch (uploadErr) {
+        fetchPublications();
+        setFormSuccess('');
+        throw new Error(
+          (uploadErr.response?.data?.error || 'The file could not be uploaded.') +
+          ' The publication itself was saved.'
+        );
       }
       fetchPublications();
       setTimeout(closeModal, 700);
@@ -560,6 +665,26 @@ export default function PublicationList() {
               />
             </div>
 
+            {/* Utilization filter — every publication is Completed, so what is
+                worth narrowing on is what became of it afterwards. */}
+            <div className="cluster__grow" style={{ flexBasis: '9rem', maxWidth: '14rem', position: 'relative' }}>
+              <select
+                className="form-input"
+                value={utilization}
+                onChange={e => { setUtilization(e.target.value); setPage(1); }}
+                style={{ appearance: 'none', paddingRight: 32, minWidth: 130 }}
+              >
+                <option value="">All Publications</option>
+                {Object.entries(PUBLICATION_UTILIZATIONS).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+              <i className="fas fa-chevron-down" style={{
+                position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
+                color: '#9CA3AF', fontSize: '0.7rem', pointerEvents: 'none',
+              }} />
+            </div>
+
             {/* Type filter */}
             <div className="cluster__grow" style={{ flexBasis: '10rem', maxWidth: '14rem', position: 'relative' }}>
               <select
@@ -579,23 +704,6 @@ export default function PublicationList() {
               }} />
             </div>
 
-            {/* Status filter */}
-            <div className="cluster__grow" style={{ flexBasis: '9rem', maxWidth: '14rem', position: 'relative' }}>
-              <select
-                className="form-input"
-                value={status}
-                onChange={e => { setStatus(e.target.value); setPage(1); }}
-                style={{ appearance: 'none', paddingRight: 32, minWidth: 120 }}
-              >
-                <option value="">All Status</option>
-                <option value="ongoing">Ongoing</option>
-                <option value="completed">Completed</option>
-              </select>
-              <i className="fas fa-chevron-down" style={{
-                position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
-                color: '#9CA3AF', fontSize: '0.7rem', pointerEvents: 'none',
-              }} />
-            </div>
           </div>
 
           {/* Note about verification */}
@@ -613,7 +721,7 @@ export default function PublicationList() {
                 <thead>
                   <tr>
                     <th className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>#</th>
-                    {['Title', 'Type', 'Co-Author(s)', 'Indexing', 'Year', 'Status', isReviewer ? 'Faculty' : '', 'Created', canCreate || isReviewer ? 'Actions' : ''].filter(Boolean).map(h => (
+                    {['Title', 'Type', 'Co-Author(s)', 'Indexing', 'Date Published', 'Utilization', isReviewer ? 'Faculty' : '', 'Created', canCreate || isReviewer ? 'Actions' : ''].filter(Boolean).map(h => (
                       <th key={h} style={{ paddingLeft: 16, paddingRight: 16 }}>{h}</th>
                     ))}
                   </tr>
@@ -650,6 +758,19 @@ export default function PublicationList() {
                         {sourceLine(p) && (
                           <div style={{ color: '#9CA3AF', fontSize: '0.75rem', marginTop: 2 }}>{sourceLine(p)}</div>
                         )}
+                        {p.file_path && (
+                          <a
+                            href={`/${p.file_path}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 4,
+                              color: 'var(--color-primary)', fontSize: '0.75rem', fontWeight: 600,
+                            }}
+                          >
+                            <i className="fas fa-file-pdf" /> {p.file_name || 'PDF'}
+                          </a>
+                        )}
                       </td>
                       <td><TypeBadge type={p.publication_type} /></td>
                       {/* Faculty co-authors first, then anyone from outside. */}
@@ -657,8 +778,14 @@ export default function PublicationList() {
                         {[p.co_author_names, p.co_authors].filter(Boolean).join(', ') || '—'}
                       </td>
                       <td><IndexBadge indexType={p.index_type} /></td>
-                      <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>{p.publication_year || '—'}</td>
-                      <td><StatusBadge status={p.status} /></td>
+                      {/* The exact date once there is one; rows filed before
+                          the date was asked for still show their year. */}
+                      <td style={{ color: '#6B7280', fontSize: '0.875rem', whiteSpace: 'nowrap' }}>
+                        {p.publication_date ? fmtDate(p.publication_date) : (p.publication_year || '—')}
+                      </td>
+                      {/* Every publication is Completed, so saying so on every
+                          row says nothing. What varies is what became of it. */}
+                      <td><StatusBadge status={p.utilization || 'none'} /></td>
                       {isReviewer && (
                         <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>
                           {displayName(p)}
@@ -859,10 +986,10 @@ export default function PublicationList() {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Other Co-Author(s)</label>
+                <label className="form-label">Other Co-Author(s) — Full Name and School</label>
                 <ExternalCoAuthorInput
                   value={form.external_co_authors}
-                  onChange={names => setForm(f => ({ ...f, external_co_authors: names }))}
+                  onChange={authors => setForm(f => ({ ...f, external_co_authors: authors }))}
                 />
               </div>
 
@@ -887,35 +1014,42 @@ export default function PublicationList() {
 
               <div className="form-row">
                 <div className="form-group" style={{ flex: 1 }}>
-                  <label className="form-label">Publication Year</label>
+                  <label className="form-label">Date Published *</label>
                   <input
-                    type="number"
+                    type="date"
                     className="form-input"
-                    value={form.publication_year}
-                    onChange={handleFormChange('publication_year')}
-                    min="1900"
-                    max={new Date().getFullYear()}
+                    value={form.publication_date}
+                    onChange={handleFormChange('publication_date')}
+                    min="1900-01-01"
+                    max={todayISO()}
+                    required
                   />
+                  <div style={{ color: '#9CA3AF', fontSize: '0.75rem', marginTop: 2 }}>
+                    The exact date of publication, as printed on the work.
+                  </div>
                 </div>
-              </div>
 
-              <div className="form-row">
                 <div className="form-group" style={{ flex: 1 }}>
-                  <label className="form-label">Status *</label>
+                  <label className="form-label">Utilization</label>
                   <div style={{ position: 'relative' }}>
                     <select
                       className="form-input"
-                      value={form.status}
-                      onChange={handleFormChange('status')}
+                      value={form.utilization}
+                      onChange={handleFormChange('utilization')}
                       style={{ appearance: 'none', paddingRight: 32 }}
                     >
-                      <option value="ongoing">Ongoing</option>
-                      <option value="completed">Completed</option>
+                      {Object.entries(PUBLICATION_UTILIZATIONS).map(([k, v]) => (
+                        <option key={k} value={k}>{v}</option>
+                      ))}
                     </select>
                     <i className="fas fa-chevron-down" style={{
                       position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
                       color: '#9CA3AF', fontSize: '0.7rem', pointerEvents: 'none',
                     }} />
+                  </div>
+                  <div style={{ color: '#9CA3AF', fontSize: '0.75rem', marginTop: 2 }}>
+                    The publication itself is always Completed. Set this when the
+                    output went further — transferred to a partner, or taken to market.
                   </div>
                 </div>
               </div>
@@ -929,6 +1063,52 @@ export default function PublicationList() {
                   onChange={handleFormChange('url')}
                   placeholder="https://example.com/publication"
                 />
+              </div>
+
+              {/* The paper itself. Optional, one PDF, replaced by uploading
+                  again — the same rules the presentation documents follow. */}
+              <div className="form-group">
+                <label className="form-label">Publication File (PDF)</label>
+
+                {existingFile && !pubFile && !removeFile ? (
+                  <div style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+                    padding: '10px 12px', borderRadius: 8,
+                    border: '1px solid var(--border-color-subtle)', background: 'var(--bg-card-hover)',
+                  }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <i className="fas fa-file-pdf" style={{ color: 'var(--color-danger)' }} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {existingFile.name}
+                      </span>
+                      {existingFile.size ? (
+                        <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+                          {fmtBytes(existingFile.size)}
+                        </span>
+                      ) : null}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn--sm btn--ghost"
+                      onClick={() => setRemoveFile(true)}
+                    >
+                      <i className="fas fa-times" /> Remove
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <input
+                      type="file"
+                      className="form-input"
+                      accept="application/pdf"
+                      onChange={e => { setPubFile(e.target.files?.[0] || null); setRemoveFile(false); }}
+                    />
+                    <div style={{ color: '#9CA3AF', fontSize: '0.75rem', marginTop: 2 }}>
+                      Optional. PDF only, up to 10 MB.
+                      {removeFile && ' The file already on this record will be removed when you save.'}
+                    </div>
+                  </>
+                )}
               </div>
             </form>
           </Modal>

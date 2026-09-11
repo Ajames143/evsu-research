@@ -26,6 +26,8 @@ const chatRepository       = require('../repositories/chatRepository');
  *   uploads/presentations/<uuid>    conference-presentation document — the
  *                                   faculty member who owns the record, or a
  *                                   manager
+ *   uploads/publications/<uuid>     the PDF of a publication — its author, a
+ *                                   linked co-author, or a manager
  *
  * Anything that resolves to no known row is refused. Failing closed matters more
  * than convenience here: an unrecognised path is either a stale reference or an
@@ -84,6 +86,21 @@ async function canReadPresentationDocument(user, storedPath) {
   return !!user.instructor_id && row.instructor_id === user.instructor_id;
 }
 
+/**
+ * The paper itself. Everyone named on it may read it — the author and the
+ * co-authors who hold an account, which is the same set the publications list
+ * shows the row to — plus the office.
+ */
+async function canReadPublicationFile(user, storedPath) {
+  const row = await fileAccessRepository.findPublicationFileOwner(storedPath);
+  if (!row) return false;
+  if (isManager(user.role)) return true;
+  if (!user.instructor_id) return false;
+  if (row.instructor_id === user.instructor_id) return true;
+
+  return String(row.co_author_ids || '').split(',').includes(String(user.instructor_id));
+}
+
 async function canReadPhoto(storedFilename) {
   const row = await fileAccessRepository.findPhotoOwner(storedFilename);
   return !!row;
@@ -125,6 +142,9 @@ async function authorizeFileAccess(req, res, next) {
     } else if (folder === 'presentations') {
       // presentation_documents.file_path is stored with the "uploads/" prefix.
       allowed = await canReadPresentationDocument(req.user, `uploads/${normalized}`);
+    } else if (folder === 'publications') {
+      // publications.file_path is stored with the "uploads/" prefix.
+      allowed = await canReadPublicationFile(req.user, `uploads/${normalized}`);
     }
 
     if (!allowed) {

@@ -6,9 +6,10 @@ const ResearchRequirementController = require('../controllers/researchRequiremen
 
 /**
  * Rank-based research output thresholds, set by the RMEO Head, and the
- * compliance dashboard computed from them. `/compliance/me` is open to any
- * authenticated user with a linked faculty record — everything else is
- * admin-only.
+ * compliance dashboard computed from them. The two `/me` reads are open to any
+ * authenticated user with a linked faculty record — `/compliance/me` for the
+ * credit they have earned, `/quota/me` for whether they may still submit —
+ * and everything else is admin-only.
  */
 router.use(verifyToken);
 
@@ -16,5 +17,6 @@ router.get('/',              requireRole('admin', 'director'), ResearchRequireme
 router.put('/',               requireRole('admin', 'director'), auditLog('update', 'research_requirements'), ResearchRequirementController.upsertAll);
 router.get('/compliance',    requireRole('admin', 'director'), ResearchRequirementController.complianceDashboard);
 router.get('/compliance/me', ResearchRequirementController.complianceForMe);
+router.get('/quota/me',      ResearchRequirementController.quotaForMe);
 
 module.exports = router;

@@ -341,7 +341,7 @@ class ReportRepository extends BaseRepository {
         END AS index_label,
         COUNT(*) AS count
       FROM publications p
-      WHERE p.deleted_at IS NULL AND p.status = 'published' ${yearCond}
+      WHERE p.deleted_at IS NULL AND p.status = 'completed' ${yearCond}
       GROUP BY index_label
       ORDER BY count DESC
     `, yearParam);
@@ -352,7 +352,7 @@ class ReportRepository extends BaseRepository {
     return this.rows(`
       SELECT publication_year AS year, COUNT(*) AS count
       FROM publications
-      WHERE deleted_at IS NULL AND status = 'published' AND publication_year IS NOT NULL
+      WHERE deleted_at IS NULL AND status = 'completed' AND publication_year IS NOT NULL
       GROUP BY publication_year
       ORDER BY publication_year DESC
       LIMIT 10
@@ -369,7 +369,7 @@ class ReportRepository extends BaseRepository {
         COUNT(*) AS count
       FROM publications p
       JOIN faculty i ON i.id = p.instructor_id
-      WHERE p.deleted_at IS NULL AND p.status='published' ${yearCond}
+      WHERE p.deleted_at IS NULL AND p.status='completed' ${yearCond}
       GROUP BY i.academic_rank
       ORDER BY count DESC
     `, yearParam);
@@ -385,7 +385,7 @@ class ReportRepository extends BaseRepository {
         COUNT(*) AS count
       FROM publications p
       JOIN faculty i ON i.id = p.instructor_id
-      WHERE p.deleted_at IS NULL AND p.status='published' ${yearCond}
+      WHERE p.deleted_at IS NULL AND p.status='completed' ${yearCond}
       GROUP BY i.campus
       ORDER BY count DESC
     `, yearParam);
@@ -402,7 +402,7 @@ class ReportRepository extends BaseRepository {
       FROM publications p
       JOIN faculty i ON i.id = p.instructor_id
       JOIN departments d ON d.id = i.department_id
-      WHERE p.deleted_at IS NULL AND p.status='published' ${yearCond}
+      WHERE p.deleted_at IS NULL AND p.status='completed' ${yearCond}
       GROUP BY d.college
       ORDER BY count DESC
     `, yearParam);
@@ -456,7 +456,7 @@ class ReportRepository extends BaseRepository {
       FROM publications p
       JOIN faculty f ON f.id = p.instructor_id
       JOIN departments d ON d.id = f.department_id
-      WHERE p.deleted_at IS NULL AND p.status = 'published' ${yearCond}
+      WHERE p.deleted_at IS NULL AND p.status = 'completed' ${yearCond}
       GROUP BY p.instructor_id
       ORDER BY publications DESC
       LIMIT 10

@@ -9,7 +9,8 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import PasswordInput from '../../components/ui/PasswordInput.jsx';
 import { rowNumber } from '../../utils/helpers.js';
-import { ACADEMIC_RANKS, CAMPUS_OPTIONS } from '../../utils/constants.js';
+import { ACADEMIC_RANKS } from '../../utils/constants.js';
+import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 
 /* ── helpers ── */
 const AVATAR_COLORS = [
@@ -114,6 +115,8 @@ function StatCard({ label, value, icon, iconBg, iconColor, border, loading }) {
 
 /* ── Main Component ── */
 export default function UserManagement() {
+  // Campuses and schools are admin-managed data (System Configuration).
+  const { campusNames } = useOrgUnits();
   const { user: me } = useAuth();
 
   const [search, setSearch] = useState('');
@@ -773,7 +776,7 @@ export default function UserManagement() {
                     onChange={handleFormChange('campus')}
                   >
                     <option value="">Select campus…</option>
-                    {CAMPUS_OPTIONS.map(c => (
+                    {campusNames.map(c => (
                       <option key={c} value={c}>{c}</option>
                     ))}
                   </select>
