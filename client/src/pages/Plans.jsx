@@ -46,12 +46,12 @@ export default function Plans() {
           textTransform: 'uppercase', color: 'var(--text-muted)',
         }}>
           <i className={`fas ${active.icon}`} style={{ marginRight: 8 }} />
-          Plans
+          Accomplishment
         </span>
         <div style={{ flexBasis: '16rem', maxWidth: '20rem' }}>
           <select
             className="form-select"
-            aria-label="Plans view"
+            aria-label="Accomplishment view"
             value={active.key}
             onChange={e => changeView(e.target.value)}
           >

@@ -145,6 +145,9 @@ async function authorizeFileAccess(req, res, next) {
     } else if (folder === 'publications') {
       // publications.file_path is stored with the "uploads/" prefix.
       allowed = await canReadPublicationFile(req.user, `uploads/${normalized}`);
+    } else if (folder === 'certificate_templates') {
+      // Certificate templates can be read by managers and authenticated faculty
+      allowed = isManager(req.user.role) || req.user.role === 'faculty';
     }
 
     if (!allowed) {

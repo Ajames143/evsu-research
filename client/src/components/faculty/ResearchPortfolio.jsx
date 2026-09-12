@@ -11,6 +11,7 @@ const PORTFOLIO_TABS = [
   { key: 'proposals',    label: 'R&D Proposals',     icon: 'fa-file-lines' },
   { key: 'papers',       label: 'Completed Papers',  icon: 'fa-file-circle-check' },
   { key: 'publications', label: 'Publications',      icon: 'fa-book-open' },
+  { key: 'certificates', label: 'Certificates',      icon: 'fa-certificate' },
   { key: 'conference',   label: 'Conferences',        icon: 'fa-microphone-lines' },
 ];
 
@@ -178,52 +179,171 @@ function SubmissionTable({ rows, empty }) {
   );
 }
 
-function PublicationTable({ rows, scopus }) {
+function PublicationTable({ rows, scopus, certMap = {}, onRequestCertificate, onViewCertificate }) {
   return (
     <DataTable
-      headers={['Publication Title', 'Type', 'Journal / Publisher', 'Indexing', 'Utilization', 'Year']}
+      headers={['Publication Title', 'Type', 'Journal / Publisher', 'Indexing', 'Utilization', 'Certification', 'Year']}
       rows={rows}
       empty={scopus
         ? 'No Scopus-indexed publications recorded yet.'
         : 'No non-Scopus publications recorded yet.'}
     >
-      {rows.map((pub) => (
-        <tr key={pub.id}>
-          <td style={{ minWidth: 240 }}>
-            {pub.url ? (
-              <a href={pub.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.875rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                {pub.title}
-                <i className="fas fa-arrow-up-right-from-square" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }} />
-              </a>
+      {rows.map((pub) => {
+        const cert = certMap[pub.id];
+        return (
+          <tr key={pub.id}>
+            <td style={{ minWidth: 240 }}>
+              {pub.url ? (
+                <a href={pub.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.875rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {pub.title}
+                  <i className="fas fa-arrow-up-right-from-square" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }} />
+                </a>
+              ) : (
+                <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>{pub.title}</span>
+              )}
+            </td>
+            <td style={MUTED}>{PUBLICATION_TYPES[pub.publication_type] || '—'}</td>
+            <td style={{ ...MUTED, fontWeight: 500, color: 'var(--text-primary)' }}>{pub.journal_name || pub.publisher || '—'}</td>
+            <td>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {parseIndexTypes(pub.index_type).map((t) => (
+                  <span
+                    key={t}
+                    style={{
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      padding: '1px 6px',
+                      borderRadius: 4,
+                      background: t.toLowerCase().includes('scopus') ? 'rgba(217, 119, 6, 0.12)' : 'var(--bg-hover)',
+                      color: t.toLowerCase().includes('scopus') ? '#B45309' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {PUBLICATION_INDEX_TYPES[t] || t}
+                  </span>
+                ))}
+              </div>
+            </td>
+            {/* A published paper is always Completed; the column carries what
+                happened to it afterwards, and is empty for most. */}
+            <td><StatusBadge status={pub.utilization || 'none'} /></td>
+            <td>
+              {cert ? (
+                cert.status === 'ready_for_pickup' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <span className="badge badge--approved" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, width: 'fit-content' }}>
+                      <i className="fas fa-building-circle-check" /> Ready for Pickup
+                    </span>
+                    {onViewCertificate && (
+                      <button
+                        type="button"
+                        className="btn btn--sm btn--primary"
+                        onClick={() => onViewCertificate(cert)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', fontSize: '0.72rem', width: 'fit-content' }}
+                      >
+                        <i className="fas fa-file-pdf" /> View / Print PDF
+                      </button>
+                    )}
+                  </div>
+                ) : cert.status === 'pending' ? (
+                  <span className="badge badge--pending" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <i className="fas fa-clock" /> Pending Approval
+                  </span>
+                ) : cert.status === 'rejected' ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <span className="badge badge--danger" title={cert.rejection_reason || 'Declined'}>
+                      <i className="fas fa-times-circle" /> Declined
+                    </span>
+                    {onRequestCertificate && (
+                      <button
+                        type="button"
+                        className="btn btn--sm btn--secondary"
+                        onClick={() => onRequestCertificate(pub)}
+                        style={{ padding: '2px 6px', fontSize: '0.7rem' }}
+                      >
+                        Re-request
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <span className="badge badge--info">{cert.status}</span>
+                )
+              ) : (
+                onRequestCertificate && (
+                  <button
+                    type="button"
+                    className="btn btn--sm btn--secondary"
+                    onClick={() => onRequestCertificate(pub)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.74rem', padding: '3px 8px', whiteSpace: 'nowrap' }}
+                  >
+                    <i className="fas fa-certificate" style={{ color: 'var(--color-primary)' }} />
+                    Request Certificate
+                  </button>
+                )
+              )}
+            </td>
+            <td style={{ ...NOWRAP, fontWeight: 600 }}>{pub.publication_year || '—'}</td>
+          </tr>
+        );
+      })}
+    </DataTable>
+  );
+}
+
+function CertificateTable({ rows, onViewCertificate, empty = 'No research certificates requested yet.' }) {
+  return (
+    <DataTable
+      headers={['Certificate ID', 'Paper Title', 'Journal / Publisher', 'Date', 'Status & RMEO Notice', 'Actions']}
+      rows={rows}
+      empty={empty}
+    >
+      {rows.map((cert) => (
+        <tr key={cert.id}>
+          <td style={{ ...NOWRAP, fontFamily: 'monospace', fontWeight: 700, color: 'var(--color-primary)' }}>
+            <i className="fas fa-certificate" style={{ marginRight: 6 }} />
+            {cert.certificate_id}
+          </td>
+          <td style={{ minWidth: 220 }}>
+            <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>{cert.publication_title || '—'}</span>
+          </td>
+          <td style={MUTED}>{cert.journal_name || cert.publisher || '—'}</td>
+          <td style={NOWRAP}>{fmtDate(cert.approved_at || cert.ready_at || cert.created_at)}</td>
+          <td>
+            {cert.status === 'ready_for_pickup' ? (
+              <div>
+                <span className="badge badge--approved" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <i className="fas fa-building-circle-check" />
+                  Ready for Pickup
+                </span>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                  Indicated by RMEO ({cert.pickup_location?.split(',')[0] || 'RMEO Office'})
+                </div>
+              </div>
+            ) : cert.status === 'pending' ? (
+              <span className="badge badge--pending" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <i className="fas fa-clock" />
+                Pending RMEO Approval
+              </span>
+            ) : cert.status === 'rejected' ? (
+              <span className="badge badge--danger" title={cert.rejection_reason || 'Declined'}>
+                <i className="fas fa-times-circle" /> Declined
+              </span>
             ) : (
-              <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>{pub.title}</span>
+              <span className="badge badge--info">{cert.status}</span>
             )}
           </td>
-          <td style={MUTED}>{PUBLICATION_TYPES[pub.publication_type] || '—'}</td>
-          <td style={{ ...MUTED, fontWeight: 500, color: 'var(--text-primary)' }}>{pub.journal_name || pub.publisher || '—'}</td>
           <td>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-              {parseIndexTypes(pub.index_type).map((t) => (
-                <span
-                  key={t}
-                  style={{
-                    fontSize: '0.7rem',
-                    fontWeight: 700,
-                    padding: '1px 6px',
-                    borderRadius: 4,
-                    background: t.toLowerCase().includes('scopus') ? 'rgba(217, 119, 6, 0.12)' : 'var(--bg-hover)',
-                    color: t.toLowerCase().includes('scopus') ? '#B45309' : 'var(--text-secondary)',
-                  }}
-                >
-                  {PUBLICATION_INDEX_TYPES[t] || t}
-                </span>
-              ))}
-            </div>
+            {(cert.status === 'ready_for_pickup' || cert.status === 'approved') && onViewCertificate && (
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                onClick={() => onViewCertificate(cert)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px', fontSize: '0.75rem' }}
+              >
+                <i className="fas fa-file-pdf" />
+                View / Print PDF
+              </button>
+            )}
           </td>
-          {/* A published paper is always Completed; the column carries what
-              happened to it afterwards, and is empty for most. */}
-          <td><StatusBadge status={pub.utilization || 'none'} /></td>
-          <td style={{ ...NOWRAP, fontWeight: 600 }}>{pub.publication_year || '—'}</td>
         </tr>
       ))}
     </DataTable>
@@ -301,10 +421,27 @@ function ConferenceTable({ rows }) {
   );
 }
 
-export default function ResearchPortfolio({ proposals = [], publications = [], conferences = [] }) {
+export default function ResearchPortfolio({
+  proposals = [],
+  publications = [],
+  conferences = [],
+  certificates = [],
+  onRequestCertificate,
+  onViewCertificate,
+}) {
   const [tab, setTab]             = useState('proposals');
   const [pubTab, setPubTab]       = useState('scopus');
   const [searchQuery, setSearch]  = useState('');
+
+  // Newest first out of the API, and only the newest one speaks for the paper:
+  // a re-request after a decline must not keep showing the declined row.
+  const certMap = useMemo(() => {
+    const map = {};
+    for (const c of certificates) {
+      if (!map[c.publication_id]) map[c.publication_id] = c;
+    }
+    return map;
+  }, [certificates]);
 
   const groups = useMemo(() => {
     const proposalRows     = proposals.filter((p) => p.submission_type !== 'complete_paper');
@@ -319,6 +456,7 @@ export default function ResearchPortfolio({ proposals = [], publications = [], c
     proposals:    groups.proposalRows.length,
     papers:       groups.paperRows.length,
     publications: publications.length,
+    certificates: certificates.length,
     conference:   conferences.length,
   };
 
@@ -333,8 +471,8 @@ export default function ResearchPortfolio({ proposals = [], publications = [], c
     if (!searchQuery.trim()) return list;
     const q = searchQuery.toLowerCase();
     return list.filter((item) => {
-      const titleMatch = (item.title || '').toLowerCase().includes(q);
-      const venueMatch = (item.venue_or_outlet || item.journal_name || item.publisher || item.review_host || '').toLowerCase().includes(q);
+      const titleMatch = (item.title || item.publication_title || '').toLowerCase().includes(q);
+      const venueMatch = (item.venue_or_outlet || item.journal_name || item.publisher || item.review_host || item.certificate_id || '').toLowerCase().includes(q);
       return titleMatch || venueMatch;
     });
   };
@@ -419,9 +557,20 @@ export default function ResearchPortfolio({ proposals = [], publications = [], c
             <PublicationTable
               rows={filterBySearch(pubTab === 'scopus' ? groups.scopusRows : groups.nonScopusRows)}
               scopus={pubTab === 'scopus'}
+              certMap={certMap}
+              onRequestCertificate={onRequestCertificate}
+              onViewCertificate={onViewCertificate}
             />
           )}
         </>
+      )}
+
+      {tab === 'certificates' && (
+        <CertificateTable
+          rows={filterBySearch(certificates)}
+          onViewCertificate={onViewCertificate}
+          empty={searchQuery ? `No certificates matching "${searchQuery}".` : 'No research certificates requested yet.'}
+        />
       )}
 
       {tab === 'conference' && (

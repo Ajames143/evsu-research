@@ -476,6 +476,19 @@ export default function UserManagement() {
                               padding: '1px 7px', borderRadius: 999,
                             }}>you</span>
                           )}
+                          {/* Designation, derived from the school this member
+                              heads (System Configuration → Schools). Comes back
+                              already joined as a comma-separated list on the
+                              rare account heading more than one. */}
+                          {u.head_of_schools && (
+                            <div style={{
+                              marginTop: 2, fontSize: '0.6875rem', fontWeight: 600,
+                              color: 'var(--color-primary)',
+                            }}>
+                              <i className="fas fa-user-tie" style={{ marginRight: 5 }} />
+                              Head — {u.head_of_schools}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </td>

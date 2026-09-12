@@ -1,4 +1,5 @@
 const orgUnits = require('../repositories/orgUnitRepository');
+const faculty = require('../repositories/facultyRepository');
 const { withTransaction } = require('../data/transaction');
 const { kindOf, MAX_CODE } = require('../domain/orgUnit');
 const { BadRequestError, ConflictError, NotFoundError } = require('../core/AppError');
@@ -39,6 +40,20 @@ async function campusId(value) {
   if (Number.isNaN(id) || id <= 0) throw new BadRequestError('Invalid campus id');
   const campus = await orgUnits.findById(kindOf('campus'), id);
   if (!campus) throw new NotFoundError('Campus not found');
+  return id;
+}
+
+/**
+ * The faculty member heading a school (migration 071), validated to exist.
+ * An empty value clears the headship, which is how a school is marked vacant.
+ */
+async function headFacultyId(value) {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const id = parseInt(value, 10);
+  if (Number.isNaN(id) || id <= 0) throw new BadRequestError('Invalid faculty id');
+  const member = await faculty.findById(id);
+  if (!member) throw new NotFoundError('Faculty member not found');
   return id;
 }
 
@@ -84,6 +99,9 @@ const OrgUnitService = {
     if (order !== undefined) fields.sort_order = order;
     if (cfg.extra.includes('address'))   fields.address   = text(body.address);
     if (cfg.extra.includes('campus_id')) fields.campus_id = (await campusId(body.campus_id)) ?? null;
+    if (cfg.extra.includes('head_faculty_id')) {
+      fields.head_faculty_id = (await headFacultyId(body.head_faculty_id)) ?? null;
+    }
 
     try {
       const id = await orgUnits.create(cfg, fields);
@@ -134,6 +152,9 @@ const OrgUnitService = {
     }
     if (body.campus_id !== undefined && cfg.extra.includes('campus_id')) {
       fields.campus_id = await campusId(body.campus_id);
+    }
+    if (body.head_faculty_id !== undefined && cfg.extra.includes('head_faculty_id')) {
+      fields.head_faculty_id = await headFacultyId(body.head_faculty_id);
     }
 
     const renamed = fields.name && fields.name !== existing.name;

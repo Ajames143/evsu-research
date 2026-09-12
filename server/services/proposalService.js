@@ -6,6 +6,7 @@ const commercializationRepository = require('../repositories/commercializationRe
 const NotificationService = require('./notificationService');
 const EmailService = require('./emailService');
 const ResearchRequirementService = require('./researchRequirementService');
+const OrgUnitService = require('./orgUnitService');
 const {
   setSdgs, applyFormOptions, setDostEntries,
 } = require('./proposalClassificationService');
@@ -14,6 +15,7 @@ const { validateMagicBytes } = require('../middleware/upload');
 const { removeFile } = require('../infrastructure/fileStore');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { AppError, BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
+const { presenterProfile, resolveSchoolName, fullName } = require('../domain/presenter');
 const { isScoped, scopedInstructorId } = require('../utils/scope');
 const { findInactiveWindow } = require('../utils/callWindow');
 const { ensureReferenceCode } = require('../utils/referenceCode');
@@ -302,8 +304,45 @@ const ProposalService = {
     };
   },
 
-  listPresenters() {
-    return proposals.presenterNames();
+  /**
+   * The presenter roster, each name carrying the campus and college its
+   * profile says they belong to.
+   *
+   * Campus of Presenter and College of Presenter used to be free choices on
+   * the form, which let one person be filed under two campuses across two
+   * submissions. Answering both from the roster makes the form fill itself in
+   * — the author only overrides when a presenter really is presenting from
+   * somewhere else.
+   *
+   * `own` is the same lookup for whoever is asking, for the In-House Review
+   * form, which has no presenter dropdown to hang the lookup off.
+   */
+  async listPresenters(user) {
+    const [names, directory, schools] = await Promise.all([
+      proposals.presenterNames(),
+      proposals.facultyDirectory(),
+      OrgUnitService.list('school', {}, {}),
+    ]);
+    const schoolNames = schools.map(s => s.name);
+
+    const presenters = names.map(row => ({
+      ...row,
+      ...presenterProfile(row.name, directory, schoolNames),
+    }));
+
+    const self = user?.instructor_id
+      ? directory.find(f => f.id === user.instructor_id)
+      : null;
+    const own = self
+      ? {
+        faculty_id: self.id,
+        name: fullName(self),
+        campus: self.campus || null,
+        college: resolveSchoolName(self.college, schoolNames),
+      }
+      : null;
+
+    return { presenters, own };
   },
 
   /**
@@ -352,6 +391,17 @@ const ProposalService = {
     const rows        = await proposals.findDocumentPage(where, params, pagination);
     const departments = await proposals.departmentNames();
     const colleges    = await proposals.collegeNames();
+
+    // The In-House Review form asks its DOST Survey block once per presenter
+    // and once per co-author, so each row carries a list rather than a
+    // column. Attached here so the client can render "Presenter #1/#2" with
+    // each person's qualification, age, sex and funding lined up.
+    const dostEntries = await proposals.findDostEntriesForProposals(rows.map(r => r.proposal_id));
+    for (const row of rows) {
+      const entries = dostEntries.filter(e => e.proposal_id === row.proposal_id);
+      row.presenters      = entries.filter(e => e.entry_role === 'presenter');
+      row.co_author_entries = entries.filter(e => e.entry_role === 'co_author');
+    }
 
     return {
       data: rows,

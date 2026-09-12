@@ -59,6 +59,33 @@ class ProposalRepository extends BaseRepository {
               rp.status, rp.stage, rp.progress_percent, rp.budget,
               rp.submitted_at, rp.created_at, rp.end_date,
               rp.funding_eligible, rp.tech_transfer_potential, rp.commercialization_potential,
+              COALESCE(
+                rp.urdea_agenda,
+                (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'sdg_goal' LIMIT 1),
+                (SELECT CONCAT('SDG ', ps.sdg_number) FROM proposal_sdgs ps WHERE ps.proposal_id = rp.id LIMIT 1)
+              ) AS urdea_agenda,
+              COALESCE(
+                rp.urdea_target,
+                (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'sdg_target' LIMIT 1),
+                (SELECT ps.target_code FROM proposal_sdgs ps WHERE ps.proposal_id = rp.id AND ps.target_code IS NOT NULL LIMIT 1)
+              ) AS urdea_target,
+              COALESCE(
+                rp.urdea_indicator,
+                (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'sdg_indicator' LIMIT 1),
+                (SELECT ps.indicator_code FROM proposal_sdgs ps WHERE ps.proposal_id = rp.id AND ps.indicator_code IS NOT NULL LIMIT 1)
+              ) AS urdea_indicator,
+              COALESCE(
+                rp.research_cluster,
+                (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'cluster' LIMIT 1)
+              ) AS research_cluster,
+              COALESCE(
+                rp.priority_agenda,
+                (SELECT GROUP_CONCAT(fo.label SEPARATOR ', ') FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'priority_agenda')
+              ) AS priority_agenda,
+              COALESCE(
+                rp.socioeconomic_objective,
+                (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'socioeconomic_objective' LIMIT 1)
+              ) AS socioeconomic_objective,
               i.first_name, i.last_name, i.photo,
               d.name AS department
        FROM research_proposals rp
@@ -104,6 +131,22 @@ class ProposalRepository extends BaseRepository {
     return this.rows('SELECT id, name FROM presenter_names ORDER BY name');
   }
 
+  /**
+   * Every faculty member's name and affiliation, for matching a presenter to
+   * the profile that answers Campus and College of Presenter. A deleted
+   * account is left out — it can no longer present anything.
+   */
+  facultyDirectory() {
+    return this.rows(
+      `SELECT f.id, f.first_name, f.middle_name, f.last_name,
+              COALESCE(f.campus, d.campus) AS campus, d.college
+         FROM faculty f
+         LEFT JOIN departments d ON d.id = f.department_id
+         LEFT JOIN users u ON u.id = f.user_id
+        WHERE u.id IS NULL OR u.deleted_at IS NULL`
+    );
+  }
+
   // ── Submitted files ───────────────────────────────────────────────────────
 
   countDocuments(where, params) {
@@ -122,6 +165,60 @@ class ProposalRepository extends BaseRepository {
     return this.rows(
       `SELECT pd.id AS document_id, pd.file_name, pd.file_path, pd.file_size, pd.file_type, pd.created_at AS uploaded_at,
               rp.id AS proposal_id, rp.title, rp.submission_type, rp.stage, rp.status, rp.cycle_year, rp.quarter,
+              -- In-House Review (complete paper) fields: the study's own
+              -- period and screening answers, plus the DOST Survey's
+              -- proposal-level classification. NULL on the proposal track,
+              -- which does not ask them.
+              rp.start_date, rp.end_date, rp.is_ongoing_study, rp.is_published_study,
+              COALESCE(
+                rp.type_of_research,
+                (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'type_of_research' LIMIT 1)
+              ) AS type_of_research,
+              COALESCE(
+                rp.urdea_agenda,
+                (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'sdg_goal' LIMIT 1),
+                (SELECT CONCAT('SDG ', ps.sdg_number) FROM proposal_sdgs ps WHERE ps.proposal_id = rp.id LIMIT 1)
+              ) AS urdea_agenda,
+              COALESCE(
+                rp.urdea_target,
+                (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'sdg_target' LIMIT 1),
+                (SELECT ps.target_code FROM proposal_sdgs ps WHERE ps.proposal_id = rp.id AND ps.target_code IS NOT NULL LIMIT 1)
+              ) AS urdea_target,
+              COALESCE(
+                rp.urdea_indicator,
+                (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'sdg_indicator' LIMIT 1),
+                (SELECT ps.indicator_code FROM proposal_sdgs ps WHERE ps.proposal_id = rp.id AND ps.indicator_code IS NOT NULL LIMIT 1)
+              ) AS urdea_indicator,
+              COALESCE(
+                rp.research_cluster,
+                (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'cluster' LIMIT 1)
+              ) AS research_cluster,
+              COALESCE(
+                rp.priority_agenda,
+                (SELECT GROUP_CONCAT(fo.label SEPARATOR ', ') FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'priority_agenda')
+              ) AS priority_agenda,
+              COALESCE(
+                rp.socioeconomic_objective,
+                (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'socioeconomic_objective' LIMIT 1)
+              ) AS socioeconomic_objective,
+              -- The Research Hearing fields off the R&D Proposal form
+              -- (migration 014): who presents, from where, and the free-text
+              -- proponents list. Proposals only — a complete paper leaves
+              -- them NULL and the client renders an em dash.
+              rp.presenter_name, rp.presenter_campus, rp.presenter_college, rp.proponents,
+              -- The Endorsement from the College Dean / External Campus
+              -- Director is a second proposal_documents row (doc_type
+              -- 'endorsement'), so it cannot come from the joined pd row —
+              -- which is the submission file this list is keyed on.
+              (SELECT pe.file_name FROM proposal_documents pe
+                WHERE pe.proposal_id = rp.id AND pe.doc_type = 'endorsement'
+                ORDER BY pe.created_at DESC LIMIT 1) AS endorsement_file_name,
+              (SELECT pe.file_path FROM proposal_documents pe
+                WHERE pe.proposal_id = rp.id AND pe.doc_type = 'endorsement'
+                ORDER BY pe.created_at DESC LIMIT 1) AS endorsement_file_path,
+              (SELECT pe.file_size FROM proposal_documents pe
+                WHERE pe.proposal_id = rp.id AND pe.doc_type = 'endorsement'
+                ORDER BY pe.created_at DESC LIMIT 1) AS endorsement_file_size,
               f.id AS faculty_id, f.first_name, f.middle_name, f.last_name, f.photo,
               f.academic_rank, f.employee_id, f.highest_degree, f.specialization,
               COALESCE(f.campus, d.campus) AS campus,
@@ -138,6 +235,28 @@ class ProposalRepository extends BaseRepository {
         ORDER BY pd.created_at DESC
         LIMIT ? OFFSET ?`,
       [...params, perPage, offset]
+    );
+  }
+
+  /**
+   * The per-person DOST Survey entries for a page of submissions.
+   *
+   * The In-House Review form repeats Highest Qualifications, Specialization,
+   * Age, Sex, Time Spent and Source of Funding once per presenter, so these
+   * are rows, not columns (migrations 016 and 050). Fetched for the whole
+   * page in one statement rather than per row, and grouped in the service.
+   */
+  findDostEntriesForProposals(proposalIds) {
+    if (!proposalIds.length) return Promise.resolve([]);
+    return this.rows(
+      `SELECT proposal_id, entry_role, sort_order, name, qualification, specialization,
+              age, sex, time_spent_percent, source_of_funding,
+              funding_amount_institution, funding_amount_other_gov, funding_amount_private,
+              funding_amount_foreign, funding_amount_other_sources
+         FROM proposal_dost_entries
+        WHERE proposal_id IN (?)
+        ORDER BY proposal_id, entry_role, sort_order, id`,
+      [proposalIds]
     );
   }
 
@@ -564,6 +683,17 @@ class ProposalRepository extends BaseRepository {
          JOIN form_options o ON o.id = p.option_id
         WHERE p.proposal_id = ? AND p.list_key = ?
         ORDER BY o.sort_order, o.id LIMIT 1`,
+      [proposalId, listKey],
+      conn
+    );
+  }
+
+  findAllSelectedLabels(proposalId, listKey, conn) {
+    return this.rows(
+      `SELECT o.label FROM proposal_form_options p
+         JOIN form_options o ON o.id = p.option_id
+        WHERE p.proposal_id = ? AND p.list_key = ?
+        ORDER BY o.sort_order, o.id`,
       [proposalId, listKey],
       conn
     );

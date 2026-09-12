@@ -42,6 +42,18 @@ class PublicationRepository extends BaseRepository {
     return this.row('SELECT instructor_id FROM publications WHERE id = ?', [pubId]);
   }
 
+  /**
+   * One publication with its linked co-author ids attached. `co_author_ids` is a
+   * computed column, so the inherited findById — a plain SELECT * — does not
+   * carry it; anything that authorises against the co-author list needs this.
+   */
+  findByIdWithCoAuthors(pubId) {
+    return this.row(
+      `SELECT p.*, ${CO_AUTHOR_SELECT} FROM publications p WHERE p.id = ?`,
+      [pubId]
+    );
+  }
+
   async create({ instructorId, coAuthors, title, publicationType, typeFields, indexTypes, status,
                  utilization, publicationYear, publicationDate, url }) {
     const result = await this.run(

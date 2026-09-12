@@ -6,6 +6,7 @@ import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
+import RequestCertificateModal from '../../components/certificates/RequestCertificateModal.jsx';
 import { PUBLICATION_TYPES, PUBLICATION_UTILIZATIONS, PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
 import { rowNumber } from '../../utils/helpers.js';
 
@@ -89,19 +90,6 @@ function parseExternalCoAuthors(value) {
 /** The one-line form of an outside co-author, as the API stores it. */
 const formatExternalCoAuthor = (a) => `${a.name} (${a.school})`;
 
-/**
- * The one-line citation detail under a title: journal, volume and issue for
- * an article; publisher (and ISBN for a book) otherwise. Blank when none of
- * the type's fields were filled in.
- */
-function sourceLine(p) {
-  if (p.publication_type === 'journal_article') {
-    const vol = [p.volume_no && `Vol. ${p.volume_no}`, p.issue_no && `No. ${p.issue_no}`].filter(Boolean).join(', ');
-    return [p.journal_name, vol].filter(Boolean).join(' · ');
-  }
-  return [p.publisher, p.isbn && `ISBN ${p.isbn}`].filter(Boolean).join(' · ');
-}
-
 function displayName(u) {
   if (u.first_name || u.last_name)
     return [u.first_name, u.last_name].filter(Boolean).join(' ');
@@ -171,6 +159,82 @@ function TypeBadge({ type }) {
     }}>{label}</span>
   );
 }
+
+/* ── Table columns ──
+ * A journal article, a chapter and a book are described by different
+ * bibliographic fields, so the table shows the columns of whichever type is
+ * filtered for rather than one set of columns that is half empty on every
+ * row. With no type filter the union is shown, with Publication Type naming
+ * which row is which.
+ *
+ * Long values clip to one line and carry the full text in `title`.
+ */
+const CELL_CLIP = 40;
+
+function CellText({ value, max = CELL_CLIP }) {
+  if (value === null || value === undefined || String(value).trim() === '') {
+    return <span style={{ color: 'var(--text-muted)' }}>—</span>;
+  }
+  const text = String(value);
+  return (
+    <span title={text} style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
+      {text.length > max ? `${text.slice(0, max).trimEnd()}…` : text}
+    </span>
+  );
+}
+
+const COLUMNS = {
+  type:         { label: 'Publication Type', minWidth: 140, render: p => <TypeBadge type={p.publication_type} /> },
+  title:        { label: 'Title', minWidth: 260, render: p => (
+                    <span title={p.title} style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{p.title}</span>
+                  ) },
+  journal_name: { label: 'Journal Name', minWidth: 190, render: p => <CellText value={p.journal_name} /> },
+  volume_no:    { label: 'Volume No.', minWidth: 100, render: p => <CellText value={p.volume_no} max={12} /> },
+  issue_no:     { label: 'Issue No.', minWidth: 100, render: p => <CellText value={p.issue_no} max={12} /> },
+  publisher:    { label: 'Publisher', minWidth: 190, render: p => <CellText value={p.publisher} /> },
+  isbn:         { label: 'ISBN', minWidth: 140, render: p => <CellText value={p.isbn} max={20} /> },
+  // The two co-author lists stay apart: one is linked to faculty records, the
+  // other is typed text naming an outside author and their school.
+  co_faculty:   { label: 'Co-Author(s) — Faculty', minWidth: 190, render: p => <CellText value={p.co_author_names} max={60} /> },
+  co_external:  { label: 'Other Co-Author(s) from another School', minWidth: 230, render: p => <CellText value={p.co_authors} max={60} /> },
+  indexing:     { label: 'Indexing', minWidth: 150, render: p => <IndexBadge indexType={p.index_type} /> },
+  // The exact date once there is one; rows filed before the date was asked
+  // for still show their year.
+  date:         { label: 'Date Published', minWidth: 130, nowrap: true,
+                  render: p => (p.publication_date ? fmtDate(p.publication_date) : (p.publication_year || '—')) },
+  // Every publication is Completed, so what varies is what became of it.
+  utilization:  { label: 'Utilization', minWidth: 140, render: p => <StatusBadge status={p.utilization || 'none'} /> },
+  url:          { label: 'URL', minWidth: 150, render: p => (p.url ? (
+                    <a href={p.url} target="_blank" rel="noopener noreferrer" title={p.url}
+                       style={{ color: '#0891B2', fontSize: '0.8125rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <i className="fas fa-link" style={{ fontSize: '0.7rem' }} /> Open
+                    </a>
+                  ) : <span style={{ color: 'var(--text-muted)' }}>—</span>) },
+  file:         { label: 'PDF File', minWidth: 170, render: p => (p.file_path ? (
+                    <a href={`/${p.file_path}`} target="_blank" rel="noopener noreferrer" title={p.file_name || 'PDF'}
+                       style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--color-primary)', fontSize: '0.8125rem', fontWeight: 600 }}>
+                      <i className="fas fa-file-pdf" />
+                      <span style={{ maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {p.file_name || 'PDF'}
+                      </span>
+                    </a>
+                  ) : <span style={{ color: 'var(--text-muted)' }}>—</span>) },
+};
+
+const COMMON_TAIL = ['co_faculty', 'co_external', 'indexing', 'date', 'utilization', 'url', 'file'];
+
+const TYPE_COLUMNS = {
+  journal_article: ['type', 'title', 'journal_name', 'volume_no', 'issue_no', ...COMMON_TAIL],
+  book_chapter:    ['title', 'publisher', ...COMMON_TAIL],
+  book:            ['title', 'publisher', 'isbn', ...COMMON_TAIL],
+};
+
+/** No type filter: every bibliographic column, with the type named. */
+const ALL_TYPE_COLUMNS = [
+  'type', 'title', 'journal_name', 'volume_no', 'issue_no', 'publisher', 'isbn', ...COMMON_TAIL,
+];
+
+const columnsFor = (typeFilter) => TYPE_COLUMNS[typeFilter] || ALL_TYPE_COLUMNS;
 
 /**
  * Co-authors who hold a faculty account are picked from the roster instead of
@@ -423,6 +487,16 @@ export default function PublicationList() {
   const [typeFilter, setTypeFilter] = useState('');
   const [page, setPage] = useState(1);
 
+  // The table's columns follow the type being filtered for: an article shows
+  // journal/volume/issue, a chapter and a book show the publisher (and the
+  // book its ISBN). See COLUMNS above.
+  const columns = columnsFor(typeFilter);
+  const columnCount = 1 + columns.length + (isReviewer ? 1 : 0) + (canCreate || isReviewer ? 1 : 0);
+  const tableMinWidth = 90
+    + columns.reduce((w, k) => w + (COLUMNS[k].minWidth || 140), 0)
+    + (isReviewer ? 140 : 0)
+    + ((canCreate || isReviewer) ? 110 : 0);
+
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -442,6 +516,7 @@ export default function PublicationList() {
 
   const [confirm, setConfirm] = useState(null);
   const [actionError, setActionError] = useState('');
+  const [certModalPub, setCertModalPub] = useState(null);
 
   const [debSearch, setDebSearch] = useState('');
   useEffect(() => {
@@ -717,25 +792,29 @@ export default function PublicationList() {
           {/* Table */}
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ overflowX: 'auto' }}>
-              <table className="table" style={{ minWidth: 900 }}>
+              <table className="table" style={{ minWidth: tableMinWidth }}>
                 <thead>
                   <tr>
                     <th className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>#</th>
-                    {['Title', 'Type', 'Co-Author(s)', 'Indexing', 'Date Published', 'Utilization', isReviewer ? 'Faculty' : '', 'Created', canCreate || isReviewer ? 'Actions' : ''].filter(Boolean).map(h => (
-                      <th key={h} style={{ paddingLeft: 16, paddingRight: 16 }}>{h}</th>
+                    {columns.map(key => (
+                      <th key={key} style={{ paddingLeft: 16, paddingRight: 16, minWidth: COLUMNS[key].minWidth }}>
+                        {COLUMNS[key].label}
+                      </th>
                     ))}
+                    {isReviewer && <th style={{ paddingLeft: 16, paddingRight: 16 }}>Faculty</th>}
+                    {(canCreate || isReviewer) && <th style={{ paddingLeft: 16, paddingRight: 16 }}>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={8 + (isReviewer ? 1 : 0) + (canCreate || isReviewer ? 1 : 0)} style={{ padding: 40, textAlign: 'center' }}>
+                      <td colSpan={columnCount} style={{ padding: 40, textAlign: 'center' }}>
                         <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
                       </td>
                     </tr>
                   ) : pubs.length === 0 ? (
                     <tr>
-                      <td colSpan={8 + (isReviewer ? 1 : 0) + (canCreate || isReviewer ? 1 : 0)} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
+                      <td colSpan={columnCount} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
                         <i className="fas fa-book" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
                         No publications found
                       </td>
@@ -744,59 +823,40 @@ export default function PublicationList() {
                     <tr key={p.id}>
                       {/* Sequential display number — not the database id */}
                       <td className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>{rowNumber(i, meta)}</td>
-                      <td style={{ paddingLeft: 16, paddingRight: 16, maxWidth: 300 }}>
-                        {/* Only a publication with a URL is a link — without one
-                            the title was still styled as one and went nowhere. */}
-                        {p.url ? (
-                          <a href={p.url} target="_blank" rel="noopener noreferrer" style={{ color: '#0891B2', textDecoration: 'none' }}>
-                            {p.title}
-                          </a>
-                        ) : (
-                          <span style={{ color: '#111827' }}>{p.title}</span>
-                        )}
-                        {/* Where it appeared — whichever of the type's fields were filled in. */}
-                        {sourceLine(p) && (
-                          <div style={{ color: '#9CA3AF', fontSize: '0.75rem', marginTop: 2 }}>{sourceLine(p)}</div>
-                        )}
-                        {p.file_path && (
-                          <a
-                            href={`/${p.file_path}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{
-                              display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 4,
-                              color: 'var(--color-primary)', fontSize: '0.75rem', fontWeight: 600,
-                            }}
-                          >
-                            <i className="fas fa-file-pdf" /> {p.file_name || 'PDF'}
-                          </a>
-                        )}
-                      </td>
-                      <td><TypeBadge type={p.publication_type} /></td>
-                      {/* Faculty co-authors first, then anyone from outside. */}
-                      <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>
-                        {[p.co_author_names, p.co_authors].filter(Boolean).join(', ') || '—'}
-                      </td>
-                      <td><IndexBadge indexType={p.index_type} /></td>
-                      {/* The exact date once there is one; rows filed before
-                          the date was asked for still show their year. */}
-                      <td style={{ color: '#6B7280', fontSize: '0.875rem', whiteSpace: 'nowrap' }}>
-                        {p.publication_date ? fmtDate(p.publication_date) : (p.publication_year || '—')}
-                      </td>
-                      {/* Every publication is Completed, so saying so on every
-                          row says nothing. What varies is what became of it. */}
-                      <td><StatusBadge status={p.utilization || 'none'} /></td>
+
+                      {/* The filtered type's own columns, in form order */}
+                      {columns.map(key => (
+                        <td
+                          key={key}
+                          style={{
+                            paddingLeft: 16, paddingRight: 16,
+                            maxWidth: COLUMNS[key].minWidth ? COLUMNS[key].minWidth + 80 : undefined,
+                            whiteSpace: COLUMNS[key].nowrap ? 'nowrap' : undefined,
+                            color: '#6B7280', fontSize: '0.875rem',
+                          }}
+                        >
+                          {COLUMNS[key].render(p)}
+                        </td>
+                      ))}
+
                       {isReviewer && (
                         <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>
                           {displayName(p)}
                         </td>
                       )}
-                      <td style={{ color: '#6B7280', fontSize: '0.875rem', whiteSpace: 'nowrap' }}>
-                        {fmtDate(p.created_at)}
-                      </td>
                       {(canCreate || isReviewer) && (
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                            {(isReviewer || p.instructor_id === user?.instructor_id) && (
+                              <button
+                                className="btn btn--ghost btn--icon btn--sm"
+                                title="Request Research Certificate"
+                                style={{ border: 'none', color: 'var(--color-primary)' }}
+                                onClick={() => setCertModalPub(p)}
+                              >
+                                <i className="fas fa-certificate" />
+                              </button>
+                            )}
                             {(isReviewer || p.instructor_id === user?.instructor_id) && (
                               <button
                                 className="btn btn--ghost btn--icon btn--sm"
@@ -1121,6 +1181,13 @@ export default function PublicationList() {
             message={confirm?.message || ''}
             danger={!!confirm?.danger}
             confirmText="Delete"
+          />
+
+          {/* Request Certificate Modal */}
+          <RequestCertificateModal
+            open={!!certModalPub}
+            onClose={() => setCertModalPub(null)}
+            publication={certModalPub}
           />
 
           {/* Action error */}

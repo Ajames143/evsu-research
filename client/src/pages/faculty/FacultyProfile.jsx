@@ -8,6 +8,7 @@ import { chatApi } from '../../api/chatApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { FacultyProfileSkeleton } from '../../components/ui/Skeleton.jsx';
 import ResearchPortfolio from '../../components/faculty/ResearchPortfolio.jsx';
+import CertificateViewModal from '../../components/certificates/CertificateViewModal.jsx';
 import { parseIndexTypes } from '../../utils/constants.js';
 
 /* ── Academic Impact Metric Card ── */
@@ -161,8 +162,12 @@ export default function FacultyProfile() {
   const toast = useToast();
   const navigate = useNavigate();
   const { data, loading, error } = useFetch(`/faculty/${id}`);
+  const { data: certData } = useFetch(id ? `/certificates?faculty_id=${id}` : null);
+  const certificates = certData?.data || [];
+
   const [msgLoading, setMsgLoading] = useState(false);
   const [msgError, setMsgError] = useState('');
+  const [viewCert, setViewCert] = useState(null);
 
   const openDirectMessage = async (targetUserId) => {
     if (!targetUserId) return;
@@ -363,6 +368,22 @@ export default function FacultyProfile() {
                     <i className="fas fa-award" style={{ marginRight: 5 }} />
                     {instr.academic_rank || 'Faculty Member'}
                   </span>
+
+                  {/* Designation — the school this member heads, assigned in
+                      System Configuration → Schools (migration 071). */}
+                  {instr.head_of_schools && (
+                    <span
+                      className="badge badge--primary"
+                      style={{
+                        fontSize: '0.78rem',
+                        padding: '3px 10px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      <i className="fas fa-user-tie" style={{ marginRight: 5 }} />
+                      Head — {instr.head_of_schools}
+                    </span>
+                  )}
 
                   {/* Senior Mentor Badge */}
                   {instr.is_mentor === 1 && (
@@ -807,9 +828,18 @@ export default function FacultyProfile() {
             proposals={proposals}
             publications={publications}
             conferences={conferences}
+            certificates={certificates}
+            onViewCertificate={(cert) => setViewCert(cert)}
           />
         </div>
       </div>
+
+      {/* View & Print Certificate Modal */}
+      <CertificateViewModal
+        open={!!viewCert}
+        onClose={() => setViewCert(null)}
+        certificate={viewCert}
+      />
     </div>
   );
 }

@@ -148,6 +148,77 @@ const NotificationService = {
       logger.error('Failed to notify reviewers', { proposalId, error: err.message });
     }
   },
+
+  /**
+   * Notify admins/coordinators about a new research certificate request for a published paper.
+   */
+  async notifyAdminCertificateRequest(cert, facultyName, paperTitle) {
+    try {
+      const reviewers = await userRepository.findActiveIdsByRoles(MONITOR_ROLES);
+      const title = paperTitle || 'a published paper';
+      const truncTitle = title.length > 50 ? title.substring(0, 50) + '…' : title;
+
+      await this.notifyBulk(
+        reviewers.map(r => r.id),
+        {
+          title:    'New Certificate Request',
+          message:  `${facultyName || 'Faculty member'} requested a research certificate for "${truncTitle}".`,
+          icon:     'fa-certificate',
+          link:     '/certificates',
+          // Work waiting on the office, not an announcement — see the pickup
+          // notice below.
+        }
+      );
+      this.emitToMonitors('certificate:requested', { certificateId: cert.certificate_id, id: cert.id });
+    } catch (err) {
+      logger.error('Failed to notify admins of certificate request', { certId: cert?.id, error: err.message });
+    }
+  },
+
+  /**
+   * Notify faculty that their research certificate has been generated and is ready for pickup at RMEO.
+   */
+  async notifyFacultyCertificateReady(userIds, certId, paperTitle, pickupLocation) {
+    const recipients = [].concat(userIds).filter(Boolean);
+    try {
+      const title = paperTitle || 'your published paper';
+      const truncTitle = title.length > 50 ? title.substring(0, 50) + '…' : title;
+
+      await this.notifyBulk(recipients, {
+        title:    'Certificate Ready for Pickup',
+        message:  `Your Research Certificate for "${truncTitle}" is ready for pickup at RMEO (${pickupLocation || 'RMEO Office'}). You can also view and print your official copy online.`,
+        icon:     'fa-certificate',
+        link:     '/certificates',
+        // No category: this is the outcome of something the faculty member
+        // asked for, not an announcement, so the announcements toggle must not
+        // silence it.
+      });
+    } catch (err) {
+      logger.error('Failed to notify faculty of certificate ready', { recipients, certId, error: err.message });
+    }
+  },
+
+  /**
+   * Notify faculty that their certificate request was rejected/declined with notes.
+   */
+  async notifyFacultyCertificateRejected(userIds, certId, paperTitle, reason) {
+    const recipients = [].concat(userIds).filter(Boolean);
+    try {
+      const title = paperTitle || 'your published paper';
+      const truncTitle = title.length > 50 ? title.substring(0, 50) + '…' : title;
+
+      await this.notifyBulk(recipients, {
+        title:    'Certificate Request Declined',
+        message:  `Your certificate request for "${truncTitle}" could not be processed: ${reason || 'Incomplete verification'}.`,
+        icon:     'fa-times-circle',
+        link:     '/certificates',
+        // Uncategorised for the same reason as the pickup notice above.
+      });
+    } catch (err) {
+      logger.error('Failed to notify faculty of certificate rejection', { recipients, certId, error: err.message });
+    }
+  },
 };
 
 module.exports = NotificationService;
+

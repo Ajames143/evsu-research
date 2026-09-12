@@ -50,6 +50,10 @@ class FacultyRepository extends BaseRepository {
   findProfile(facultyId) {
     return this.row(
       `SELECT f.*, d.name AS department, d.college, u.email,
+              -- Schools this member heads (migration 071), read back out of
+              -- schools.head_faculty_id rather than stored on the faculty row.
+              (SELECT GROUP_CONCAT(s.name ORDER BY s.sort_order, s.name SEPARATOR ', ')
+                 FROM schools s WHERE s.head_faculty_id = f.id) AS head_of_schools,
               -- f.campus is the faculty member's own choice; fall back to the
               -- department's campus for anyone who has not set one yet.
               COALESCE(f.campus, d.campus) AS campus

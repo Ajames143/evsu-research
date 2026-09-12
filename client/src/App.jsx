@@ -38,6 +38,7 @@ const Plans             = lazy(() => import('./pages/Plans.jsx'));
 const Policies          = lazy(() => import('./pages/Policies.jsx'));
 const TechTransfer      = lazy(() => import('./pages/TechTransfer.jsx'));
 const PublicationList   = lazy(() => import('./pages/publications/PublicationList.jsx'));
+const ResearchCertificates = lazy(() => import('./pages/certificates/ResearchCertificates.jsx'));
 const Presentations     = lazy(() => import('./pages/publications/Presentations.jsx'));
 const Commercialization = lazy(() => import('./pages/publications/Commercialization.jsx'));
 const Reports           = lazy(() => import('./pages/Reports.jsx'));
@@ -139,6 +140,7 @@ export default function App() {
                 their own cases and withholds writes from staff/director. */}
             <Route path="tech-transfer" element={<TechTransfer />} />
             <Route path="publications"  element={<PublicationList />} />
+            <Route path="certificates"  element={<ResearchCertificates />} />
             <Route path="presentations" element={<Presentations />} />
             <Route path="commercialization" element={<Commercialization />} />
             <Route path="reports"       element={<ProtectedRoute roles={['admin','coordinator','staff','director']}><Reports /></ProtectedRoute>} />

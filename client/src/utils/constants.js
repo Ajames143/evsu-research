@@ -239,6 +239,12 @@ export const SCHOOL_OPTIONS = [
   'School of Architecture & Allied Machine',
   'School of Accountancy',
   'School of Management & Entrepreneurship',
+  'School of Agriculture',
+  'School of Criminology',
+  'School of Hospitality Management',
+  'School of Industrial Technology',
+  'School of Management',
+  'School of Nursing',
 ];
 
 // Academic ranks — mirrors server/constants/workflow.js ACADEMIC_RANKS.

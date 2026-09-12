@@ -87,6 +87,43 @@ function buildExtraWhere({ rank, department, college, campus, facultyId } = {}) 
   return { extraWhere: conds.length ? `WHERE ${conds.join(' AND ')}` : '', params };
 }
 
+/**
+ * The period compliance is measured over.
+ *
+ * `date_from`/`date_to` win when either is given: the dashboard then counts
+ * output *dated* inside that window (a semester, say) rather than everything
+ * credited to a cycle year. Without them it stays on the calendar/cycle year
+ * it always used, so existing callers are unaffected.
+ *
+ * Both bounds are inclusive, and either may stand alone — "since January" is
+ * a valid question.
+ */
+function parsePeriod(query) {
+  const from = dateParam(query.date_from, 'date_from');
+  const to   = dateParam(query.date_to, 'date_to');
+
+  if (from && to && from > to) {
+    throw new BadRequestError('date_from must not be later than date_to.');
+  }
+  if (from || to) return { from, to };
+
+  if (query.year === 'all' || query.year === '') {
+    return { year: null };
+  }
+
+  return { year: query.year ? parseInt(query.year, 10) : new Date().getFullYear() };
+}
+
+/** A `YYYY-MM-DD` bound, or null when absent. Anything else is refused. */
+function dateParam(value, field) {
+  if (!value) return null;
+  const text = String(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    throw new BadRequestError(`${field} must be a date in YYYY-MM-DD format.`);
+  }
+  return text;
+}
+
 const ResearchRequirementService = {
   /** Every rank from the roster, saved or not, so the editor always shows all 10. */
   async list() {
@@ -183,7 +220,7 @@ const ResearchRequirementService = {
   },
 
   async complianceDashboard(query) {
-    const year = query.year ? parseInt(query.year, 10) : new Date().getFullYear();
+    const period = parsePeriod(query);
     const { extraWhere, params } = buildExtraWhere({
       rank: query.rank,
       department: query.department,
@@ -194,9 +231,15 @@ const ResearchRequirementService = {
     // Unfiltered, so narrowing the table never shrinks the dropdown itself.
     const campusRows = await requirements.distinctCampuses();
 
-    const rows = await requirements.complianceRows(year, extraWhere, params);
+    const onlyActive = query.only_active === 'true' || query.only_active === true ||
+      (query.only_active !== 'false' && Boolean(period.from || period.to));
+
+    const rows = await requirements.complianceRows(period, extraWhere, params, { onlyActive });
     return {
-      year,
+      // `year` stays on the payload for the year mode the page defaults to;
+      // `period` tells it which window the numbers actually came from.
+      year: period.year ?? null,
+      period,
       campuses: campusRows.map(r => r.campus),
       rows: rows.map(r => ({
         ...r,
@@ -217,10 +260,10 @@ const ResearchRequirementService = {
   async complianceForFaculty(instructorId, query) {
     if (!instructorId) throw new NotFoundError('No linked faculty record.');
 
-    const year = query.year ? parseInt(query.year, 10) : new Date().getFullYear();
+    const period = parsePeriod(query);
     const { extraWhere, params } = buildExtraWhere({ facultyId: instructorId });
 
-    const [row] = await requirements.complianceRows(year, extraWhere, params);
+    const [row] = await requirements.complianceRows(period, extraWhere, params);
     if (!row) throw new NotFoundError('No linked faculty record.');
 
     const required = {
@@ -235,7 +278,8 @@ const ResearchRequirementService = {
     };
 
     return {
-      year,
+      year: period.year ?? null,
+      period,
       faculty_id: row.faculty_id,
       name: row.name,
       academic_rank: row.academic_rank,

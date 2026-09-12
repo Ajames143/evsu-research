@@ -19,7 +19,12 @@ class UserRepository extends BaseRepository {
       `SELECT u.id, u.email, u.role, u.position, u.is_active, u.last_login, u.created_at,
               i.id AS faculty_id,
               i.first_name, i.last_name, i.photo, i.department_id, i.is_mentor,
-              i.academic_rank, i.campus, d.name AS department
+              i.academic_rank, i.campus, d.name AS department,
+              -- Designation derived from schools.head_faculty_id (migration
+              -- 071). A subquery, not a join: someone heading two schools
+              -- must not duplicate their account row in this list.
+              (SELECT GROUP_CONCAT(s.name ORDER BY s.sort_order, s.name SEPARATOR ', ')
+                 FROM schools s WHERE s.head_faculty_id = i.id) AS head_of_schools
        FROM users u
        LEFT JOIN faculty i ON u.id = i.user_id
        LEFT JOIN departments d ON i.department_id = d.id

@@ -34,7 +34,10 @@ const KINDS = {
   school: {
     table: 'schools',
     label: 'School',
-    extra: ['campus_id'],
+    // head_faculty_id (migration 071) is the faculty member designated head
+    // of the school; the designation is read back out of this column rather
+    // than duplicated on the faculty row.
+    extra: ['campus_id', 'head_faculty_id'],
     maxName: 150,
     renameTargets: [],
     // This list feeds the "College of Presenter" picker on the submission

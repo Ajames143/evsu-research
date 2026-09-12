@@ -9,17 +9,15 @@
  * Shared by ProposalCreate and ProposalEdit so the two can't drift: the same
  * options, the same wording and the same selection rules on both.
  *
- * Every section is single-select (radio buttons) — a paper picks one answer
- * per section. The selection is still carried as a one-element (or empty)
- * id array so the rest of the form, the submit payload and the server's
- * FORM_OPTION_FIELDS mapping don't need to know the section is single-select.
+ * Cluster and Socioeconomic Objective are single-select (radio buttons) — a paper
+ * picks one answer per section. Priority Agenda is multi-select (checkboxes).
+ * The selection is carried as an id array for each section.
  * The options themselves come from the admin-editable form_options catalogue
  * via useFormOptions.
  *
  * @param {object}   lists      grouped options, as returned by useFormOptions
  * @param {object}   selection  { cluster_ids, priority_agenda_ids,
- *                                socioeconomic_objective_ids } — each a
- *                                zero- or one-element array of ids
+ *                                socioeconomic_objective_ids } — arrays of ids
  * @param {function} onChange   (field, nextIds) => void
  */
 export default function ClassificationSections({ lists, selection, onChange }) {
@@ -44,11 +42,17 @@ export default function ClassificationSections({ lists, selection, onChange }) {
         <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
           Indicate which EVSU Priority Agenda your paper belongs to.
         </p>
-        <RadioList
+        <CheckboxList
           name="priorityAgenda"
           options={lists.priority_agenda || []}
-          selectedId={(selection.priority_agenda_ids || [])[0]}
-          onSelect={id => onChange('priority_agenda_ids', id ? [id] : [])}
+          selectedIds={selection.priority_agenda_ids || []}
+          onToggle={id => {
+            const current = selection.priority_agenda_ids || [];
+            const next = current.includes(id)
+              ? current.filter(x => x !== id)
+              : [...current, id];
+            onChange('priority_agenda_ids', next);
+          }}
           emptyText="No priority agenda items have been configured yet."
         />
       </div>
@@ -67,6 +71,31 @@ export default function ClassificationSections({ lists, selection, onChange }) {
         />
       </div>
     </>
+  );
+}
+
+function CheckboxList({ name, options, selectedIds = [], onToggle, showCode = false, align = 'center', emptyText }) {
+  if (!options.length && emptyText) {
+    return <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic' }}>{emptyText}</p>;
+  }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: align === 'start' ? 'var(--space-3)' : 'var(--space-2)' }}>
+      {options.map(o => {
+        const isChecked = selectedIds.includes(o.id);
+        return (
+          <label key={o.id} style={{ display: 'flex', alignItems: align === 'start' ? 'flex-start' : 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              name={name}
+              checked={isChecked}
+              onChange={() => onToggle(o.id)}
+              style={align === 'start' ? { marginTop: 4, flexShrink: 0 } : { flexShrink: 0 }}
+            />
+            <span>{showCode && o.code ? `${o.code} ${o.label}` : o.label}</span>
+          </label>
+        );
+      })}
+    </div>
   );
 }
 

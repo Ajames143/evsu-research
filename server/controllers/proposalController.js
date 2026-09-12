@@ -9,8 +9,8 @@ const ProposalController = {
     res.json(await ProposalService.list(req.user, req.query));
   }),
 
-  listPresenters: handle(async (_req, res) => {
-    res.json(await ProposalService.listPresenters());
+  listPresenters: handle(async (req, res) => {
+    res.json(await ProposalService.listPresenters(req.user));
   }),
 
   listDocuments: handle(async (req, res) => {

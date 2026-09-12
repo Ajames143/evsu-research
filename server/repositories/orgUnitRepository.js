@@ -17,14 +17,17 @@ class OrgUnitRepository extends BaseRepository {
   /** All rows of one kind, newest sort order first. Schools carry their campus name. */
   findAll(cfg, includeInactive = false) {
     const where = includeInactive ? '' : 'WHERE u.is_active = 1';
-    const campusName = cfg.table === 'schools'
-      ? ', c.name AS campus_name'
+    const extraCols = cfg.table === 'schools'
+      ? `, c.name AS campus_name,
+           TRIM(CONCAT(h.first_name, ' ', h.last_name)) AS head_name,
+           h.academic_rank AS head_academic_rank`
       : '';
     const join = cfg.table === 'schools'
-      ? 'LEFT JOIN campuses c ON c.id = u.campus_id'
+      ? `LEFT JOIN campuses c ON c.id = u.campus_id
+         LEFT JOIN faculty  h ON h.id = u.head_faculty_id`
       : '';
     return this.rows(
-      `SELECT u.*${campusName}
+      `SELECT u.*${extraCols}
          FROM ${cfg.table} u ${join}
         ${where}
         ORDER BY u.sort_order, u.name`

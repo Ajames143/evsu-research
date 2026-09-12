@@ -6,6 +6,74 @@ const { BaseRepository } = require('../data/BaseRepository');
  * university administration and entered by the RMEO Head — this repository
  * only stores and reads them back, it does not decide what they should be.
  */
+/**
+ * What each kind of output is dated by, when compliance is measured over a
+ * date range rather than a whole cycle year.
+ *
+ * Each expression falls back through the dates that are actually populated:
+ * `completed_at` is never written on this install, and 8 of 9 publications
+ * carry only a year, so counting strictly by the ideal column would report
+ * zero output for every window. An undated publication therefore counts on
+ * 1 January of its year, and an unsubmitted draft on the day it was created.
+ */
+const DATED_BY = {
+  proposal:    'COALESCE(rp.submitted_at, rp.created_at)',
+  completed:   'COALESCE(rp.completed_at, rp.submitted_at, rp.created_at)',
+  publication: 'COALESCE(p.publication_date, MAKEDATE(p.publication_year, 1))',
+};
+
+/**
+ * An inclusive `YYYY-MM-DD` window as SQL. Either bound may be missing — "everything
+ * since January" is a valid question — and the upper bound is taken as the
+ * whole of that day, so a paper dated 30 June is inside a window ending on
+ * 30 June.
+ */
+function dateWindow(expr, { from, to }) {
+  const clauses = [];
+  const args = [];
+  if (from) { clauses.push(`${expr} >= ?`);                        args.push(from); }
+  if (to)   { clauses.push(`${expr} < DATE_ADD(?, INTERVAL 1 DAY)`); args.push(to); }
+  return { clause: clauses.join(' AND '), args };
+}
+
+/** Output credited to one cycle year, or all-time when year is falsy. */
+function yearCounts(year) {
+  if (!year) {
+    return {
+      select: `COUNT(DISTINCT rp.id) AS actual_proposals,
+          COUNT(DISTINCT CASE WHEN rp.stage = 'completed' THEN rp.id END) AS actual_completed,
+          (SELECT COUNT(*) FROM publications p
+            WHERE p.instructor_id = f.id
+              AND p.status = 'completed' AND p.deleted_at IS NULL) AS actual_publications`,
+      args: [],
+    };
+  }
+  return {
+    select: `COUNT(DISTINCT CASE WHEN rp.cycle_year = ? THEN rp.id END) AS actual_proposals,
+        COUNT(DISTINCT CASE WHEN rp.cycle_year = ? AND rp.stage = 'completed' THEN rp.id END) AS actual_completed,
+        (SELECT COUNT(*) FROM publications p
+          WHERE p.instructor_id = f.id AND p.publication_year = ?
+            AND p.status = 'completed' AND p.deleted_at IS NULL) AS actual_publications`,
+    args: [year, year, year],
+  };
+}
+
+/** Output dated inside an explicit window, whatever cycle year it belongs to. */
+function datedCounts(period) {
+  const proposals    = dateWindow(DATED_BY.proposal, period);
+  const completed    = dateWindow(DATED_BY.completed, period);
+  const publications = dateWindow(DATED_BY.publication, period);
+
+  return {
+    select: `COUNT(DISTINCT CASE WHEN ${proposals.clause} THEN rp.id END) AS actual_proposals,
+        COUNT(DISTINCT CASE WHEN rp.stage = 'completed' AND ${completed.clause} THEN rp.id END) AS actual_completed,
+        (SELECT COUNT(*) FROM publications p
+          WHERE p.instructor_id = f.id AND p.status = 'completed' AND p.deleted_at IS NULL
+            AND ${publications.clause}) AS actual_publications`,
+    args: [...proposals.args, ...completed.args, ...publications.args],
+  };
+}
+
 class ResearchRequirementRepository extends BaseRepository {
   constructor() {
     super('research_requirements');
@@ -63,26 +131,36 @@ class ResearchRequirementRepository extends BaseRepository {
    * matching how reportRepository groups the same two dimensions — otherwise
    * the Reports page and this dashboard would disagree about who sits where.
    */
-  complianceRows(year, extraWhere = '', params = []) {
+  complianceRows(period, extraWhere = '', params = [], options = {}) {
+    const counted = period.from || period.to
+      ? datedCounts(period)
+      : yearCounts(period.year);
+
+    const whereActive = options.onlyActive
+      ? 'WHERE (actual_proposals + actual_completed + actual_publications) > 0'
+      : '';
+
     return this.rows(`
-      SELECT
-        f.id AS faculty_id,
-        CONCAT(f.first_name, ' ', f.last_name) AS name,
-        f.academic_rank,
-        d.name AS department,
-        d.college,
-        f.campus,
-        rr.min_proposals, rr.min_publications, rr.min_completed_papers,
-        COUNT(DISTINCT CASE WHEN rp.cycle_year = ? THEN rp.id END) AS actual_proposals,
-        COUNT(DISTINCT CASE WHEN rp.cycle_year = ? AND rp.stage = 'completed' THEN rp.id END) AS actual_completed,
-        (SELECT COUNT(*) FROM publications p WHERE p.instructor_id = f.id AND p.publication_year = ? AND p.status = 'completed' AND p.deleted_at IS NULL) AS actual_publications
-      FROM faculty f
-      LEFT JOIN departments d ON d.id = f.department_id
-      LEFT JOIN research_requirements rr ON rr.academic_rank = f.academic_rank
-      LEFT JOIN research_proposals rp ON rp.instructor_id = f.id AND rp.deleted_at IS NULL
-      ${extraWhere}
-      GROUP BY f.id
-    `, [year, year, year, ...params]);
+      SELECT * FROM (
+        SELECT
+          f.id AS faculty_id,
+          CONCAT(f.first_name, ' ', f.last_name) AS name,
+          f.academic_rank,
+          d.name AS department,
+          d.college,
+          f.campus,
+          rr.min_proposals, rr.min_publications, rr.min_completed_papers,
+          ${counted.select}
+        FROM faculty f
+        LEFT JOIN departments d ON d.id = f.department_id
+        LEFT JOIN research_requirements rr ON rr.academic_rank = f.academic_rank
+        LEFT JOIN research_proposals rp ON rp.instructor_id = f.id AND rp.deleted_at IS NULL
+        ${extraWhere}
+        GROUP BY f.id
+      ) t
+      ${whereActive}
+      ORDER BY (actual_proposals + actual_completed + actual_publications) DESC, name ASC
+    `, [...counted.args, ...params]);
   }
   /**
    * One faculty member's rank thresholds alongside how many entries they have

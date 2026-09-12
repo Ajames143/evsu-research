@@ -362,30 +362,41 @@ export default function ProposalList({ mode = 'default' }) {
       {/* ── Table Card ── */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-scroll">
-          <table className="table" style={{ minWidth: 860 }}>
+          <table className="table" style={{ minWidth: 2000 }}>
             <thead>
               <tr>
-                <th className="table__rownum" style={{ paddingLeft: 'var(--space-6)' }}>#</th>
-                <th style={{ minWidth: 280 }}>Title</th>
-                <th style={{ minWidth: 160 }}>Researcher</th>
-                <th style={{ minWidth: 160 }}>Department</th>
-                <th style={{ minWidth: 110 }}>Quarter</th>
-                <th style={{ minWidth: 150 }}>Stage</th>
-                <th style={{ minWidth: 130 }}>Progress</th>
-                <th style={{ minWidth: 110 }}>Budget</th>
-                <th style={{ minWidth: 90, textAlign: 'center' }}>Actions</th>
+                <th rowSpan={2} className="table__rownum table__th--middle" style={{ paddingLeft: 'var(--space-6)' }}>#</th>
+                <th rowSpan={2} className="table__th--middle" style={{ minWidth: 260 }}>Title</th>
+                <th rowSpan={2} className="table__th--middle" style={{ minWidth: 160 }}>Researcher</th>
+                <th rowSpan={2} className="table__th--middle" style={{ minWidth: 160 }}>Department</th>
+                <th rowSpan={2} className="table__th--middle" style={{ minWidth: 110 }}>Quarter</th>
+                <th colSpan={5} className="table__th--group">
+                  <i className="fas fa-bullseye" style={{ marginRight: 6 }} />
+                  Sustainable Development Goal
+                </th>
+                <th rowSpan={2} className="table__th--middle" style={{ minWidth: 150 }}>Stage</th>
+                <th rowSpan={2} className="table__th--middle" style={{ minWidth: 130 }}>Progress</th>
+                <th rowSpan={2} className="table__th--middle" style={{ minWidth: 110 }}>Budget</th>
+                <th rowSpan={2} className="table__th--middle" style={{ minWidth: 90, textAlign: 'center' }}>Actions</th>
+              </tr>
+              <tr>
+                <th className="table__th--sub" style={{ minWidth: 240 }}>Poverty Description</th>
+                <th className="table__th--sub" style={{ minWidth: 240 }}>Poverty Indicator</th>
+                <th className="table__th--sub" style={{ minWidth: 160 }}>Cluster</th>
+                <th className="table__th--sub" style={{ minWidth: 160 }}>Priority Agenda</th>
+                <th className="table__th--sub" style={{ minWidth: 180 }}>Socioeconomic Objective</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: 'var(--space-12)', textAlign: 'center' }}>
+                  <td colSpan={14} style={{ padding: 'var(--space-12)', textAlign: 'center' }}>
                     <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
                   </td>
                 </tr>
               ) : proposals.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: 'var(--space-12)', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan={14} style={{ padding: 'var(--space-12)', textAlign: 'center', color: 'var(--text-muted)' }}>
                     <i className="fas fa-inbox" style={{ fontSize: '2.5rem', display: 'block', marginBottom: 12, opacity: 0.3 }} />
                     <div style={{ fontWeight: 600, marginBottom: 4 }}>No proposals found</div>
                     <div style={{ fontSize: '0.875rem' }}>
@@ -451,6 +462,62 @@ export default function ProposalList({ mode = 'default' }) {
                     {/* Quarter */}
                     <td style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', whiteSpace: 'nowrap' }}>
                       {p.cycle_year && p.quarter ? `${p.cycle_year} · Q${p.quarter}` : '—'}
+                    </td>
+
+                    {/* Sustainable Development Goal: Poverty Description */}
+                    <td style={{ minWidth: 240, maxWidth: 320, fontSize: '0.8125rem', lineHeight: 1.45 }}>
+                      {p.urdea_agenda && (
+                        <div style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 4,
+                          fontSize: '0.6875rem', fontWeight: 600, padding: '2px 8px',
+                          borderRadius: 'var(--radius-full)', background: 'rgba(124, 26, 34, 0.08)',
+                          color: 'var(--color-primary)', marginBottom: 4,
+                        }}>
+                          <i className="fas fa-bullseye" style={{ fontSize: '0.625rem' }} />
+                          {p.urdea_agenda}
+                        </div>
+                      )}
+                      <div title={p.urdea_target} style={{ color: 'var(--text-primary)', wordBreak: 'break-word' }}>
+                        {p.urdea_target || <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                      </div>
+                    </td>
+
+                    {/* Poverty Indicator */}
+                    <td style={{ minWidth: 240, maxWidth: 320, fontSize: '0.8125rem', lineHeight: 1.45, color: 'var(--text-secondary)' }}>
+                      <div title={p.urdea_indicator} style={{ wordBreak: 'break-word' }}>
+                        {p.urdea_indicator || <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                      </div>
+                    </td>
+
+                    {/* Cluster */}
+                    <td style={{ minWidth: 160, fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                      {p.research_cluster ? (
+                        <span style={{
+                          display: 'inline-block',
+                          padding: '2px 8px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'var(--bg-body)',
+                          border: '1px solid var(--border-color)',
+                          fontSize: '0.75rem',
+                          fontWeight: 500,
+                        }}>
+                          {p.research_cluster}
+                        </span>
+                      ) : <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                    </td>
+
+                    {/* Priority Agenda */}
+                    <td style={{ minWidth: 160, fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                      <div title={p.priority_agenda} style={{ wordBreak: 'break-word' }}>
+                        {p.priority_agenda || <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                      </div>
+                    </td>
+
+                    {/* Socioeconomic Objective */}
+                    <td style={{ minWidth: 180, fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                      <div title={p.socioeconomic_objective} style={{ wordBreak: 'break-word' }}>
+                        {p.socioeconomic_objective || <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                      </div>
                     </td>
 
                     {/* Stage */}

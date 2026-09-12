@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
@@ -45,15 +45,9 @@ export default function Sidebar({ collapsed, mobileOpen }) {
     || location.pathname.startsWith('/budget')
     || location.pathname.startsWith('/ethics');
 
-  // Settings group: Profile, Security and Notifications (plus admin-only
-  // Review Rubrics / Form Instructions) live under one dropdown, deep-linking
-  // into the Settings page's tabs via `?tab=`. NavLink can't tell these apart
-  // since they all share the /settings pathname, so the active tab is read
-  // from the query string directly.
+  // Settings is a single link: Profile, Security and Notifications are picked
+  // from the dropdown on the page itself, which still drives `?tab=`.
   const onSettingsSection = location.pathname.startsWith('/settings');
-  const settingsTab = new URLSearchParams(location.search).get('tab') || 'profile';
-  const [settingsOpen, setSettingsOpen] = useState(onSettingsSection);
-  useEffect(() => { if (onSettingsSection) setSettingsOpen(true); }, [onSettingsSection]);
 
   // System Configuration is a single link: the section is picked from the
   // dropdown on the page itself. Categories, Form Options and User Management
@@ -87,13 +81,21 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   const { data: ethicsData, refetch: refetchEthics } = useFetch(isManager ? '/ethics?status=pending&per_page=1' : null);
   const pendingEthicsCount = ethicsData?.meta?.total || 0;
 
+  // Pending research certificates count
+  const { data: certCountData, refetch: refetchCertCount } = useFetch('/certificates/pending-count');
+  const pendingCertCount = certCountData?.count || 0;
+
   // Keep badges live when a notification arrives over the socket (new
   // submissions and status changes both fire one)
   useEffect(() => {
-    const handler = () => { refetchNotifs(); if (isManager) { refetchReviews(); refetchEthics(); } };
+    const handler = () => {
+      refetchNotifs();
+      refetchCertCount();
+      if (isManager) { refetchReviews(); refetchEthics(); }
+    };
     window.addEventListener('rmeims:notification', handler);
     return () => window.removeEventListener('rmeims:notification', handler);
-  }, [refetchNotifs, refetchReviews, refetchEthics, isManager]);
+  }, [refetchNotifs, refetchCertCount, refetchReviews, refetchEthics, isManager]);
 
   return (
     <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`} id="sidebar">
@@ -147,7 +149,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
 
           <NavLink to="/plans" className={() => `sidebar__link ${onPlansSection ? 'active' : ''}`}>
             <span className="sidebar__link-icon"><i className="fas fa-diagram-project" /></span>
-            <span className="sidebar__link-text">Plans</span>
+            <span className="sidebar__link-text">Research Accomplishment</span>
           </NavLink>
 
           <NavLink to="/compliance" className={() => `sidebar__link ${onComplianceSection ? 'active' : ''}`}>
@@ -156,6 +158,16 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             {isManager && pendingEthicsCount > 0 && (
               <span className="sidebar__link-badge" title={`${pendingEthicsCount} protocol${pendingEthicsCount === 1 ? '' : 's'} awaiting review`}>
                 {pendingEthicsCount > 99 ? '99+' : pendingEthicsCount}
+              </span>
+            )}
+          </NavLink>
+
+          <NavLink to="/certificates" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><i className="fas fa-certificate" /></span>
+            <span className="sidebar__link-text">Certificates</span>
+            {isManager && pendingCertCount > 0 && (
+              <span className="sidebar__link-badge" title={`${pendingCertCount} certificate request${pendingCertCount === 1 ? '' : 's'} awaiting review`}>
+                {pendingCertCount > 99 ? '99+' : pendingCertCount}
               </span>
             )}
           </NavLink>
@@ -236,38 +248,10 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             )}
           </NavLink>
 
-          <div className="sidebar__group">
-            <button
-              type="button"
-              className={`sidebar__link sidebar__link--toggle ${onSettingsSection ? 'active' : ''}`}
-              onClick={() => setSettingsOpen(o => !o)}
-              aria-expanded={settingsOpen}
-            >
-              <span className="sidebar__link-icon"><i className="fas fa-cog" /></span>
-              <span className="sidebar__link-text">Settings</span>
-              <i className={`fas fa-chevron-${settingsOpen ? 'up' : 'down'}`} style={{ fontSize: '0.7rem', marginLeft: 'auto' }} />
-            </button>
-
-            {settingsOpen && (
-              <div className="sidebar__subnav">
-                <Link to="/settings?tab=profile" className={`sidebar__link sidebar__link--sub ${onSettingsSection && settingsTab === 'profile' ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-user" /></span>
-                  <span className="sidebar__link-text">Profile</span>
-                </Link>
-                <Link to="/settings?tab=security" className={`sidebar__link sidebar__link--sub ${onSettingsSection && settingsTab === 'security' ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-lock" /></span>
-                  <span className="sidebar__link-text">Security</span>
-                </Link>
-                <Link to="/settings?tab=notifications" className={`sidebar__link sidebar__link--sub ${onSettingsSection && settingsTab === 'notifications' ? 'active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-bell" /></span>
-                  <span className="sidebar__link-text">Notifications</span>
-                </Link>
-                {/* Review Rubrics and Form Instructions moved to System
-                    Configuration, where the rest of the system-wide settings
-                    live. Their /settings?tab= routes still work. */}
-              </div>
-            )}
-          </div>
+          <NavLink to="/settings" className={() => `sidebar__link ${onSettingsSection ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><i className="fas fa-cog" /></span>
+            <span className="sidebar__link-text">Account Settings</span>
+          </NavLink>
 
           {/* User Management is the Users tab of System Configuration now,
               alongside the other admin-maintained lists. */}

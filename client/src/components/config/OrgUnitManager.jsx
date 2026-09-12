@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { orgUnitApis } from '../../api/orgUnitsApi';
+import { facultyApi } from '../../api/facultyApi';
 import { invalidateOrgUnits } from '../../hooks/useOrgUnits.js';
 import { useToast } from '../ui/Toast.jsx';
 import Modal from '../ui/Modal.jsx';
@@ -33,7 +34,7 @@ const LABELS = {
   },
 };
 
-const emptyForm = { name: '', code: '', sort_order: 0, address: '', campus_id: '' };
+const emptyForm = { name: '', code: '', sort_order: 0, address: '', campus_id: '', head_faculty_id: '' };
 
 export default function OrgUnitManager({ kind }) {
   const api = orgUnitApis[kind];
@@ -42,6 +43,8 @@ export default function OrgUnitManager({ kind }) {
 
   const [units, setUnits] = useState([]);
   const [campuses, setCampuses] = useState([]);
+  // Only schools have a head, so the roster is fetched for that kind alone.
+  const [facultyList, setFacultyList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -71,6 +74,15 @@ export default function OrgUnitManager({ kind }) {
       .catch(() => setCampuses([]));
   }, [kind]);
 
+  // The roster behind the School Head picker. One page at the API's maximum
+  // covers the faculty list; the picker is a plain select, not a search.
+  useEffect(() => {
+    if (kind !== 'school') return;
+    facultyApi.list({ per_page: 100 })
+      .then(r => setFacultyList(r.data.data || []))
+      .catch(() => setFacultyList([]));
+  }, [kind]);
+
   const upd = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
 
   const openCreate = () => {
@@ -90,6 +102,7 @@ export default function OrgUnitManager({ kind }) {
       sort_order: unit.sort_order ?? 0,
       address: unit.address || '',
       campus_id: unit.campus_id ?? '',
+      head_faculty_id: unit.head_faculty_id ?? '',
     });
     setFormError('');
     setModalOpen(true);
@@ -103,7 +116,11 @@ export default function OrgUnitManager({ kind }) {
     // Only the fields this kind actually has.
     const body = { name: form.name.trim(), code: form.code.trim(), sort_order: form.sort_order };
     if (kind === 'campus') body.address = form.address.trim();
-    if (kind === 'school') body.campus_id = form.campus_id === '' ? null : form.campus_id;
+    if (kind === 'school') {
+      body.campus_id = form.campus_id === '' ? null : form.campus_id;
+      // '' clears the headship — that is how a school is marked vacant.
+      body.head_faculty_id = form.head_faculty_id === '' ? null : form.head_faculty_id;
+    }
 
     setSaving(true);
     try {
@@ -185,6 +202,7 @@ export default function OrgUnitManager({ kind }) {
                   <th>{labels.singular}</th>
                   <th>Code</th>
                   <th>{kind === 'campus' ? 'Address' : 'Campus'}</th>
+                  {kind === 'school' && <th>Head</th>}
                   <th>Sort Order</th>
                   <th>Status</th>
                   <th style={{ paddingRight: 24 }}>Actions</th>
@@ -211,6 +229,23 @@ export default function OrgUnitManager({ kind }) {
                     <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
                       {kind === 'campus' ? (unit.address || '—') : (unit.campus_name || 'University-wide')}
                     </td>
+                    {kind === 'school' && (
+                      <td style={{ fontSize: 'var(--text-sm)' }}>
+                        {unit.head_name ? (
+                          <>
+                            <i className="fas fa-user-tie" style={{ marginRight: 6, color: 'var(--color-primary)' }} />
+                            <span style={{ fontWeight: 600 }}>{unit.head_name}</span>
+                            {unit.head_academic_rank && (
+                              <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}>
+                                {unit.head_academic_rank}
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <span style={{ color: 'var(--text-muted)' }}>Vacant</span>
+                        )}
+                      </td>
+                    )}
                     <td style={{ fontVariantNumeric: 'tabular-nums' }}>{unit.sort_order}</td>
                     <td>
                       <span className={`badge ${unit.is_active ? 'badge--approved' : 'badge--rejected'}`}>
@@ -291,7 +326,7 @@ export default function OrgUnitManager({ kind }) {
             </div>
           )}
 
-          {kind === 'school' && (
+          {kind === 'school' && (<>
             <div className="form-group">
               <label className="form-label">Home Campus</label>
               <select className="form-input" value={form.campus_id} onChange={upd('campus_id')}>
@@ -299,7 +334,22 @@ export default function OrgUnitManager({ kind }) {
                 {campuses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
-          )}
+
+            <div className="form-group">
+              <label className="form-label">School Head</label>
+              <select className="form-input" value={form.head_faculty_id} onChange={upd('head_faculty_id')}>
+                <option value="">Vacant — no head assigned</option>
+                {facultyList.map(f => (
+                  <option key={f.id} value={f.id}>
+                    {f.first_name} {f.last_name}{f.academic_rank ? ` — ${f.academic_rank}` : ''}
+                  </option>
+                ))}
+              </select>
+              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 6 }}>
+                Shown as their designation in User Management and on their faculty profile.
+              </p>
+            </div>
+          </>)}
         </form>
       </Modal>
     </div>

@@ -3,6 +3,7 @@ import { researchRequirementsApi } from '../../api/researchRequirementsApi';
 import { authApi } from '../../api/authApi';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
+import DateRangeFilter from '../../components/ui/DateRangeFilter.jsx';
 import { ACADEMIC_RANKS } from '../../utils/constants.js';
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -23,10 +24,19 @@ function RatioCell({ actual, required }) {
 
 /**
  * Admin-only view of every faculty member's actual research output against
- * their rank's threshold, for a chosen calendar/cycle year.
+ * their rank's threshold.
+ *
+ * The period is either a cycle year — everything credited to that year, the
+ * default — or an explicit date range, which counts only output dated inside
+ * it (one semester, say). A range wins over the year select while it is set.
  */
 export default function ComplianceDashboard() {
   const [year, setYear] = useState(CURRENT_YEAR);
+  // A date range measures output *dated* inside a window — a semester, say —
+  // instead of everything credited to a cycle year. Either bound alone is a
+  // valid question, and while one is set the year select does not apply.
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [rank, setRank] = useState('');
   const [department, setDepartment] = useState('');
   const [college, setCollege] = useState('');
@@ -37,6 +47,7 @@ export default function ComplianceDashboard() {
   const [campuses, setCampuses] = useState([]);
 
   const [rows, setRows] = useState([]);
+  const [period, setPeriod] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -48,10 +59,22 @@ export default function ComplianceDashboard() {
   // college list is derived from it rather than costing a second request.
   const colleges = [...new Set(departments.map(d => d.college).filter(Boolean))].sort();
 
+  const rangeActive = Boolean(dateFrom || dateTo);
+
+  const prettyDate = (ymd) => (ymd
+    ? new Date(`${ymd}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
+    : null);
+
+  const from = prettyDate(period?.from || dateFrom);
+  const to = prettyDate(period?.to || dateTo);
+  const periodLabel = from && to ? `${from} – ${to}` : (from ? `on or after ${from}` : `on or before ${to}`);
+
   const fetchRows = useCallback(() => {
     setLoading(true);
     setError('');
-    const params = { year };
+    const params = dateFrom || dateTo ? {} : { year };
+    if (dateFrom) params.date_from = dateFrom;
+    if (dateTo) params.date_to = dateTo;
     if (rank) params.rank = rank;
     if (department) params.department = department;
     if (college) params.college = college;
@@ -61,10 +84,11 @@ export default function ComplianceDashboard() {
       .then(r => {
         setRows(r.data.rows || []);
         setCampuses(r.data.campuses || []);
+        setPeriod(r.data.period || null);
       })
       .catch(e => setError(e.response?.data?.error || 'Failed to load the compliance dashboard.'))
       .finally(() => setLoading(false));
-  }, [year, rank, department, college, campus]);
+  }, [year, dateFrom, dateTo, rank, department, college, campus]);
 
   useEffect(() => { fetchRows(); }, [fetchRows]);
   useEffect(() => { document.title = 'Compliance Dashboard | EVSU RMEIMS'; }, []);
@@ -75,7 +99,8 @@ export default function ComplianceDashboard() {
         <div>
           <h1 className="content__title">Compliance Dashboard</h1>
           <p className="content__subtitle">
-            Actual research output versus each faculty member's rank threshold, per calendar year.
+            Actual research output versus each faculty member's rank threshold, for a cycle year
+            or any date range you choose.
           </p>
         </div>
       </div>
@@ -85,10 +110,24 @@ export default function ComplianceDashboard() {
       {/* Filters */}
       <div className="cluster" style={{ gap: 12, marginBottom: 20 }}>
         <div className="cluster__grow" style={{ flexBasis: '9rem', maxWidth: '12rem' }}>
-          <select className="form-input" value={year} onChange={e => setYear(Number(e.target.value))}>
+          <select
+            className="form-input"
+            value={year}
+            onChange={e => setYear(Number(e.target.value))}
+            disabled={rangeActive}
+            title={rangeActive ? 'Clear the date range to measure a whole cycle year' : undefined}
+            style={{ opacity: rangeActive ? 0.55 : 1 }}
+          >
             {YEAR_OPTIONS.map(y => <option key={y} value={y}>{y}</option>)}
           </select>
         </div>
+        <DateRangeFilter
+          from={dateFrom}
+          to={dateTo}
+          onFromChange={setDateFrom}
+          onToChange={setDateTo}
+          label="Output dated"
+        />
         <div className="cluster__grow" style={{ flexBasis: '12rem', maxWidth: '18rem' }}>
           <select className="form-input" value={rank} onChange={e => setRank(e.target.value)}>
             <option value="">All Ranks</option>
@@ -114,6 +153,15 @@ export default function ComplianceDashboard() {
           </select>
         </div>
       </div>
+
+      <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginBottom: 12 }}>
+        <i className="fas fa-calendar-day" style={{ marginRight: 8, color: 'var(--text-muted)' }} />
+        {rangeActive ? (
+          <>Counting output dated <strong>{periodLabel}</strong>. Thresholds are the rank's full-year requirement.</>
+        ) : (
+          <>Counting output credited to cycle year <strong>{year}</strong>.</>
+        )}
+      </p>
 
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-scroll">

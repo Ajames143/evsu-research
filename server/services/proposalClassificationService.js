@@ -75,8 +75,14 @@ async function syncFormOptionMirrors(conn, proposalId, touched = null) {
 
   for (const [listKey, column] of Object.entries(LEGACY_MIRROR_COLUMNS)) {
     if (!wasTouched(listKey)) continue;
-    const first = await proposals.findFirstSelectedLabel(proposalId, listKey, conn);
-    await proposals.setMirrorColumn(proposalId, column, first ? first.label : null, conn);
+    if (listKey === 'priority_agenda') {
+      const allLabels = await proposals.findAllSelectedLabels(proposalId, listKey, conn);
+      const combined = allLabels.length ? allLabels.map(o => o.label).join(', ') : null;
+      await proposals.setMirrorColumn(proposalId, column, combined, conn);
+    } else {
+      const first = await proposals.findFirstSelectedLabel(proposalId, listKey, conn);
+      await proposals.setMirrorColumn(proposalId, column, first ? first.label : null, conn);
+    }
   }
 
   if (!['sdg_goal', 'sdg_target', 'sdg_indicator'].some(wasTouched)) return;

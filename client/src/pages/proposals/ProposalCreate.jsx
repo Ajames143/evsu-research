@@ -132,6 +132,7 @@ export default function ProposalCreate() {
   const [classification, setClassification] = useState(EMPTY_CLASSIFICATION);
   const setClassificationField = (field, ids) => setClassification(c => ({ ...c, [field]: ids }));
   const [presenters, setPresenters] = useState([]);
+  const [ownProfile, setOwnProfile] = useState(null);
   const [ongoingStudy, setOngoingStudy] = useState('');
   const [publishedStudy, setPublishedStudy] = useState('');
   const [typeOfResearch, setTypeOfResearch] = useState('');
@@ -166,7 +167,11 @@ export default function ProposalCreate() {
   }]);
   const [coAuthorEntries, setCoAuthorEntries] = useState([{ name: '', qualification: '', specialization: '', age: '', sex: '', timeSpent: '' }]);
 
-  const updPresenterName = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, name: val } : e));
+  const updPresenterName = (i, val) => {
+    setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, name: val } : e));
+    // Presenter #1 is the presenter the Campus/College questions are about.
+    if (i === 0) applyPresenterProfile(val);
+  };
   const updPresenterQualification = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, qualification: val } : e));
   const updPresenterSpecialization = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, specialization: val } : e));
   const updPresenterSourceOfFunding = (i, val) => setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, sourceOfFunding: val } : e));
@@ -198,8 +203,41 @@ export default function ProposalCreate() {
   const removeCoAuthorEntry = (i) => setCoAuthorEntries(list => list.filter((_, idx) => idx !== i));
 
   useEffect(() => {
-    proposalsApi.presenters().then(r => setPresenters(r.data)).catch(() => { });
+    proposalsApi.presenters()
+      // Each roster name carries the campus and college its own profile says
+      // it belongs to; `own` is the same lookup for whoever is filling in
+      // the form.
+      .then(r => { setPresenters(r.data.presenters || []); setOwnProfile(r.data.own || null); })
+      .catch(() => { });
   }, []);
+
+  /**
+   * Campus and College of Presenter are answered from the presenter's own
+   * profile rather than picked by hand — the same person was otherwise filed
+   * under two different campuses across two submissions.
+   *
+   * Both stay editable: a presenter really can present from somewhere else,
+   * and a college with no counterpart in the schools list resolves to nothing,
+   * which leaves the picker for the author.
+   */
+  const applyPresenterProfile = (name) => {
+    const profile = presenters.find(x => x.name === name);
+    setF(f => ({
+      ...f,
+      presenter_campus: profile?.campus || '',
+      presenter_college: profile?.college || '',
+    }));
+  };
+
+  // Before a presenter has been named — and on the In-House Review form,
+  // which names its presenters in its own list — the author's own profile
+  // answers both questions.
+  useEffect(() => {
+    if (!ownProfile) return;
+    setF(f => (f.presenter_campus || f.presenter_college
+      ? f
+      : { ...f, presenter_campus: ownProfile.campus || '', presenter_college: ownProfile.college || '' }));
+  }, [ownProfile]);
 
   const isProposal = form.submission_type === 'proposal';
   const upd = (k) => (e) => setF(f => ({ ...f, [k]: e.target.value }));
@@ -1021,6 +1059,9 @@ export default function ProposalCreate() {
                     <option value="">Select campus…</option>
                     {campusNames.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 'var(--space-2)' }}>
+                    Filled in from the presenter's profile. Change it only if they are presenting from elsewhere.
+                  </p>
                 </div>
 
                 <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
@@ -1031,6 +1072,9 @@ export default function ProposalCreate() {
                     <option value="">Select college…</option>
                     {schoolNames.map(s => <option key={s} value={s}>{s}</option>)}
                   </select>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 'var(--space-2)' }}>
+                    Filled in from the presenter's profile. Change it only if they are presenting from elsewhere.
+                  </p>
                 </div>
               </div>
 
@@ -1105,7 +1149,12 @@ export default function ProposalCreate() {
 
               <div className="form-group">
                 <label className="form-label">Name of Presenter <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                <select className="form-input" style={inputStyle} value={form.presenter_name} onChange={upd('presenter_name')}>
+                <select
+                  className="form-input"
+                  style={inputStyle}
+                  value={form.presenter_name}
+                  onChange={e => { upd('presenter_name')(e); applyPresenterProfile(e.target.value); }}
+                >
                   <option value="">Select presenter…</option>
                   {presenters.map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
                 </select>
@@ -1117,6 +1166,9 @@ export default function ProposalCreate() {
                   <option value="">Select campus…</option>
                   {campusNames.map(c => <option key={c} value={c}>{c}</option>)}
                 </select>
+                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 'var(--space-2)' }}>
+                  Filled in from the presenter's profile. Change it only if they are presenting from elsewhere.
+                </p>
               </div>
 
               <div className="form-group">
@@ -1125,6 +1177,9 @@ export default function ProposalCreate() {
                   <option value="">Select college…</option>
                   {schoolNames.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
+                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 'var(--space-2)' }}>
+                  Filled in from the presenter's profile. Change it only if they are presenting from elsewhere.
+                </p>
               </div>
 
               <div className="form-group" style={{ marginBottom: 0 }}>

@@ -614,6 +614,28 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
   background: var(--bg-body);
 }
 
+.table th.table__th--group {
+  text-align: center;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--color-primary);
+  background: rgba(124, 26, 34, 0.04);
+  border-bottom: 1px solid var(--border-color);
+  padding-block: 8px;
+}
+
+.table th.table__th--sub {
+  font-size: 0.6875rem;
+  letter-spacing: 0.05em;
+  background: rgba(124, 26, 34, 0.02);
+  border-bottom: 2px solid var(--border-color);
+  padding-block: 7px;
+}
+
+.table th.table__th--middle {
+  vertical-align: middle;
+}
+
 .table td {
   padding: 13px clamp(10px, 1.2vw, 16px);
   border-bottom: 1px solid var(--border-color-subtle);
@@ -3637,4 +3659,329 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
    size of one. */
 .sysconfig__embed .content__title {
   font-size: var(--text-xl);
+}
+
+/* ── DateRangeFilter: Modern segmented date-range pill ───────── */
+.date-range-filter {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #E2E8F0);
+  border-radius: var(--radius-md, 9px);
+  height: 38px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  transition: border-color var(--transition-fast, 0.15s ease), box-shadow var(--transition-fast, 0.15s ease);
+  position: relative;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.date-range-filter:hover {
+  border-color: var(--border-color-hover, #CBD5E1);
+}
+
+.date-range-filter:focus-within {
+  border-color: var(--color-primary, #7C1A22);
+  box-shadow: 0 0 0 3px rgba(124, 26, 34, 0.10);
+}
+
+.date-range-filter--active {
+  border-color: rgba(124, 26, 34, 0.35);
+  box-shadow: 0 1px 3px rgba(124, 26, 34, 0.08);
+}
+
+.date-range-filter__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  height: 100%;
+  background: var(--bg-input, #F8FAFC);
+  border-right: 1px solid var(--border-color, #E2E8F0);
+  border-top-left-radius: calc(var(--radius-md, 9px) - 1px);
+  border-bottom-left-radius: calc(var(--radius-md, 9px) - 1px);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #334155);
+  user-select: none;
+  transition: background var(--transition-fast, 0.15s ease), color var(--transition-fast, 0.15s ease), border-color var(--transition-fast, 0.15s ease);
+}
+
+.date-range-filter--active .date-range-filter__label {
+  background: var(--color-primary-light, rgba(124, 26, 34, 0.08));
+  color: var(--color-primary, #7C1A22);
+  border-right-color: rgba(124, 26, 34, 0.20);
+}
+
+.date-range-filter__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-primary, #7C1A22);
+  display: inline-block;
+}
+
+.date-range-filter__body {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px 0 8px;
+  height: 100%;
+  gap: 2px;
+}
+
+.date-range-filter__field {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  height: 100%;
+}
+
+.date-range-filter__input {
+  border: none;
+  background: transparent;
+  outline: none;
+  font-family: var(--font-primary, inherit);
+  font-size: var(--text-sm, 0.8125rem);
+  font-weight: 500;
+  color: var(--text-primary, #0F172A);
+  height: 28px;
+  padding: 0 4px;
+  width: 122px;
+  cursor: pointer;
+  border-radius: 5px;
+  transition: background var(--transition-fast, 0.15s ease);
+}
+
+.date-range-filter__input:hover {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.date-range-filter__input:focus {
+  background: rgba(124, 26, 34, 0.05);
+}
+
+.date-range-filter__input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.45;
+  font-size: 0.85rem;
+  padding: 2px;
+  border-radius: 4px;
+  transition: opacity 0.15s ease;
+}
+
+.date-range-filter__input::-webkit-calendar-picker-indicator:hover {
+  opacity: 0.95;
+}
+
+.date-range-filter__sep {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted, #64748B);
+  font-size: 0.68rem;
+  padding: 0 4px;
+  user-select: none;
+}
+
+.date-range-filter__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-right: 6px;
+  height: 100%;
+}
+
+.date-range-filter__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted, #64748B);
+  cursor: pointer;
+  font-size: 0.75rem;
+  transition: all var(--transition-fast, 0.15s ease);
+}
+
+.date-range-filter__btn:hover {
+  background: var(--bg-input, #F8FAFC);
+  color: var(--text-primary, #0F172A);
+}
+
+.date-range-filter__btn--active {
+  background: var(--color-primary-light, rgba(124, 26, 34, 0.08));
+  color: var(--color-primary, #7C1A22);
+}
+
+.date-range-filter__clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--text-muted, #64748B);
+  cursor: pointer;
+  font-size: 0.65rem;
+  transition: all var(--transition-fast, 0.15s ease);
+}
+
+.date-range-filter__clear-btn:hover {
+  background: rgba(220, 38, 38, 0.12);
+  color: var(--color-danger, #DC2626);
+  transform: scale(1.08);
+}
+
+.date-range-filter__popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 100;
+  background: #ffffff;
+  border: 1px solid var(--border-color, #E2E8F0);
+  border-radius: var(--radius-md, 9px);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.10), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+  padding: 6px;
+  min-width: 170px;
+  animation: fadeIn 0.15s ease-out;
+}
+
+.date-range-filter__popover-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted, #64748B);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 6px 10px 4px;
+}
+
+.date-range-filter__popover-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #334155);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: all var(--transition-fast, 0.15s ease);
+}
+
+.date-range-filter__popover-item:hover {
+  background: var(--bg-input, #F8FAFC);
+  color: var(--color-primary, #7C1A22);
+}
+
+.date-range-filter__popover-item--active {
+  background: var(--color-primary-light, rgba(124, 26, 34, 0.08));
+  color: var(--color-primary, #7C1A22);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .date-range-filter {
+    flex-direction: column;
+    height: auto;
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .date-range-filter__label {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--border-color, #E2E8F0);
+    border-radius: calc(var(--radius-md, 9px) - 1px) calc(var(--radius-md, 9px) - 1px) 0 0;
+    padding: 8px 12px;
+  }
+
+  .date-range-filter__body {
+    padding: 8px;
+    justify-content: space-between;
+  }
+
+  .date-range-filter__input {
+    width: 110px;
+  }
+}
+
+/* ── Research Certificate Document & Print Styles ── */
+.certificate-document {
+  user-select: text;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  .modal-overlay {
+    position: static !important;
+    background: none !important;
+  }
+  .modal__header,
+  .modal__footer,
+  .sidebar,
+  .topbar,
+  .navbar,
+  nav,
+  button {
+    display: none !important;
+  }
+  .certificate-document {
+    box-shadow: none !important;
+    margin: 0 auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+
+
+
+/* ── Custom certificate templates ──────────────────────────────────────────
+   Markup converted from an office-uploaded Word document and injected into the
+   certificate page. It arrives as bare tags with no classes, so the page has to
+   supply readable defaults; fixed colours rather than theme tokens, because
+   this node is printed and exported to PDF on white paper in either theme. */
+.certificate-template-body {
+  position: relative;
+  z-index: 1;
+  color: #1e293b;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  text-align: left;
+}
+
+.certificate-template-body p { margin: 0 0 0.75em; }
+.certificate-template-body h1,
+.certificate-template-body h2,
+.certificate-template-body h3 {
+  margin: 0 0 0.5em;
+  color: #7C3338;
+  line-height: 1.25;
+}
+.certificate-template-body h1 { font-size: 1.9rem; text-align: center; }
+.certificate-template-body h2 { font-size: 1.4rem; text-align: center; }
+.certificate-template-body ul,
+.certificate-template-body ol { margin: 0 0 0.75em 1.5em; }
+.certificate-template-body img { max-width: 100%; height: auto; }
+.certificate-template-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 0.75em;
+}
+.certificate-template-body td,
+.certificate-template-body th {
+  padding: 6px 8px;
+  vertical-align: top;
 }

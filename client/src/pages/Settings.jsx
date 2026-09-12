@@ -12,6 +12,23 @@ import { useOrgUnits } from '../hooks/useOrgUnits.js';
 import PasswordInput from '../components/ui/PasswordInput.jsx';
 
 /* ── Design-system-aware input ── */
+/**
+ * The sections a user picks between. Review Rubrics and Form Instructions live
+ * in System Configuration now, so they are not offered here — but their
+ * `?tab=` links still render, and LEGACY_TABS names them for the dropdown when
+ * one is opened directly.
+ */
+const TABS = [
+  { key: 'profile',       label: 'Profile',       icon: 'fa-user' },
+  { key: 'security',      label: 'Security',      icon: 'fa-lock' },
+  { key: 'notifications', label: 'Notifications', icon: 'fa-bell' },
+];
+
+const LEGACY_TABS = {
+  rubrics:      { key: 'rubrics',      label: 'Review Rubrics',    icon: 'fa-list-check' },
+  instructions: { key: 'instructions', label: 'Form Instructions', icon: 'fa-file-lines' },
+};
+
 const Input = ({ value, onChange, disabled, readOnly, type = 'text', placeholder, style }) => (
   <input
     type={type}
@@ -114,11 +131,16 @@ export default function Settings() {
   const toast = useToast();
   const photoRef = useRef();
 
-  // The tab lives entirely in the `?tab=` query param — navigation happens
-  // via the Sidebar's Settings dropdown (client/src/components/layout/Sidebar.jsx),
-  // which is the only in-app tab switcher now that the page's own left nav is gone.
-  const [searchParams] = useSearchParams();
+  // The tab lives entirely in the `?tab=` query param; the dropdown below the
+  // header is the in-app switcher now that the Sidebar's Settings entry is a
+  // single link.
+  const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get('tab') || 'profile';
+  // A legacy ?tab= keeps working and gets its own entry in the dropdown.
+  const tabOptions = TABS.some(t => t.key === activeTab)
+    ? TABS
+    : [...TABS, LEGACY_TABS[activeTab]].filter(Boolean);
+  const activeOption = tabOptions.find(t => t.key === activeTab) || TABS[0];
   const [savingP, setSavingP] = useState(false);
   const [savingPw, setSavingPw] = useState(false);
   const [savingPh, setSavingPh] = useState(false);
@@ -271,6 +293,29 @@ export default function Settings() {
         <div>
           <h1 className="content__title">Settings</h1>
           <p className="content__subtitle">Manage your account and preferences.</p>
+        </div>
+      </div>
+
+      <div className="cluster" style={{ gap: 12, marginBottom: 'var(--space-5)', alignItems: 'center' }}>
+        <span style={{
+          fontSize: 'var(--text-xs)', fontWeight: 700, letterSpacing: '0.06em',
+          textTransform: 'uppercase', color: 'var(--text-muted)',
+        }}>
+          <i className={`fas ${activeOption.icon}`} style={{ marginRight: 8 }} />
+          Section
+        </span>
+        <div style={{ flexBasis: '16rem', maxWidth: '20rem' }}>
+          <select
+            className="form-select"
+            aria-label="Settings section"
+            value={activeOption.key}
+            /* `replace` so switching sections does not fill the back stack. */
+            onChange={e => setSearchParams({ tab: e.target.value }, { replace: true })}
+          >
+            {tabOptions.map(tab => (
+              <option key={tab.key} value={tab.key}>{tab.label}</option>
+            ))}
+          </select>
         </div>
       </div>
 
