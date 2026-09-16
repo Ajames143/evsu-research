@@ -12,6 +12,7 @@ import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
 import StageStepper from '../../components/proposals/StageStepper.jsx';
 import InHouseReviewPanel from '../../components/proposals/InHouseReviewPanel.jsx';
 import ProposalFormPanel from '../../components/proposals/ProposalFormPanel.jsx';
+import ResearchLinksPanel from '../../components/proposals/ResearchLinksPanel.jsx';
 import PanelSummary from '../../components/reviews/PanelSummary.jsx';
 import { FEATURES } from '../../config/features.js';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
@@ -452,6 +453,8 @@ export default function ProposalDetail() {
                 presenterEntries={presenter_entries}
                 coAuthorEntries={co_author_entries}
               />
+
+              <ResearchLinksPanel proposalId={proposal.id} />
 
               {/* The R&D Proposal form's own answers — proposals only */}
               <ProposalFormPanel

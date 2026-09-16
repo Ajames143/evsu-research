@@ -27,6 +27,7 @@ const Categories     = lazy(() => import('../Categories.jsx'));
 const TABS = [
   { key: 'campuses',     label: 'Campuses',     icon: 'fa-building-columns' },
   { key: 'schools',      label: 'Schools',      icon: 'fa-school' },
+  { key: 'programs',     label: 'Programs',     icon: 'fa-graduation-cap' },
   { key: 'users',        label: 'Users',        icon: 'fa-users-cog' },
   { key: 'categories',   label: 'Categories',   icon: 'fa-tags' },
   { key: 'forms',        label: 'Form Options', icon: 'fa-list-check' },
@@ -106,6 +107,7 @@ export default function SystemConfiguration() {
 
       {activeTab === 'campuses' && <OrgUnitManager kind="campus" />}
       {activeTab === 'schools'  && <OrgUnitManager kind="school" />}
+      {activeTab === 'programs' && <OrgUnitManager kind="program" />}
 
       {activeTab === 'users'      && <EmbeddedPage><UserManagement /></EmbeddedPage>}
       {activeTab === 'categories' && <EmbeddedPage><Categories /></EmbeddedPage>}

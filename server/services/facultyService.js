@@ -131,7 +131,8 @@ const FacultyService = {
       academic_rank, specialization, highest_degree, phone, bio,
     } = body;
 
-    if (!await faculty.findById(facultyId)) throw new NotFoundError('Faculty member not found.');
+    const current = await faculty.findById(facultyId);
+    if (!current) throw new NotFoundError('Faculty member not found.');
 
     await assertRosterFields(body);
 
@@ -139,8 +140,15 @@ const FacultyService = {
       await assertDepartmentExists(department_id);
     }
 
+    // A program belongs to one department (migration 082); a department move
+    // without a new program clears the old one rather than leave it mismatched.
+    let program_id = await OrgUnitService.resolveProgram(body.program_id, department_id ?? current.department_id);
+    if (program_id === undefined && department_id != null && Number(department_id) !== Number(current.department_id)) {
+      program_id = null;
+    }
+
     await faculty.patch(facultyId, buildPatch({
-      first_name, middle_name, last_name, department_id, employee_id,
+      first_name, middle_name, last_name, department_id, program_id, employee_id,
       academic_rank, specialization, highest_degree, phone, bio,
     }));
   },

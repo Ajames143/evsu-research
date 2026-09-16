@@ -13,12 +13,14 @@ const LOADERS = {
   tech_transfer_idle:      () => queue.techTransferIdle(THRESHOLDS.techTransferIdle),
   review_stalled:          () => queue.reviewStalled(THRESHOLDS.reviewStalled),
   awaiting_verification:   () => queue.verificationBacklog('for_verification', 'awaiting_verification', THRESHOLDS.verificationWait),
+  update_cycle_overdue:    () => queue.updateCycleOverdue(),
   returned_not_corrected:  () => queue.verificationBacklog('returned', 'returned_not_corrected', THRESHOLDS.returnedIdle),
 };
 
 /** Where the record is opened from the queue. */
 function linkFor(item) {
   if (item.record_type === 'proposal') return `/research/${item.record_id}`;
+  if (item.record_type === 'faculty') return '/update-cycles';
   return VERIFIABLE_TYPES[item.record_type]?.link || '/dashboard';
 }
 

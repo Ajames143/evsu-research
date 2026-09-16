@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import { usersApi } from '../../api/usersApi';
 import { authApi } from '../../api/authApi';
 import { panelMembersApi } from '../../api/panelMembersApi';
+import { programsApi } from '../../api/orgUnitsApi';
 import { FEATURES } from '../../config/features.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
@@ -54,6 +55,7 @@ const emptyUserForm = {
   first_name: '',
   last_name: '',
   department_id: '',
+  program_id: '',
   academic_rank: '',
   campus: '',
 };
@@ -187,6 +189,7 @@ export default function UserManagement() {
   const [modalMode, setModalMode] = useState('create');
   const [selectedUser, setSelectedUser] = useState(null);
   const [departments, setDepartments] = useState([]);
+  const [programs, setPrograms] = useState([]);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
   const [saving, setSaving] = useState(false);
@@ -211,6 +214,9 @@ export default function UserManagement() {
   }, [search]);
 
   useEffect(() => {
+    programsApi.list()
+      .then(r => setPrograms(r.data.data?.units || []))
+      .catch(() => setPrograms([]));
     authApi.departments()
       .then(r => setDepartments(r.data))
       .catch(() => {});
@@ -310,6 +316,7 @@ export default function UserManagement() {
       first_name:    u.first_name    || '',
       last_name:     u.last_name     || '',
       department_id: u.department_id || '',
+      program_id:    u.program_id    || '',
       academic_rank: u.academic_rank || '',
       campus:        u.campus        || '',
     });
@@ -373,6 +380,7 @@ export default function UserManagement() {
         first_name:    form.first_name.trim(),
         last_name:     form.last_name.trim(),
         department_id: form.role === 'faculty' ? form.department_id : undefined,
+        program_id:    form.role === 'faculty' ? form.program_id || null : undefined,
         // Both live on the faculty profile, so they only travel with that role.
         academic_rank: form.role === 'faculty' ? form.academic_rank || null : undefined,
         campus:        form.role === 'faculty' ? form.campus        || null : undefined,
@@ -998,12 +1006,28 @@ export default function UserManagement() {
                 <select
                   className="form-input"
                   value={form.department_id}
-                  onChange={handleFormChange('department_id')}
+                  // A program belongs to one department, so a new department clears it.
+                  onChange={e => setForm(f => ({ ...f, department_id: e.target.value, program_id: '' }))}
                   required
                 >
                   <option value="">Select department…</option>
                   {departments.map(d => (
                     <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Program</label>
+                <select
+                  className="form-input"
+                  value={form.program_id}
+                  onChange={handleFormChange('program_id')}
+                  disabled={!form.department_id}
+                >
+                  <option value="">No program</option>
+                  {programs.filter(p => String(p.department_id) === String(form.department_id)).map(p => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
                   ))}
                 </select>
               </div>

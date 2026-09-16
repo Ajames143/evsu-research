@@ -21,8 +21,9 @@ function resource(path) {
 
 export const campusesApi = resource('/campuses');
 export const schoolsApi  = resource('/schools');
+export const programsApi = resource('/programs');
 
-/** The two resources keyed by the `kind` OrgUnitManager is given. */
-export const orgUnitApis = { campus: campusesApi, school: schoolsApi };
+/** The resources keyed by the `kind` OrgUnitManager is given. */
+export const orgUnitApis = { campus: campusesApi, school: schoolsApi, program: programsApi };
 
 export default orgUnitApis;

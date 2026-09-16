@@ -15,6 +15,11 @@ export const proposalsApi = {
   updateFlags: (id, body) => api.patch(`/proposals/${id}/flags`, body),
   changeStatus: (id, action, comments) => api.patch(`/proposals/${id}/status`, { action, comments }),
   remove: (id) => api.delete(`/proposals/${id}`),
+  // Linked research (migration 081)
+  links: (id) => api.get(`/proposals/${id}/links`),
+  setLinkParent: (id, parentId) => api.put(`/proposals/${id}/links/parent`, { parent_proposal_id: parentId }),
+  linkPublication: (id, pubId) => api.put(`/proposals/${id}/links/publications/${pubId}`),
+  unlinkPublication: (id, pubId) => api.delete(`/proposals/${id}/links/publications/${pubId}`),
 };
 
 export default proposalsApi;

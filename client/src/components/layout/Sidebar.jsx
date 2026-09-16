@@ -96,6 +96,14 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   const { data: verificationCounts, refetch: refetchVerification } = useFetch(isVerifier ? '/verifications/counts' : null);
   const pendingVerificationCount = verificationCounts?.for_verification || 0;
 
+  // Records the Monitoring Queue flags for follow-up.
+  const { data: queueSummary, refetch: refetchQueue } = useFetch(isVerifier ? '/monitoring/queue/summary' : null);
+  const needsAttentionCount = queueSummary?.total || 0;
+
+  // An open research update this faculty member has not submitted yet.
+  const { data: myUpdate, refetch: refetchMyUpdate } = useFetch(isFaculty ? '/update-cycles/mine' : null);
+  const updateDue = !!myUpdate?.cycle && !myUpdate?.submission;
+
   // Pending research certificates count
   const { data: certCountData, refetch: refetchCertCount } = useFetch('/certificates/pending-count');
   const pendingCertCount = certCountData?.count || 0;
@@ -107,11 +115,12 @@ export default function Sidebar({ collapsed, mobileOpen }) {
       refetchNotifs();
       refetchCertCount();
       if (isManager) { refetchReviews(); refetchEthics(); }
-      if (isVerifier) refetchVerification();
+      if (isVerifier) { refetchVerification(); refetchQueue(); }
+      if (isFaculty) refetchMyUpdate();
     };
     window.addEventListener('rmeims:notification', handler);
     return () => window.removeEventListener('rmeims:notification', handler);
-  }, [refetchNotifs, refetchCertCount, refetchReviews, refetchEthics, refetchVerification, isManager, isVerifier]);
+  }, [refetchNotifs, refetchCertCount, refetchReviews, refetchEthics, refetchVerification, refetchQueue, refetchMyUpdate, isManager, isVerifier, isFaculty]);
 
   return (
     <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`} id="sidebar">
@@ -163,9 +172,19 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             </NavLink>
           )}
 
+          {isFaculty && (
+            <NavLink to="/my-update" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+              <span className="sidebar__link-icon"><i className="fas fa-clipboard-check" /></span>
+              <span className="sidebar__link-text">Research Update</span>
+              {updateDue && (
+                <span className="sidebar__link-badge" title={`Your research update for ${myUpdate.cycle.name} is due`}>!</span>
+              )}
+            </NavLink>
+          )}
+
           <NavLink to="/plans" className={() => `sidebar__link ${onPlansSection ? 'active' : ''}`}>
             <span className="sidebar__link-icon"><i className="fas fa-diagram-project" /></span>
-            <span className="sidebar__link-text">Research Accomplishment</span>
+            <span className="sidebar__link-text">Accomplishment</span>
           </NavLink>
 
           <NavLink to="/compliance" className={() => `sidebar__link ${onComplianceSection ? 'active' : ''}`}>
@@ -205,6 +224,25 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                     {pendingReviewCount > 99 ? '99+' : pendingReviewCount}
                   </span>
                 )}
+              </NavLink>
+            )}
+
+            {isVerifier && (
+              <NavLink to="/needs-attention" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><i className="fas fa-triangle-exclamation" /></span>
+                <span className="sidebar__link-text">Needs Attention</span>
+                {needsAttentionCount > 0 && (
+                  <span className="sidebar__link-badge" title={`${needsAttentionCount} item${needsAttentionCount === 1 ? '' : 's'} need follow-up`}>
+                    {needsAttentionCount > 99 ? '99+' : needsAttentionCount}
+                  </span>
+                )}
+              </NavLink>
+            )}
+
+            {isVerifier && (
+              <NavLink to="/update-cycles" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><i className="fas fa-calendar-check" /></span>
+                <span className="sidebar__link-text">Update Cycles</span>
               </NavLink>
             )}
 

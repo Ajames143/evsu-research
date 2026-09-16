@@ -20,6 +20,7 @@ class UserRepository extends BaseRepository {
               i.id AS faculty_id,
               i.first_name, i.last_name, i.photo, i.department_id, i.is_mentor,
               i.academic_rank, i.campus, d.name AS department,
+              i.program_id, (SELECT pg.name FROM programs pg WHERE pg.id = i.program_id) AS program,
               -- Designation derived from schools.head_faculty_id (migration
               -- 071). A subquery, not a join: someone heading two schools
               -- must not duplicate their account row in this list.
@@ -96,21 +97,24 @@ class UserRepository extends BaseRepository {
     return this.row('SELECT user_id FROM faculty WHERE user_id = ?', [userId]);
   }
 
-  createProfile({ userId, departmentId, firstName, lastName, isMentor, academicRank, campus }) {
+  createProfile({ userId, departmentId, programId, firstName, lastName, isMentor, academicRank, campus }) {
     return this.run(
-      `INSERT INTO faculty(user_id, department_id, first_name, last_name, is_mentor,
+      `INSERT INTO faculty(user_id, department_id, program_id, first_name, last_name, is_mentor,
                            academic_rank, campus, created_at, updated_at)
-       VALUES(?,?,?,?,?,?,?,NOW(),NOW())`,
-      [userId, departmentId, firstName, lastName, isMentor, academicRank, campus]
+       VALUES(?,?,?,?,?,?,?,?,NOW(),NOW())`,
+      [userId, departmentId, programId ?? null, firstName, lastName, isMentor, academicRank, campus]
     );
   }
 
-  updateProfile({ userId, departmentId, firstName, lastName, isMentor, academicRank, campus }) {
+  /** `programId` undefined leaves the program as it is; null clears it. */
+  updateProfile({ userId, departmentId, programId, firstName, lastName, isMentor, academicRank, campus }) {
+    const program = programId === undefined ? '' : 'program_id = ?, ';
+    const programParam = programId === undefined ? [] : [programId];
     return this.run(
-      `UPDATE faculty SET first_name = ?, last_name = ?, department_id = ?, is_mentor = ?,
+      `UPDATE faculty SET first_name = ?, last_name = ?, department_id = ?, ${program}is_mentor = ?,
               academic_rank = ?, campus = ?, updated_at = NOW()
        WHERE user_id = ?`,
-      [firstName, lastName, departmentId, isMentor, academicRank, campus, userId]
+      [firstName, lastName, departmentId, ...programParam, isMentor, academicRank, campus, userId]
     );
   }
 }

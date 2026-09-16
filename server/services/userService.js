@@ -16,7 +16,8 @@ const BCRYPT_ROUNDS = 12;
  * pickers actually offer — this writes straight into the faculty profile that
  * reports and the DOST survey read from.
  */
-async function assertRosterFields({ academic_rank, campus }) {
+async function assertRosterFields({ academic_rank, campus, program_id, department_id }) {
+  await OrgUnitService.resolveProgram(program_id, department_id);
   if (academic_rank && !ACADEMIC_RANKS.includes(academic_rank)) throw new BadRequestError('Invalid academic rank.');
   // Campuses are admin-managed data now (migration 069), not a constant.
   await OrgUnitService.assertKnown('campus', campus);
@@ -37,6 +38,8 @@ function profileFrom(body, userId) {
   return {
     userId,
     departmentId: body.department_id || null,
+    // Absent leaves the assignment alone; blank clears it.
+    programId:    body.program_id === undefined ? undefined : (body.program_id ? parseInt(body.program_id, 10) : null),
     firstName:    body.first_name || null,
     lastName:     body.last_name || null,
     isMentor:     body.is_mentor ? 1 : 0,

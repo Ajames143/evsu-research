@@ -48,7 +48,7 @@ const REASONS = Object.freeze({
   completed_no_paper: {
     label: 'Completed, no in-house review',
     owner: 'faculty',
-    describe: (days) => `Completed ${days} days ago; no complete paper with this title submitted for in-house review`,
+    describe: (days) => `Completed ${days} days ago; no complete paper linked for in-house review`,
   },
   reviewed_no_publication: {
     label: 'Reviewed, not disseminated',
@@ -69,6 +69,11 @@ const REASONS = Object.freeze({
     label: 'Evidence awaiting verification',
     owner: 'orme',
     describe: (days, detail) => `${detail} reported ${days} days ago; evidence not yet verified`,
+  },
+  update_cycle_overdue: {
+    label: 'Research update overdue',
+    owner: 'faculty',
+    describe: (days, detail) => `Has not submitted the ${detail} research update; ${days} day${days === 1 ? '' : 's'} past due`,
   },
   returned_not_corrected: {
     label: 'Returned, not corrected',

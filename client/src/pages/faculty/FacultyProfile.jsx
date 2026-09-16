@@ -439,6 +439,7 @@ export default function FacultyProfile() {
               </div>
               <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 500 }}>
                 {instr.department ? `Department of ${instr.department}` : 'Department of Information Technology'}
+                {instr.program && ` · ${instr.program}`}
               </div>
 
               {/* Quick Actions */}
@@ -652,6 +653,11 @@ export default function FacultyProfile() {
                 icon="fa-building"
                 label="Academic Department"
                 value={instr.department}
+              />
+              <InfoRow
+                icon="fa-graduation-cap"
+                label="Program"
+                value={instr.program || '—'}
               />
               <InfoRow
                 icon="fa-building-columns"

@@ -43,6 +43,15 @@ async function campusId(value) {
   return id;
 }
 
+/** The department a program belongs to, validated to exist. */
+async function departmentId(value, required) {
+  if (value === undefined && !required) return undefined;
+  const id = parseInt(value, 10);
+  if (Number.isNaN(id) || id <= 0) throw new BadRequestError('Choose the department this program belongs to');
+  if (!await orgUnits.departmentExists(id)) throw new NotFoundError('Department not found');
+  return id;
+}
+
 /**
  * The faculty member heading a school (migration 071), validated to exist.
  * An empty value clears the headship, which is how a school is marked vacant.
@@ -84,6 +93,21 @@ const OrgUnitService = {
     }
   },
 
+  /**
+   * The program a faculty member is assigned to (migration 082): an active
+   * program of their own department, or null to clear it.
+   */
+  async resolveProgram(programId, departmentId) {
+    if (programId === undefined) return undefined;
+    if (programId === null || programId === '') return null;
+    const program = await orgUnits.findActiveProgram(parseInt(programId, 10) || 0);
+    if (!program) throw new BadRequestError('Invalid program selection.');
+    if (departmentId != null && Number(program.department_id) !== Number(departmentId)) {
+      throw new BadRequestError('That program belongs to a different department.');
+    }
+    return program.id;
+  },
+
   async create(kind, body) {
     const cfg = config(kind);
     const name = text(body.name);
@@ -98,6 +122,7 @@ const OrgUnitService = {
     const order = sortOrder(body.sort_order);
     if (order !== undefined) fields.sort_order = order;
     if (cfg.extra.includes('address'))   fields.address   = text(body.address);
+    if (cfg.extra.includes('department_id')) fields.department_id = await departmentId(body.department_id, true);
     if (cfg.extra.includes('campus_id')) fields.campus_id = (await campusId(body.campus_id)) ?? null;
     if (cfg.extra.includes('head_faculty_id')) {
       fields.head_faculty_id = (await headFacultyId(body.head_faculty_id)) ?? null;
@@ -150,6 +175,9 @@ const OrgUnitService = {
     if (body.address !== undefined && cfg.extra.includes('address')) {
       fields.address = text(body.address);
     }
+    if (body.department_id !== undefined && cfg.extra.includes('department_id')) {
+      fields.department_id = await departmentId(body.department_id, true);
+    }
     if (body.campus_id !== undefined && cfg.extra.includes('campus_id')) {
       fields.campus_id = await campusId(body.campus_id);
     }
@@ -194,7 +222,7 @@ const OrgUnitService = {
     if (!existing) throw new NotFoundError(`${cfg.label} not found`);
 
     for (const target of cfg.usageCounts) {
-      const count = await orgUnits.countReferences(target, existing.name);
+      const count = await orgUnits.countReferences(target, existing);
       if (count > 0) {
         throw new ConflictError(
           `"${existing.name}" is still used by ${count} ${target.label}${count === 1 ? '' : 's'}. Disable it instead.`

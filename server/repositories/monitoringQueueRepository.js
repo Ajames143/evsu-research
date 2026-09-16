@@ -15,9 +15,6 @@ const PROPOSAL_FROM = `
 const PROPOSAL_COLUMNS = `'proposal' AS record_type, rp.id AS record_id, rp.title,
   f.id AS faculty_id, f.first_name, f.last_name, d.name AS department`;
 
-/** Normalized title comparison; the column collation is already case-insensitive. */
-const SAME_TITLE = (a, b) => `TRIM(${a}) = TRIM(${b})`;
-
 class MonitoringQueueRepository extends BaseRepository {
   constructor() {
     super(null);
@@ -65,7 +62,7 @@ class MonitoringQueueRepository extends BaseRepository {
     );
   }
 
-  /** Completed proposals with no complete paper of the same title by the same owner. */
+  /** Completed proposals with no complete paper linked to them (migration 081). */
   completedNoPaper() {
     return this.rows(
       `SELECT 'completed_no_paper' AS reason, ${PROPOSAL_COLUMNS},
@@ -76,8 +73,7 @@ class MonitoringQueueRepository extends BaseRepository {
          AND NOT EXISTS (
            SELECT 1 FROM research_proposals cp
             WHERE cp.deleted_at IS NULL AND cp.submission_type = 'complete_paper'
-              AND cp.stage <> 'draft' AND cp.instructor_id = rp.instructor_id
-              AND ${SAME_TITLE('cp.title', 'rp.title')})`
+              AND cp.stage <> 'draft' AND cp.parent_proposal_id = rp.id)`
     );
   }
 
@@ -94,11 +90,10 @@ class MonitoringQueueRepository extends BaseRepository {
            AND COALESCE(rp.is_published_study, 0) = 0
            AND NOT EXISTS (
              SELECT 1 FROM publications p
-              WHERE p.deleted_at IS NULL AND p.instructor_id = rp.instructor_id
-                AND ${SAME_TITLE('p.title', 'rp.title')})
+              WHERE p.deleted_at IS NULL AND p.proposal_id IN (rp.id, rp.parent_proposal_id))
            AND NOT EXISTS (
              SELECT 1 FROM dissemination_records dr
-              WHERE dr.deleted_at IS NULL AND dr.proposal_id = rp.id)
+              WHERE dr.deleted_at IS NULL AND dr.proposal_id IN (rp.id, rp.parent_proposal_id))
        ) q WHERE q.days > ?`,
       [days]
     );
@@ -132,6 +127,23 @@ class MonitoringQueueRepository extends BaseRepository {
          WHERE rp.deleted_at IS NULL AND rp.stage IN ('submitted', 'research_hearing', 'in_house_review')
        ) q WHERE q.days > ?`,
       [days]
+    );
+  }
+
+  /** Faculty who missed the due date of the open update cycle (migration 080). */
+  updateCycleOverdue() {
+    return this.rows(
+      `SELECT 'update_cycle_overdue' AS reason, 'faculty' AS record_type, f.id AS record_id,
+              CONCAT(f.first_name, ' ', f.last_name) AS title,
+              f.id AS faculty_id, f.first_name, f.last_name, d.name AS department,
+              DATEDIFF(CURDATE(), uc.due_on) AS days, uc.name AS detail
+         FROM update_cycles uc
+         JOIN faculty f
+         JOIN users u ON u.id = f.user_id AND u.role = 'faculty' AND u.is_active = 1 AND u.deleted_at IS NULL
+         LEFT JOIN departments d ON d.id = f.department_id
+        WHERE uc.closed_at IS NULL AND uc.due_on < CURDATE()
+          AND NOT EXISTS (SELECT 1 FROM update_cycle_submissions s
+                           WHERE s.cycle_id = uc.id AND s.faculty_id = f.id)`
     );
   }
 

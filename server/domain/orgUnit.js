@@ -1,6 +1,6 @@
 /**
  * Organisational units an admin maintains from System Configuration:
- * campuses and schools (migration 069).
+ * campuses and schools (migration 069), and programs (migration 082).
  *
  * Both are flat, soft-retired reference lists with the same shape, so one
  * repository/service pair serves both. This map is the only place that knows
@@ -46,6 +46,18 @@ const KINDS = {
     // "College of …" taxonomy the schools list has never fed.
     usageCounts: [
       { table: 'research_proposals', column: 'presenter_college', label: 'submitted proposal' },
+    ],
+  },
+  program: {
+    table: 'programs',
+    label: 'Program',
+    // A program sits under one department; faculty.program_id points at it by
+    // id, so a rename needs no rewrite and usage is counted by id.
+    extra: ['department_id'],
+    maxName: 150,
+    renameTargets: [],
+    usageCounts: [
+      { table: 'faculty', column: 'program_id', label: 'faculty profile', byId: true },
     ],
   },
 };

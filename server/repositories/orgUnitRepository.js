@@ -17,15 +17,18 @@ class OrgUnitRepository extends BaseRepository {
   /** All rows of one kind, newest sort order first. Schools carry their campus name. */
   findAll(cfg, includeInactive = false) {
     const where = includeInactive ? '' : 'WHERE u.is_active = 1';
-    const extraCols = cfg.table === 'schools'
-      ? `, c.name AS campus_name,
+    let extraCols = '';
+    let join = '';
+    if (cfg.table === 'schools') {
+      extraCols = `, c.name AS campus_name,
            TRIM(CONCAT(h.first_name, ' ', h.last_name)) AS head_name,
-           h.academic_rank AS head_academic_rank`
-      : '';
-    const join = cfg.table === 'schools'
-      ? `LEFT JOIN campuses c ON c.id = u.campus_id
-         LEFT JOIN faculty  h ON h.id = u.head_faculty_id`
-      : '';
+           h.academic_rank AS head_academic_rank`;
+      join = `LEFT JOIN campuses c ON c.id = u.campus_id
+         LEFT JOIN faculty  h ON h.id = u.head_faculty_id`;
+    } else if (cfg.table === 'programs') {
+      extraCols = ', dp.name AS department_name, dp.college AS department_college';
+      join = 'LEFT JOIN departments dp ON dp.id = u.department_id';
+    }
     return this.rows(
       `SELECT u.*${extraCols}
          FROM ${cfg.table} u ${join}
@@ -71,12 +74,22 @@ class OrgUnitRepository extends BaseRepository {
     return this.run(`DELETE FROM ${cfg.table} WHERE id = ?`, [id]);
   }
 
-  /** How many rows of `target` still carry this unit's display name. */
-  countReferences(target, name) {
+  /** How many rows of `target` still reference this unit — by display name, or by id. */
+  countReferences(target, unit) {
     return this.value(
       `SELECT COUNT(*) FROM ${target.table} WHERE ${target.column} = ?`,
-      [name]
+      [target.byId ? unit.id : unit.name]
     );
+  }
+
+  /** Whether a department exists; programs hang off one. */
+  departmentExists(id) {
+    return this.value('SELECT COUNT(*) FROM departments WHERE id = ?', [id]).then(c => Number(c) > 0);
+  }
+
+  /** The active program with this id, or undefined. */
+  findActiveProgram(id) {
+    return this.row('SELECT id, department_id, name FROM programs WHERE id = ? AND is_active = 1', [id]);
   }
 
   /** Rewrite a renamed unit's display string wherever it is stored live. */

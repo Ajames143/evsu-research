@@ -54,6 +54,9 @@ const Forbidden         = lazy(() => import('./pages/Forbidden.jsx'));
 const ChatPage          = lazy(() => import('./pages/ChatPage.jsx'));
 const Monitoring        = lazy(() => import('./pages/Monitoring.jsx'));
 const Verification      = lazy(() => import('./pages/Verification.jsx'));
+const NeedsAttention    = lazy(() => import('./pages/NeedsAttention.jsx'));
+const UpdateCycles      = lazy(() => import('./pages/UpdateCycles.jsx'));
+const MyUpdate          = lazy(() => import('./pages/MyUpdate.jsx'));
 const ComplianceDashboard  = lazy(() => import('./pages/requirements/ComplianceDashboard.jsx'));
 const Clearance            = lazy(() => import('./pages/requirements/Clearance.jsx'));
 // Shell with a view dropdown over Thresholds, Compliance and Clearance. It
@@ -169,6 +172,11 @@ export default function App() {
             <Route path="monitoring"    element={<ProtectedRoute roles={['admin']}><Monitoring /></ProtectedRoute>} />
             {/* ORME Head and Staff, matching routes/verifications.js. */}
             <Route path="verification"  element={<ProtectedRoute roles={['admin', 'staff']}><Verification /></ProtectedRoute>} />
+            {/* The Monitoring Queue — ORME Head and Staff, matching routes/monitoring.js. */}
+            <Route path="needs-attention" element={<ProtectedRoute roles={['admin', 'staff']}><NeedsAttention /></ProtectedRoute>} />
+            {/* Faculty Update Cycle — ORME runs it, faculty answer it (routes/updateCycles.js). */}
+            <Route path="update-cycles" element={<ProtectedRoute roles={['admin', 'staff']}><UpdateCycles /></ProtectedRoute>} />
+            <Route path="my-update"     element={<ProtectedRoute roles={['faculty']}><MyUpdate /></ProtectedRoute>} />
             {/* One shell with a view dropdown covering the three threshold
                 screens; the per-view routes below stay so old links resolve. */}
             <Route path="research-requirements"             element={<ProtectedRoute roles={['admin', 'director']}><ResearchRequirementsHub /></ProtectedRoute>} />

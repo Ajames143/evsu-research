@@ -19,7 +19,8 @@ class FacultyRepository extends BaseRepository {
     return this.rows(
       `SELECT f.id, f.first_name, f.last_name, f.employee_id, f.academic_rank,
               f.specialization, f.photo, f.created_at,
-              d.name AS department, d.college, u.email,
+              d.name AS department, d.college, u.email, f.program_id,
+              (SELECT pg.name FROM programs pg WHERE pg.id = f.program_id) AS program,
               COALESCE(f.campus, d.campus) AS campus,
               -- Account standing: active only when the linked user row is
               -- enabled and not soft-deleted (no user row ⇒ NULL ⇒ inactive)
@@ -50,6 +51,7 @@ class FacultyRepository extends BaseRepository {
   findProfile(facultyId) {
     return this.row(
       `SELECT f.*, d.name AS department, d.college, u.email,
+              (SELECT pg.name FROM programs pg WHERE pg.id = f.program_id) AS program,
               -- Schools this member heads (migration 071), read back out of
               -- schools.head_faculty_id rather than stored on the faculty row.
               (SELECT GROUP_CONCAT(s.name ORDER BY s.sort_order, s.name SEPARATOR ', ')
@@ -66,7 +68,7 @@ class FacultyRepository extends BaseRepository {
   }
 
   findById(facultyId) {
-    return this.row('SELECT id FROM faculty WHERE id = ?', [facultyId]);
+    return this.row('SELECT id, department_id FROM faculty WHERE id = ?', [facultyId]);
   }
 
   /**

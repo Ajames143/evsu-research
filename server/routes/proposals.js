@@ -6,6 +6,7 @@ const { strictLimiter, exportLimiter } = require('../middleware/rateLimiter');
 const upload = require('../middleware/upload');
 const { appErrors } = require('../core/http/handlers');
 const ProposalController = require('../controllers/proposalController');
+const ResearchLinkController = require('../controllers/researchLinkController');
 
 /** Proposal and complete-paper submission routes. */
 router.use(verifyToken);
@@ -29,6 +30,14 @@ router.get('/export', exportLimiter, ProposalController.export);
 router.get('/meta/presenters', ProposalController.listPresenters);
 router.get('/documents',       ProposalController.listDocuments);
 router.get('/:id',             ProposalController.find);
+
+// Links across one research project (migration 081): complete paper -> proposal,
+// publication -> research. Owner or manager; checked per record in the service.
+const linkers = requireRole('faculty', 'admin', 'coordinator');
+router.get('/:id/links', ResearchLinkController.get);
+router.put('/:id/links/parent', linkers, auditLog('link', 'proposal'), ResearchLinkController.setParent);
+router.put('/:id/links/publications/:publicationId', linkers, auditLog('link', 'publication'), ResearchLinkController.linkPublication);
+router.delete('/:id/links/publications/:publicationId', linkers, auditLog('unlink', 'publication'), ResearchLinkController.unlinkPublication);
 
 router.post('/',
   requireRole('faculty'),

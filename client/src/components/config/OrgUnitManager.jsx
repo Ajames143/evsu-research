@@ -8,10 +8,10 @@ import FlashMessage from '../ui/FlashMessage.jsx';
 import { rowNumber } from '../../utils/helpers.js';
 
 /**
- * CRUD table for one organisational-unit list — campuses or schools.
+ * CRUD table for one organisational-unit list — campuses, schools or programs.
  *
- * Both are the same resource with a different extra field (a campus has an
- * address, a school a home campus), so one component drives both rather than
+ * All are the same resource with a different extra field (a campus has an
+ * address, a school a home campus, a program its department), so one component drives both rather than
  * two near-identical screens drifting apart. Mirrors pages/Categories.jsx:
  * table plus modal form, with soft-retire as the everyday action.
  */
@@ -32,9 +32,17 @@ const LABELS = {
     namePlaceholder: 'e.g. School of Engineering',
     empty: 'Add the first school so it appears on the submission forms.',
   },
+  program: {
+    title: 'Programs',
+    subtitle: 'Academic programs under each department, for faculty profiles and reports by program.',
+    icon: 'fa-graduation-cap',
+    singular: 'Program',
+    namePlaceholder: 'e.g. BS Computer Science',
+    empty: 'Add the first program so faculty can be assigned to one.',
+  },
 };
 
-const emptyForm = { name: '', code: '', sort_order: 0, address: '', campus_id: '', head_faculty_id: '' };
+const emptyForm = { name: '', code: '', sort_order: 0, address: '', campus_id: '', head_faculty_id: '', department_id: '' };
 
 export default function OrgUnitManager({ kind }) {
   const api = orgUnitApis[kind];
@@ -43,6 +51,7 @@ export default function OrgUnitManager({ kind }) {
 
   const [units, setUnits] = useState([]);
   const [campuses, setCampuses] = useState([]);
+  const [departments, setDepartments] = useState([]);
   // Only schools have a head, so the roster is fetched for that kind alone.
   const [facultyList, setFacultyList] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -74,6 +83,14 @@ export default function OrgUnitManager({ kind }) {
       .catch(() => setCampuses([]));
   }, [kind]);
 
+  // A program's department is picked from the department list.
+  useEffect(() => {
+    if (kind !== 'program') return;
+    facultyApi.departments()
+      .then(r => setDepartments(Array.isArray(r.data) ? r.data : (r.data.data || [])))
+      .catch(() => setDepartments([]));
+  }, [kind]);
+
   // The roster behind the School Head picker. One page at the API's maximum
   // covers the faculty list; the picker is a plain select, not a search.
   useEffect(() => {
@@ -103,6 +120,7 @@ export default function OrgUnitManager({ kind }) {
       address: unit.address || '',
       campus_id: unit.campus_id ?? '',
       head_faculty_id: unit.head_faculty_id ?? '',
+      department_id: unit.department_id ?? '',
     });
     setFormError('');
     setModalOpen(true);
@@ -116,6 +134,10 @@ export default function OrgUnitManager({ kind }) {
     // Only the fields this kind actually has.
     const body = { name: form.name.trim(), code: form.code.trim(), sort_order: form.sort_order };
     if (kind === 'campus') body.address = form.address.trim();
+    if (kind === 'program') {
+      if (!form.department_id) { setFormError('Choose the department this program belongs to.'); return; }
+      body.department_id = form.department_id;
+    }
     if (kind === 'school') {
       body.campus_id = form.campus_id === '' ? null : form.campus_id;
       // '' clears the headship — that is how a school is marked vacant.
@@ -201,7 +223,7 @@ export default function OrgUnitManager({ kind }) {
                   <th className="table__rownum" style={{ paddingLeft: 24 }}>#</th>
                   <th>{labels.singular}</th>
                   <th>Code</th>
-                  <th>{kind === 'campus' ? 'Address' : 'Campus'}</th>
+                  <th>{kind === 'campus' ? 'Address' : kind === 'program' ? 'Department' : 'Campus'}</th>
                   {kind === 'school' && <th>Head</th>}
                   <th>Sort Order</th>
                   <th>Status</th>
@@ -227,7 +249,9 @@ export default function OrgUnitManager({ kind }) {
                     </td>
                     <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>{unit.code || '—'}</td>
                     <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-                      {kind === 'campus' ? (unit.address || '—') : (unit.campus_name || 'University-wide')}
+                      {kind === 'campus' ? (unit.address || '—')
+                        : kind === 'program' ? (unit.department_name || '—')
+                        : (unit.campus_name || 'University-wide')}
                     </td>
                     {kind === 'school' && (
                       <td style={{ fontSize: 'var(--text-sm)' }}>
@@ -323,6 +347,18 @@ export default function OrgUnitManager({ kind }) {
             <div className="form-group">
               <label className="form-label">Address</label>
               <input className="form-input" value={form.address} onChange={upd('address')} placeholder="Optional — shown for reference only" />
+            </div>
+          )}
+
+          {kind === 'program' && (
+            <div className="form-group">
+              <label className="form-label">Department *</label>
+              <select className="form-input" value={form.department_id} onChange={upd('department_id')} required>
+                <option value="">Choose a department…</option>
+                {departments.map(d => (
+                  <option key={d.id} value={d.id}>{d.name}{d.college ? ` — ${d.college}` : ''}</option>
+                ))}
+              </select>
             </div>
           )}
 
