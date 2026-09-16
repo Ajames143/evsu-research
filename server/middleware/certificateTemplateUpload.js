@@ -14,13 +14,14 @@ const storedPathFor = (filename) => `uploads/certificate_templates/${filename}`;
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10MB
 
+// Legacy binary .doc is not accepted: placeholders can only be filled inside
+// the .docx format, and Word saves either on request.
 const ALLOWED_MIMES = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/msword',
 ];
 
-const ALLOWED_EXTS = ['.pdf', '.docx', '.doc'];
+const ALLOWED_EXTS = ['.pdf', '.docx'];
 
 // Some browsers and OSes send a .docx as a generic binary stream, so an
 // unhelpful type is tolerated — but only alongside an allowed extension.

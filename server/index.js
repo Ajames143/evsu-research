@@ -85,6 +85,7 @@ app.use('/api/faculty',           require('./routes/faculty'));
 app.use('/api/proposals',         require('./routes/proposals'));
 app.use('/api/call-schedules',    require('./routes/callSchedules'));
 app.use('/api/reviews',           require('./routes/reviews'));
+app.use('/api/panel-members',     require('./routes/panelMembers'));
 app.use('/api/rubrics',           require('./routes/rubrics'));
 app.use('/api/progress',          require('./routes/progress'));
 app.use('/api/monitoring',        require('./routes/monitoring'));
@@ -108,6 +109,7 @@ app.use('/api/reminders',         require('./routes/reminders'));
 app.use('/api/audit',             require('./routes/audit'));
 app.use('/api/site-settings',     require('./routes/siteSettings'));
 app.use('/api/research-requirements', require('./routes/researchRequirements'));
+app.use('/api/clearance',             require('./routes/clearance'));
 app.use('/api/certificates',          require('./routes/certificates'));
 // Campuses and schools share one router factory — same resource, two tables.
 app.use('/api/campuses',          require('./routes/orgUnits')('campus'));

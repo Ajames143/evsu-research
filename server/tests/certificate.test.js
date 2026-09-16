@@ -1,7 +1,10 @@
 const {
   generateCertificateId,
   validateCertificateRequest,
+  isCertificateType,
   CERTIFICATE_STATUS,
+  CERTIFICATE_TYPES,
+  SOURCE_COLUMNS,
 } = require('../domain/certificate');
 
 describe('Research Certificate Domain Logic', () => {
@@ -18,8 +21,24 @@ describe('Research Certificate Domain Logic', () => {
     });
   });
 
+  describe('CERTIFICATE_TYPES', () => {
+    it('offers the five certificate kinds', () => {
+      expect(Object.keys(CERTIFICATE_TYPES)).toEqual(['published', 'completed', 'ongoing', 'ip_products', 'cw']);
+    });
+
+    it('points every kind at a known source column', () => {
+      for (const { column } of Object.values(CERTIFICATE_TYPES)) {
+        expect(SOURCE_COLUMNS).toContain(column);
+      }
+    });
+
+    it('does not treat an inherited property as a type', () => {
+      expect(isCertificateType('toString')).toBe(false);
+    });
+  });
+
   describe('validateCertificateRequest', () => {
-    it('requires a valid publication id', () => {
+    it('requires a valid publication id for a Published certificate', () => {
       const errors = validateCertificateRequest({ publicationId: null });
       expect(errors).toContain('A valid publication must be selected.');
     });
@@ -31,6 +50,28 @@ describe('Research Certificate Domain Logic', () => {
         remarks: 'For NBC 461 evaluation cycle',
       });
       expect(errors).toHaveLength(0);
+    });
+
+    it('rejects an unknown certificate type', () => {
+      expect(validateCertificateRequest({ certificateType: 'honorary', sourceId: 1 }))
+        .toEqual(['Choose a valid certificate type.']);
+    });
+
+    it('requires a research project for a Completed certificate', () => {
+      expect(validateCertificateRequest({ certificateType: 'completed' }))
+        .toContain('A valid research project must be selected.');
+    });
+
+    it('accepts a Creative Work certificate that describes a new work instead of naming one', () => {
+      expect(validateCertificateRequest({
+        certificateType: 'cw',
+        creativeWork: { title: 'Tacloban Tides, a mural', event_date: '2026-02-14' },
+      })).toHaveLength(0);
+    });
+
+    it('requires a title for a new creative work', () => {
+      expect(validateCertificateRequest({ certificateType: 'cw', creativeWork: { title: '  ' } }))
+        .toContain('Give the title of the creative work.');
     });
 
     it('rejects overly long remarks', () => {

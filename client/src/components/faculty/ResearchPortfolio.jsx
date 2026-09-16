@@ -292,7 +292,7 @@ function PublicationTable({ rows, scopus, certMap = {}, onRequestCertificate, on
 function CertificateTable({ rows, onViewCertificate, empty = 'No research certificates requested yet.' }) {
   return (
     <DataTable
-      headers={['Certificate ID', 'Paper Title', 'Journal / Publisher', 'Date', 'Status & RMEO Notice', 'Actions']}
+      headers={['Certificate ID', 'Title', 'Journal / Publisher', 'Date', 'Status & RMEO Notice', 'Actions']}
       rows={rows}
       empty={empty}
     >
@@ -303,7 +303,7 @@ function CertificateTable({ rows, onViewCertificate, empty = 'No research certif
             {cert.certificate_id}
           </td>
           <td style={{ minWidth: 220 }}>
-            <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>{cert.publication_title || '—'}</span>
+            <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>{cert.subject_title || cert.publication_title || '—'}</span>
           </td>
           <td style={MUTED}>{cert.journal_name || cert.publisher || '—'}</td>
           <td style={NOWRAP}>{fmtDate(cert.approved_at || cert.ready_at || cert.created_at)}</td>

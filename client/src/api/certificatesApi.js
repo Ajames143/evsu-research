@@ -12,11 +12,11 @@ export const certificatesApi = {
   reject: (id, payload) => api.post(`/certificates/${id}/reject`, payload),
   getSettings: () => api.get('/certificates/settings'),
   updateSettings: (payload) => api.put('/certificates/settings', payload),
-  uploadTemplate: (formData) =>
-    api.post('/certificates/template', formData, {
+  uploadTemplate: (type, formData) =>
+    api.post(`/certificates/template/${type}`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     }),
-  clearTemplate: () => api.delete('/certificates/template'),
+  clearTemplate: (type) => api.delete(`/certificates/template/${type}`),
 };
 
 export default certificatesApi;

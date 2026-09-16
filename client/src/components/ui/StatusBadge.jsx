@@ -19,6 +19,9 @@ const STATUS_MAP = {
   met:               { label: 'Met',               color: 'var(--color-success)', bg: 'var(--color-success-light)' },
   not_met:           { label: 'Not Met',           color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },
   no_requirement:    { label: 'No Requirement',    color: 'var(--text-muted)',    bg: 'var(--border-color-subtle)' },
+  // Faculty research clearance (076) — a verdict for one clearance period.
+  cleared:           { label: 'Cleared',           color: 'var(--color-success)', bg: 'var(--color-success-light)' },
+  not_cleared:       { label: 'Not Cleared',       color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },
 };
 
 /**

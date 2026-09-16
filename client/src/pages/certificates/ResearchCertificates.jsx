@@ -3,6 +3,16 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
 import { certificatesApi } from '../../api/certificatesApi';
 import { publicationsApi } from '../../api/publicationsApi';
+import { proposalsApi } from '../../api/proposalsApi';
+import { techTransferApi } from '../../api/techTransferApi';
+import { disseminationApi } from '../../api/disseminationApi';
+import {
+  CERTIFICATE_TYPES,
+  certificateTypeOf,
+  IP_CERTIFIABLE_STAGES,
+  IP_STAGE_LABELS,
+  IP_TYPE_LABELS,
+} from '../../components/certificates/certificateTypes.js';
 import { useToast } from '../../components/ui/Toast.jsx';
 import { formatDate } from '../../utils/helpers.js';
 import { parseIndexTypes, PUBLICATION_INDEX_TYPES } from '../../utils/constants.js';
@@ -18,6 +28,69 @@ const STATUS_TABS = [
   { key: 'rejected', label: 'Declined', icon: 'fa-times-circle' },
 ];
 
+/** The requester's own records a certificate of each type can be issued for. */
+const CERTIFIABLE_RECORDS = {
+  published:   () => publicationsApi.list({ per_page: 100 }),
+  completed:   () => proposalsApi.list({ status: 'completed', per_page: 100 }),
+  ongoing:     () => proposalsApi.list({ status: 'ongoing', per_page: 100 }),
+  ip_products: () => techTransferApi.list({ per_page: 100 }),
+  cw:          () => disseminationApi.list({ type: 'creative_work', per_page: 100 }),
+};
+
+function loadCertifiableRecords(type) {
+  return CERTIFIABLE_RECORDS[type]().then((res) => {
+    const rows = res.data?.data || [];
+    // A technology transfer case still at disclosure has no IP filed to certify.
+    return type === 'ip_products' ? rows.filter((t) => IP_CERTIFIABLE_STAGES.includes(t.stage)) : rows;
+  });
+}
+
+const NO_RECORDS = {
+  published: 'No published papers on record yet. Add one under Plans → Publication first.',
+  completed: 'None of your research projects is marked completed yet.',
+  ongoing: 'None of your research projects is on-going right now.',
+  ip_products: 'No IP filing on record. Record it under Technology Transfer (stage "IP filed" or later) first.',
+  cw: 'No creative works on record yet. Describe one above to request its certificate.',
+};
+
+const shortDate = (value) => (value ? formatDate(value) : '');
+
+/** One line of facts identifying a record in the picker. */
+function recordMeta(type, r) {
+  switch (type) {
+    case 'published':
+      return [
+        r.journal_name,
+        r.publication_year,
+        parseIndexTypes(r.index_type).map((t) => PUBLICATION_INDEX_TYPES[t] || t).join(', ') || 'Non-indexed',
+      ];
+    case 'completed':
+    case 'ongoing':
+      return [r.reference_code, r.cycle_year && `Cycle ${r.cycle_year}`, r.end_date && `Ends ${shortDate(r.end_date)}`];
+    case 'ip_products':
+      return [IP_TYPE_LABELS[r.ip_type] || r.ip_type, IP_STAGE_LABELS[r.stage] || r.stage, r.ip_registration_no];
+    case 'cw':
+      return [r.venue_or_outlet, shortDate(r.event_date)];
+    default:
+      return [];
+  }
+}
+
+/** What the Details column shows for a certificate that is not for a publication. */
+function certificateDetail(cert) {
+  switch (cert.certificate_type) {
+    case 'completed':
+    case 'ongoing':
+      return [cert.funding_source, cert.proposal_cycle_year && `Cycle ${cert.proposal_cycle_year}`];
+    case 'ip_products':
+      return [IP_TYPE_LABELS[cert.ip_type] || cert.ip_type, IP_STAGE_LABELS[cert.ip_stage] || cert.ip_stage, cert.ip_registration_no];
+    case 'cw':
+      return [cert.creative_work_venue, shortDate(cert.creative_work_date)];
+    default:
+      return [];
+  }
+}
+
 export default function ResearchCertificates() {
   const { user } = useAuth();
   const toast = useToast();
@@ -25,6 +98,7 @@ export default function ResearchCertificates() {
   const isAdmin = user?.role === 'admin' || user?.role === 'coordinator';
 
   const [activeTab, setActiveTab] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
@@ -34,9 +108,10 @@ export default function ResearchCertificates() {
     params.set('page', page);
     params.set('per_page', 50);
     if (activeTab !== 'all') params.set('status', activeTab);
+    if (typeFilter !== 'all') params.set('certificate_type', typeFilter);
     if (search.trim()) params.set('search', search.trim());
     return params.toString();
-  }, [page, activeTab, search]);
+  }, [page, activeTab, typeFilter, search]);
 
   const { data: certResponse, loading, refetch } = useFetch(`/certificates?${queryParam}`);
   const certificates = certResponse?.data || [];
@@ -54,9 +129,11 @@ export default function ResearchCertificates() {
   const [pickupNote, setPickupNote] = useState('');
 
   /* ── Requesting a certificate ──────────────────────────────────────────
-     A certificate is issued against a *publication* (certificates.publication_id),
-     so the request starts by picking one of the requester's published papers,
-     which /publications scopes to their own account.
+     A certificate is issued against one record, and the kind of record depends
+     on the certificate type: a publication, a completed or on-going research
+     project, an IP product (technology transfer case) or a creative work. The
+     request starts by choosing the type, then one of the requester's own
+     records of that kind, which each list endpoint scopes to their account.
 
      Requesting is for faculty only. The service would also accept an admin or
      coordinator raising one on a faculty member's behalf, but they are the
@@ -65,28 +142,44 @@ export default function ResearchCertificates() {
      them. */
   const canRequest = Boolean(user?.instructor_id) && !isManager;
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [pubs, setPubs] = useState([]);
-  const [pubsLoading, setPubsLoading] = useState(false);
-  const [pubsError, setPubsError] = useState('');
-  const [pubSearch, setPubSearch] = useState('');
-  const [certModalPub, setCertModalPub] = useState(null);
+  const [pickerType, setPickerType] = useState(null);
+  const [records, setRecords] = useState([]);
+  const [recordsLoading, setRecordsLoading] = useState(false);
+  const [recordsError, setRecordsError] = useState('');
+  const [recordSearch, setRecordSearch] = useState('');
+  const [certRequest, setCertRequest] = useState(null); // { type, subject } — subject null for a new creative work
 
   useEffect(() => {
-    if (!pickerOpen) return;
-    setPubsLoading(true);
-    setPubsError('');
-    publicationsApi.list({ per_page: 100 })
-      .then(r => setPubs(r.data?.data || []))
-      .catch(e => setPubsError(e.response?.data?.error || 'Failed to load your published papers.'))
-      .finally(() => setPubsLoading(false));
-  }, [pickerOpen]);
+    if (!pickerOpen || !pickerType) return undefined;
+    let cancelled = false;
+    setRecords([]);
+    setRecordsLoading(true);
+    setRecordsError('');
+    loadCertifiableRecords(pickerType)
+      .then((rows) => { if (!cancelled) setRecords(rows); })
+      .catch((e) => { if (!cancelled) setRecordsError(e.response?.data?.error || 'Failed to load your records.'); })
+      .finally(() => { if (!cancelled) setRecordsLoading(false); });
+    return () => { cancelled = true; };
+  }, [pickerOpen, pickerType]);
 
-  const pickablePubs = useMemo(() => {
-    const term = pubSearch.trim().toLowerCase();
-    if (!term) return pubs;
-    return pubs.filter(p => (p.title || '').toLowerCase().includes(term)
-      || (p.journal_name || '').toLowerCase().includes(term));
-  }, [pubs, pubSearch]);
+  const pickableRecords = useMemo(() => {
+    const term = recordSearch.trim().toLowerCase();
+    if (!term) return records;
+    return records.filter((r) => [r.title, r.journal_name, r.venue_or_outlet]
+      .some((v) => (v || '').toLowerCase().includes(term)));
+  }, [records, recordSearch]);
+
+  const choosePickerType = (type) => {
+    setRecordSearch('');
+    setPickerType(type);
+  };
+
+  const pickRecord = (subject) => {
+    setPickerOpen(false);
+    setCertRequest({ type: pickerType, subject });
+  };
+
+  const pickerTypeInfo = pickerType ? certificateTypeOf(pickerType) : null;
 
   // Counters
   const pendingCount = certificates.filter(c => c.status === 'pending').length;
@@ -154,7 +247,7 @@ export default function ResearchCertificates() {
           <button
             type="button"
             className="btn btn--primary"
-            onClick={() => { setPubSearch(''); setPickerOpen(true); }}
+            onClick={() => { setPickerType(null); setRecordSearch(''); setPickerOpen(true); }}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
           >
             <i className="fas fa-certificate" />
@@ -263,6 +356,21 @@ export default function ResearchCertificates() {
             })}
           </div>
 
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2)' }}>
+          {/* Certificate Type Filter */}
+          <select
+            className="form-input form-input--sm"
+            value={typeFilter}
+            onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
+            aria-label="Filter by certificate type"
+            style={{ width: 'auto', borderRadius: 'var(--radius-md)' }}
+          >
+            <option value="all">All certificate types</option>
+            {CERTIFICATE_TYPES.map((t) => (
+              <option key={t.key} value={t.key}>{t.label}</option>
+            ))}
+          </select>
+
           {/* Search Box */}
           <div style={{ position: 'relative', width: 'min(300px, 100%)' }}>
             <i className="fas fa-search" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontSize: '0.8rem' }} />
@@ -283,6 +391,7 @@ export default function ResearchCertificates() {
                 <i className="fas fa-times" />
               </button>
             )}
+          </div>
           </div>
         </div>
 
@@ -317,8 +426,8 @@ export default function ResearchCertificates() {
                 <tr>
                   <th style={{ fontSize: '0.75rem', textTransform: 'uppercase' }}>Certificate ID</th>
                   <th style={{ fontSize: '0.75rem', textTransform: 'uppercase' }}>Faculty Proponent</th>
-                  <th style={{ fontSize: '0.75rem', textTransform: 'uppercase' }}>Published Paper</th>
-                  <th style={{ fontSize: '0.75rem', textTransform: 'uppercase' }}>Journal &amp; Indexing</th>
+                  <th style={{ fontSize: '0.75rem', textTransform: 'uppercase' }}>Research Output</th>
+                  <th style={{ fontSize: '0.75rem', textTransform: 'uppercase' }}>Details</th>
                   <th style={{ fontSize: '0.75rem', textTransform: 'uppercase' }}>Status &amp; Notice</th>
                   <th style={{ fontSize: '0.75rem', textTransform: 'uppercase', textAlign: 'right' }}>Actions</th>
                 </tr>
@@ -327,6 +436,7 @@ export default function ResearchCertificates() {
                 {certificates.map((cert) => {
                   const author = [cert.faculty_first_name, cert.faculty_last_name].filter(Boolean).join(' ');
                   const indexList = parseIndexTypes(cert.index_type);
+                  const certType = certificateTypeOf(cert.certificate_type);
 
                   return (
                     <tr key={cert.id}>
@@ -346,10 +456,14 @@ export default function ResearchCertificates() {
                         </div>
                       </td>
 
-                      {/* Paper Title */}
+                      {/* Certificate Type & Title */}
                       <td style={{ minWidth: 240 }}>
+                        <div style={{ fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: 2 }}>
+                          <i className={`fas ${certType.icon}`} style={{ marginRight: 4 }} />
+                          {certType.label}
+                        </div>
                         <div style={{ fontWeight: 600, fontSize: '0.875rem', color: 'var(--text-primary)', lineHeight: 1.4 }}>
-                          {cert.publication_title}
+                          {cert.subject_title || cert.publication_title}
                         </div>
                         {cert.purpose && (
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 3 }}>
@@ -358,8 +472,14 @@ export default function ResearchCertificates() {
                         )}
                       </td>
 
-                      {/* Journal & Indexing */}
+                      {/* Details: journal & indexing for a paper, the record's own facts otherwise */}
                       <td style={{ minWidth: 160 }}>
+                        {certType.key !== 'published' ? (
+                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
+                            {certificateDetail(cert).filter(Boolean).join(' · ') || '—'}
+                          </div>
+                        ) : (
+                        <>
                         <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-primary)' }}>
                           {cert.journal_name || cert.publisher || '—'}
                         </div>
@@ -380,6 +500,8 @@ export default function ResearchCertificates() {
                             </span>
                           ))}
                         </div>
+                        </>
+                        )}
                       </td>
 
                       {/* Status */}
@@ -529,7 +651,7 @@ export default function ResearchCertificates() {
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)', lineHeight: 1.5 }}>
               You are approving the research certificate for:
               <div style={{ fontWeight: 700, margin: '6px 0', color: 'var(--color-primary)' }}>
-                &ldquo;{approveModalCert.publication_title}&rdquo;
+                &ldquo;{approveModalCert.subject_title || approveModalCert.publication_title}&rdquo;
               </div>
               authored by <strong>{approveModalCert.faculty_first_name} {approveModalCert.faculty_last_name}</strong>.
             </div>
@@ -606,28 +728,75 @@ export default function ResearchCertificates() {
         </div>
       </Modal>
 
-      {/* ── Pick the published paper to certify ──
-           Step one of a request: the certificate is issued against a
-           publication, so nothing can be submitted until one is chosen. */}
+      {/* ── Choose the certificate type, then the record to certify ──
+           Step one of a request: nothing can be submitted until the type and
+           the requester's own record of that kind are chosen. */}
       <Modal
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
-        title="Request Certificate — Choose a Published Paper"
+        title={pickerTypeInfo
+          ? `Request ${pickerTypeInfo.label} Certificate — Choose Your ${pickerTypeInfo.recordNoun}`
+          : 'Request Certificate — Choose a Certificate Type'}
         size="lg"
         footer={(
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-3)' }}>
+            {pickerTypeInfo ? (
+              <button type="button" className="btn btn--ghost" onClick={() => setPickerType(null)}>
+                <i className="fas fa-arrow-left" style={{ marginRight: 6 }} />
+                Certificate types
+              </button>
+            ) : <span />}
             <button type="button" className="btn btn--secondary" onClick={() => setPickerOpen(false)}>
               Cancel
             </button>
           </div>
         )}
       >
+        {!pickerTypeInfo ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-3)' }}>
+            {CERTIFICATE_TYPES.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => choosePickerType(t.key)}
+                style={{
+                  textAlign: 'left',
+                  padding: 'var(--space-4)',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1px solid var(--border-color)',
+                  background: 'var(--bg-card)',
+                  cursor: 'pointer',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: 'var(--text-primary)', fontSize: 'var(--text-sm)' }}>
+                  <i className={`fas ${t.icon}`} style={{ color: 'var(--color-primary)' }} />
+                  {t.label}
+                </div>
+                <div style={{ marginTop: 4, fontSize: 'var(--text-xs)', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                  {t.description}
+                </div>
+              </button>
+            ))}
+          </div>
+        ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-          {pubsError && (
+          {recordsError && (
             <div className="alert alert--danger" style={{ fontSize: 'var(--text-sm)', padding: 'var(--space-3)' }}>
               <i className="fas fa-circle-exclamation" style={{ marginRight: 8 }} />
-              {pubsError}
+              {recordsError}
             </div>
+          )}
+
+          {pickerType === 'cw' && (
+            <button
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => pickRecord(null)}
+              style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <i className="fas fa-plus" />
+              Describe a creative work not yet on record
+            </button>
           )}
 
           <div style={{ position: 'relative' }}>
@@ -635,65 +804,60 @@ export default function ResearchCertificates() {
             <input
               type="text"
               className="form-input form-input--sm"
-              placeholder="Filter by title or journal..."
-              value={pubSearch}
-              onChange={(e) => setPubSearch(e.target.value)}
+              placeholder="Filter by title..."
+              value={recordSearch}
+              onChange={(e) => setRecordSearch(e.target.value)}
               style={{ paddingLeft: 32, width: '100%', borderRadius: 'var(--radius-md)' }}
             />
           </div>
 
-          {pubsLoading ? (
+          {recordsLoading ? (
             <div style={{ padding: 'var(--space-8)', textAlign: 'center' }}>
               <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
             </div>
-          ) : pickablePubs.length === 0 ? (
+          ) : pickableRecords.length === 0 ? (
             <div style={{ padding: 'var(--space-6)', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-              <i className="fas fa-book" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.35 }} />
-              {pubs.length === 0
-                ? 'No published papers on record yet. Add one under Plans → Publication first.'
-                : 'No published paper matches that filter.'}
+              <i className={`fas ${pickerTypeInfo.icon}`} style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.35 }} />
+              {records.length === 0 ? NO_RECORDS[pickerType] : 'Nothing matches that filter.'}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', maxHeight: '50vh', overflowY: 'auto' }}>
-              {pickablePubs.map((pub) => {
-                const indexList = parseIndexTypes(pub.index_type);
-                return (
-                  <button
-                    key={pub.id}
-                    type="button"
-                    onClick={() => { setPickerOpen(false); setCertModalPub(pub); }}
-                    style={{
-                      textAlign: 'left',
-                      padding: 'var(--space-3) var(--space-4)',
-                      borderRadius: 'var(--radius-md)',
-                      border: '1px solid var(--border-color)',
-                      background: 'var(--bg-card)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: 'var(--text-sm)', lineHeight: 1.4 }}>
-                      {pub.title}
-                    </div>
-                    <div style={{ marginTop: 4, fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
-                      {pub.journal_name && <span>{pub.journal_name}</span>}
-                      {pub.publication_year && <span>{pub.publication_year}</span>}
-                      <span>{indexList.map(t => PUBLICATION_INDEX_TYPES[t] || t).join(', ') || 'Non-indexed'}</span>
-                    </div>
-                  </button>
-                );
-              })}
+              {pickableRecords.map((record) => (
+                <button
+                  key={record.id}
+                  type="button"
+                  onClick={() => pickRecord(record)}
+                  style={{
+                    textAlign: 'left',
+                    padding: 'var(--space-3) var(--space-4)',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-color)',
+                    background: 'var(--bg-card)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: 'var(--text-sm)', lineHeight: 1.4 }}>
+                    {record.title}
+                  </div>
+                  <div style={{ marginTop: 4, fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+                    {recordMeta(pickerType, record).filter(Boolean).map((fact, i) => <span key={i}>{fact}</span>)}
+                  </div>
+                </button>
+              ))}
             </div>
           )}
         </div>
+        )}
       </Modal>
 
-      {/* Step two: purpose and remarks for the paper just chosen. A paper that
-          already has an active request is refused by the API with a 409 naming
-          the existing certificate. */}
+      {/* Step two: purpose and remarks for the record just chosen. A record that
+          already has an active request of the same type is refused by the API
+          with a 409 naming the existing certificate. */}
       <RequestCertificateModal
-        open={!!certModalPub}
-        onClose={() => setCertModalPub(null)}
-        publication={certModalPub}
+        open={!!certRequest}
+        onClose={() => setCertRequest(null)}
+        certificateType={certRequest?.type}
+        subject={certRequest?.subject}
         onSuccess={() => refetch()}
       />
     </div>

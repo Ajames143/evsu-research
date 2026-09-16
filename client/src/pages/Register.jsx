@@ -39,11 +39,11 @@ export default function Register() {
 
   return (
     <div className="auth-layout">
-      <div style={{ position: 'absolute', top: '1.25rem', left: '1.5rem', zIndex: 10 }}>
+      {/*<div style={{ position: 'absolute', top: '1.25rem', left: '1.5rem', zIndex: 10 }}>
         <Link to="/landing" className="auth-back-btn">
           <i className="fas fa-arrow-left" /> Return to Portal
         </Link>
-      </div>
+      </div>*/}
 
       <div className="auth-card auth-card--register">
 

@@ -1,5 +1,6 @@
 const reviewRepository = require('../repositories/reviewRepository');
 const rubricRepository = require('../repositories/rubricRepository');
+const { TRACK_BY_STAGE } = require('../constants/panelTracks');
 
 /**
  * Shared logic for the scored evaluation instrument (docs/review-rubric-spec.md).
@@ -123,16 +124,34 @@ async function panelSummary(proposalId, stage, round, { includeIdentities = fals
   };
 }
 
+/** Clusters are matched by label, so compare them free of case and padding. */
+const normaliseCluster = (value) => {
+  const text = String(value ?? '').trim().toLowerCase();
+  return text || null;
+};
+
 /**
  * Users who may be assigned to review, with the conflicts the system can
- * actually prove flagged.
+ * actually prove flagged and their panel membership resolved.
  *
- * A hard conflict — the proponent, or a listed author — is refused at
- * assignment time. A soft one (same department) is only surfaced, because
- * a small campus cannot always staff a panel from outside the department and
- * that judgement belongs to the chair.
+ * Three separate judgements, deliberately weighted differently:
+ *
+ * - A hard conflict — the proponent, or a listed author — is refused at
+ *   assignment time.
+ * - Track eligibility is also refused: a reviewer cleared only for Hearing
+ *   has no business scoring an In-House paper. The one exception is a
+ *   reviewer with no membership recorded at all, who is treated as
+ *   unclassified rather than barred — otherwise migration 075 would empty
+ *   every panel in the system on the day it ran.
+ * - Cluster match and same-department are only surfaced. A small campus
+ *   cannot always staff a panel from inside one cluster, and that judgement
+ *   belongs to the chair, not the software.
+ *
+ * @param {number} proposalId
+ * @param {string} [stage] the review stage the panel is being seated for;
+ *   its track is what membership is checked against.
  */
-async function eligibleReviewers(proposalId, conn) {
+async function eligibleReviewers(proposalId, stage, conn) {
   const proposal = await reviewRepository.findProposalOwnerForConflict(proposalId, conn);
   if (!proposal) return null;
 
@@ -141,9 +160,38 @@ async function eligibleReviewers(proposalId, conn) {
   const authors = await reviewRepository.findAuthorUserIds(proposalId, conn);
   const authorUserIds = new Set(authors.map(a => a.user_id));
 
+  const track = TRACK_BY_STAGE[stage] || null;
+  const proposalCluster = normaliseCluster(proposal.research_cluster);
+
+  // (cluster, track) pairs per reviewer — the pair is what confirms a reviewer
+  // serves *this* cluster on *both* tracks, rather than each in isolation.
+  const memberships = await reviewRepository.findPanelMemberships(conn);
+  const byUser = new Map();
+  for (const m of memberships) {
+    if (!byUser.has(m.user_id)) {
+      byUser.set(m.user_id, { clusters: new Set(), tracks: new Set(), pairs: new Set() });
+    }
+    const entry = byUser.get(m.user_id);
+    entry.clusters.add(m.cluster);
+    entry.tracks.add(m.track);
+    entry.pairs.add(`${normaliseCluster(m.cluster)}::${m.track}`);
+  }
+
   return rows.map(u => {
     const isOwner  = u.id === proposal.owner_user_id;
     const isAuthor = authorUserIds.has(u.id);
+
+    const panel    = byUser.get(u.id);
+    const clusters = panel ? [...panel.clusters] : [];
+    const tracks   = panel ? [...panel.tracks]   : [];
+    const pairs    = panel ? panel.pairs : new Set();
+
+    const unclassified = clusters.length === 0;
+    const trackEligible = unclassified || track === null || tracks.includes(track);
+
+    const clusterMatch = proposalCluster !== null &&
+      clusters.some(c => normaliseCluster(c) === proposalCluster);
+
     return {
       id: u.id,
       name: u.name,
@@ -156,7 +204,21 @@ async function eligibleReviewers(proposalId, conn) {
       conflict_reason: isOwner ? 'Proponent of this submission'
         : isAuthor ? 'Listed as an author'
         : null,
+      // Panel membership (075).
+      panel_clusters: clusters,
+      panel_tracks: tracks,
+      panel_unclassified: unclassified,
+      serves_in_house: tracks.includes('in_house'),
+      serves_hearing:  tracks.includes('hearing'),
+      // Hard: cleared for the track this submission is already on.
+      track_eligible: trackEligible,
+      // Confirmation the chair asked for: serves the proposal's own cluster on
+      // both tracks, not merely both tracks somewhere.
+      cluster_dual_track: proposalCluster !== null &&
+        pairs.has(`${proposalCluster}::in_house`) && pairs.has(`${proposalCluster}::hearing`),
       // Soft: surfaced for the chair to weigh, not enforced.
+      cluster_match: clusterMatch,
+      cluster_mismatch: proposalCluster !== null && !unclassified && !clusterMatch,
       same_department: !isOwner && !isAuthor && u.department_id != null &&
         u.department_id === proposal.department_id,
     };

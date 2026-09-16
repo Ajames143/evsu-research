@@ -54,6 +54,7 @@ const ChatPage          = lazy(() => import('./pages/ChatPage.jsx'));
 const Monitoring        = lazy(() => import('./pages/Monitoring.jsx'));
 const ResearchRequirements = lazy(() => import('./pages/requirements/ResearchRequirements.jsx'));
 const ComplianceDashboard  = lazy(() => import('./pages/requirements/ComplianceDashboard.jsx'));
+const Clearance            = lazy(() => import('./pages/requirements/Clearance.jsx'));
 
 // ── Protected Route wrapper ───────────────────────────────────────────────────
 function ProtectedRoute({ children, roles }) {
@@ -158,6 +159,9 @@ export default function App() {
             <Route path="monitoring"    element={<ProtectedRoute roles={['admin']}><Monitoring /></ProtectedRoute>} />
             <Route path="research-requirements"             element={<ProtectedRoute roles={['admin', 'director']}><ResearchRequirements /></ProtectedRoute>} />
             <Route path="research-requirements/compliance"  element={<ProtectedRoute roles={['admin', 'director']}><ComplianceDashboard /></ProtectedRoute>} />
+            {/* Clearance is judged against the same rank thresholds, so it sits
+                with them and carries the same guard as the API route. */}
+            <Route path="research-requirements/clearance"   element={<ProtectedRoute roles={['admin', 'director']}><Clearance /></ProtectedRoute>} />
             <Route path="settings"      element={<Settings />} />
             <Route path="chat"          element={<ChatPage />} />
             <Route path="403"           element={<Forbidden />} />

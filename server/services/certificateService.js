@@ -2,26 +2,37 @@ const fs = require('fs');
 const path = require('path');
 const certificateRepository = require('../repositories/certificateRepository');
 const publicationRepository = require('../repositories/publicationRepository');
+const proposalRepository = require('../repositories/proposalRepository');
+const techTransferRepository = require('../repositories/techTransferRepository');
+const disseminationRepository = require('../repositories/disseminationRepository');
 const facultyRepository = require('../repositories/facultyRepository');
 const notificationService = require('./notificationService');
 const { resolveStored } = require('../infrastructure/fileStore');
+const { fillDocx, appendNotice, DocxTemplateError } = require('../infrastructure/docxTemplate');
 const { logger } = require('../utils/logger');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { BadRequestError, NotFoundError, ForbiddenError, ConflictError } = require('../core/AppError');
 const {
   CERTIFICATE_STATUS,
   CERTIFICATE_STATUS_LABELS,
+  CERTIFICATE_TYPES,
+  CERTIFICATE_TYPE_KEYS,
+  DEFAULT_CERTIFICATE_TYPE,
+  IP_CERTIFIABLE_STAGES,
+  CREATIVE_WORK_TYPE,
+  isCertificateType,
   generateCertificateId,
   validateCertificateRequest,
 } = require('../domain/certificate');
 const {
   TEMPLATE_PLACEHOLDERS,
+  resolveKey,
   buildPlaceholderValues,
-  renderTemplateHtml,
-  unknownPlaceholders,
 } = require('../domain/certificateTemplate');
+const { SUBJECT_TITLE } = require('../repositories/certificateRepository');
 
 const MANAGER_ROLES = ['admin', 'coordinator', 'director', 'staff'];
+const SETTINGS_ROLES = ['admin', 'coordinator'];
 
 /**
  * Who hears about a decision on a certificate.
@@ -36,51 +47,70 @@ function recipientsOf(cert) {
   return [...new Set([cert.faculty_user_id, cert.requested_by_user_id].filter(Boolean))];
 }
 
+/** Admins and coordinators may raise a request on any faculty member's record. */
+function actsForOthers(user) {
+  return SETTINGS_ROLES.includes(user.role);
+}
+
+function yearOf(value) {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.getFullYear();
+}
+
+/** Deletes an upload the service has decided not to keep. */
+function discardUpload(file) {
+  if (file?.path) fs.unlink(file.path, () => {});
+}
+
+async function fillStoredTemplate(storedPath, values) {
+  const template = await fs.promises.readFile(resolveStored(storedPath));
+  return fillDocx(template, { resolveKey, values });
+}
+
+function countOf(text, char) {
+  return text.split(char).length - 1;
+}
+
 class CertificateService {
   /**
-   * Submit a certificate generation request for a specific published paper.
+   * Submit a certificate request for one record: a published paper, a completed
+   * or on-going research project, an IP product, or a creative work.
    */
-  async requestCertificate({ publicationId, requestedByUser, purpose, remarks }) {
-    const errors = validateCertificateRequest({ publicationId, purpose, remarks });
+  async requestCertificate({ certificateType, sourceId, creativeWork, requestedByUser, purpose, remarks }) {
+    const type = certificateType || DEFAULT_CERTIFICATE_TYPE;
+    const errors = validateCertificateRequest({ certificateType: type, sourceId, purpose, remarks, creativeWork });
     if (errors.length) throw new BadRequestError(errors.join(' '));
 
-    // findByIdWithCoAuthors, not the inherited findById: the co-author check
-    // below reads a computed column that a plain SELECT * does not carry.
-    const pub = await publicationRepository.findByIdWithCoAuthors(publicationId);
-    if (!pub || pub.deleted_at) {
-      throw new NotFoundError('Publication not found.');
+    const { column } = CERTIFICATE_TYPES[type];
+    const subject = await this.resolveSubject(type, sourceId, requestedByUser, creativeWork);
+
+    // After the ownership check, so the certificate ID of someone else's
+    // request is never disclosed. A creative work recorded just now cannot
+    // have a request yet.
+    if (sourceId) {
+      const existing = await certificateRepository.findActiveBySource(column, subject.id, type);
+      if (existing) {
+        const statusLabel = CERTIFICATE_STATUS_LABELS[existing.status] || existing.status;
+        throw new ConflictError(
+          `A ${CERTIFICATE_TYPES[type].label} certificate request (${existing.certificate_id}) for this record already exists and is currently ${statusLabel}.`
+        );
+      }
     }
 
-    // Authorization: User must be the owner of the publication, a linked co-author, or an admin.
-    const isOwner = requestedByUser.instructor_id && pub.instructor_id === requestedByUser.instructor_id;
-    const isCoAuthor = requestedByUser.instructor_id &&
-      String(pub.co_author_ids || '').split(',').map(s => s.trim()).includes(String(requestedByUser.instructor_id));
-    const isAdmin = requestedByUser.role === 'admin' || requestedByUser.role === 'coordinator';
+    const faculty = await facultyRepository.findById(subject.facultyId);
+    if (!faculty) throw new NotFoundError('Faculty record for this certificate not found.');
 
-    if (!isOwner && !isCoAuthor && !isAdmin) {
-      throw new ForbiddenError('You can only request certificates for your own published papers.');
-    }
-
-    const facultyId = pub.instructor_id;
-    const faculty = await facultyRepository.findById(facultyId);
-    if (!faculty) throw new NotFoundError('Faculty record for this publication not found.');
-
-    // Check if an active certificate already exists for this publication
-    const existing = await certificateRepository.findActiveByPublicationId(publicationId);
-    if (existing) {
-      const statusLabel = CERTIFICATE_STATUS_LABELS[existing.status] || existing.status;
-      throw new ConflictError(
-        `A certificate request (${existing.certificate_id}) for this publication already exists and is currently ${statusLabel}.`
-      );
-    }
-
-    // Load active settings for signatories and pickup location
+    // Load active settings for signatories and pickup location. The template is
+    // not recorded yet — it is fixed when the certificate is issued.
     const settings = await certificateRepository.getCertificateSettings();
-    const year = pub.publication_year || new Date().getFullYear();
+    const year = subject.year || new Date().getFullYear();
 
     const row = {
-      publicationId,
-      facultyId,
+      certificateType: type,
+      sourceColumn: column,
+      sourceId: subject.id,
+      facultyId: subject.facultyId,
       requestedByUserId: requestedByUser.id,
       purpose: purpose || 'personal_academic_file',
       remarks: remarks || '',
@@ -89,8 +119,6 @@ class CertificateService {
       headOfResearchName: settings.head_of_research_name,
       headOfResearchTitle: settings.head_of_research_title,
       pickupLocation: settings.pickup_location,
-      templateFilePath: settings.custom_template_path,
-      templateFileName: settings.custom_template_name,
     };
 
     // The verification code is random against a UNIQUE column, so a collision is
@@ -113,9 +141,121 @@ class CertificateService {
 
     // Notify admins / RMEO monitors
     const facultyName = `${faculty.first_name} ${faculty.last_name}`;
-    await notificationService.notifyAdminCertificateRequest(cert, facultyName, pub.title);
+    await notificationService.notifyAdminCertificateRequest(cert, facultyName, subject.title);
 
     return cert;
+  }
+
+  /**
+   * The record a request names — checked to exist, to belong to the person
+   * asking, and to be the right kind of record for the certificate type.
+   * Returns what the certificate row needs from it.
+   */
+  resolveSubject(type, sourceId, user, creativeWork) {
+    switch (CERTIFICATE_TYPES[type].source) {
+      case 'publication':   return this.resolvePublication(sourceId, user);
+      case 'proposal':      return this.resolveProposal(type, sourceId, user);
+      case 'tech_transfer': return this.resolveTechTransfer(sourceId, user);
+      case 'creative_work': return this.resolveCreativeWork(sourceId, user, creativeWork);
+      default:              throw new BadRequestError('Choose a valid certificate type.');
+    }
+  }
+
+  async resolvePublication(publicationId, user) {
+    // findByIdWithCoAuthors, not the inherited findById: the co-author check
+    // below reads a computed column that a plain SELECT * does not carry.
+    const pub = await publicationRepository.findByIdWithCoAuthors(publicationId);
+    if (!pub || pub.deleted_at) throw new NotFoundError('Publication not found.');
+
+    const isOwner = user.instructor_id && pub.instructor_id === user.instructor_id;
+    const isCoAuthor = user.instructor_id &&
+      String(pub.co_author_ids || '').split(',').map(s => s.trim()).includes(String(user.instructor_id));
+
+    if (!isOwner && !isCoAuthor && !actsForOthers(user)) {
+      throw new ForbiddenError('You can only request certificates for your own published papers.');
+    }
+
+    return { id: pub.id, facultyId: pub.instructor_id, title: pub.title, year: pub.publication_year };
+  }
+
+  async resolveProposal(type, proposalId, user) {
+    const proposal = await proposalRepository.findLive(
+      proposalId,
+      'id, title, status, instructor_id, start_date, completed_at, cycle_year'
+    );
+    if (!proposal) throw new NotFoundError('Research project not found.');
+
+    // Ownership before status, so the status of someone else's project is not
+    // disclosed to a person who may not see it.
+    const isOwner = user.instructor_id && proposal.instructor_id === user.instructor_id;
+    const isAuthor = !isOwner && user.instructor_id &&
+      await proposalRepository.findAuthorship(proposalId, user.instructor_id);
+    if (!isOwner && !isAuthor && !actsForOthers(user)) {
+      throw new ForbiddenError('You can only request certificates for research you are an author of.');
+    }
+
+    const { label, proposalStatus } = CERTIFICATE_TYPES[type];
+    if (proposal.status !== proposalStatus) {
+      throw new BadRequestError(
+        `A ${label} certificate is only issued for ${label.toLowerCase()} research; this project is currently ${String(proposal.status).replace(/_/g, ' ')}.`
+      );
+    }
+
+    const year = type === 'completed' ? yearOf(proposal.completed_at) : yearOf(proposal.start_date);
+    return { id: proposal.id, facultyId: proposal.instructor_id, title: proposal.title, year: year || proposal.cycle_year };
+  }
+
+  async resolveTechTransfer(techTransferId, user) {
+    const record = await techTransferRepository.findDetail(techTransferId);
+    if (!record) throw new NotFoundError('IP product not found.');
+
+    if (record.instructor_id !== user.instructor_id && !actsForOthers(user)) {
+      throw new ForbiddenError('You can only request certificates for your own IP products.');
+    }
+    if (!IP_CERTIFIABLE_STAGES.includes(record.stage)) {
+      throw new BadRequestError(
+        'An IP Products certificate needs an IP filing on record. Move the technology transfer case to "IP filed" or later first.'
+      );
+    }
+
+    return {
+      id: record.id,
+      facultyId: record.instructor_id,
+      title: record.title,
+      year: yearOf(record.ip_grant_date) || yearOf(record.ip_filing_date),
+    };
+  }
+
+  async resolveCreativeWork(recordId, user, work) {
+    if (recordId) {
+      const record = await disseminationRepository.findForWrite(recordId);
+      if (!record || record.type !== CREATIVE_WORK_TYPE) throw new NotFoundError('Creative work not found.');
+      if (record.instructor_id !== user.instructor_id && !actsForOthers(user)) {
+        throw new ForbiddenError('You can only request certificates for your own creative works.');
+      }
+      return { id: record.id, facultyId: record.instructor_id, title: record.title, year: null };
+    }
+
+    // A creative work not yet on record is recorded as part of the request, so
+    // the certificate points at a row RMEO verifies like any other.
+    if (!user.instructor_id) {
+      throw new BadRequestError('Only a faculty member can record a new creative work.');
+    }
+    const title = work.title.trim();
+    const id = await disseminationRepository.create({
+      proposalId: null,
+      publicationId: null,
+      instructorId: user.instructor_id,
+      type: CREATIVE_WORK_TYPE,
+      presentationType: null,
+      title,
+      venueOrOutlet: work.venue_or_outlet?.trim() || null,
+      organizer: null,
+      eventDate: work.event_date || null,
+      url: null,
+      description: work.description?.trim() || null,
+    });
+    return { id, facultyId: user.instructor_id, title, year: yearOf(work.event_date) };
   }
 
   /**
@@ -145,6 +285,11 @@ class CertificateService {
       params.push(query.status);
     }
 
+    if (query.certificate_type && isCertificateType(query.certificate_type)) {
+      conds.push('rc.certificate_type = ?');
+      params.push(query.certificate_type);
+    }
+
     if (query.publication_id) {
       conds.push('rc.publication_id = ?');
       params.push(query.publication_id);
@@ -152,7 +297,7 @@ class CertificateService {
 
     if (query.search) {
       const term = `%${query.search.trim()}%`;
-      conds.push('(rc.certificate_id LIKE ? OR p.title LIKE ? OR f.first_name LIKE ? OR f.last_name LIKE ?)');
+      conds.push(`(rc.certificate_id LIKE ? OR ${SUBJECT_TITLE} LIKE ? OR f.first_name LIKE ? OR f.last_name LIKE ?)`);
       params.push(term, term, term, term);
     }
 
@@ -210,19 +355,32 @@ class CertificateService {
    *
    * Three outcomes, and the caller renders whichever comes back:
    *
-   *   `builtin`  no template uploaded — the built-in RMEO layout is used
-   *   `html`     a Word template, converted and with its placeholders filled
+   *   `builtin`  no template for this type — the built-in RMEO layout is used
+   *   `docx`     a Word template with its placeholders filled, returned as the
+   *              finished .docx so it previews, prints and downloads with the
+   *              layout exactly as the office designed it
    *   `pdf`      a PDF template, which carries its own fixed layout and so
    *              cannot have text substituted into it; it is served as-is
    *
-   * A template that fails to convert falls back to `builtin` rather than
-   * failing the request: an unreadable upload must not cost a faculty member
-   * the certificate they are entitled to.
+   * A certificate's layout is fixed when it is issued. Until then — and for a
+   * certificate issued while no template existed — it follows the template
+   * currently active for its type, so an upload shows on pending requests at
+   * once.
+   *
+   * A template that fails to fill falls back to `builtin` rather than failing
+   * the request: an unreadable upload must not cost a faculty member the
+   * certificate they are entitled to.
    */
   async renderCertificate(id, user) {
     const cert = await this.getCertificateById(id, user);
 
-    const storedPath = cert.template_file_path;
+    let storedPath = cert.template_file_path;
+    let templateName = cert.template_file_name;
+    if (!storedPath) {
+      const { templates } = await certificateRepository.getCertificateSettings();
+      ({ path: storedPath, name: templateName } = templates[cert.certificate_type] || {});
+    }
+
     if (!storedPath) return { format: 'builtin', certificate: cert };
 
     const ext = path.extname(storedPath).toLowerCase();
@@ -231,28 +389,27 @@ class CertificateService {
       return {
         format: 'pdf',
         url: `/${storedPath}`,
-        file_name: cert.template_file_name || null,
+        file_name: templateName || null,
         certificate: cert,
       };
     }
 
     try {
-      const absolute = resolveStored(storedPath);
-      if (!fs.existsSync(absolute)) {
-        throw new Error(`Template file is missing at ${storedPath}`);
-      }
+      if (ext !== '.docx') throw new Error(`Unsupported template format "${ext}"`);
 
-      // Required lazily: the conversion library is only needed by offices that
-      // have actually uploaded a Word template.
-      const mammoth = require('mammoth');
-      const { value: rawHtml } = await mammoth.convertToHtml({ path: absolute });
-
-      const values = buildPlaceholderValues(cert);
+      const { buffer: filled, unknown } = await fillStoredTemplate(storedPath, buildPlaceholderValues(cert));
+      // The office's form is printed as designed, with the same computer-generated
+      // notice and certificate ID the built-in layout carries stamped below it.
+      const buffer = appendNotice(filled, {
+        left: 'This is a Computer Generated',
+        right: `Certificate ID: ${cert.certificate_id}`,
+      });
       return {
-        format: 'html',
-        html: renderTemplateHtml(rawHtml, values),
-        unknown_placeholders: unknownPlaceholders(rawHtml),
-        file_name: cert.template_file_name || null,
+        format: 'docx',
+        docx_base64: buffer.toString('base64'),
+        file_name: `EVSU-Certificate-${cert.certificate_id}.docx`,
+        template_name: templateName || null,
+        unknown_placeholders: unknown,
         certificate: cert,
       };
     } catch (err) {
@@ -270,7 +427,7 @@ class CertificateService {
   /**
    * Admin approves and generates the certificate, setting it ready for pickup.
    */
-  async approveAndGenerate(id, { adminNotes, pickupLocation, directorName, headOfResearchName }, adminUser) {
+  async approveAndGenerate(id, { adminNotes, pickupLocation }, adminUser) {
     if (!MANAGER_ROLES.includes(adminUser.role)) {
       throw new ForbiddenError('Only admins and RMEO coordinators can approve certificates.');
     }
@@ -281,6 +438,11 @@ class CertificateService {
     if (cert.status === CERTIFICATE_STATUS.READY_FOR_PICKUP) {
       throw new BadRequestError('Certificate has already been generated and marked ready for pickup.');
     }
+
+    // The layout is fixed at the moment of issue, so replacing the template
+    // later does not change a certificate that has already been handed out.
+    const { templates } = await certificateRepository.getCertificateSettings();
+    await certificateRepository.setTemplate(id, templates[cert.certificate_type] || {});
 
     const now = new Date();
     await certificateRepository.updateStatus(id, {
@@ -299,7 +461,7 @@ class CertificateService {
     await notificationService.notifyFacultyCertificateReady(
       recipientsOf(updated),
       updated.certificate_id,
-      updated.publication_title,
+      updated.subject_title,
       pickupLocation || updated.pickup_location
     );
 
@@ -332,7 +494,7 @@ class CertificateService {
     await notificationService.notifyFacultyCertificateReady(
       recipientsOf(updated),
       updated.certificate_id,
-      updated.publication_title,
+      updated.subject_title,
       pickupLocation || updated.pickup_location
     );
 
@@ -368,7 +530,7 @@ class CertificateService {
     await notificationService.notifyFacultyCertificateRejected(
       recipientsOf(updated),
       updated.certificate_id,
-      updated.publication_title,
+      updated.subject_title,
       reason.trim()
     );
 
@@ -376,20 +538,24 @@ class CertificateService {
   }
 
   /**
-   * Get active signatories and template settings.
+   * Get active signatories and the template for each certificate type.
    */
   async getSettings() {
     const settings = await certificateRepository.getCertificateSettings();
-    // The placeholder list travels with the settings so the admin writing a
-    // template reads the contract from the same screen they upload it on.
-    return { ...settings, placeholders: TEMPLATE_PLACEHOLDERS.map(([key, label]) => ({ key, label })) };
+    // The type list and placeholder contract travel with the settings so the
+    // admin writing a template reads them on the same screen they upload it on.
+    return {
+      ...settings,
+      types: CERTIFICATE_TYPE_KEYS.map(key => ({ key, label: CERTIFICATE_TYPES[key].label })),
+      placeholders: TEMPLATE_PLACEHOLDERS.map(({ key, tag, label }) => ({ key, tag, label })),
+    };
   }
 
   /**
    * Update active signatories and defaults.
    */
   async updateSettings(body, adminUser) {
-    if (adminUser.role !== 'admin' && adminUser.role !== 'coordinator') {
+    if (!SETTINGS_ROLES.includes(adminUser.role)) {
       throw new ForbiddenError('Only administrators can update certificate settings.');
     }
 
@@ -406,46 +572,62 @@ class CertificateService {
   }
 
   /**
-   * Upload custom Word (.docx) or PDF template.
+   * Upload the Word (.docx) or PDF template for one certificate type.
    */
-  async uploadTemplate(file, adminUser) {
-    if (adminUser.role !== 'admin' && adminUser.role !== 'coordinator') {
+  async uploadTemplate(type, file, adminUser) {
+    if (!SETTINGS_ROLES.includes(adminUser.role)) {
+      discardUpload(file);
       throw new ForbiddenError('Only administrators can upload certificate templates.');
     }
-
     if (!file) throw new BadRequestError('No template file was uploaded.');
+    if (!isCertificateType(type)) {
+      discardUpload(file);
+      throw new BadRequestError('Unknown certificate type.');
+    }
 
+    const { label } = CERTIFICATE_TYPES[type];
     const storedPath = `uploads/certificate_templates/${file.filename}`;
-    const isWord = ['.doc', '.docx'].includes(path.extname(file.filename).toLowerCase());
+    const warnings = [];
 
-    // A Word template is checked before it is made active. Uploading a document
-    // that cannot be converted, or one with no placeholders at all, is nearly
-    // always a mistake, and finding out at upload time beats finding out on a
-    // faculty member's certificate.
-    let warnings = [];
-    if (isWord) {
-      let html;
+    // A Word template is test-filled before it is made active. A document that
+    // cannot be read, or whose placeholders are malformed, is nearly always a
+    // mistake, and finding out at upload beats finding out on a certificate.
+    if (path.extname(file.filename).toLowerCase() === '.docx') {
+      let result;
       try {
-        const mammoth = require('mammoth');
-        ({ value: html } = await mammoth.convertToHtml({ path: resolveStored(storedPath) }));
+        result = await fillStoredTemplate(storedPath, buildPlaceholderValues({ certificate_type: type }));
       } catch (err) {
-        logger.error('Rejected unreadable certificate template', { storedPath, error: err.message });
-        fs.unlink(resolveStored(storedPath), () => {});
-        throw new BadRequestError(
-          'That Word document could not be read. Save it as a .docx from Word and try again.'
-        );
+        logger.error('Rejected unusable certificate template', { storedPath, type, error: err.message });
+        discardUpload(file);
+        if (err instanceof DocxTemplateError && err.fromTemplate) {
+          throw new BadRequestError(`That Word template has a placeholder problem: ${err.message}`);
+        }
+        throw new BadRequestError('That file could not be read as a Word document. Save it as a .docx from Word and try again.');
       }
 
-      const unknown = unknownPlaceholders(html);
+      const { unknown, usage, text } = result;
       if (unknown.length) {
         warnings.push(
-          `These placeholders are not recognised and will print literally: ${unknown.map(u => `{{${u}}}`).join(', ')}.`
+          `These placeholders are not recognised and will print as written: ${unknown.map(u => `[${u}]`).join(', ')}.`
         );
       }
-      if (!/\{\{\s*certificate_id\s*\}\}/i.test(html.replace(/<[^>]*>/g, ''))) {
+      if ((usage.author_name || 0) > 1) {
         warnings.push(
-          'The template does not use {{certificate_id}}, so the certificate will not show its unique verification ID.'
+          '[Name] appears more than once, and every one prints the certificate holder\'s name. Where a co-author belongs, type [Co-Author Name] instead.'
         );
+      }
+      if ((usage.department_college || 0) > 1) {
+        warnings.push(
+          '[Department, College] appears more than once, and every one prints the certificate holder\'s department. Where a co-author\'s belongs, type [Co-Author Department, College] instead.'
+        );
+      }
+      if (countOf(text, '[') !== countOf(text, ']')) {
+        warnings.push(
+          'The template has an unmatched square bracket (for example "]]"). The extra bracket will print as written; fix it in Word and upload again.'
+        );
+      }
+      if (!Object.keys(usage).length && !unknown.length) {
+        warnings.push('No placeholders were found, so every certificate of this type will print the same text.');
       }
     } else {
       warnings.push(
@@ -453,16 +635,11 @@ class CertificateService {
       );
     }
 
-    await certificateRepository.saveCertificateSettings(
-      {
-        custom_template_path: storedPath,
-        custom_template_name: file.originalname,
-      },
-      adminUser.id
-    );
+    await certificateRepository.saveTemplate(type, { path: storedPath, name: file.originalname }, adminUser.id);
 
     return {
-      message: 'Certificate template uploaded successfully.',
+      message: `${label} certificate template uploaded successfully.`,
+      type,
       file_path: storedPath,
       file_name: file.originalname,
       warnings,
@@ -470,21 +647,21 @@ class CertificateService {
   }
 
   /**
-   * Drop the active custom template and go back to the built-in layout.
+   * Drop a type's template and go back to the built-in layout for it.
    */
-  async clearTemplate(adminUser) {
-    if (adminUser.role !== 'admin' && adminUser.role !== 'coordinator') {
+  async clearTemplate(type, adminUser) {
+    if (!SETTINGS_ROLES.includes(adminUser.role)) {
       throw new ForbiddenError('Only administrators can change certificate templates.');
     }
+    if (!isCertificateType(type)) throw new BadRequestError('Unknown certificate type.');
 
     // The file itself stays on disk: certificates issued while it was active
     // still point at it, and they must keep rendering the way they were issued.
-    await certificateRepository.saveCertificateSettings(
-      { custom_template_path: '', custom_template_name: '' },
-      adminUser.id
-    );
+    await certificateRepository.saveTemplate(type, { path: '', name: '' }, adminUser.id);
 
-    return { message: 'Custom template removed. New certificates will use the standard RMEO layout.' };
+    return {
+      message: `${CERTIFICATE_TYPES[type].label} template removed. Those certificates will use the standard RMEO layout.`,
+    };
   }
 }
 

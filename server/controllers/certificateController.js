@@ -26,9 +26,13 @@ const CertificateController = {
   }),
 
   request: handle(async (req, res) => {
-    const { publication_id, purpose, remarks } = req.body;
+    const { certificate_type, source_id, publication_id, creative_work, purpose, remarks } = req.body;
+    // publication_id is what clients sent before there was more than one type.
+    const rawId = source_id ?? publication_id;
     const cert = await CertificateService.requestCertificate({
-      publicationId: toId(publication_id),
+      certificateType: certificate_type,
+      sourceId: rawId === undefined || rawId === null || rawId === '' ? null : toId(rawId),
+      creativeWork: creative_work,
       requestedByUser: req.user,
       purpose,
       remarks,
@@ -88,12 +92,12 @@ const CertificateController = {
   }),
 
   uploadTemplate: handle(async (req, res) => {
-    const result = await CertificateService.uploadTemplate(req.file, req.user);
+    const result = await CertificateService.uploadTemplate(req.params.type, req.file, req.user);
     res.status(201).json(result);
   }),
 
   clearTemplate: handle(async (req, res) => {
-    res.json(await CertificateService.clearTemplate(req.user));
+    res.json(await CertificateService.clearTemplate(req.params.type, req.user));
   }),
 };
 

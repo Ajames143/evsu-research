@@ -3,15 +3,32 @@ import { reviewsApi } from '../../api/reviewsApi';
 import Modal from '../ui/Modal.jsx';
 import { getInitials, avatarColor } from '../../utils/helpers.js';
 
+/** One reason chip on a reviewer row. */
+function Flag({ icon, tone, children }) {
+  return (
+    <span style={{
+      fontSize: 'var(--text-xs)', fontWeight: 600, color: `var(--color-${tone})`,
+      whiteSpace: 'nowrap', flexShrink: 0,
+    }}>
+      {icon && <i className={`fas ${icon}`} style={{ marginRight: 4 }} />}{children}
+    </span>
+  );
+}
+
 /**
  * AssignPanelModal
  * Seats a review panel for one proposal.
  *
- * Two kinds of conflict are shown differently on purpose. A *hard* conflict —
- * the proponent, or a listed author — is the one the system can prove, so the
- * row is disabled and the server refuses it anyway. Same-department is only a
- * flag: on a small campus a panel often cannot be staffed from outside the
- * department, and that judgement belongs to the chair, not the software.
+ * Three judgements are shown differently on purpose:
+ *
+ * - A *hard* conflict — the proponent, or a listed author — is one the system
+ *   can prove, so the row is disabled and the server refuses it anyway.
+ * - Panel track is also hard: the submission is already on the In-House or
+ *   Hearing track (its submission type decides, not the chair), and a reviewer
+ *   who is not cleared for that track cannot be seated on it.
+ * - Cluster match and same-department are only flags. On a small campus a
+ *   panel often cannot be staffed from inside one cluster or outside one
+ *   department, and that judgement belongs to the chair, not the software.
  *
  * Props:
  *   open, onClose
@@ -20,6 +37,7 @@ import { getInitials, avatarColor } from '../../utils/helpers.js';
  */
 export default function AssignPanelModal({ open, onClose, proposal, onAssigned }) {
   const [pool, setPool] = useState([]);
+  const [context, setContext] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -34,7 +52,7 @@ export default function AssignPanelModal({ open, onClose, proposal, onAssigned }
     setSelected(new Set());
     setSearch('');
     reviewsApi.eligibleReviewers(proposal.id)
-      .then(r => setPool(r.data.reviewers || []))
+      .then(r => { setPool(r.data.reviewers || []); setContext(r.data); })
       .catch(e => setError(e.response?.data?.error || 'Could not load the reviewer pool.'))
       .finally(() => setLoading(false));
   }, [open, proposal?.id]);
@@ -45,7 +63,8 @@ export default function AssignPanelModal({ open, onClose, proposal, onAssigned }
     return pool.filter(r =>
       r.name?.toLowerCase().includes(q) ||
       r.email?.toLowerCase().includes(q) ||
-      r.department?.toLowerCase().includes(q)
+      r.department?.toLowerCase().includes(q) ||
+      r.panel_clusters?.some(c => c.toLowerCase().includes(q))
     );
   }, [pool, search]);
 
@@ -88,6 +107,15 @@ export default function AssignPanelModal({ open, onClose, proposal, onAssigned }
           fontSize: 'var(--text-sm)', color: 'var(--text-secondary)',
         }}>
           <strong>{proposal.title}</strong>
+          {context?.track_label && (
+            <span style={{ display: 'block', marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)' }}>
+              <i className="fas fa-scale-balanced" style={{ marginRight: 5 }} />
+              {context.track_label} panel
+              {context.cluster
+                ? <> · {context.cluster}</>
+                : <> · <em>no cluster recorded on this submission</em></>}
+            </span>
+          )}
         </p>
       )}
 
@@ -129,7 +157,7 @@ export default function AssignPanelModal({ open, onClose, proposal, onAssigned }
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', maxHeight: '22rem', overflowY: 'auto' }}>
           {visible.map(r => {
-            const blocked = r.conflict || r.already_assigned;
+            const blocked = r.conflict || r.already_assigned || !r.track_eligible;
             const checked = selected.has(r.id);
             return (
               <label
@@ -173,25 +201,33 @@ export default function AssignPanelModal({ open, onClose, proposal, onAssigned }
                   </span>
                 </span>
 
-                {r.conflict && (
-                  <span style={{
-                    fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--color-danger)',
-                    whiteSpace: 'nowrap', flexShrink: 0,
-                  }}>
-                    <i className="fas fa-ban" /> {r.conflict_reason}
-                  </span>
-                )}
-                {!r.conflict && r.already_assigned && (
+                {/* Hard blocks first — only one can be the reason a row is off. */}
+                {r.conflict ? (
+                  <Flag icon="fa-ban" tone="danger">{r.conflict_reason}</Flag>
+                ) : !r.track_eligible ? (
+                  <Flag icon="fa-ban" tone="danger">
+                    Not on the {context?.track_label || 'required'} panel
+                  </Flag>
+                ) : r.already_assigned ? (
                   <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', whiteSpace: 'nowrap', flexShrink: 0 }}>
                     Already on the panel
                   </span>
-                )}
-                {!r.conflict && !r.already_assigned && r.same_department && (
-                  <span style={{
-                    fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--color-warning)',
-                    whiteSpace: 'nowrap', flexShrink: 0,
-                  }}>
-                    <i className="fas fa-triangle-exclamation" /> Same department
+                ) : (
+                  <span style={{ display: 'flex', gap: 'var(--space-2)', flexShrink: 0 }}>
+                    {/* The confirmation the chair is after: serves this very
+                        cluster on both tracks, not merely both somewhere. */}
+                    {r.cluster_dual_track ? (
+                      <Flag icon="fa-circle-check" tone="success">In-House + Hearing</Flag>
+                    ) : r.cluster_match ? (
+                      <Flag icon="fa-circle-check" tone="success">Cluster match</Flag>
+                    ) : r.panel_unclassified ? (
+                      <Flag icon="fa-circle-question" tone="warning">Not classified</Flag>
+                    ) : r.cluster_mismatch ? (
+                      <Flag icon="fa-triangle-exclamation" tone="warning">Other cluster</Flag>
+                    ) : null}
+                    {r.same_department && (
+                      <Flag icon="fa-triangle-exclamation" tone="warning">Same department</Flag>
+                    )}
                   </span>
                 )}
               </label>

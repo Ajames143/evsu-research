@@ -229,6 +229,13 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                 <span className="sidebar__link-text">Compliance Dashboard</span>
               </NavLink>
             )}
+
+            {(isAdmin || role === 'director') && (
+              <NavLink to="/research-requirements/clearance" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><i className="fas fa-stamp" /></span>
+                <span className="sidebar__link-text">Research Clearance</span>
+              </NavLink>
+            )}
           </div>
         )}
 

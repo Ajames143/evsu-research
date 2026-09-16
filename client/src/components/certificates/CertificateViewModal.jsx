@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../ui/Modal.jsx';
+import DocxPreview from './DocxPreview.jsx';
+import { base64ToBytes, downloadBytes, printDocxPreview } from './docxFile.js';
+import { certificateTypeOf } from './certificateTypes.js';
 import { certificatesApi } from '../../api/certificatesApi';
 import { formatDate } from '../../utils/helpers.js';
 import { parseIndexTypes, PUBLICATION_INDEX_TYPES } from '../../utils/constants.js';
 
 export default function CertificateViewModal({ open, onClose, certificate }) {
   const certRef = useRef(null);
+  const docxRef = useRef(null);
   const [downloading, setDownloading] = useState(false);
 
   // How this certificate should be drawn. The office may have uploaded a Word
-  // or PDF template that replaces the built-in layout, so the server decides
+  // or PDF template for this certificate's type, so the server decides
   // and this only renders what comes back. `builtin` until it answers, so the
   // certificate is never blank while the request is in flight.
   const [template, setTemplate] = useState({ format: 'builtin' });
@@ -26,10 +30,19 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
     return () => { cancelled = true; };
   }, [open, certificate?.id]);
 
+  // The filled Word certificate, decoded once per render response.
+  const docxBytes = useMemo(
+    () => (template.format === 'docx' && template.docx_base64 ? base64ToBytes(template.docx_base64) : null),
+    [template]
+  );
+
   if (!certificate) return null;
 
-  const usingHtmlTemplate = template.format === 'html' && template.html;
+  const usingDocxTemplate = Boolean(docxBytes);
   const usingPdfTemplate = template.format === 'pdf' && template.url;
+  const typeInfo = certificateTypeOf(certificate.certificate_type);
+  const isPublished = typeInfo.key === 'published';
+  const subjectTitle = certificate.subject_title || certificate.publication_title;
 
   const authorName = [
     certificate.faculty_first_name,
@@ -59,6 +72,15 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
     // rather than trying to wrap markup that does not exist.
     if (usingPdfTemplate) {
       window.open(template.url, '_blank', 'noopener');
+      return;
+    }
+
+    // A Word certificate prints from its own rendered pages, sized to the
+    // document's page, so it comes out as the office's form.
+    if (usingDocxTemplate) {
+      if (!printDocxPreview(docxRef.current, `Research Certificate - ${certificate.certificate_id}`)) {
+        alert('Please allow popups to print the certificate.');
+      }
       return;
     }
 
@@ -101,27 +123,6 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
               box-sizing: border-box;
               margin: auto;
             }
-            /* The print window is a fresh document, so the app stylesheet is
-               not there — custom-template markup needs its rules repeated. */
-            .certificate-template-body {
-              color: #1e293b;
-              font-size: 0.95rem;
-              line-height: 1.6;
-              text-align: left;
-              font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
-            }
-            .certificate-template-body p { margin: 0 0 0.75em; }
-            .certificate-template-body h1,
-            .certificate-template-body h2,
-            .certificate-template-body h3 { margin: 0 0 0.5em; color: #7C3338; line-height: 1.25; }
-            .certificate-template-body h1 { font-size: 1.9rem; text-align: center; }
-            .certificate-template-body h2 { font-size: 1.4rem; text-align: center; }
-            .certificate-template-body ul,
-            .certificate-template-body ol { margin: 0 0 0.75em 1.5em; }
-            .certificate-template-body img { max-width: 100%; height: auto; }
-            .certificate-template-body table { width: 100%; border-collapse: collapse; margin: 0 0 0.75em; }
-            .certificate-template-body td,
-            .certificate-template-body th { padding: 6px 8px; vertical-align: top; }
           </style>
         </head>
         <body>
@@ -145,6 +146,11 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
   const handleDownloadPdf = async () => {
     if (usingPdfTemplate) {
       window.open(template.url, '_blank', 'noopener');
+      return;
+    }
+    // The filled .docx itself — the exact document, openable and printable in Word.
+    if (usingDocxTemplate) {
+      downloadBytes(docxBytes, template.file_name || `EVSU-Certificate-${certificate.certificate_id}.docx`);
       return;
     }
     if (!certRef.current) return;
@@ -199,8 +205,12 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
               disabled={downloading}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
-              {downloading ? <i className="fas fa-circle-notch fa-spin" /> : <i className="fas fa-file-pdf" />}
-              {downloading ? 'Generating PDF...' : usingPdfTemplate ? 'Open PDF' : 'Download PDF'}
+              {downloading
+                ? <i className="fas fa-circle-notch fa-spin" />
+                : <i className={`fas ${usingDocxTemplate ? 'fa-file-word' : 'fa-file-pdf'}`} />}
+              {downloading
+                ? 'Generating PDF...'
+                : usingPdfTemplate ? 'Open PDF' : usingDocxTemplate ? 'Download Word File' : 'Download PDF'}
             </button>
             <button type="button" className="btn btn--secondary" onClick={onClose}>
               Close
@@ -259,7 +269,7 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
       </div>
 
       {/* ── Active template notice ── */}
-      {(usingHtmlTemplate || usingPdfTemplate || template.template_error) && (
+      {(usingDocxTemplate || usingPdfTemplate || template.template_error) && (
         <div
           className="alert alert--info"
           style={{ fontSize: 'var(--text-xs)', padding: 'var(--space-3)', marginBottom: 'var(--space-4)' }}
@@ -267,11 +277,11 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
           <i className="fas fa-file-word" style={{ marginRight: 8 }} />
           {template.template_error
             ? template.template_error
-            : `Rendered from the office's custom template${template.file_name ? ` (${template.file_name})` : ''}.`}
+            : `Rendered from the office's ${typeInfo.label} template${(template.template_name || template.file_name) ? ` (${template.template_name || template.file_name})` : ''}.`}
           {template.unknown_placeholders?.length > 0 && (
             <div style={{ marginTop: 4, color: 'var(--color-warning)' }}>
               Unrecognised placeholders will print as written:{' '}
-              {template.unknown_placeholders.map(p => `{{${p}}}`).join(', ')}
+              {template.unknown_placeholders.map(p => `[${p}]`).join(', ')}
             </div>
           )}
         </div>
@@ -291,6 +301,10 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
             background: '#e2e8f0',
           }}
         />
+      ) : usingDocxTemplate ? (
+        /* The office's Word form with this certificate's details filled in,
+           laid out page for page as Word would. Print reads these pages. */
+        <DocxPreview ref={docxRef} data={docxBytes} minHeight={480} />
       ) : (
       /* ── Scrollable Certificate Container ── */
       <div
@@ -317,23 +331,11 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
             boxSizing: 'border-box',
             fontFamily: "'Plus Jakarta Sans', 'Segoe UI', sans-serif",
             color: '#1e293b',
-            // A custom template brings its own frame; the built-in maroon
-            // border would fight with whatever the office designed.
-            border: usingHtmlTemplate ? 'none' : '12px solid #7C3338',
-            outline: usingHtmlTemplate ? 'none' : '3px solid #D97706',
+            border: '12px solid #7C3338',
+            outline: '3px solid #D97706',
             outlineOffset: '-8px',
           }}
         >
-          {usingHtmlTemplate ? (
-            /* The office's own Word layout, with its placeholders filled in.
-               Print and PDF export read this same node, so a custom template
-               prints exactly as it previews. */
-            <div
-              className="certificate-template-body"
-              dangerouslySetInnerHTML={{ __html: template.html }}
-            />
-          ) : (
-          <>
           {/* Subtle Watermark Background */}
           <div
             style={{
@@ -398,10 +400,10 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
                   textTransform: 'uppercase',
                 }}
               >
-                Certificate of Research Publication
+                {typeInfo.heading}
               </div>
               <div style={{ fontSize: '0.8rem', fontStyle: 'italic', color: '#64748b', marginTop: 4 }}>
-                This is to certify that the published research output described herein is officially validated and recorded in EVSU RMEIMS.
+                This is to certify that the research output described herein is officially validated and recorded in EVSU RMEIMS.
               </div>
             </div>
 
@@ -432,7 +434,7 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
 
             {/* Paper Details Section */}
             <div style={{ fontSize: '0.85rem', color: '#334155', maxWidth: '88%', margin: '0 auto 12px', lineHeight: 1.6 }}>
-              for having successfully published the scholarly research work entitled:
+              {typeInfo.phrase}
             </div>
 
             <div
@@ -452,10 +454,11 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
                 lineHeight: 1.45,
               }}
             >
-              &ldquo;{certificate.publication_title}&rdquo;
+              &ldquo;{subjectTitle}&rdquo;
             </div>
 
-            {/* Bibliographic / Indexing Data Grid */}
+            {/* Bibliographic / Indexing Data Grid — a publication's facts only */}
+            {isPublished && (
             <div
               style={{
                 display: 'inline-flex',
@@ -488,6 +491,7 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
                 <strong>Year of Publication:</strong> <strong>{certificate.publication_year || 'Recorded'}</strong>
               </div>
             </div>
+            )}
 
             {/* Issuance sentence */}
             <div style={{ fontSize: '0.82rem', color: '#475569', marginBottom: 28 }}>
@@ -574,7 +578,7 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
             >
               <div style={{ textAlign: 'left' }}>
                 <div style={{ fontWeight: 800, color: '#7C3338', letterSpacing: '0.03em', textTransform: 'uppercase' }}>
-                  ★ This is a Computer Generated, unique ID certification.
+                  ★ This is a Computer Generated
                 </div>
                 <div>
                   No physical signature is required for electronic validation. Institutional copy on file at RMEO.
@@ -591,8 +595,6 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
               </div>
             </div>
           </div>
-          </>
-          )}
         </div>
       </div>
       )}

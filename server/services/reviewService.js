@@ -8,6 +8,7 @@ const {
   reviewSettings, activeRubric, weightedTotal, bandedRecommendation,
   currentRound, panelSummary, eligibleReviewers,
 } = require('../utils/reviewPanel');
+const { TRACK_LABELS, TRACK_BY_STAGE } = require('../constants/panelTracks');
 
 /** The two stages at which a panel actually sits. */
 const REVIEW_STAGES = ['research_hearing', 'in_house_review'];
@@ -77,19 +78,26 @@ const ReviewService = {
     const proposalId = parseInt(rawProposalId, 10);
     if (!Number.isInteger(proposalId)) throw new BadRequestError('proposal_id is required.');
 
-    const pool = await eligibleReviewers(proposalId);
+    // The stage is resolved first: membership is checked against its track,
+    // which the submission type fixes long before the chair opens this list.
+    const proposal = await requireProposal(proposalId);
+    const stage = panelStageOf(proposal);
+
+    const pool = await eligibleReviewers(proposalId, stage);
     if (pool === null) throw new NotFoundError('Proposal not found.');
 
-    const proposal = await reviews.findProposal(proposalId);
-    const stage = panelStageOf(proposal);
     const round = await currentRound(proposalId, stage);
 
     // Anyone already on this round's panel is not offered again.
     const existing = await reviews.findRoundReviewerIds(proposalId, stage, round);
     const assigned = new Set(existing.map(e => e.reviewer_id));
 
+    const track = TRACK_BY_STAGE[stage] || null;
     return {
       stage,
+      track,
+      track_label: track ? TRACK_LABELS[track] : null,
+      cluster: proposal.research_cluster || null,
       round,
       reviewers: pool.map(r => ({ ...r, already_assigned: assigned.has(r.id) })),
     };
@@ -110,14 +118,23 @@ const ReviewService = {
     }
 
     // The one conflict the system can prove is a hard block, not a warning.
-    const pool = await eligibleReviewers(proposalId);
+    const pool = await eligibleReviewers(proposalId, proposal.stage);
     const byId = new Map(pool.map(r => [r.id, r]));
+    const trackLabel = TRACK_LABELS[TRACK_BY_STAGE[proposal.stage]] || 'this';
     for (const rid of reviewerIds) {
       const candidate = byId.get(Number(rid));
       if (!candidate) throw new BadRequestError(`User ${rid} is not eligible to review.`);
       if (candidate.conflict) {
         throw new AppError(
           `${candidate.name} cannot review this submission — ${candidate.conflict_reason.toLowerCase()}.`,
+          409
+        );
+      }
+      // Cluster mismatch is only surfaced; the track a reviewer is cleared for
+      // is not negotiable.
+      if (!candidate.track_eligible) {
+        throw new AppError(
+          `${candidate.name} is not on the ${trackLabel} panel. Add that track to their panel membership in User Management first.`,
           409
         );
       }

@@ -1,15 +1,17 @@
+const PizZip = require('pizzip');
+const Docxtemplater = require('docxtemplater');
 const {
   buildPlaceholderValues,
-  renderTemplateHtml,
-  unknownPlaceholders,
-  healSplitPlaceholders,
-  stripActiveContent,
+  resolveKey,
+  ordinal,
 } = require('../domain/certificateTemplate');
+const { fillDocx, appendNotice, DocxTemplateError } = require('../infrastructure/docxTemplate');
 
-/** A detailed certificate row as certificateRepository.findDetailedById returns one. */
+/** A detailed Published certificate row as certificateRepository.findDetailedById returns one. */
 const CERT = {
   id: 7,
   certificate_id: 'RMEO-CERT-2025-9B4F2',
+  certificate_type: 'published',
   publication_title: 'Machine Learning for Coastal Resource Management',
   publication_type: 'journal_article',
   journal_name: 'Philippine Journal of Science',
@@ -25,10 +27,12 @@ const CERT = {
   faculty_last_name: 'Dela Cruz',
   faculty_rank: 'Associate Professor II',
   faculty_campus: 'Main Campus',
-  department_name: 'College of Engineering',
+  department_name: 'Department of Civil Engineering',
+  department_college: 'College of Engineering',
   linked_co_authors: 'Jose Rizal',
+  linked_co_author_departments: 'Department of History, College of Arts and Sciences',
   external_co_authors: 'A. Bonifacio',
-  purpose: 'nbc_461_promotion',
+  purpose: 'ipcr',
   approved_at: '2026-09-11T02:30:00.000Z',
   created_at: '2026-09-01T00:00:00.000Z',
   director_name: 'Roseanna H. Refuerzo, Ph.D.',
@@ -38,7 +42,69 @@ const CERT = {
   pickup_location: 'RMEO, Admin Bldg.',
 };
 
-describe('Certificate template rendering', () => {
+/** A minimal .docx: one paragraph per entry, each paragraph a list of runs. */
+function makeDocx(paragraphs) {
+  const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const body = paragraphs
+    .map(runs => `<w:p>${[].concat(runs).map(r => `<w:r><w:t xml:space="preserve">${escape(r)}</w:t></w:r>`).join('')}</w:p>`)
+    .join('');
+  const zip = new PizZip();
+  zip.file('[Content_Types].xml',
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+    + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+    + '<Default Extension="xml" ContentType="application/xml"/>'
+    + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+    + '</Types>');
+  zip.file('_rels/.rels',
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+    + '</Relationships>');
+  zip.file('word/document.xml',
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`);
+  return zip.generate({ type: 'nodebuffer' });
+}
+
+/** The body text of a filled .docx, read without treating anything as a placeholder. */
+function textOf(buffer) {
+  return new Docxtemplater(new PizZip(buffer), { delimiters: { start: '<%%', end: '%%>' } }).getFullText();
+}
+
+function fill(paragraphs, cert = CERT) {
+  return fillDocx(makeDocx(paragraphs), { resolveKey, values: buildPlaceholderValues(cert) });
+}
+
+describe('Certificate template placeholders', () => {
+  describe('resolveKey', () => {
+    it('reads the blanks exactly as the EVSU Published form writes them', () => {
+      expect(resolveKey('Name')).toBe('author_name');
+      expect(resolveKey('Academic Rank')).toBe('faculty_rank');
+      expect(resolveKey('Department, College')).toBe('department_college');
+      expect(resolveKey('Full Citation')).toBe('full_citation');
+      expect(resolveKey('Month and Year')).toBe('month_and_year');
+    });
+
+    it('drops an example hint written inside the blank', () => {
+      expect(resolveKey('Purpose (e.g., Individual Performance Commitment and Review (IPCR)')).toBe('purpose');
+    });
+
+    it('reads a blank made only of indexing examples as the indexing field', () => {
+      expect(resolveKey('(e.g., Scopus, ACI, Web of Science, Refereed Journal)')).toBe('indexing');
+    });
+
+    it('ignores case, underscores and spacing, so old {{snake_case}} keys still resolve', () => {
+      expect(resolveKey(' CERTIFICATE_ID ')).toBe('certificate_id');
+      expect(resolveKey('faculty_name')).toBe('author_name');
+      expect(resolveKey('department ,college')).toBe('department_college');
+    });
+
+    it('names nothing for an unknown placeholder', () => {
+      expect(resolveKey('Favourite Colour')).toBeNull();
+    });
+  });
+
   describe('buildPlaceholderValues', () => {
     const values = buildPlaceholderValues(CERT);
 
@@ -46,114 +112,175 @@ describe('Certificate template rendering', () => {
       expect(values.author_name).toBe('Maria S. Dela Cruz');
     });
 
-    it('lists the author ahead of linked and external co-authors', () => {
+    it('joins department and college', () => {
+      expect(values.department_college).toBe('Department of Civil Engineering, College of Engineering');
+    });
+
+    it('lists linked and external co-authors apart from the certificate holder', () => {
+      expect(values.co_authors).toBe('Jose Rizal, A. Bonifacio');
       expect(values.all_authors).toBe('Maria S. Dela Cruz, Jose Rizal, A. Bonifacio');
+    });
+
+    it('writes an APA citation with the holder in surname-initials form, without a closing period', () => {
+      expect(values.full_citation).toBe(
+        'Dela Cruz, M. S., Jose Rizal, & A. Bonifacio (2025). Machine Learning for Coastal Resource Management. Philippine Journal of Science, 152(3)'
+      );
     });
 
     it('spells out every index the paper carries', () => {
       expect(values.indexing).toBe('Scopus, ACI');
     });
 
-    it('falls back to a neutral phrase when the paper is not indexed', () => {
-      expect(buildPlaceholderValues({ ...CERT, index_type: '' }).indexing)
-        .toBe('Peer-Reviewed / Institutional Index');
-    });
-
     it('labels the purpose in full rather than by its code', () => {
-      expect(values.purpose).toBe('NBC 461 / Faculty Promotion & Ranking');
+      expect(values.purpose).toBe('Individual Performance Commitment and Review (IPCR)');
     });
 
     it('dates the certificate from its approval, not from today', () => {
-      expect(values.issue_year).toBe('2026');
-      expect(values.issue_month).toBe('September');
+      expect(values.day).toBe('11th');
+      expect(values.month_and_year).toBe('September 2026');
     });
 
-    it('leaves a field the publication does not carry empty rather than undefined', () => {
-      expect(values.isbn).toBe('');
-      expect(values.publisher).toBe('');
-    });
-  });
-
-  describe('renderTemplateHtml', () => {
-    const values = buildPlaceholderValues(CERT);
-
-    it('substitutes a placeholder with its value', () => {
-      expect(renderTemplateHtml('<p>ID: {{certificate_id}}</p>', values))
-        .toBe('<p>ID: RMEO-CERT-2025-9B4F2</p>');
-    });
-
-    it('ignores placeholder case and surrounding spaces', () => {
-      expect(renderTemplateHtml('<p>{{ CERTIFICATE_ID }}</p>', values))
-        .toBe('<p>RMEO-CERT-2025-9B4F2</p>');
+    it('describes a completed research project', () => {
+      const v = buildPlaceholderValues({
+        ...CERT,
+        certificate_type: 'completed',
+        publication_title: null,
+        proposal_title: 'Seaweed Farming Yields in Leyte Gulf',
+        proposal_completed_at: '2026-03-30T00:00:00.000Z',
+        proposal_co_authors: 'Ana Reyes',
+      });
+      expect(v.title).toBe('Seaweed Farming Yields in Leyte Gulf');
+      expect(v.status).toBe('completed');
+      expect(v.year).toBe('2026');
+      expect(v.co_authors).toBe('Ana Reyes');
+      expect(v.full_citation).toBe('');
+      expect(v.indexing).toBe('');
     });
 
-    it('accepts the names the settings screen advertised before the contract settled', () => {
-      expect(renderTemplateHtml('<p>{{FACULTY_NAME}} / {{HEAD_OF_RESEARCH}}</p>', values))
-        .toBe('<p>Maria S. Dela Cruz / James Pedrera, M.Sc.</p>');
+    it('describes an IP product by its stage', () => {
+      const v = buildPlaceholderValues({
+        ...CERT,
+        certificate_type: 'ip_products',
+        tech_transfer_title: 'Solar Fish Dryer',
+        ip_stage: 'ip_granted',
+        ip_type: 'utility_model',
+        ip_grant_date: '2024-05-02',
+      });
+      expect(v.status).toBe('granted');
+      expect(v.ip_type).toBe('Utility Model');
+      expect(v.year).toBe('2024');
     });
 
-    it('substitutes a placeholder Word split across formatting runs', () => {
-      expect(renderTemplateHtml('<p>{{paper<em>_title</em>}}</p>', values))
-        .toBe('<p>Machine Learning for Coastal Resource Management</p>');
-    });
-
-    it('leaves an unknown placeholder visible instead of blanking it', () => {
-      expect(renderTemplateHtml('<p>{{not_a_field}}</p>', values))
-        .toBe('<p>{{not_a_field}}</p>');
-    });
-
-    it('escapes a value that contains markup', () => {
-      const hostile = buildPlaceholderValues({ ...CERT, publication_title: '<img src=x onerror=alert(1)>' });
-      const html = renderTemplateHtml('<p>{{paper_title}}</p>', hostile);
-      expect(html).not.toContain('<img');
-      expect(html).toContain('&lt;img');
-    });
-
-    it('preserves the template markup around a placeholder', () => {
-      expect(renderTemplateHtml('<h1>Certificate</h1><p><strong>{{author_name}}</strong></p>', values))
-        .toBe('<h1>Certificate</h1><p><strong>Maria S. Dela Cruz</strong></p>');
-    });
-
-    it('renders an empty template as an empty string', () => {
-      expect(renderTemplateHtml('', values)).toBe('');
-      expect(renderTemplateHtml(null, values)).toBe('');
+    it('fills every key even for an empty row, so no field prints as a raw placeholder', () => {
+      const v = buildPlaceholderValues({ certificate_type: 'cw' });
+      expect(Object.values(v).every(x => typeof x === 'string')).toBe(true);
     });
   });
 
-  describe('stripActiveContent', () => {
-    it('removes a script the document smuggled in', () => {
-      expect(stripActiveContent('<p>a</p><script>alert(1)</script><p>b</p>'))
-        .toBe('<p>a</p><p>b</p>');
-    });
+  describe('ordinal', () => {
+    it.each([[1, '1st'], [2, '2nd'], [3, '3rd'], [4, '4th'], [11, '11th'], [12, '12th'], [13, '13th'], [22, '22nd']])(
+      '%i → %s', (n, expected) => expect(ordinal(n)).toBe(expected)
+    );
+  });
+});
 
-    it('removes inline event handlers', () => {
-      expect(stripActiveContent('<p onclick="alert(1)">a</p>')).toBe('<p>a</p>');
-    });
-
-    it('defuses a javascript: href', () => {
-      expect(stripActiveContent('<a href="javascript:alert(1)">x</a>')).not.toContain('javascript:');
-    });
+describe('fillDocx', () => {
+  it('fills bracket placeholders', () => {
+    const { buffer } = fill(['This is to certify that [Name], [Academic Rank], has a [Status] paper.']);
+    expect(textOf(buffer)).toBe('This is to certify that Maria S. Dela Cruz, Associate Professor II, has a published paper.');
   });
 
-  describe('healSplitPlaceholders', () => {
-    it('drops tags inside a placeholder and nothing outside one', () => {
-      expect(healSplitPlaceholders('<b>keep</b> {{a<i>_b</i>}} <b>keep</b>'))
-        .toBe('<b>keep</b> {{a_b}} <b>keep</b>');
-    });
-
-    it('leaves stray braces alone', () => {
-      expect(healSplitPlaceholders('<p>{{ unclosed</p>')).toBe('<p>{{ unclosed</p>');
-    });
+  it('fills a placeholder Word split across formatting runs', () => {
+    const { buffer } = fill([['entitled: [Ti', 'tle', ']']]);
+    expect(textOf(buffer)).toBe('entitled: Machine Learning for Coastal Resource Management');
   });
 
-  describe('unknownPlaceholders', () => {
-    it('reports only the placeholders that name nothing', () => {
-      const found = unknownPlaceholders('<p>{{certificate_id}} {{faculty_name}} {{typo_here}}</p>');
-      expect(found).toEqual(['typo_here']);
-    });
+  it('still fills {{snake_case}} placeholders from older templates', () => {
+    const { buffer } = fill(['ID {{certificate_id}} for {{ FACULTY_NAME }}']);
+    expect(textOf(buffer)).toBe('ID RMEO-CERT-2025-9B4F2 for Maria S. Dela Cruz');
+  });
 
-    it('reports nothing for a template that uses no placeholders', () => {
-      expect(unknownPlaceholders('<p>Plain certificate</p>')).toEqual([]);
-    });
+  it('leaves an unknown placeholder visible and reports it', () => {
+    const { buffer, unknown } = fill(['Colour: [Favourite Colour]']);
+    expect(textOf(buffer)).toBe('Colour: [Favourite Colour]');
+    expect(unknown).toEqual(['Favourite Colour']);
+  });
+
+  it('does not read a bracket inside a value as another placeholder', () => {
+    const { buffer } = fill(['[Title]'], { ...CERT, publication_title: 'Mapping [Name] Conventions' });
+    expect(textOf(buffer)).toBe('Mapping [Name] Conventions');
+  });
+
+  it('escapes a value that contains XML', () => {
+    const { buffer } = fill(['[Title]'], { ...CERT, publication_title: 'A <b>bold</b> & brave title' });
+    expect(textOf(buffer)).toBe('A <b>bold</b> & brave title');
+  });
+
+  it('tolerates the stray bracket the Published form ships with', () => {
+    const { buffer, text } = fill(['of the [Department, College]] has']);
+    expect(textOf(buffer)).toBe('of the Department of Civil Engineering, College of Engineering] has');
+    expect(text.split('[').length).not.toBe(text.split(']').length);
+  });
+
+  it('counts how often each placeholder is used', () => {
+    const { usage } = fill(['[Name] and [Name] of [Department, College]']);
+    expect(usage.author_name).toBe(2);
+    expect(usage.department_college).toBe(1);
+  });
+
+  it('rejects a file that is not a Word document', () => {
+    expect(() => fillDocx(Buffer.from('not a zip'), { resolveKey, values: {} }))
+      .toThrow(DocxTemplateError);
+  });
+});
+
+describe('appendNotice', () => {
+  const NOTICE = { left: 'This is a Computer Generated', right: 'Certificate ID: RMEO-CERT-2026-9B4F2' };
+
+  /** The document XML of a .docx, as text. */
+  const xmlOf = (buffer) => new PizZip(buffer).file('word/document.xml').asText();
+
+  it('prints the notice on the left and the certificate ID on the right, after the form', () => {
+    const { buffer } = fill(['Certified: [Name]']);
+    const text = textOf(appendNotice(buffer, NOTICE));
+
+    expect(text.indexOf('Certified: ')).toBeLessThan(text.indexOf(NOTICE.left));
+    expect(text.indexOf(NOTICE.left)).toBeLessThan(text.indexOf('RMEO-CERT-2026-9B4F2'));
+    expect(text).not.toContain('unique ID');
+  });
+
+  it('puts both halves on one line, split by a right tab stop at the text width', () => {
+    const withSection = new PizZip(makeDocx(['Form']));
+    const xml = withSection.file('word/document.xml').asText().replace('</w:body>',
+      '<w:sectPr><w:pgSz w:w="16838" w:h="11906"/><w:pgMar w:top="720" w:right="1000" w:left="1440"/></w:sectPr></w:body>');
+    withSection.file('word/document.xml', xml);
+
+    const out = xmlOf(appendNotice(withSection.generate({ type: 'nodebuffer' }), NOTICE));
+    const notice = out.slice(out.lastIndexOf('<w:p>'), out.lastIndexOf('</w:p>'));
+
+    expect(notice).toContain('<w:tab w:val="right" w:pos="14398"/>');
+    expect(notice).toContain(NOTICE.left);
+    expect(notice).toContain(NOTICE.right);
+    expect(notice).not.toContain('<w:br/>');
+  });
+
+  it('keeps the section properties as the last thing in the body', () => {
+    // Word requires the body-level <w:sectPr> to close the body; a notice
+    // written after it would make the document invalid.
+    const withSection = new PizZip(makeDocx(['Form']));
+    const xml = withSection.file('word/document.xml').asText()
+      .replace('</w:body>', '<w:sectPr><w:pgSz w:w="16838" w:h="11906"/></w:sectPr></w:body>');
+    withSection.file('word/document.xml', xml);
+
+    const out = xmlOf(appendNotice(withSection.generate({ type: 'nodebuffer' }), NOTICE));
+
+    expect(out.indexOf(NOTICE.left)).toBeLessThan(out.lastIndexOf('<w:sectPr'));
+    expect(out).toMatch(/<\/w:sectPr><\/w:body>/);
+  });
+
+  it('escapes the notice text so it cannot break the document XML', () => {
+    const out = appendNotice(makeDocx(['Form']), { left: 'R&D <Office>', right: 'ID' });
+    expect(xmlOf(out)).toContain('R&amp;D &lt;Office&gt;');
+    expect(textOf(out)).toContain('R&D <Office>');
   });
 });

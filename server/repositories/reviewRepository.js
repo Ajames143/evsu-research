@@ -10,6 +10,12 @@ class ReviewRepository extends BaseRepository {
   findProposal(proposalId, conn) {
     return this.row(
       `SELECT rp.id, rp.title, rp.submission_type, rp.stage, rp.instructor_id,
+              COALESCE(
+                rp.research_cluster,
+                (SELECT fo.label FROM proposal_form_options pfo
+                   JOIN form_options fo ON fo.id = pfo.option_id
+                  WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'cluster' LIMIT 1)
+              ) AS research_cluster,
               f.user_id AS owner_user_id,
               CONCAT(f.first_name, ' ', f.last_name) AS owner_name,
               d.name AS department
@@ -61,11 +67,33 @@ class ReviewRepository extends BaseRepository {
   /** The proponent behind a proposal — the hard conflict at assignment time. */
   findProposalOwnerForConflict(proposalId, conn) {
     return this.row(
-      `SELECT rp.instructor_id, f.user_id AS owner_user_id, f.department_id
+      `SELECT rp.instructor_id, f.user_id AS owner_user_id, f.department_id,
+              COALESCE(
+                rp.research_cluster,
+                (SELECT fo.label FROM proposal_form_options pfo
+                   JOIN form_options fo ON fo.id = pfo.option_id
+                  WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'cluster' LIMIT 1)
+              ) AS research_cluster
        FROM research_proposals rp
        JOIN faculty f ON f.id = rp.instructor_id
       WHERE rp.id = ? AND rp.deleted_at IS NULL`,
       [proposalId],
+      conn
+    );
+  }
+
+  /**
+   * Every reviewer's panel memberships (075), with the cluster's label.
+   *
+   * Loaded for the whole pool in one go rather than per candidate — the pool
+   * is only office roles plus mentor faculty, so this is a small table.
+   */
+  findPanelMemberships(conn) {
+    return this.rows(
+      `SELECT pm.user_id, pm.track, fo.label AS cluster
+         FROM panel_members pm
+         JOIN form_options fo ON fo.id = pm.cluster_option_id`,
+      undefined,
       conn
     );
   }

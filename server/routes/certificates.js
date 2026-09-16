@@ -21,16 +21,17 @@ router.put('/settings',
   CertificateController.updateSettings
 );
 
-// Template upload (.docx or .pdf)
-router.post('/template',
+// Template upload (.docx or .pdf) for one certificate type:
+// published | completed | ongoing | ip_products | cw
+router.post('/template/:type',
   requireRole(['admin', 'coordinator']),
   uploadCertificateTemplate,
   auditLog('upload', 'certificate_template'),
   CertificateController.uploadTemplate
 );
 
-// Revert to the built-in layout
-router.delete('/template',
+// Revert one certificate type to the built-in layout
+router.delete('/template/:type',
   requireRole(['admin', 'coordinator']),
   auditLog('delete', 'certificate_template'),
   CertificateController.clearTemplate
@@ -42,8 +43,8 @@ router.get('/publication/:pubId', CertificateController.byPublication);
 // Single certificate details
 router.get('/:id', CertificateController.getById);
 
-// The certificate as it should be drawn — built-in layout, a filled-in Word
-// template, or a PDF template served as-is.
+// The certificate as it should be drawn — built-in layout, the filled-in Word
+// template as a .docx, or a PDF template served as-is.
 router.get('/:id/render', CertificateController.render);
 
 // Faculty submits a certificate generation request

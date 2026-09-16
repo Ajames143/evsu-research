@@ -6,6 +6,7 @@ jest.mock('../repositories/reviewRepository', () => ({
   findProposalOwnerForConflict:  jest.fn(),
   findAssignableReviewers:       jest.fn(),
   findAuthorUserIds:             jest.fn(),
+  findPanelMemberships:          jest.fn(),
 }));
 jest.mock('../repositories/rubricRepository', () => ({
   findActiveFor: jest.fn(),
@@ -268,6 +269,7 @@ describe('eligibleReviewers', () => {
       { id: CLEAN_OTHER_DEPT, email: 'c@e', role: 'coordinator', name: 'Coord',  faculty_id: null, is_mentor: 0, department_id: null, department: null },
     ]);
     reviewRepository.findAuthorUserIds.mockResolvedValue([{ user_id: AUTHOR_USER }]);
+    reviewRepository.findPanelMemberships.mockResolvedValue([]);
   };
 
   it('flags the proponent as a hard conflict', async () => {
@@ -320,5 +322,103 @@ describe('eligibleReviewers', () => {
     reviewRepository.findProposalOwnerForConflict.mockResolvedValue(undefined);
     expect(await eligibleReviewers(999999)).toBeNull();
     expect(reviewRepository.findAssignableReviewers).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Panel membership (075): a reviewer is filed under a cluster *and* a track,
+ * and assignment confirms them against the track the submission is already on.
+ */
+describe('eligibleReviewers — panel membership', () => {
+  const BOTH = 31, HEARING_ONLY = 32, OTHER_CLUSTER = 33, UNCLASSIFIED = 34;
+  const EDUCATION = 'Education, Humanities and the Arts';
+  const STEM = 'Science, Technology, Engineering, Agri-Fisheries and Mathematics';
+
+  const seed = (cluster = EDUCATION) => {
+    reviewRepository.findProposalOwnerForConflict.mockResolvedValue({
+      instructor_id: 34, owner_user_id: 99, department_id: 3, research_cluster: cluster,
+    });
+    reviewRepository.findAssignableReviewers.mockResolvedValue(
+      [BOTH, HEARING_ONLY, OTHER_CLUSTER, UNCLASSIFIED].map(id => ({
+        id, email: `${id}@e`, role: 'faculty', name: `R${id}`,
+        faculty_id: id, is_mentor: 1, department_id: 9, department: 'CS',
+      }))
+    );
+    reviewRepository.findAuthorUserIds.mockResolvedValue([]);
+    reviewRepository.findPanelMemberships.mockResolvedValue([
+      { user_id: BOTH,          track: 'in_house', cluster: EDUCATION },
+      { user_id: BOTH,          track: 'hearing',  cluster: EDUCATION },
+      { user_id: HEARING_ONLY,  track: 'hearing',  cluster: EDUCATION },
+      { user_id: OTHER_CLUSTER, track: 'in_house', cluster: STEM },
+    ]);
+  };
+
+  const find = (rows, id) => rows.find(r => r.id === id);
+
+  it('confirms a reviewer who serves the proposal\'s cluster on both tracks', async () => {
+    seed();
+    const r = find(await eligibleReviewers(13, 'in_house_review'), BOTH);
+    expect(r).toMatchObject({
+      track_eligible: true, cluster_match: true, cluster_dual_track: true,
+      serves_in_house: true, serves_hearing: true, cluster_mismatch: false,
+    });
+  });
+
+  it('refuses a reviewer not cleared for the track the submission is on', async () => {
+    // Cleared for Hearing only, but this is a complete paper at In-House.
+    seed();
+    const r = find(await eligibleReviewers(13, 'in_house_review'), HEARING_ONLY);
+    expect(r.track_eligible).toBe(false);
+    expect(r.cluster_dual_track).toBe(false);
+  });
+
+  it('accepts that same reviewer on the track they do serve', async () => {
+    seed();
+    const r = find(await eligibleReviewers(13, 'research_hearing'), HEARING_ONLY);
+    expect(r.track_eligible).toBe(true);
+  });
+
+  it('surfaces a cluster mismatch without refusing it', async () => {
+    // A thin cluster cannot always staff its own panel — the chair decides.
+    seed();
+    const r = find(await eligibleReviewers(13, 'in_house_review'), OTHER_CLUSTER);
+    expect(r).toMatchObject({ track_eligible: true, cluster_match: false, cluster_mismatch: true });
+  });
+
+  it('treats a reviewer with no membership as unclassified, not barred', async () => {
+    // Otherwise migration 075 would empty every panel on the day it ran.
+    seed();
+    const r = find(await eligibleReviewers(13, 'in_house_review'), UNCLASSIFIED);
+    expect(r).toMatchObject({
+      panel_unclassified: true, track_eligible: true, cluster_mismatch: false, cluster_match: false,
+    });
+  });
+
+  it('matches clusters free of case and padding', async () => {
+    seed(`  ${EDUCATION.toUpperCase()}  `);
+    const r = find(await eligibleReviewers(13, 'in_house_review'), BOTH);
+    expect(r.cluster_match).toBe(true);
+    expect(r.cluster_dual_track).toBe(true);
+  });
+
+  it('flags no mismatch at all when the proposal has no cluster recorded', async () => {
+    seed(null);
+    for (const r of await eligibleReviewers(13, 'in_house_review')) {
+      expect(r.cluster_mismatch).toBe(false);
+      expect(r.cluster_dual_track).toBe(false);
+    }
+  });
+
+  it('does not gate on a track when no stage is given', async () => {
+    seed();
+    const r = find(await eligibleReviewers(13), HEARING_ONLY);
+    expect(r.track_eligible).toBe(true);
+  });
+
+  it('reports the clusters and tracks a reviewer is filed under', async () => {
+    seed();
+    const r = find(await eligibleReviewers(13, 'in_house_review'), BOTH);
+    expect(r.panel_clusters).toEqual([EDUCATION]);
+    expect(r.panel_tracks.sort()).toEqual(['hearing', 'in_house']);
   });
 });

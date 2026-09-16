@@ -3,10 +3,16 @@
  * documents a presented paper carries.
  */
 
-const VALID_TYPES = ['conference_presentation', 'patent', 'citation', 'media_coverage'];
+/**
+ * A creative work (an exhibit, performance, or published literary or design
+ * piece) is recorded here too; it is what a Creative Work certificate certifies.
+ */
+const CREATIVE_WORK_TYPE = 'creative_work';
+
+const VALID_TYPES = ['conference_presentation', 'patent', 'citation', 'media_coverage', CREATIVE_WORK_TYPE];
 
 /** The reach of a presentation. Only meaningful on a conference_presentation
- *  row; the other three types leave it null. */
+ *  row; the other types leave it null. */
 const PRESENTATION_TYPES = ['regional', 'national', 'international'];
 
 /**
@@ -36,6 +42,7 @@ function docTypeLabel(docType) {
 }
 
 module.exports = {
+  CREATIVE_WORK_TYPE,
   VALID_TYPES,
   PRESENTATION_TYPES,
   PRESENTATION_DOC_TYPES,

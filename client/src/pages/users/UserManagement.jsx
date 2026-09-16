@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { usersApi } from '../../api/usersApi';
 import { authApi } from '../../api/authApi';
+import { panelMembersApi } from '../../api/panelMembersApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
@@ -113,6 +114,57 @@ function StatCard({ label, value, icon, iconBg, iconColor, border, loading }) {
   );
 }
 
+/* ── Panel membership (server/migrations/075_review_panel_members.sql) ──
+   A reviewer is filed under a cluster *and* a review track. The track is not
+   a choice made at assignment time — a proposal is heard at Research Hearing
+   and a complete paper at In-House Review — so what is recorded here is what
+   each reviewer is standing cleared for. Someone filed under a cluster on
+   both tracks is the "serves both" case the chair looks for. */
+const TRACK_ORDER = ['in_house', 'hearing'];
+const TRACK_SHORT = { in_house: 'In-House', hearing: 'Hearing' };
+
+/** A reviewer's memberships, one chip per cluster, tracks folded in. */
+function MembershipChips({ rows }) {
+  if (!rows?.length) {
+    return (
+      <span style={{ color: '#9CA3AF', fontSize: '0.8125rem', fontStyle: 'italic' }}>
+        Not classified
+      </span>
+    );
+  }
+
+  const byCluster = new Map();
+  for (const r of rows) {
+    if (!byCluster.has(r.cluster)) byCluster.set(r.cluster, new Set());
+    byCluster.get(r.cluster).add(r.track);
+  }
+
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      {[...byCluster.entries()].map(([cluster, tracks]) => {
+        const both = tracks.has('in_house') && tracks.has('hearing');
+        const shown = TRACK_ORDER.filter(t => tracks.has(t)).map(t => TRACK_SHORT[t]).join(' + ');
+        return (
+          <span
+            key={cluster}
+            title={`${cluster} — ${shown}`}
+            style={{
+              background: both ? '#DCFCE7' : '#F3F4F6',
+              color: both ? '#065F46' : '#374151',
+              border: `1px solid ${both ? '#86EFAC' : '#E5E7EB'}`,
+              padding: '2px 9px', borderRadius: 999,
+              fontSize: '0.7rem', fontWeight: 600, whiteSpace: 'nowrap',
+            }}
+          >
+            {both && <i className="fas fa-circle-check" style={{ marginRight: 5 }} />}
+            {cluster} · {shown}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 /* ── Main Component ── */
 export default function UserManagement() {
   // Campuses and schools are admin-managed data (System Configuration).
@@ -138,6 +190,14 @@ export default function UserManagement() {
   const [formSuccess, setFormSuccess] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // ── Panel membership ─────────────────────────────────────────────────────
+  const [tab, setTab] = useState('users');
+  const [roster, setRoster] = useState(null);      // { clusters, tracks, memberships }
+  const [panelUser, setPanelUser] = useState(null);
+  const [panelDraft, setPanelDraft] = useState(new Set()); // "<cluster label>::<track>"
+  const [panelSaving, setPanelSaving] = useState(false);
+  const [panelError, setPanelError] = useState('');
+
   // ── Confirm dialog (replaces browser confirm/alert) ──────────────────────
   const [confirm, setConfirm] = useState(null); // { message, onConfirm }
   const [actionError, setActionError] = useState('');
@@ -154,6 +214,53 @@ export default function UserManagement() {
       .then(r => setDepartments(r.data))
       .catch(() => {});
   }, []);
+
+  const fetchRoster = useCallback(() => (
+    panelMembersApi.roster()
+      .then(r => setRoster(r.data))
+      .catch(() => {})
+  ), []);
+
+  useEffect(() => { fetchRoster(); }, [fetchRoster]);
+
+  // Keyed by cluster *label*, not option id: migration 054 duplicated the
+  // cluster list per form type, so the same cluster has more than one id and
+  // only the label is stable across them.
+  const openPanelModal = (u) => {
+    const rows = roster?.memberships?.[u.id] || [];
+    setPanelUser(u);
+    setPanelDraft(new Set(rows.map(r => `${r.cluster}::${r.track}`)));
+    setPanelError('');
+  };
+
+  const togglePanelCell = (clusterLabel, track) => setPanelDraft(prev => {
+    const next = new Set(prev);
+    const key = `${clusterLabel}::${track}`;
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+
+  const savePanelMembership = async () => {
+    setPanelSaving(true);
+    setPanelError('');
+    try {
+      const memberships = [];
+      for (const c of roster?.clusters || []) {
+        for (const t of roster?.tracks || []) {
+          if (panelDraft.has(`${c.label}::${t.value}`)) {
+            memberships.push({ cluster_option_id: c.id, track: t.value });
+          }
+        }
+      }
+      await panelMembersApi.replaceForUser(panelUser.id, memberships);
+      await fetchRoster();
+      setPanelUser(null);
+    } catch (e) {
+      setPanelError(e.response?.data?.error || 'Failed to save panel membership.');
+    } finally {
+      setPanelSaving(false);
+    }
+  };
 
   // ── fetchUsers declared FIRST so it can be called by handleSubmitForm ────
   const fetchUsers = useCallback(() => {
@@ -350,6 +457,29 @@ export default function UserManagement() {
         <StatCard label="Inactive" value={stats.inactive} icon="fas fa-user-slash" iconBg="#FFF7ED" iconColor="#EA580C" border="#EA580C" loading={loading} />
       </div>
 
+      {/* ── Tabs ── */}
+      <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid #E5E7EB', marginBottom: 20 }}>
+        {[
+          { key: 'users', label: 'Users', icon: 'fas fa-users' },
+          { key: 'panel', label: 'Review Panel', icon: 'fas fa-scale-balanced' },
+        ].map(t => (
+          <button
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            style={{
+              background: 'none', border: 'none', cursor: 'pointer',
+              padding: '10px 16px', fontSize: '0.875rem',
+              fontWeight: tab === t.key ? 700 : 500,
+              color: tab === t.key ? 'var(--color-primary)' : '#6B7280',
+              borderBottom: `2px solid ${tab === t.key ? 'var(--color-primary)' : 'transparent'}`,
+              marginBottom: -1,
+            }}
+          >
+            <i className={t.icon} style={{ marginRight: 7 }} />{t.label}
+          </button>
+        ))}
+      </div>
+
       {/* ── Search + Filters ── */}
       <div className="cluster" style={{ gap: 12, marginBottom: 20 }}>
         {/* Search */}
@@ -409,6 +539,7 @@ export default function UserManagement() {
       </div>
 
       {/* ── Table ── */}
+      {tab === 'users' && (
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-scroll">
           <table className="table" style={{ minWidth: 860 }}>
@@ -636,6 +767,118 @@ export default function UserManagement() {
           </div>
         )}
       </div>
+      )}
+
+      {/* ── Review Panel tab ── */}
+      {tab === 'panel' && (
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ padding: '14px 24px', borderBottom: '1px solid #F3F4F6', fontSize: '0.8125rem', color: '#6B7280' }}>
+            Record which cluster each reviewer sits for, and on which track. Assignment refuses a
+            reviewer who is not cleared for the track a submission is on, and flags one whose
+            cluster does not match. A reviewer with nothing recorded is treated as unclassified
+            rather than blocked.
+          </div>
+          <div className="table-scroll">
+            <table className="table" style={{ minWidth: 860 }}>
+              <thead>
+                <tr>
+                  <th className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>#</th>
+                  {['User', 'Role', 'Panel Membership', 'Actions'].map(h => (
+                    <th key={h} style={{ paddingLeft: 16, paddingRight: 16 }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan={5} style={{ padding: 40, textAlign: 'center' }}>
+                      <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
+                    </td>
+                  </tr>
+                ) : users.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
+                      No users found
+                    </td>
+                  </tr>
+                ) : users.map((u, i) => (
+                  <tr key={u.id}>
+                    <td className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>{rowNumber(i, meta)}</td>
+                    <td style={{ paddingLeft: 16, paddingRight: 16 }}>
+                      <span style={{ fontWeight: 600, color: '#111827', fontSize: '0.875rem' }}>{displayName(u)}</span>
+                      <div style={{ color: '#6B7280', fontSize: '0.75rem' }}>{u.email}</div>
+                    </td>
+                    <td><RoleBadge role={u.role} position={u.position} /></td>
+                    <td style={{ paddingLeft: 16, paddingRight: 16 }}>
+                      <MembershipChips rows={roster?.memberships?.[u.id]} />
+                    </td>
+                    <td>
+                      <button
+                        className="btn btn--ghost btn--sm"
+                        onClick={() => openPanelModal(u)}
+                        disabled={!roster}
+                      >
+                        <i className="fas fa-pencil" /> Edit membership
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ── Panel membership editor ── */}
+      <Modal
+        open={!!panelUser}
+        onClose={() => setPanelUser(null)}
+        title={panelUser ? `Panel Membership — ${displayName(panelUser)}` : 'Panel Membership'}
+        size="md"
+        footer={(
+          <>
+            <button type="button" className="btn btn--ghost" onClick={() => setPanelUser(null)}>Cancel</button>
+            <button type="button" className="btn btn--primary" onClick={savePanelMembership} disabled={panelSaving}>
+              {panelSaving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : 'Save Membership'}
+            </button>
+          </>
+        )}
+      >
+        <FlashMessage type="danger" message={panelError} onClose={() => setPanelError('')} />
+        <p style={{ fontSize: '0.8125rem', color: '#6B7280', marginBottom: 16 }}>
+          Tick each track this reviewer may sit on, per cluster. Ticking both for one cluster is
+          what confirms they serve that cluster on the In-House and Hearing panels alike.
+        </p>
+        <div className="table-scroll">
+          <table className="table">
+            <thead>
+              <tr>
+                <th style={{ paddingLeft: 12 }}>Cluster</th>
+                {(roster?.tracks || []).map(t => (
+                  <th key={t.value} style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{t.label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {(roster?.clusters || []).map(c => (
+                <tr key={c.id}>
+                  <td style={{ paddingLeft: 12, fontSize: '0.8125rem' }}>{c.label}</td>
+                  {(roster?.tracks || []).map(t => (
+                    <td key={t.value} style={{ textAlign: 'center' }}>
+                      <input
+                        type="checkbox"
+                        checked={panelDraft.has(`${c.label}::${t.value}`)}
+                        onChange={() => togglePanelCell(c.label, t.value)}
+                        aria-label={`${c.label} — ${t.label}`}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Modal>
 
       <Modal
         open={modalOpen}

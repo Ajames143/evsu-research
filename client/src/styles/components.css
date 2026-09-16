@@ -141,7 +141,9 @@
 .form-textarea:focus {
   border-color: var(--color-primary);
   box-shadow: var(--shadow-focus);
-  background: var(--bg-input-focus);
+  /* background-color, not the background shorthand: the shorthand also resets
+     background-image, which erased the .form-select arrow while it had focus. */
+  background-color: var(--bg-input-focus);
 }
 
 .form-input::placeholder {
@@ -3946,42 +3948,3 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
   }
 }
 
-
-
-/* ── Custom certificate templates ──────────────────────────────────────────
-   Markup converted from an office-uploaded Word document and injected into the
-   certificate page. It arrives as bare tags with no classes, so the page has to
-   supply readable defaults; fixed colours rather than theme tokens, because
-   this node is printed and exported to PDF on white paper in either theme. */
-.certificate-template-body {
-  position: relative;
-  z-index: 1;
-  color: #1e293b;
-  font-size: 0.95rem;
-  line-height: 1.6;
-  text-align: left;
-}
-
-.certificate-template-body p { margin: 0 0 0.75em; }
-.certificate-template-body h1,
-.certificate-template-body h2,
-.certificate-template-body h3 {
-  margin: 0 0 0.5em;
-  color: #7C3338;
-  line-height: 1.25;
-}
-.certificate-template-body h1 { font-size: 1.9rem; text-align: center; }
-.certificate-template-body h2 { font-size: 1.4rem; text-align: center; }
-.certificate-template-body ul,
-.certificate-template-body ol { margin: 0 0 0.75em 1.5em; }
-.certificate-template-body img { max-width: 100%; height: auto; }
-.certificate-template-body table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 0 0 0.75em;
-}
-.certificate-template-body td,
-.certificate-template-body th {
-  padding: 6px 8px;
-  vertical-align: top;
-}
