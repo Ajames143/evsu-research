@@ -94,7 +94,7 @@ class ReportRepository extends BaseRepository {
              COUNT(rp.id)                                   AS total,
              SUM(rp.stage='completed')                     AS completed,
              SUM(rp.stage='approved')                      AS approved,
-             SUM(rp.stage IN('submitted','research_hearing','in_house_review'))  AS pending,
+             SUM(rp.stage IN('submitted','research_hearing','in_house_review', 'review_completed', 'deferred'))  AS pending,
              ROUND(100.0 * SUM(rp.stage='completed') / NULLIF(COUNT(rp.id),0), 1) AS rate,
              SUM(NULLIF(rp.budget,0))                       AS total_budget
       FROM departments d
@@ -219,7 +219,7 @@ class ReportRepository extends BaseRepository {
         COUNT(rp.id)                                                               AS total,
         SUM(rp.stage = 'completed')                                                AS completed,
         SUM(rp.stage = 'approved')                                                 AS approved,
-        SUM(rp.stage IN('submitted','research_hearing','in_house_review'))          AS pending,
+        SUM(rp.stage IN('submitted','research_hearing','in_house_review', 'review_completed', 'deferred'))          AS pending,
         ROUND(100.0 * SUM(rp.stage = 'completed') / NULLIF(COUNT(rp.id), 0), 1)   AS completion_rate,
         SUM(NULLIF(rp.budget, 0))                                                  AS total_budget
       FROM faculty f
@@ -242,7 +242,7 @@ class ReportRepository extends BaseRepository {
         COUNT(rp.id)                                                               AS total,
         SUM(rp.stage = 'completed')                                                AS completed,
         SUM(rp.stage = 'approved')                                                 AS approved,
-        SUM(rp.stage IN('submitted','research_hearing','in_house_review'))          AS pending,
+        SUM(rp.stage IN('submitted','research_hearing','in_house_review', 'review_completed', 'deferred'))          AS pending,
         ROUND(100.0 * SUM(rp.stage = 'completed') / NULLIF(COUNT(rp.id), 0), 1)   AS completion_rate
       FROM faculty f
       JOIN departments d ON d.id = f.department_id
@@ -263,7 +263,7 @@ class ReportRepository extends BaseRepository {
         COUNT(rp.id)                                                               AS total,
         SUM(rp.stage = 'completed')                                                AS completed,
         SUM(rp.stage = 'approved')                                                 AS approved,
-        SUM(rp.stage IN('submitted','research_hearing','in_house_review'))          AS pending,
+        SUM(rp.stage IN('submitted','research_hearing','in_house_review', 'review_completed', 'deferred'))          AS pending,
         ROUND(100.0 * SUM(rp.stage = 'completed') / NULLIF(COUNT(rp.id), 0), 1)   AS completion_rate,
         SUM(NULLIF(rp.budget, 0))                                                  AS total_budget
       FROM departments d

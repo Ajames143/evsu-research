@@ -460,7 +460,7 @@ export default function ProposalList({ mode = 'default' }) {
                     {/* Stage */}
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <StatusBadge status={p.stage} />
+                        <StatusBadge kind="stage" status={p.stage} submissionType={p.submission_type} />
                         {isProposalOverdue(p) && (
                           <span style={{
                             display: 'inline-flex', alignItems: 'center', gap: 4,

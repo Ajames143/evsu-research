@@ -42,6 +42,8 @@ function hearingTrack(proposal) {
     case 'draft':            return track('hearing', label, 'not_started', 'Draft, not submitted');
     case 'submitted':        return track('hearing', label, 'in_progress', 'Submitted');
     case 'research_hearing': return track('hearing', label, 'in_progress', 'For Research Hearing');
+    case 'review_completed': return track('hearing', label, 'in_progress', 'Hearing Completed — outcome pending');
+    case 'deferred':         return track('hearing', label, 'attention', 'Deferred');
     case 'revision':         return track('hearing', label, 'attention', 'For Revision');
     case 'rejected':         return track('hearing', label, 'attention', 'Not Approved');
     default:                 return track('hearing', label, 'done', 'Completed — Approved');
@@ -82,13 +84,14 @@ function inHouseReviewTrack(papers, implementationDone) {
     return track('in_house_review', label, 'not_started', implementationDone ? 'No complete paper filed yet' : 'Not started');
   }
   // The furthest-along paper speaks for the project.
-  const order = ['draft', 'submitted', 'revision', 'in_house_review', 'rejected', 'approved', 'ongoing', 'completed'];
+  const order = ['draft', 'submitted', 'revision', 'in_house_review', 'review_completed', 'rejected', 'approved', 'ongoing', 'completed'];
   const paper = [...papers].sort((a, b) => order.indexOf(b.stage) - order.indexOf(a.stage))[0];
   const extra = { record_id: paper.id };
   switch (paper.stage) {
     case 'draft':           return track('in_house_review', label, 'not_started', 'Complete paper in draft', extra);
     case 'submitted':       return track('in_house_review', label, 'in_progress', 'Submitted', extra);
     case 'in_house_review': return track('in_house_review', label, 'in_progress', 'For In-House Review', extra);
+    case 'review_completed': return track('in_house_review', label, 'in_progress', 'Review Completed — outcome pending', extra);
     case 'revision':        return track('in_house_review', label, 'attention', 'For Revision', extra);
     case 'rejected':        return track('in_house_review', label, 'attention', 'Not Accepted', extra);
     default:                return track('in_house_review', label, 'done', 'Accepted as Completed Research', extra);

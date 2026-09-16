@@ -8,6 +8,25 @@ const SUBMISSION_TYPES = ['proposal', 'complete_paper'];
 // The one place the Proposal vs Complete Paper tracks diverge.
 const REVIEW_STAGE = { proposal: 'research_hearing', complete_paper: 'in_house_review' };
 
+/**
+ * Stage codes and what the chat's Version 1 spec calls them. The codes are
+ * stored and queried everywhere, so where the chat's name means the same
+ * thing only the label changed; review_completed and deferred are new, and
+ * rejected — once a dead-end tombstone — is the "Not Approved" outcome again.
+ *
+ *   draft             Draft
+ *   submitted         Submitted
+ *   research_hearing  For Research Hearing        (proposal)
+ *   in_house_review   For In-House Review         (complete paper)
+ *   review_completed  Hearing / Review Completed  — optional, outcome not yet recorded
+ *   revision          For Revision
+ *   deferred          Deferred                    (proposal) — re-heard later
+ *   rejected          Not Approved / Not Accepted
+ *   approved          Approved – For Implementation (proposal)
+ *   ongoing           Ongoing                     (proposal)
+ *   completed         Completed; for a complete paper, Accepted as Completed Research
+ */
+
 // Every stage maps to exactly one legacy status, so existing reports/dashboard
 // queries (which still read `status`) keep working unmodified.
 const STAGE_STATUS = {
@@ -15,6 +34,8 @@ const STAGE_STATUS = {
   submitted:         'submitted',
   research_hearing:  'under_review',
   in_house_review:   'under_review',
+  review_completed:  'under_review',
+  deferred:          'under_review',
   revision:          'revision',
   approved:          'approved',
   ongoing:           'ongoing',
@@ -22,13 +43,22 @@ const STAGE_STATUS = {
   rejected:          'rejected',
 };
 
+/** Awaiting a hearing/review or its outcome — the "pending" figure everywhere. */
+const PENDING_STAGES = ['submitted', 'research_hearing', 'in_house_review', 'review_completed', 'deferred'];
+/** Past submission, at or awaiting the hearing/review itself. */
+const IN_REVIEW_STAGES = ['research_hearing', 'in_house_review', 'review_completed', 'deferred'];
+
 const TRANSITIONS = {
   draft:             ['submitted'],
-  // 'submitted' can proceed to the review stage or be sent back for revision;
-  // rejection is no longer an available action — revision covers that case.
-  submitted:         ['research_hearing', 'in_house_review', 'revision'],
-  research_hearing:  ['approved', 'revision'],
-  in_house_review:   ['approved', 'revision'],
+  // A submission can be sent back or turned down before a hearing is convened.
+  submitted:         ['research_hearing', 'in_house_review', 'revision', 'rejected'],
+  // The outcome ORME records after the hearing/review held outside the system;
+  // marking the hearing completed first is optional.
+  research_hearing:  ['review_completed', 'approved', 'revision', 'deferred', 'rejected'],
+  in_house_review:   ['review_completed', 'completed', 'revision', 'rejected'],
+  review_completed:  ['approved', 'completed', 'revision', 'deferred', 'rejected'],
+  // A deferred proposal is heard again.
+  deferred:          ['research_hearing'],
   // A resubmitted revision re-enters the review stage it was sent back from,
   // so the reviewer doesn't have to re-open the hearing by hand. A revision of
   // a never-reviewed submission goes back to plain 'submitted'.
@@ -38,37 +68,50 @@ const TRANSITIONS = {
   approved:          ['ongoing'],
   ongoing:           ['completed'],
   completed:         [],
-  // Tombstone: 'rejected' can no longer be reached, but legacy rows with this
-  // stage must not crash canTransition(). They are treated as a dead-end.
-  rejected:          [],
+  // Not Approved can be reopened as a revision, never straight back into the queue.
+  rejected:          ['revision'],
 };
 
-// action -> target stage. 'start_review' resolves per submission_type.
-// 'reject' and 'reopen' are removed — revision covers the send-back use-case.
+// action -> target stage. 'start_review' resolves per submission_type, and so
+// does 'approve': a complete paper accepted at in-house review is completed
+// research, with no implementation phase after it.
 const ACTIONS = {
-  start_review: null,
-  approve:      'approved',
-  revise:       'revision',
-  ongoing:      'ongoing',
-  completed:    'completed',
+  start_review:    null,
+  complete_review: 'review_completed',
+  approve:         null,
+  revise:          'revision',
+  defer:           'deferred',
+  reject:          'rejected',
+  reopen:          'revision',
+  ongoing:         'ongoing',
+  completed:       'completed',
 };
 
 /** Resolve the stage an action moves a submission to, given its type. */
 function resolveTarget(action, submissionType) {
   if (!(action in ACTIONS)) return null;
-  return action === 'start_review' ? (REVIEW_STAGE[submissionType] || null) : ACTIONS[action];
+  if (action === 'start_review') return REVIEW_STAGE[submissionType] || null;
+  if (action === 'approve') return submissionType === 'complete_paper' ? 'completed' : 'approved';
+  return ACTIONS[action];
 }
+
+/** Stages only one track uses. */
+const PROPOSAL_ONLY = ['research_hearing', 'deferred', 'approved', 'ongoing'];
+const PAPER_ONLY = ['in_house_review'];
 
 /**
  * Whether moving `submissionType` from `from` to `to` is legal.
  * Rejects both out-of-order moves and the wrong track (e.g. a proposal
- * being routed into in_house_review).
+ * being routed into in_house_review, or a complete paper going ongoing).
  */
 function canTransition(submissionType, from, to) {
   if (!to) return false;
   if (!TRANSITIONS[from]?.includes(to)) return false;
-  if (to === 'research_hearing' && submissionType !== 'proposal') return false;
-  if (to === 'in_house_review'  && submissionType !== 'complete_paper') return false;
+  if (PROPOSAL_ONLY.includes(to) && submissionType !== 'proposal') return false;
+  if (PAPER_ONLY.includes(to) && submissionType !== 'complete_paper') return false;
+  // A proposal is only completed after implementation; a paper is completed by acceptance.
+  if (to === 'completed' && from !== 'ongoing' && submissionType !== 'complete_paper') return false;
+  if (to === 'completed' && from === 'ongoing' && submissionType !== 'proposal') return false;
   return true;
 }
 

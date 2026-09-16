@@ -90,6 +90,7 @@ function isReason(key) {
 
 const STAGE_LABELS = {
   submitted: 'Submitted', research_hearing: 'Research Hearing', in_house_review: 'In-House Review',
+  review_completed: 'Hearing/Review Completed (outcome pending)', deferred: 'Deferred',
 };
 
 /** Turns a repository row into what the page shows. */

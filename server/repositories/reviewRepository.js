@@ -168,9 +168,9 @@ class ReviewRepository extends BaseRepository {
   queueCounts(scope = { sql: '1 = 1', params: [] }) {
     return this.row(
       `SELECT
-         SUM(rp.stage IN ('submitted','research_hearing','in_house_review')) AS all_count,
+         SUM(rp.stage IN ('submitted','research_hearing','in_house_review', 'review_completed', 'deferred')) AS all_count,
          SUM(rp.stage = 'submitted')                                        AS submitted_count,
-         SUM(rp.stage IN ('research_hearing','in_house_review'))             AS under_review_count
+         SUM(rp.stage IN ('research_hearing', 'in_house_review', 'review_completed', 'deferred'))             AS under_review_count
        FROM research_proposals rp WHERE rp.deleted_at IS NULL AND ${scope.sql}`,
       scope.params
     );
@@ -363,11 +363,12 @@ class ReviewRepository extends BaseRepository {
     );
   }
 
-  applyDecision(proposalId, { status, stage, approvedAt }, conn) {
+  applyDecision(proposalId, { status, stage, approvedAt, completedAt = null }, conn) {
     return this.run(
       `UPDATE research_proposals SET status=?, stage=?, stage_changed_at=NOW(),
-       approved_at=COALESCE(?,approved_at), updated_at=NOW() WHERE id=? AND deleted_at IS NULL`,
-      [status, stage, approvedAt, proposalId],
+       approved_at=COALESCE(?,approved_at), completed_at=COALESCE(?,completed_at), updated_at=NOW()
+       WHERE id=? AND deleted_at IS NULL`,
+      [status, stage, approvedAt, completedAt, proposalId],
       conn
     );
   }

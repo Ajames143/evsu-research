@@ -544,7 +544,7 @@ export default function Dashboard() {
                       </div>
                     </td>
                     <td style={{ color: 'var(--text-secondary)' }}>{p.department}</td>
-                    <td><StatusBadge status={p.stage} /></td>
+                    <td><StatusBadge kind="stage" status={p.stage} submissionType={p.submission_type} /></td>
                     <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)', whiteSpace: 'nowrap' }}>
                       {timeAgo(dateVal)}
                     </td>

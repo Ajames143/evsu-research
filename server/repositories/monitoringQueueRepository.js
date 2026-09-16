@@ -124,7 +124,7 @@ class MonitoringQueueRepository extends BaseRepository {
                 DATEDIFF(NOW(), COALESCE(rp.stage_changed_at, rp.submitted_at, rp.created_at)) AS days,
                 rp.stage AS detail
          ${PROPOSAL_FROM}
-         WHERE rp.deleted_at IS NULL AND rp.stage IN ('submitted', 'research_hearing', 'in_house_review')
+         WHERE rp.deleted_at IS NULL AND rp.stage IN ('submitted', 'research_hearing', 'in_house_review', 'review_completed', 'deferred')
        ) q WHERE q.days > ?`,
       [days]
     );

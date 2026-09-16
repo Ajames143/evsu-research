@@ -1,9 +1,13 @@
+import { stageLabel } from '../../utils/constants.js';
+
 const STATUS_MAP = {
   draft:             { label: 'Draft',             color: 'var(--text-muted)',    bg: 'var(--border-color-subtle)' },
   submitted:         { label: 'Submitted',         color: 'var(--color-info)',    bg: 'var(--color-info-light)' },
   under_review:      { label: 'Under Review',      color: 'var(--color-accent)',  bg: 'var(--color-accent-light)' },
-  research_hearing:  { label: 'Research Hearing',  color: 'var(--color-accent)',  bg: 'var(--color-accent-light)' },
-  in_house_review:   { label: 'In-House Review',   color: 'var(--color-accent)',  bg: 'var(--color-accent-light)' },
+  research_hearing:  { label: 'For Research Hearing', color: 'var(--color-accent)', bg: 'var(--color-accent-light)' },
+  in_house_review:   { label: 'For In-House Review',  color: 'var(--color-accent)', bg: 'var(--color-accent-light)' },
+  review_completed:  { label: 'Hearing Completed', color: 'var(--color-accent)',  bg: 'var(--color-accent-light)' },
+  deferred:          { label: 'Deferred',          color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },
   approved:          { label: 'Approved',          color: 'var(--color-success)', bg: 'var(--color-success-light)' },
   rejected:          { label: 'Rejected',          color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },
   revision:          { label: 'Needs Revision',    color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },
@@ -46,7 +50,7 @@ const STATUS_MAP = {
  *
  * Never define a local StatusBadge in a page file; use this component instead.
  */
-export default function StatusBadge({ status, active }) {
+export default function StatusBadge({ status, active, kind, submissionType }) {
   // Boolean active/inactive shorthand
   if (active !== undefined) {
     const cfg = active
@@ -66,7 +70,10 @@ export default function StatusBadge({ status, active }) {
   }
 
   // Workflow-status string
-  const cfg = STATUS_MAP[status] || { label: status ?? '—', color: 'var(--text-muted)', bg: 'var(--border-color-subtle)' };
+  const base = STATUS_MAP[status] || { label: status ?? '—', color: 'var(--text-muted)', bg: 'var(--border-color-subtle)' };
+  // A research record's stage uses the Version 1 stage names ("Not Approved",
+  // "Accepted as Completed Research"), which differ by submission type.
+  const cfg = kind === 'stage' ? { ...base, label: stageLabel(status, submissionType) } : base;
   return (
     <span style={{
       display: 'inline-flex', alignItems: 'center', gap: 4,

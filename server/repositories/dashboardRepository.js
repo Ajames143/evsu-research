@@ -61,7 +61,7 @@ class DashboardRepository extends BaseRepository {
     const s = scope('rp.instructor_id');
     return this.value(
       `SELECT COUNT(*) AS pending FROM research_proposals rp
-        WHERE rp.stage IN ('submitted','research_hearing','in_house_review') AND rp.deleted_at IS NULL AND ${s.sql}`,
+        WHERE rp.stage IN ('submitted','research_hearing','in_house_review', 'review_completed', 'deferred') AND rp.deleted_at IS NULL AND ${s.sql}`,
       s.params
     );
   }
@@ -83,7 +83,7 @@ class DashboardRepository extends BaseRepository {
       SELECT
         COUNT(*) AS total,
         SUM(stage <> 'draft') AS submitted,
-        SUM(stage IN ('research_hearing','in_house_review','revision','approved','ongoing','completed')) AS reviewed,
+        SUM(stage IN ('research_hearing','in_house_review','review_completed','deferred','revision','approved','ongoing','completed','rejected')) AS reviewed,
         SUM(stage IN ('approved','ongoing','completed')) AS approved,
         SUM(stage IN ('ongoing','completed')) AS ongoing,
         SUM(stage = 'completed') AS completed,
@@ -270,7 +270,7 @@ class DashboardRepository extends BaseRepository {
       FROM research_proposals rp
       JOIN faculty f ON f.id = rp.instructor_id
       WHERE rp.deleted_at IS NULL
-        AND rp.stage IN ('submitted','research_hearing','in_house_review')
+        AND rp.stage IN ('submitted','research_hearing','in_house_review', 'review_completed', 'deferred')
         AND rp.submitted_at IS NOT NULL
         AND DATEDIFF(NOW(), rp.submitted_at) > ? AND ${s.sql}
       ORDER BY days_pending DESC

@@ -149,23 +149,43 @@ export const REVIEW_STAGE_BY_TYPE = {
   complete_paper: 'in_house_review',
 };
 
+// Stage names follow the RMEIMS Version 1 spec; the stored codes did not change
+// (see server/constants/workflow.js). A complete paper names some stages
+// differently — use stageLabel(stage, submissionType) where the type is known.
 export const STAGE_LABELS = {
   draft: 'Draft',
   submitted: 'Submitted',
-  research_hearing: 'Research Hearing',
-  in_house_review: 'In-House Review',
-  revision: 'Revision',
-  approved: 'Approved',
+  research_hearing: 'For Research Hearing',
+  in_house_review: 'For In-House Review',
+  review_completed: 'Hearing Completed',
+  revision: 'For Revision',
+  deferred: 'Deferred',
+  approved: 'Approved – For Implementation',
   ongoing: 'Ongoing',
   completed: 'Completed',
+  rejected: 'Not Approved',
 };
+
+const PAPER_STAGE_LABELS = {
+  review_completed: 'Review Completed',
+  completed: 'Accepted as Completed Research',
+  rejected: 'Not Accepted',
+};
+
+export function stageLabel(stage, submissionType) {
+  if (submissionType === 'complete_paper' && PAPER_STAGE_LABELS[stage]) return PAPER_STAGE_LABELS[stage];
+  return STAGE_LABELS[stage] || stage;
+}
 
 export const STAGE_COLORS = {
   draft: '#6B7280',
   submitted: '#EF4444',
   research_hearing: '#F59E0B',
   in_house_review: '#F59E0B',
+  review_completed: '#F59E0B',
   revision: '#F97316',
+  deferred: '#A855F7',
+  rejected: '#B85050',
   approved: '#10B981',
   ongoing: '#06B6D4',
   completed: '#8B5CF6',
@@ -174,13 +194,15 @@ export const STAGE_COLORS = {
 // Ordered stage stepper per submission type.
 export const PROPOSAL_TRACKS = {
   proposal: ['draft', 'submitted', 'research_hearing', 'approved', 'ongoing', 'completed'],
-  complete_paper: ['draft', 'submitted', 'in_house_review', 'approved', 'ongoing', 'completed'],
+  // An accepted complete paper is completed research — no implementation phase.
+  complete_paper: ['draft', 'submitted', 'in_house_review', 'completed'],
 };
 
 export const STAGE_FILTER_CHIPS = [
   { key: '', label: 'All' },
-  { key: 'research_hearing', label: 'Research Hearing' },
-  { key: 'in_house_review', label: 'In-House Review' },
+  { key: 'research_hearing', label: 'For Research Hearing' },
+  { key: 'in_house_review', label: 'For In-House Review' },
+  { key: 'deferred', label: 'Deferred' },
   { key: 'ongoing', label: 'Ongoing' },
   { key: 'completed', label: 'Completed' },
 ];
@@ -321,9 +343,15 @@ export const REVIEW_DECISIONS = [
   { key: 'revise', label: 'Request Revision', icon: 'fa-rotate-left', btnClass: 'btn--warning' },
 ];
 
+// The outcome ORME records after a hearing/review held outside the system.
+// labelFor overrides the label on a complete paper.
 export const STATUS_ACTIONS = [
-  { key: 'approve',  label: 'Approve',          icon: 'fa-check',          className: 'btn--success' },
-  { key: 'revise',   label: 'Request Revision',  icon: 'fa-rotate-left',    className: 'btn--warning' },
+  { key: 'complete_review', label: 'Mark Hearing Completed', paperLabel: 'Mark Review Completed', icon: 'fa-clipboard-check', className: 'btn--ghost' },
+  { key: 'approve',  label: 'Approve',          paperLabel: 'Accept as Completed Research', icon: 'fa-check', className: 'btn--success' },
+  { key: 'revise',   label: 'For Revision',      icon: 'fa-rotate-left',    className: 'btn--warning' },
+  { key: 'defer',    label: 'Defer',             icon: 'fa-clock',          className: 'btn--ghost' },
+  { key: 'reject',   label: 'Not Approved',      paperLabel: 'Not Accepted', icon: 'fa-xmark', className: 'btn--danger' },
+  { key: 'reopen',   label: 'Reopen for Revision', icon: 'fa-folder-open',  className: 'btn--ghost' },
   { key: 'ongoing',  label: 'Mark Ongoing',      icon: 'fa-spinner',        className: 'btn--primary' },
   { key: 'completed',label: 'Mark Completed',    icon: 'fa-flag-checkered', className: 'btn--success' },
 ];

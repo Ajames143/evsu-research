@@ -88,7 +88,7 @@ export default function ResearchLinksPanel({ proposalId }) {
           {data.papers.length ? data.papers.map(p => (
             <div key={p.id} className="cluster" style={{ gap: 'var(--space-2)', alignItems: 'center' }}>
               <Link to={`/research/${p.id}`} style={{ fontWeight: 600 }}>{p.title}</Link>
-              <StatusBadge status={p.stage} />
+              <StatusBadge kind="stage" status={p.stage} submissionType={p.submission_type} />
             </div>
           )) : (
             <p className="form-hint">No complete paper is linked yet. Link it from the complete paper's own page.</p>

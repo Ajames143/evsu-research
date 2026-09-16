@@ -52,6 +52,10 @@ function dateBound(value, field) {
 
 /** The review stages a revision can re-enter directly. */
 const RESUMABLE_STAGES = ['research_hearing', 'in_house_review'];
+/** A revision sent back after the hearing was marked completed resumes at the hearing itself. */
+const resumeStageOf = (stage, submissionType) => (stage === 'review_completed'
+  ? (submissionType === 'complete_paper' ? 'in_house_review' : 'research_hearing')
+  : stage);
 
 /**
  * What the analytics panel breaks a filtered slice down by. Kept to the
@@ -796,7 +800,7 @@ const ProposalService = {
       let stage = 'submitted';
       if (existing.stage === 'revision') {
         const lastRevise = await proposals.findLastRevisionStage(proposalId, conn);
-        const from = lastRevise?.stage;
+        const from = resumeStageOf(lastRevise?.stage, existing.submission_type);
         if (RESUMABLE_STAGES.includes(from) && canTransition(existing.submission_type, 'revision', from)) {
           stage = from;
         }
@@ -840,12 +844,14 @@ const ProposalService = {
       // 'submitted' has no panel yet, so no minimum applies.
       // Unlike the panel-decision endpoint, this path does not accept an
       // override_reason; overriding quorum requires the explicit decision form.
-      if (proposal.stage === 'research_hearing' || proposal.stage === 'in_house_review') {
+      // Quorum gates the outcome, not marking the hearing completed.
+      if (['research_hearing', 'in_house_review', 'review_completed'].includes(proposal.stage) && action !== 'complete_review') {
         const settings = await reviewSettings(conn);
         if (settings.minReviewers > 0) {
-          const round = await currentRound(proposalId, proposal.stage, conn);
+          const panelStage = resumeStageOf(proposal.stage, proposal.submission_type);
+          const round = await currentRound(proposalId, panelStage, conn);
           const submitted = await reviews.countSubmittedInRound(
-            proposalId, proposal.stage, round, conn,
+            proposalId, panelStage, round, conn,
           );
           if (submitted < settings.minReviewers) {
             throw new AppError(
@@ -859,7 +865,7 @@ const ProposalService = {
 
       const status      = STAGE_STATUS[targetStage];
       const approvedAt  = action === 'approve'   ? new Date() : null;
-      const completedAt = action === 'completed' ? new Date() : null;
+      const completedAt = targetStage === 'completed' ? new Date() : null;
 
       if (DECISION_ACTIONS.includes(action)) {
         await proposals.recordDecision({

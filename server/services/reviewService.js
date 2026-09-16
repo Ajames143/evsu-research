@@ -14,14 +14,17 @@ const { TRACK_LABELS, TRACK_BY_STAGE } = require('../constants/panelTracks');
 
 /** The two stages at which a panel actually sits. */
 const REVIEW_STAGES = ['research_hearing', 'in_house_review'];
+/** A hearing marked completed is still decided on the panel of its own stage. */
+const AWAITING_OUTCOME = [...REVIEW_STAGES, 'review_completed'];
 
-const DECISIONS = ['approve', 'revise', 'reject'];
+const DECISIONS = ['approve', 'revise', 'defer', 'reject'];
 const ASSIGNMENT_STATUSES = ['pending', 'declined', 'submitted'];
 
 const DECISION_MESSAGES = {
   approve: 'Proposal approved!',
   revise:  'Revision requested.',
-  reject:  'Proposal rejected.',
+  defer:   'Proposal deferred.',
+  reject:  'Recorded as Not Approved.',
 };
 
 /** The chair decides; everyone else's authority comes from an assignment. */
@@ -57,9 +60,9 @@ const ReviewService = {
     const pagination = parsePagination(query, { defaultPerPage: 25, maxPerPage: 100 });
 
     const filter = query.filter || 'all';
-    let stageWhere = "rp.stage IN ('submitted','research_hearing','in_house_review')";
+    let stageWhere = "rp.stage IN ('submitted','research_hearing','in_house_review', 'review_completed', 'deferred')";
     if (filter === 'submitted')    stageWhere = "rp.stage = 'submitted'";
-    if (filter === 'under_review') stageWhere = "rp.stage IN ('research_hearing','in_house_review')";
+    if (filter === 'under_review') stageWhere = "rp.stage IN ('research_hearing', 'in_house_review', 'review_completed', 'deferred')";
 
     const [total, proposals, counts, settings] = await Promise.all([
       reviews.countQueue(stageWhere, scope),
@@ -422,9 +425,10 @@ const ReviewService = {
       const settings = await reviewSettings(conn);
       let finalComments = String(comments).trim();
 
-      if (REVIEW_STAGES.includes(proposal.stage) && settings.minReviewers > 0) {
-        const round = await currentRound(proposalId, proposal.stage, conn);
-        const submitted = await reviews.countSubmittedInRound(proposalId, proposal.stage, round, conn);
+      if (AWAITING_OUTCOME.includes(proposal.stage) && settings.minReviewers > 0) {
+        const panelStage = panelStageOf(proposal);
+        const round = await currentRound(proposalId, panelStage, conn);
+        const submitted = await reviews.countSubmittedInRound(proposalId, panelStage, round, conn);
 
         if (submitted < settings.minReviewers) {
           if (!String(overrideReason || '').trim()) {
@@ -452,6 +456,7 @@ const ReviewService = {
 
       await reviews.applyDecision(proposalId, {
         status: newStatus, stage: targetStage, approvedAt,
+        completedAt: targetStage === 'completed' ? new Date() : null,
       }, conn);
 
       return { targetStage, newStatus, finalComments };

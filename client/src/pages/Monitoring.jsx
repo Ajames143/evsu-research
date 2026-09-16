@@ -22,17 +22,20 @@ import { FEATURES } from '../config/features.js';
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 const STAGE_ORDER = [
-  'draft', 'submitted', 'research_hearing', 'in_house_review',
-  'revision', 'approved', 'ongoing', 'completed',
+  'draft', 'submitted', 'research_hearing', 'in_house_review', 'review_completed',
+  'revision', 'deferred', 'approved', 'ongoing', 'completed', 'rejected',
 ];
 
 const STAGE_LABELS = {
   draft:            'Draft',
   submitted:        'Submitted',
-  research_hearing: 'Research Hearing',
-  in_house_review:  'In-House Review',
+  research_hearing: 'For Research Hearing',
+  in_house_review:  'For In-House Review',
+  review_completed: 'Hearing/Review Completed',
   revision:         'For Revision',
-  approved:         'Approved',
+  deferred:         'Deferred',
+  rejected:         'Not Approved',
+  approved:         'Approved – For Implementation',
   ongoing:          'Ongoing',
   completed:        'Completed',
 };
@@ -281,7 +284,7 @@ export default function Monitoring() {
                     {/* Stage */}
                     <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <StatusBadge status={row.stage} />
+                        <StatusBadge kind="stage" status={row.stage} submissionType={row.submission_type} />
                         {isStale && (
                           <span title={`Stale: no movement in ${row.days_in_stage} days`}>
                             <i className="fas fa-exclamation-triangle" style={{ color: '#EF4444', fontSize: '0.78rem' }} />

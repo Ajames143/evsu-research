@@ -84,7 +84,7 @@ const ReportService = {
 
     const stalledWhere = [
       ...conds,
-      "rp.stage IN ('submitted','research_hearing','in_house_review')",
+      "rp.stage IN ('submitted','research_hearing','in_house_review', 'review_completed', 'deferred')",
       'rp.submitted_at IS NOT NULL',
     ].join(' AND ');
     const stalled = await reports.stalledProposals(stalledWhere, params, STALLED_THRESHOLD_DAYS);

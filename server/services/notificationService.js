@@ -88,12 +88,14 @@ const NotificationService = {
   async notifyProposalStatusChange(proposalId, action) {
     const MESSAGES = {
       approve:   { title: 'Proposal Approved',             icon: 'fa-check-circle' },
-      reject:    { title: 'Proposal Rejected',             icon: 'fa-times-circle' },
+      reject:    { title: 'Not Approved',                  icon: 'fa-times-circle' },
+      defer:     { title: 'Proposal Deferred',             icon: 'fa-clock' },
+      complete_review: { title: 'Hearing/Review Completed', icon: 'fa-clipboard-check' },
       revise:    { title: 'Revision Requested',            icon: 'fa-exclamation-triangle' },
       ongoing:   { title: 'Research Marked as Ongoing',    icon: 'fa-spinner' },
       completed: { title: 'Research Marked as Completed',  icon: 'fa-flag-checkered' },
       submitted: { title: 'Proposal Submitted for Review', icon: 'fa-paper-plane' },
-      reopen:    { title: 'Rejection Reopened',            icon: 'fa-folder-open' },
+      reopen:    { title: 'Reopened for Revision',         icon: 'fa-folder-open' },
     };
 
     const cfg = MESSAGES[action];

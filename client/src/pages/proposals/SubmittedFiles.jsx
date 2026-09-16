@@ -417,7 +417,7 @@ function FileRow({ row, index, meta, isManager, type, selfId }) {
         ? <PaperCells row={row} selfId={selfId} />
         : <ProposalCells row={row} selfId={selfId} />}
 
-      <td><StatusBadge status={row.stage} /></td>
+      <td><StatusBadge kind="stage" status={row.stage} submissionType={row.submission_type} /></td>
 
       {/* Submitted */}
       <td style={{ color: 'var(--text-secondary)', fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>

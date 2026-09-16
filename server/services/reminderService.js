@@ -5,7 +5,7 @@ const NotificationService = require('./notificationService');
 const { logger } = require('../utils/logger');
 
 const STAGE_LABELS = {
-  draft: 'Draft', submitted: 'Submitted', research_hearing: 'Research Hearing',
+  draft: 'Draft', submitted: 'Submitted', research_hearing: 'For Research Hearing', review_completed: 'Review Completed', deferred: 'Deferred',
   in_house_review: 'In-House Review', revision: 'Revision', approved: 'Approved',
   ongoing: 'Ongoing', completed: 'Completed', rejected: 'Rejected',
 };

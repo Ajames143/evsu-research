@@ -324,8 +324,8 @@ const RANK_ORDER = [
 const REPORT_FILTER_FIELDS = { section: 'value', year: 'value', department: 'value', campus: 'value', stage: 'value' };
 
 const REPORT_STAGES = [
-  'draft', 'submitted', 'research_hearing', 'in_house_review',
-  'revision', 'approved', 'ongoing', 'completed',
+  'draft', 'submitted', 'research_hearing', 'in_house_review', 'review_completed',
+  'revision', 'deferred', 'approved', 'ongoing', 'completed', 'rejected',
 ];
 
 const REPORT_SECTIONS = [

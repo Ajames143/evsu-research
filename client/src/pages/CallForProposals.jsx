@@ -14,7 +14,7 @@ import { formatDay, formatDayRange, formatDateTime, deadlineStatus, DEADLINE_TON
 
 const currentYear = new Date().getFullYear();
 
-const PENDING_STAGES = ['submitted', 'research_hearing', 'in_house_review'];
+const PENDING_STAGES = ['submitted', 'research_hearing', 'in_house_review', 'review_completed', 'deferred'];
 
 function DeadlineChip({ status }) {
   if (!status) return null;
@@ -148,7 +148,7 @@ function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate
                 {rows.map(p => (
                   <Link key={p.id} to={`/research/${p.id}`} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', textDecoration: 'none', color: 'inherit' }}>
                     <span style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</span>
-                    <StatusBadge status={p.stage} />
+                    <StatusBadge kind="stage" status={p.stage} submissionType={p.submission_type} />
                   </Link>
                 ))}
               </div>

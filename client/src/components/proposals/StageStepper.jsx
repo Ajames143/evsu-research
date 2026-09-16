@@ -1,4 +1,4 @@
-import { PROPOSAL_TRACKS, STAGE_LABELS } from '../../utils/constants.js';
+import { PROPOSAL_TRACKS, stageLabel } from '../../utils/constants.js';
 
 /**
  * Horizontal stepper over the stage track for a submission's type — a
@@ -11,23 +11,32 @@ import { PROPOSAL_TRACKS, STAGE_LABELS } from '../../utils/constants.js';
 export default function StageStepper({ submissionType, stage }) {
   const track = PROPOSAL_TRACKS[submissionType] || PROPOSAL_TRACKS.proposal;
 
-  // Off-track stages (revision) are shown as an amber callout.
-  if (stage === 'revision') {
+  // Off-track stages are shown as a callout: revision and deferred in amber,
+  // Not Approved in red.
+  const OFF_TRACK = {
+    revision: { icon: 'fa-rotate-left', tone: 'warning' },
+    deferred: { icon: 'fa-clock',       tone: 'warning' },
+    rejected: { icon: 'fa-xmark',       tone: 'danger' },
+  };
+  if (OFF_TRACK[stage]) {
+    const { icon, tone } = OFF_TRACK[stage];
     return (
       <div style={{
         display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
         padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)',
-        background: 'var(--color-warning-light)',
-        color: 'var(--color-warning)',
+        background: `var(--color-${tone}-light)`,
+        color: `var(--color-${tone})`,
         fontSize: 'var(--text-sm)', fontWeight: 600,
       }}>
-        <i className="fas fa-rotate-left" />
-        {STAGE_LABELS.revision}
+        <i className={`fas ${icon}`} />
+        {stageLabel(stage, submissionType)}
       </div>
     );
   }
 
-  const currentIndex = track.indexOf(stage);
+  // A hearing marked completed sits on the hearing step, awaiting its outcome.
+  const onStep = stage === 'review_completed' ? track[2] : stage;
+  const currentIndex = track.indexOf(onStep);
 
   return (
     <div className="scroll-x" style={{ display: 'flex', alignItems: 'center', width: '100%', padding: 'var(--space-2) 0' }}>
@@ -53,7 +62,7 @@ export default function StageStepper({ submissionType, stage }) {
                 fontWeight: active ? 700 : 500,
                 color: active ? 'var(--text-primary)' : 'var(--text-muted)',
               }}>
-                {STAGE_LABELS[step]}
+                {step === onStep && stage === 'review_completed' ? stageLabel(stage, submissionType) : stageLabel(step, submissionType)}
               </span>
             </div>
             {i < track.length - 1 && (

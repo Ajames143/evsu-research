@@ -21,9 +21,38 @@ describe('workflow.canTransition', () => {
     expect(canTransition('complete_paper', 'submitted', 'research_hearing')).toBe(false);
   });
 
-  test('allows the complete paper happy path in order', () => {
+  test('allows the complete paper happy path in order: acceptance completes it', () => {
     expect(canTransition('complete_paper', 'submitted', 'in_house_review')).toBe(true);
-    expect(canTransition('complete_paper', 'in_house_review', 'approved')).toBe(true);
+    expect(canTransition('complete_paper', 'in_house_review', 'completed')).toBe(true);
+    expect(resolveTarget('approve', 'complete_paper')).toBe('completed');
+    expect(resolveTarget('approve', 'proposal')).toBe('approved');
+    // no implementation phase after an accepted paper
+    expect(canTransition('complete_paper', 'in_house_review', 'approved')).toBe(false);
+    expect(canTransition('complete_paper', 'completed', 'ongoing')).toBe(false);
+  });
+
+  test('hearing completed is an optional step before the outcome', () => {
+    expect(resolveTarget('complete_review', 'proposal')).toBe('review_completed');
+    expect(canTransition('proposal', 'research_hearing', 'review_completed')).toBe(true);
+    expect(canTransition('proposal', 'review_completed', 'approved')).toBe(true);
+    expect(canTransition('complete_paper', 'review_completed', 'completed')).toBe(true);
+    expect(canTransition('proposal', 'submitted', 'review_completed')).toBe(false);
+    // a proposal is still only completed after implementation
+    expect(canTransition('proposal', 'review_completed', 'completed')).toBe(false);
+  });
+
+  test('a proposal can be deferred and heard again; a paper cannot be deferred', () => {
+    expect(resolveTarget('defer', 'proposal')).toBe('deferred');
+    expect(canTransition('proposal', 'research_hearing', 'deferred')).toBe(true);
+    expect(canTransition('proposal', 'deferred', 'research_hearing')).toBe(true);
+    expect(canTransition('proposal', 'deferred', 'approved')).toBe(false);
+    expect(canTransition('complete_paper', 'in_house_review', 'deferred')).toBe(false);
+  });
+
+  test('Not Approved is a recordable outcome at the hearing', () => {
+    expect(resolveTarget('reject', 'proposal')).toBe('rejected');
+    expect(canTransition('proposal', 'research_hearing', 'rejected')).toBe(true);
+    expect(canTransition('complete_paper', 'in_house_review', 'rejected')).toBe(true);
   });
 
   test('completed is terminal', () => {
@@ -89,8 +118,10 @@ describe('workflow.STAGE_STATUS', () => {
     });
   });
 
-  test('both review stages map to the legacy under_review status', () => {
+  test('both review stages, and the stages awaiting an outcome, map to the legacy under_review status', () => {
     expect(STAGE_STATUS.research_hearing).toBe('under_review');
     expect(STAGE_STATUS.in_house_review).toBe('under_review');
+    expect(STAGE_STATUS.review_completed).toBe('under_review');
+    expect(STAGE_STATUS.deferred).toBe('under_review');
   });
 });

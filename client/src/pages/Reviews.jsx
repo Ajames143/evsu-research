@@ -11,7 +11,7 @@ import { ReviewsSkeleton } from '../components/ui/Skeleton.jsx';
 import AssignPanelModal from '../components/reviews/AssignPanelModal.jsx';
 import PanelSummary     from '../components/reviews/PanelSummary.jsx';
 import RubricScoreSheet from '../components/reviews/RubricScoreSheet.jsx';
-import { SUBMISSION_TYPES, STAGE_LABELS, ASSIGNMENT_STATUS } from '../utils/constants.js';
+import { SUBMISSION_TYPES, STAGE_LABELS, ASSIGNMENT_STATUS, stageLabel } from '../utils/constants.js';
 import { rowNumber } from '../utils/helpers.js';
 import { FEATURES } from '../config/features.js';
 
@@ -21,7 +21,7 @@ const FILTERS = [
   { key: 'under_review', label: 'Under Review' },
 ];
 
-const DECISION_COLORS = { approve: 'btn--success', revise: 'btn--warning' };
+const DECISION_COLORS = { approve: 'btn--success', revise: 'btn--warning', defer: 'btn--warning', reject: 'btn--danger' };
 
 export default function Reviews() {
   const { user } = useAuth();
@@ -165,7 +165,7 @@ function MyAssignments({ onFlash }) {
                       )}
                     </td>
                     <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-                      {SUBMISSION_TYPES[a.submission_type]} · {STAGE_LABELS[a.stage] || a.stage}
+                      {SUBMISSION_TYPES[a.submission_type]} · {stageLabel(a.stage, a.submission_type)}
                     </td>
                     <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
                       {a.due_date ? new Date(a.due_date).toLocaleDateString() : '—'}
@@ -386,7 +386,7 @@ function PanelManagement({ onFlash }) {
                 {proposals.map((p, i) => {
                   const seated = Number(p.panel_assigned) || 0;
                   const filed  = Number(p.panel_submitted) || 0;
-                  const inReview = p.stage === 'research_hearing' || p.stage === 'in_house_review';
+                  const inReview = ['research_hearing', 'in_house_review', 'review_completed'].includes(p.stage);
                   const short = inReview && filed < minReviewers;
                   return (
                     <tr key={p.id}>
@@ -406,7 +406,7 @@ function PanelManagement({ onFlash }) {
                       <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
                         {p.submitted_at ? new Date(p.submitted_at).toLocaleDateString() : '—'}
                       </td>
-                      <td><StatusBadge status={p.stage} /></td>
+                      <td><StatusBadge kind="stage" status={p.stage} submissionType={p.submission_type} /></td>
                       {FEATURES.evaluatorScoring && <td style={{ whiteSpace: 'nowrap' }}>
                         {inReview ? (
                           <span style={{
@@ -509,7 +509,9 @@ function PanelManagement({ onFlash }) {
               <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
                 {[
                   { key: 'approve', label: 'Approve', icon: 'fa-check' },
-                  { key: 'revise',  label: 'Request Revision', icon: 'fa-rotate-left' },
+                  { key: 'revise',  label: 'For Revision', icon: 'fa-rotate-left' },
+                  { key: 'defer',   label: 'Defer', icon: 'fa-clock' },
+                  { key: 'reject',  label: 'Not Approved', icon: 'fa-xmark' },
                 ].map(opt => (
                   <button key={opt.key} type="button"
                     className={`btn btn--sm ${decision === opt.key ? DECISION_COLORS[opt.key] : 'btn--ghost'}`}

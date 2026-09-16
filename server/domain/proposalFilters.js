@@ -19,7 +19,7 @@ const STAGES = Object.keys(STAGE_STATUS);
 const STATUSES = [...new Set(Object.values(STAGE_STATUS))];
 
 /** Stages where a submission waits on the office — "stale" past STALE_DAYS. */
-const ACTIVE_STAGES = ['submitted', 'research_hearing', 'in_house_review'];
+const ACTIVE_STAGES = ['submitted', 'research_hearing', 'in_house_review', 'review_completed', 'deferred'];
 const STALE_DAYS = 30;
 
 /**

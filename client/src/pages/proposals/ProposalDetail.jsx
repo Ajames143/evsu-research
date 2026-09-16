@@ -26,6 +26,8 @@ import {
 
 // The two type-specific review stages
 const REVIEW_STAGES = ['research_hearing', 'in_house_review'];
+// At the hearing/review, or marked completed and awaiting its outcome.
+const OUTCOME_STAGES = [...REVIEW_STAGES, 'review_completed'];
 
 // Stage → hero accent colour (EVSU palette)
 const STAGE_ACCENT = {
@@ -33,6 +35,9 @@ const STAGE_ACCENT = {
   submitted:        { bg: 'rgba(74,109,140,0.1)',   border: '#4A6D8C', label: '#4A6D8C' },
   research_hearing: { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
   in_house_review:  { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
+  review_completed: { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
+  deferred:         { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' },
+  rejected:         { bg: 'rgba(184,80,80,0.1)',    border: '#B85050', label: '#B85050' },
   revision:         { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' },
   approved:         { bg: 'rgba(78,138,110,0.1)',   border: '#4E8A6E', label: '#4E8A6E' },
   ongoing:          { bg: 'rgba(74,127,160,0.1)',   border: '#4A7FA0', label: '#4A7FA0' },
@@ -128,7 +133,9 @@ export default function ProposalDetail() {
   if (!proposal) return null;
 
   const canReview = (user?.role === 'admin' || user?.role === 'coordinator') &&
-    ['submitted', 'under_review', 'approved', 'ongoing'].includes(proposal.status);
+    ['submitted', 'under_review', 'approved', 'ongoing', 'rejected'].includes(proposal.status);
+  const isPaper = proposal.submission_type === 'complete_paper';
+  const actionLabel = (a) => (isPaper && a?.paperLabel) || a?.label;
   const reviewStageLabel = proposal.submission_type === 'complete_paper' ? 'In-House Review' : 'Research Hearing';
   const isOwner = user?.instructor_id === proposal.instructor_id;
   const accent        = STAGE_ACCENT[proposal.stage] || STAGE_ACCENT.draft;
@@ -252,7 +259,7 @@ export default function ProposalDetail() {
           <div style={{ flex: 1, minWidth: 0 }}>
             {/* Badges */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
-              <StatusBadge status={proposal.stage} />
+              <StatusBadge kind="stage" status={proposal.stage} submissionType={proposal.submission_type} />
               {overdueBadge}
               {proposal.reference_code && (
                 <span style={{ fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)', fontWeight: 600, padding: '3px 8px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-card)', border: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
@@ -331,15 +338,28 @@ export default function ProposalDetail() {
             )}
 
             {canReview && STATUS_ACTIONS.filter(a => {
-              if (a.key === 'ongoing')    return proposal.stage === 'approved';
-              if (a.key === 'completed') return proposal.stage === 'ongoing';
-              if (a.key === 'approve')   return REVIEW_STAGES.includes(proposal.stage);
-              return a.key === 'revise' && ['submitted', ...REVIEW_STAGES].includes(proposal.stage);
+              switch (a.key) {
+                case 'complete_review': return REVIEW_STAGES.includes(proposal.stage);
+                case 'approve':         return OUTCOME_STAGES.includes(proposal.stage);
+                case 'defer':           return !isPaper && OUTCOME_STAGES.includes(proposal.stage);
+                case 'revise':
+                case 'reject':          return ['submitted', ...OUTCOME_STAGES].includes(proposal.stage);
+                case 'reopen':          return proposal.stage === 'rejected';
+                case 'ongoing':         return proposal.stage === 'approved';
+                case 'completed':       return proposal.stage === 'ongoing';
+                default:                return false;
+              }
             }).map(a => (
               <button key={a.key} className={`btn ${a.className} btn--sm`} onClick={() => openAction(a.key)}>
-                <i className={`fas ${a.icon}`} /> {a.label}
+                <i className={`fas ${a.icon}`} /> {actionLabel(a)}
               </button>
             ))}
+
+            {canReview && proposal.stage === 'deferred' && (
+              <button className="btn btn--primary btn--sm" onClick={startReview} disabled={saving}>
+                <i className="fas fa-play" /> Hear Again
+              </button>
+            )}
 
             {user?.role === 'admin' && (
               <button className="btn btn--danger btn--sm" onClick={() => setShowDeleteConfirm(true)} title="Delete">
@@ -735,7 +755,7 @@ export default function ProposalDetail() {
         confirmText="Delete" danger />
 
       {/* ── Review action modal ──────────────────────────────────────────────── */}
-      <Modal open={modal} onClose={() => setModal(false)} title={STATUS_ACTIONS.find(a => a.key === action)?.label || 'Review'}
+      <Modal open={modal} onClose={() => setModal(false)} title={actionLabel(STATUS_ACTIONS.find(a => a.key === action)) || 'Review'}
         footer={<>
           <button className="btn btn--ghost" onClick={() => setModal(false)}>Cancel</button>
           <button className={`btn ${STATUS_ACTIONS.find(a => a.key === action)?.className}`} onClick={submitAction} disabled={saving || !comments.trim()}>

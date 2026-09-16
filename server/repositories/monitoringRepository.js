@@ -61,10 +61,10 @@ class MonitoringRepository extends BaseRepository {
       `SELECT COUNT(*) AS total,
               SUM(rp.submission_type = 'proposal')       AS proposals,
               SUM(rp.submission_type = 'complete_paper') AS complete_papers,
-              SUM(rp.stage IN ('submitted','research_hearing','in_house_review')) AS in_review,
+              SUM(rp.stage IN ('submitted','research_hearing','in_house_review', 'review_completed', 'deferred')) AS in_review,
               SUM(rp.stage = 'ongoing')   AS ongoing,
               SUM(rp.stage = 'completed') AS completed,
-              SUM(rp.stage IN ('submitted','research_hearing','in_house_review')
+              SUM(rp.stage IN ('submitted','research_hearing','in_house_review', 'review_completed', 'deferred')
                   AND DATEDIFF(NOW(), COALESCE(rp.stage_changed_at, rp.submitted_at, rp.created_at)) > ?) AS stale,
               ROUND(AVG(NULLIF(rp.progress_percent, 0)), 0) AS avg_progress
          FROM research_proposals rp

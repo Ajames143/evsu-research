@@ -149,7 +149,7 @@ class ProposalRepository extends BaseRepository {
       `SELECT COUNT(*) AS total,
               SUM(rp.submission_type = 'proposal')       AS proposals,
               SUM(rp.submission_type = 'complete_paper') AS complete_papers,
-              SUM(rp.stage IN ('submitted', 'research_hearing', 'in_house_review')) AS in_review,
+              SUM(rp.stage IN ('submitted', 'research_hearing', 'in_house_review', 'review_completed', 'deferred')) AS in_review,
               SUM(rp.stage IN ('approved', 'ongoing', 'completed')) AS approved,
               SUM(rp.stage IN ('approved', 'ongoing', 'completed', 'rejected')) AS decided,
               SUM(rp.stage = 'completed') AS completed,
