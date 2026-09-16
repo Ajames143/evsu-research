@@ -65,7 +65,7 @@ const CERTIFICATE_SELECT = `
     WHERE sa.proposal_id = rp.id AND sa.instructor_id <> rc.faculty_id) AS proposal_co_author_departments,
 
   tt.title AS tech_transfer_title,
-  tt.stage AS ip_stage,
+  tt.ip_status AS ip_stage,
   tt.ip_type,
   tt.ip_application_no,
   tt.ip_registration_no,

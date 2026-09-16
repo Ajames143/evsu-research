@@ -14,6 +14,7 @@ import InHouseReviewPanel from '../../components/proposals/InHouseReviewPanel.js
 import ProposalFormPanel from '../../components/proposals/ProposalFormPanel.jsx';
 import ResearchLinksPanel from '../../components/proposals/ResearchLinksPanel.jsx';
 import LifecyclePanel from '../../components/proposals/LifecyclePanel.jsx';
+import PolicyUtilizationPanel from '../../components/proposals/PolicyUtilizationPanel.jsx';
 import OpportunityRatingsPanel from '../../components/proposals/OpportunityRatingsPanel.jsx';
 import PanelSummary from '../../components/reviews/PanelSummary.jsx';
 import { FEATURES } from '../../config/features.js';
@@ -463,6 +464,8 @@ export default function ProposalDetail() {
               />
 
               <ResearchLinksPanel proposalId={proposal.id} />
+
+              <PolicyUtilizationPanel proposalId={proposal.id} />
 
               {/* The R&D Proposal form's own answers — proposals only */}
               <ProposalFormPanel

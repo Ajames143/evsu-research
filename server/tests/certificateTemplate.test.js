@@ -162,7 +162,7 @@ describe('Certificate template placeholders', () => {
         ...CERT,
         certificate_type: 'ip_products',
         tech_transfer_title: 'Solar Fish Dryer',
-        ip_stage: 'ip_granted',
+        ip_stage: 'granted',
         ip_type: 'utility_model',
         ip_grant_date: '2024-05-02',
       });

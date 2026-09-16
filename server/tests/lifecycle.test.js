@@ -40,14 +40,40 @@ describe('research lifecycle profile', () => {
     expect(stateOf(verified, 'publication')).toMatchObject({ state: 'done', text: 'Published (2)' });
   });
 
-  it('separates IP from technology transfer', () => {
-    const r = buildLifecycle({ transfers: [{ id: 1, stage: 'ip_filed', ip_type: 'patent', status: 'active' }] }, TODAY);
-    expect(stateOf(r, 'ip')).toMatchObject({ state: 'in_progress', text: 'Filed' });
-    expect(stateOf(r, 'tech_transfer')).toMatchObject({ state: 'in_progress', text: 'IP Filed' });
+  it('follows publications and conference papers before they count', () => {
+    const r = buildLifecycle({
+      publications: [{ id: 1, publication_status: 'under_review' }, { id: 2, publication_status: 'submitted' }],
+      conferences: [{ id: 3, conference_status: 'accepted' }],
+    }, TODAY);
+    expect(stateOf(r, 'publication')).toMatchObject({ state: 'in_progress', text: 'Under Review' });
+    expect(stateOf(r, 'conference')).toMatchObject({ state: 'in_progress', text: 'Accepted' });
 
-    const licensed = buildLifecycle({ transfers: [{ id: 1, stage: 'licensed', status: 'active', verification_status: 'verified' }] }, TODAY);
-    expect(stateOf(licensed, 'tech_transfer')).toMatchObject({ state: 'done', text: 'Licensed' });
-    expect(stateOf(licensed, 'ip').state).toBe('not_started');
+    const done = buildLifecycle({ conferences: [{ id: 3, conference_status: 'published_in_proceedings', verification_status: 'verified' }] }, TODAY);
+    expect(stateOf(done, 'conference')).toMatchObject({ state: 'done', text: 'Published in Proceedings' });
+  });
+
+  it('reads policy utilization from its own pipeline, verified once adopted', () => {
+    const r = buildLifecycle({ policyUtilizations: [{ id: 1, stage: 'submitted_to_stakeholder' }] }, TODAY);
+    expect(stateOf(r, 'policy')).toMatchObject({ state: 'in_progress', text: 'Submitted to Stakeholder' });
+
+    const adopted = buildLifecycle({ policyUtilizations: [{ id: 1, stage: 'implemented', verification_status: 'verified' }] }, TODAY);
+    expect(stateOf(adopted, 'policy')).toMatchObject({ state: 'done', text: 'Implemented' });
+
+    const waiting = buildLifecycle({ policyUtilizations: [{ id: 1, stage: 'adopted', verification_status: 'for_verification' }] }, TODAY);
+    expect(stateOf(waiting, 'policy').text).toBe('Reported — awaiting verification');
+  });
+
+  it('separates IP from technology transfer', () => {
+    const r = buildLifecycle({ transfers: [{ id: 1, stage: 'for_assessment', ip_status: 'filed', ip_type: 'patent', status: 'active' }] }, TODAY);
+    expect(stateOf(r, 'ip')).toMatchObject({ state: 'in_progress', text: 'Filed' });
+    expect(stateOf(r, 'tech_transfer')).toMatchObject({ state: 'in_progress', text: 'For Assessment' });
+
+    const transferred = buildLifecycle({ transfers: [{ id: 1, stage: 'transferred', ip_status: 'none', status: 'active', verification_status: 'verified' }] }, TODAY);
+    expect(stateOf(transferred, 'tech_transfer')).toMatchObject({ state: 'done', text: 'Transferred' });
+    expect(stateOf(transferred, 'ip').state).toBe('not_started');
+
+    const granted = buildLifecycle({ transfers: [{ id: 1, stage: 'utilized', ip_status: 'granted', status: 'active', verification_status: 'verified' }] }, TODAY);
+    expect(stateOf(granted, 'ip')).toMatchObject({ state: 'done', text: 'Registered/Granted' });
   });
 
   it('lists what finished research has not progressed to', () => {

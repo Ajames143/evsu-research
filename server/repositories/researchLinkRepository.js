@@ -93,18 +93,18 @@ class ResearchLinkRepository extends BaseRepository {
   /** The project's outputs across every one of its research ids. */
   async findLifecycleOutputs(ids) {
     const marks = ids.map(() => '?').join(',');
-    const [conferences, publications, transfers, commercialization, policies] = await Promise.all([
+    const [conferences, publications, transfers, commercialization, policies, policyUtilizations] = await Promise.all([
       this.rows(
-        `SELECT id, title, venue_or_outlet, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, verification_status, updated_at
+        `SELECT id, title, venue_or_outlet, conference_status, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, verification_status, updated_at
            FROM dissemination_records
           WHERE deleted_at IS NULL AND type = 'conference_presentation' AND proposal_id IN (${marks})
           ORDER BY event_date DESC, id DESC`, ids),
       this.rows(
-        `SELECT id, title, journal_name, publication_year, verification_status, updated_at
+        `SELECT id, title, journal_name, publication_year, publication_status, verification_status, updated_at
            FROM publications WHERE deleted_at IS NULL AND proposal_id IN (${marks})
           ORDER BY publication_year DESC, id DESC`, ids),
       this.rows(
-        `SELECT id, title, stage, status, ip_type, ip_filing_date, ip_grant_date, verification_status, updated_at
+        `SELECT id, title, stage, status, ip_type, ip_status, ip_filing_date, ip_grant_date, verification_status, updated_at
            FROM tech_transfers WHERE deleted_at IS NULL AND proposal_id IN (${marks})
           ORDER BY updated_at DESC, id DESC`, ids),
       this.rows(
@@ -115,8 +115,12 @@ class ResearchLinkRepository extends BaseRepository {
         `SELECT id, title, status, updated_at FROM policies
           WHERE deleted_at IS NULL AND source_proposal_id IN (${marks})
           ORDER BY updated_at DESC, id DESC`, ids),
+      this.rows(
+        `SELECT id, title, stage, verification_status, updated_at FROM research_policy_utilizations
+          WHERE deleted_at IS NULL AND proposal_id IN (${marks})
+          ORDER BY updated_at DESC, id DESC`, ids),
     ]);
-    return { conferences, publications, transfers, commercialization, policies };
+    return { conferences, publications, transfers, commercialization, policies, policyUtilizations };
   }
 
   /** When the researcher last confirmed this project in an update cycle (migration 080). */

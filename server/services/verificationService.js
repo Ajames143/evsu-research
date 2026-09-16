@@ -25,7 +25,11 @@ const VerificationService = {
     const total = Number(await verifications.count(filters));
     const rows = await verifications.findPage(filters, pagination);
 
-    const data = rows.map(r => ({ ...r, link: VERIFIABLE_TYPES[r.record_type].link }));
+    // A record that belongs to a research project opens that project.
+    const data = rows.map(r => {
+      const { link } = VERIFIABLE_TYPES[r.record_type];
+      return { ...r, link: r.link_id ? `${link}/${r.link_id}` : link };
+    });
     return { data, meta: buildMeta(total, pagination) };
   },
 

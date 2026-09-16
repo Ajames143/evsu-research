@@ -15,7 +15,7 @@ const ACTIVE_RECORDS = `
           OR (rp.submission_type = 'complete_paper' AND rp.stage = 'completed'
               AND COALESCE(rp.is_published_study, 0) = 0
               AND NOT EXISTS (SELECT 1 FROM publications p
-                               WHERE p.deleted_at IS NULL AND p.proposal_id IN (rp.id, rp.parent_proposal_id))))
+                               WHERE p.deleted_at IS NULL AND p.status = 'completed' AND p.proposal_id IN (rp.id, rp.parent_proposal_id))))
   UNION ALL
   SELECT 'tech_transfer', tt.id, tt.title, tt.stage, NULL, tt.updated_at
     FROM tech_transfers tt

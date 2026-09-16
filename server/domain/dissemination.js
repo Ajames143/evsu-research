@@ -16,6 +16,19 @@ const VALID_TYPES = ['conference_presentation', 'patent', 'citation', 'media_cov
 const PRESENTATION_TYPES = ['regional', 'national', 'international'];
 
 /**
+ * Where a conference paper is (migration 090). Only presented papers, or ones
+ * also published in the proceedings, count as presentations.
+ */
+const CONFERENCE_STATUSES = ['not_submitted', 'submitted', 'accepted', 'presented', 'published_in_proceedings'];
+const PRESENTED_STATUSES = ['presented', 'published_in_proceedings'];
+
+/** SQL: keep dissemination rows that count — any non-conference row, or a conference paper actually presented. */
+function countsAsDisseminated(alias) {
+  const p = alias ? `${alias}.` : '';
+  return `(${p}type <> 'conference_presentation' OR ${p}conference_status IN ('presented', 'published_in_proceedings'))`;
+}
+
+/**
  * The four documents a presented paper carries, ordered as they are asked for
  * on the form — which is also roughly the order they arrive in.
  *
@@ -45,6 +58,9 @@ module.exports = {
   CREATIVE_WORK_TYPE,
   VALID_TYPES,
   PRESENTATION_TYPES,
+  CONFERENCE_STATUSES,
+  PRESENTED_STATUSES,
+  countsAsDisseminated,
   PRESENTATION_DOC_TYPES,
   COMBINED_DOC_TYPE,
   MAX_DOC_BYTES,

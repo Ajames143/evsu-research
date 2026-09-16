@@ -8,11 +8,14 @@
 
 const VALID_INDEX_TYPES  = ['web_of_science', 'scopus', 'aci', 'non_indexed'];
 /**
- * A publication row records work that has been published, so it has only one
- * state: completed. The constant stays so writers have a single place to read
- * the value from instead of spelling the string out at each call site.
+ * Where a paper is on its way to publication (migration 090). Only a
+ * published paper counts; `status` mirrors it as 'completed' so the report
+ * queries that count status = 'completed' still mean "published".
  */
+const PUBLICATION_STATUSES = ['not_submitted', 'submitted', 'under_review', 'revision', 'accepted', 'published'];
+const PUBLISHED = 'published';
 const PUBLICATION_STATUS = 'completed';
+const statusColumnFor = (publicationStatus) => (publicationStatus === PUBLISHED ? PUBLICATION_STATUS : 'in_progress');
 
 /**
  * What happened to the output after publication — a second fact about the row,
@@ -188,5 +191,8 @@ module.exports = {
   splitExternalCoAuthors,
   normalizeExternalCoAuthors,
   parsePublicationDate,
+  PUBLICATION_STATUSES,
+  PUBLISHED,
+  statusColumnFor,
   yearOf,
 };

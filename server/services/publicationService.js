@@ -4,13 +4,13 @@ const { removeStored } = require('../infrastructure/fileStore');
 const { validateMagicBytes } = require('../middleware/upload');
 const { storedPathFor, MAX_BYTES } = require('../middleware/publicationUpload');
 const { parsePagination, buildMeta } = require('../core/pagination');
-const { buildPatch } = require('../core/sqlPatch');
+const { buildPatch, raw } = require('../core/sqlPatch');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { isScoped, scopedInstructorId, isManager, isOrgScoped, orgScopeSql } = require('../utils/scope');
 const OrgScopeService = require('./orgScopeService');
 
 const {
-  PUBLICATION_STATUS,
+  PUBLICATION_STATUSES, PUBLISHED, statusColumnFor,
   UTILIZATION_NONE,
   VALID_UTILIZATIONS,
   VALID_PUBLICATION_TYPES,
@@ -104,10 +104,15 @@ const PublicationService = {
     const pubUse = utilization === undefined ? UTILIZATION_NONE : utilization;
     if (!VALID_UTILIZATIONS.includes(pubUse)) throw new BadRequestError('Invalid utilization.');
 
+    const pubStatus = body.publication_status || PUBLISHED;
+    if (!PUBLICATION_STATUSES.includes(pubStatus)) throw new BadRequestError('Invalid publication status.');
+
     // The exact day, not the year: a paper has one date of publication, and the
-    // year the yearly reports group by is read back off it.
-    const pubDate = parsePublicationDate(publication_date);
-    if (!pubDate) {
+    // year the yearly reports group by is read back off it. A paper not yet
+    // published has no such date, so it is only required once it is.
+    const hasDate = publication_date !== undefined && publication_date !== null && publication_date !== '';
+    const pubDate = hasDate ? parsePublicationDate(publication_date) : null;
+    if ((pubStatus === PUBLISHED || hasDate) && !pubDate) {
       throw new BadRequestError('Publication date must be a real date between 1900 and today.');
     }
 
@@ -120,11 +125,10 @@ const PublicationService = {
       publicationType: pubType,
       typeFields:      typeFieldValues(pubType, body),
       indexTypes,
-      // Published work is published: the row has no other state to be in, so
-      // the client does not get to choose one.
-      status:          PUBLICATION_STATUS,
+      status:            statusColumnFor(pubStatus),
+      publicationStatus: pubStatus,
       utilization:     pubUse,
-      publicationYear: yearOf(pubDate),
+      publicationYear: pubDate ? yearOf(pubDate) : null,
       publicationDate: pubDate,
       url:             url?.trim() || null,
     });
@@ -135,7 +139,7 @@ const PublicationService = {
       id,
       audit: {
         title, publication_type: pubType, index_type: indexTypes,
-        status: PUBLICATION_STATUS, utilization: pubUse, publication_date: pubDate,
+        publication_status: pubStatus, utilization: pubUse, publication_date: pubDate,
       },
     };
   },
@@ -162,11 +166,24 @@ const PublicationService = {
       throw new BadRequestError('Invalid utilization.');
     }
 
+    const pubStatus = body.publication_status;
+    if (pubStatus !== undefined && !PUBLICATION_STATUSES.includes(pubStatus)) {
+      throw new BadRequestError('Invalid publication status.');
+    }
+
     // An omitted date leaves the row's date alone; a supplied one has to be
     // real, and drags publication_year along with it so the two never disagree.
-    const pubDate = publication_date === undefined ? undefined : parsePublicationDate(publication_date);
+    // Before publication the date may be cleared.
+    const clearsDate = publication_date === '' || publication_date === null;
+    const pubDate = publication_date === undefined || clearsDate ? undefined : parsePublicationDate(publication_date);
     if (pubDate === null) {
       throw new BadRequestError('Publication date must be a real date between 1900 and today.');
+    }
+    const current = await publications.findByIdWithCoAuthors(pubId);
+    const willBePublished = (pubStatus ?? current.publication_status) === PUBLISHED;
+    const willHaveDate = pubDate !== undefined || (!clearsDate && current.publication_date);
+    if (willBePublished && !willHaveDate) {
+      throw new BadRequestError('A published paper needs its date of publication.');
     }
 
     const coAuthorIds = await resolveCoAuthorIds(body.co_author_ids, pub.instructor_id);
@@ -175,8 +192,10 @@ const PublicationService = {
       title:            title !== undefined ? title.trim() : undefined,
       index_type:       indexTypes,
       utilization,
-      publication_date: pubDate,
-      publication_year: pubDate === undefined ? undefined : yearOf(pubDate),
+      publication_date: clearsDate && !willBePublished ? raw('publication_date = NULL') : pubDate,
+      publication_year: clearsDate && !willBePublished ? raw('publication_year = NULL') : (pubDate === undefined ? undefined : yearOf(pubDate)),
+      publication_status: pubStatus,
+      status:           pubStatus === undefined ? undefined : statusColumnFor(pubStatus),
       // A cleared box arrives as '' — store the absence as NULL, not as a
       // zero-length string that renders as a dead link.
       url:              url !== undefined ? (url?.trim() || null) : undefined,
@@ -197,7 +216,7 @@ const PublicationService = {
     if (coAuthorIds !== undefined) await publications.setCoAuthors(pubId, coAuthorIds);
     await verificationService.afterEdit('publication', pubId, user);
 
-    return { title, publication_type, index_type: indexTypes, utilization, publication_date: pubDate, url };
+    return { title, publication_type, index_type: indexTypes, publication_status: pubStatus, utilization, publication_date: pubDate, url };
   },
 
   /**

@@ -22,13 +22,13 @@ import {
 
 const emptyForm = {
   product_name: '', description: '', proposal_id: '', tech_transfer_id: '',
-  stage: 'prototype', readiness_level: '', market: '',
+  stage: 'under_assessment', readiness_level: '', market: '',
   partner_name: '', partner_type: '', launch_date: '',
   revenue_to_date: '', units_sold: '', remarks: '',
 };
 
 function StageBadge({ stage }) {
-  const style = COMMERCIALIZATION_STAGE_COLORS[stage] || COMMERCIALIZATION_STAGE_COLORS.prototype;
+  const style = COMMERCIALIZATION_STAGE_COLORS[stage] || COMMERCIALIZATION_STAGE_COLORS.potential;
   return (
     <span style={{
       background: style.bg, color: style.color,
@@ -155,7 +155,7 @@ export default function CommercializationSection({ user }) {
             <i className="fas fa-store empty-state__icon" />
             <h3 className="empty-state__title">No commercialization records</h3>
             <p className="empty-state__body">
-              Record a product once research output reaches a prototype or a market.
+              Record a product once research output shows commercial potential.
             </p>
           </div>
         </div>

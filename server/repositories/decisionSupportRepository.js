@@ -15,7 +15,7 @@ const RESEARCH_FROM = `
 /** A verified publication linked to this research or its proposal (migration 081). */
 const PUBLISHED = `(COALESCE(rp.is_published_study, 0) = 1
   OR EXISTS (SELECT 1 FROM publications p
-              WHERE p.deleted_at IS NULL AND p.verification_status = 'verified'
+              WHERE p.deleted_at IS NULL AND p.status = 'completed' AND p.verification_status = 'verified'
                 AND p.proposal_id IN (rp.id, rp.parent_proposal_id)))`;
 
 /** Rated high or medium on a pathway, or carrying its legacy candidate flag. */

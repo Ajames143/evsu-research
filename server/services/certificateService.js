@@ -19,7 +19,7 @@ const {
   CERTIFICATE_TYPES,
   CERTIFICATE_TYPE_KEYS,
   DEFAULT_CERTIFICATE_TYPE,
-  IP_CERTIFIABLE_STAGES,
+  IP_CERTIFIABLE_STATUSES,
   CREATIVE_WORK_TYPE,
   isCertificateType,
   generateCertificateId,
@@ -198,6 +198,9 @@ class CertificateService {
     if (!isOwner && !isCoAuthor && !actsForOthers(user)) {
       throw new ForbiddenError('You can only request certificates for your own published papers.');
     }
+    if (pub.publication_status && pub.publication_status !== 'published') {
+      throw new BadRequestError('A Published certificate can only be issued once the paper is published.');
+    }
 
     return { id: pub.id, facultyId: pub.instructor_id, title: pub.title, year: pub.publication_year };
   }
@@ -236,9 +239,9 @@ class CertificateService {
     if (record.instructor_id !== user.instructor_id && !actsForOthers(user)) {
       throw new ForbiddenError('You can only request certificates for your own IP products.');
     }
-    if (!IP_CERTIFIABLE_STAGES.includes(record.stage)) {
+    if (!IP_CERTIFIABLE_STATUSES.includes(record.ip_status)) {
       throw new BadRequestError(
-        'An IP Products certificate needs an IP filing on record. Move the technology transfer case to "IP filed" or later first.'
+        'An IP Products certificate needs an IP filing on record. Set the technology transfer case\'s IP status to "Filed" or "Registered/Granted" first.'
       );
     }
 

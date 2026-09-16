@@ -12,16 +12,45 @@
  *   na           does not apply (e.g. no proposal on file for a complete paper)
  */
 const TECH_TRANSFER_LABELS = {
-  disclosure: 'For Assessment (disclosure)', ip_filed: 'IP Filed', ip_granted: 'IP Granted',
-  licensed: 'Licensed', deployed: 'Deployed', adopted: 'Adopted',
+  potential: 'Potential', for_assessment: 'For Assessment', ready_for_transfer: 'Ready for Transfer',
+  partner_identified: 'Partner Identified', transferred: 'Transferred', utilized: 'Utilized',
+};
+const IP_LABELS = {
+  potential: 'Potential IP Identified', referred: 'Referred to Innovation Office', assessment: 'IP Assessment',
+  application_prepared: 'Application Prepared', filed: 'Filed', granted: 'Registered/Granted',
 };
 const COMMERCIALIZATION_LABELS = {
-  prototype: 'Prototype', pilot: 'Pilot', market_ready: 'Market Ready',
-  launched: 'Launched', scaled: 'Scaled', discontinued: 'Discontinued',
+  potential: 'Potential', under_assessment: 'Under Assessment', market_validation: 'Business/Market Validation',
+  licensed: 'Licensed', commercialized: 'Commercialized', discontinued: 'Discontinued',
 };
 const POLICY_LABELS = { draft: 'Draft Policy', active: 'Adopted', superseded: 'Adopted (since superseded)', archived: 'Archived' };
+const { POLICY_UTILIZATION_STAGES } = require('./policyUtilization');
+
+const PUBLICATION_LABELS = {
+  not_submitted: 'Not Submitted', submitted: 'Submitted', under_review: 'Under Review',
+  revision: 'Revision', accepted: 'Accepted', published: 'Published',
+};
+const CONFERENCE_LABELS = {
+  not_submitted: 'Not Submitted', submitted: 'Submitted', accepted: 'Accepted',
+  presented: 'Presented', published_in_proceedings: 'Published in Proceedings',
+};
 
 const track = (key, label, state, text, extra = {}) => ({ key, label, state, text, ...extra });
+
+/**
+ * An output with its own pipeline: done once one record has reached the end
+ * (and is verified); otherwise the furthest record's step.
+ */
+function pipeline(key, label, records, { statusOf, order, doneAt, labels, noneText, doneText }) {
+  const reached = records.filter(r => doneAt.includes(statusOf(r)));
+  if (reached.length) {
+    return evidenced(key, label, reached, { doneText, reportedText: 'Reported — awaiting verification', noneText });
+  }
+  if (!records.length) return track(key, label, 'not_started', noneText, { count: 0 });
+  const furthest = [...records].sort((a, b) => order.indexOf(statusOf(b)) - order.indexOf(statusOf(a)))[0];
+  const status = statusOf(furthest);
+  return track(key, label, status === 'revision' ? 'attention' : 'in_progress', labels[status] || status, { count: records.length });
+}
 
 const isVerified = (r) => r.verification_status === 'verified';
 
@@ -100,14 +129,15 @@ function inHouseReviewTrack(papers, implementationDone) {
 
 function ipTrack(transfers) {
   const label = 'Intellectual Property';
-  const ip = transfers.filter(t => t.ip_type || t.ip_filing_date || ['ip_filed', 'ip_granted'].includes(t.stage));
+  const order = ['potential', 'referred', 'assessment', 'application_prepared', 'filed', 'granted'];
+  const ip = transfers.filter(t => order.includes(t.ip_status))
+    .sort((a, b) => order.indexOf(b.ip_status) - order.indexOf(a.ip_status));
   if (!ip.length) return track('ip', label, 'not_started', 'Not yet initiated');
-  const granted = ip.find(t => t.stage === 'ip_granted' || t.ip_grant_date);
-  if (granted) {
-    return track('ip', label, isVerified(granted) ? 'done' : 'in_progress',
-      isVerified(granted) ? 'Granted' : 'Granted — awaiting verification');
-  }
-  return track('ip', label, 'in_progress', 'Filed');
+  const furthest = ip[0];
+  const text = IP_LABELS[furthest.ip_status];
+  if (furthest.ip_status !== 'granted') return track('ip', label, 'in_progress', text);
+  return track('ip', label, isVerified(furthest) ? 'done' : 'in_progress',
+    isVerified(furthest) ? text : `${text} — awaiting verification`);
 }
 
 function techTransferTrack(transfers) {
@@ -116,7 +146,7 @@ function techTransferTrack(transfers) {
   const latest = transfers[0];
   const text = TECH_TRANSFER_LABELS[latest.stage] || latest.stage;
   if (latest.status === 'terminated') return track('tech_transfer', label, 'attention', `${text} — terminated`);
-  const transferred = ['licensed', 'deployed', 'adopted'].includes(latest.stage);
+  const transferred = ['transferred', 'utilized'].includes(latest.stage);
   if (!transferred) return track('tech_transfer', label, 'in_progress', text);
   return track('tech_transfer', label, isVerified(latest) ? 'done' : 'in_progress',
     isVerified(latest) ? text : `${text} — awaiting verification`);
@@ -128,14 +158,24 @@ function commercializationTrack(records) {
   const latest = records[0];
   const text = COMMERCIALIZATION_LABELS[latest.stage] || latest.stage;
   if (latest.stage === 'discontinued') return track('commercialization', label, 'attention', text);
-  const launched = ['launched', 'scaled'].includes(latest.stage);
+  const launched = ['licensed', 'commercialized'].includes(latest.stage);
   if (!launched) return track('commercialization', label, 'in_progress', text);
   return track('commercialization', label, isVerified(latest) ? 'done' : 'in_progress',
     isVerified(latest) ? text : `${text} — awaiting verification`);
 }
 
-function policyTrack(policies) {
+function policyTrack(policies, utilizations = []) {
   const label = 'Policy Utilization';
+  if (utilizations.length) {
+    return pipeline('policy', label, utilizations, {
+      statusOf: (r) => r.stage,
+      order: Object.keys(POLICY_UTILIZATION_STAGES),
+      doneAt: ['adopted', 'implemented'],
+      labels: POLICY_UTILIZATION_STAGES,
+      doneText: (v) => (v.some(r => r.stage === 'implemented') ? 'Implemented' : 'Adopted'),
+      noneText: 'None recorded',
+    });
+  }
   if (!policies.length) return track('policy', label, 'not_started', 'None recorded');
   const adopted = policies.find(p => ['active', 'superseded'].includes(p.status));
   const p = adopted || policies[0];
@@ -147,14 +187,17 @@ function policyTrack(policies) {
  *   transfers / commercialization newest first.
  */
 function buildLifecycle(records, today = new Date().toISOString().slice(0, 10)) {
-  const { proposal = null, papers = [], conferences = [], publications = [], transfers = [], commercialization = [], policies = [] } = records;
+  const { proposal = null, papers = [], conferences = [], publications = [], transfers = [], commercialization = [], policies = [], policyUtilizations = [] } = records;
 
   const implementation = implementationTrack(proposal, papers, today);
   const publicationTrack = !publications.length && records.publishedFlag
     ? track('publication', 'Publication', 'done', 'Published (flagged on the submission)', { count: 0 })
-    : evidenced('publication', 'Publication', publications, {
+    : pipeline('publication', 'Publication', publications, {
+      statusOf: (r) => r.publication_status || 'published',
+      order: Object.keys(PUBLICATION_LABELS),
+      doneAt: ['published'],
+      labels: PUBLICATION_LABELS,
       doneText: (v) => `Published${v.length > 1 ? ` (${v.length})` : ''}`,
-      reportedText: 'Reported — awaiting verification',
       noneText: 'No publication recorded',
     });
 
@@ -162,16 +205,21 @@ function buildLifecycle(records, today = new Date().toISOString().slice(0, 10)) 
     hearingTrack(proposal),
     implementation,
     inHouseReviewTrack(papers, implementation.state === 'done'),
-    evidenced('conference', 'Conference Presentation', conferences, {
-      doneText: (v) => `Presented${v.length > 1 ? ` (${v.length})` : ''}`,
-      reportedText: 'Reported — awaiting verification',
+    pipeline('conference', 'Conference Presentation', conferences, {
+      statusOf: (r) => r.conference_status || 'presented',
+      order: Object.keys(CONFERENCE_LABELS),
+      doneAt: ['presented', 'published_in_proceedings'],
+      labels: CONFERENCE_LABELS,
+      doneText: (v) => (v.some(r => r.conference_status === 'published_in_proceedings')
+        ? 'Published in Proceedings'
+        : `Presented${v.length > 1 ? ` (${v.length})` : ''}`),
       noneText: 'Not yet presented',
     }),
     publicationTrack,
     ipTrack(transfers),
     techTransferTrack(transfers),
     commercializationTrack(commercialization),
-    policyTrack(policies),
+    policyTrack(policies, policyUtilizations),
   ];
 
   // What ORME could follow up: finished work that has gone no further.

@@ -4,7 +4,7 @@ const { requireRole } = require('../middleware/roles');
 const { auditLog } = require('../middleware/auditLog');
 const TechTransferController = require('../controllers/techTransferController');
 
-/** Technology transfer routes — disclosure through IP, licensing and adoption. */
+/** Technology transfer routes — assessment through transfer and utilization, with the IP pipeline alongside. */
 router.use(verifyToken);
 
 const contributors = requireRole('faculty', 'admin', 'coordinator');

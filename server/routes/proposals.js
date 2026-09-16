@@ -8,6 +8,7 @@ const { appErrors } = require('../core/http/handlers');
 const ProposalController = require('../controllers/proposalController');
 const ResearchLinkController = require('../controllers/researchLinkController');
 const OpportunityController = require('../controllers/opportunityController');
+const PolicyUtilizationController = require('../controllers/policyUtilizationController');
 
 /** Proposal and complete-paper submission routes. */
 router.use(verifyToken);
@@ -40,6 +41,10 @@ router.get('/:id/lifecycle', ResearchLinkController.lifecycle);
 router.put('/:id/links/parent', linkers, auditLog('link', 'proposal'), ResearchLinkController.setParent);
 router.put('/:id/links/publications/:publicationId', linkers, auditLog('link', 'publication'), ResearchLinkController.linkPublication);
 router.delete('/:id/links/publications/:publicationId', linkers, auditLog('unlink', 'publication'), ResearchLinkController.unlinkPublication);
+
+// Policy utilization of the research (migration 091). Owner or manager writes.
+router.get('/:id/policy-utilizations', PolicyUtilizationController.list);
+router.post('/:id/policy-utilizations', linkers, auditLog('create', 'policy_utilization'), PolicyUtilizationController.create);
 
 // Opportunity ratings (migration 083): ORME rates, the researcher suggests.
 router.get('/:id/opportunities', OpportunityController.get);

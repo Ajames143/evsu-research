@@ -112,6 +112,7 @@ app.use('/api/research-requirements', require('./routes/researchRequirements'));
 app.use('/api/clearance',             require('./routes/clearance'));
 app.use('/api/certificates',          require('./routes/certificates'));
 app.use('/api/verifications',         require('./routes/verifications'));
+app.use('/api/policy-utilizations',   require('./routes/policyUtilizations'));
 app.use('/api/update-cycles',         require('./routes/updateCycles'));
 app.use('/api/reporting-periods',     require('./routes/reportingPeriods'));
 // Campuses and schools share one router factory — same resource, two tables.

@@ -21,6 +21,10 @@ export const proposalsApi = {
   linkPublication: (id, pubId) => api.put(`/proposals/${id}/links/publications/${pubId}`),
   unlinkPublication: (id, pubId) => api.delete(`/proposals/${id}/links/publications/${pubId}`),
   // Opportunity ratings (migration 083)
+  policyUtilizations: (id) => api.get(`/proposals/${id}/policy-utilizations`),
+  createPolicyUtilization: (id, body) => api.post(`/proposals/${id}/policy-utilizations`, body),
+  updatePolicyUtilization: (recordId, body) => api.patch(`/policy-utilizations/${recordId}`, body),
+  removePolicyUtilization: (recordId) => api.delete(`/policy-utilizations/${recordId}`),
   opportunities: (id) => api.get(`/proposals/${id}/opportunities`),
   rateOpportunity: (id, dimension, body) => api.put(`/proposals/${id}/opportunities/${dimension}`, body),
   suggestOpportunity: (id, dimension, body) => api.put(`/proposals/${id}/opportunities/${dimension}/suggestion`, body),

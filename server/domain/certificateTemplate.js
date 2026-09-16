@@ -174,13 +174,10 @@ const IP_TYPE_LABELS = {
   trade_secret: 'Trade Secret',
 };
 
-/** How a tech-transfer stage reads in "has a [Status] …". */
+/** How an IP status (tech_transfers.ip_status) reads in "has a [Status] …". */
 const IP_STAGE_STATUS = {
-  ip_filed: 'filed',
-  ip_granted: 'granted',
-  licensed: 'licensed',
-  deployed: 'deployed',
-  adopted: 'adopted',
+  filed: 'filed',
+  granted: 'granted',
 };
 
 function formatIndexing(indexType) {

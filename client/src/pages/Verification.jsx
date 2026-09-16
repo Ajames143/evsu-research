@@ -30,6 +30,7 @@ const TYPES = [
   { key: 'dissemination',     label: 'Presentations & dissemination' },
   { key: 'tech_transfer',     label: 'Technology transfer' },
   { key: 'commercialization', label: 'Commercialization' },
+  { key: 'policy_utilization', label: 'Policy utilization' },
 ];
 
 const TYPE_LABELS = Object.fromEntries(TYPES.filter(t => t.key).map(t => [t.key, t.label]));

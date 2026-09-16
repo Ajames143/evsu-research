@@ -13,6 +13,7 @@ const { logger } = require('../utils/logger');
 const {
   VALID_TYPES,
   PRESENTATION_TYPES,
+  CONFERENCE_STATUSES,
   PRESENTATION_DOC_TYPES,
   maxBytesFor,
   docTypeLabel,
@@ -112,6 +113,10 @@ const DisseminationService = {
     if (isPresentation && !PRESENTATION_TYPES.includes(presentation_type)) {
       throw new BadRequestError('Select a presentation type: Regional, National or International.');
     }
+    const conferenceStatus = isPresentation ? (body.conference_status || 'presented') : null;
+    if (isPresentation && !CONFERENCE_STATUSES.includes(conferenceStatus)) {
+      throw new BadRequestError('Invalid conference status.');
+    }
 
     const id = await dissemination.create({
       proposalId:       proposal_id || null,
@@ -119,6 +124,7 @@ const DisseminationService = {
       instructorId:     user.instructor_id,
       type,
       presentationType: isPresentation ? presentation_type : null,
+      conferenceStatus,
       title:            title.trim(),
       venueOrOutlet:    venue_or_outlet || null,
       organizer:        isPresentation ? (organizer || null) : null,
@@ -145,6 +151,9 @@ const DisseminationService = {
     if (presentation_type !== undefined && isPresentation && !PRESENTATION_TYPES.includes(presentation_type)) {
       throw new BadRequestError('Select a presentation type: Regional, National or International.');
     }
+    if (body.conference_status !== undefined && isPresentation && !CONFERENCE_STATUSES.includes(body.conference_status)) {
+      throw new BadRequestError('Invalid conference status.');
+    }
 
     const assignments = {
       proposal_id, publication_id, type,
@@ -155,11 +164,14 @@ const DisseminationService = {
     if (isPresentation) {
       assignments.presentation_type = presentation_type;
       assignments.organizer = organizer !== undefined ? (organizer || null) : undefined;
+      assignments.conference_status = body.conference_status
+        ?? (record.type !== PRESENTATION ? 'presented' : undefined);
     } else {
       // Retyping a presentation into a patent clears the two presentation-only
       // columns rather than leaving them to describe a row they no longer fit.
       assignments.presentation_type = raw('presentation_type = NULL');
       assignments.organizer         = raw('organizer = NULL');
+      assignments.conference_status = raw('conference_status = NULL');
     }
 
     await dissemination.patch(recordId, buildPatch(assignments));

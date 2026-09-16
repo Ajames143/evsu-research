@@ -34,11 +34,11 @@ class DisseminationRepository extends BaseRepository {
   async create(values) {
     const result = await this.run(
       `INSERT INTO dissemination_records
-         (proposal_id, publication_id, instructor_id, type, presentation_type, title, venue_or_outlet, organizer, event_date, url, description, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+         (proposal_id, publication_id, instructor_id, type, presentation_type, conference_status, title, venue_or_outlet, organizer, event_date, url, description, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
       [
         values.proposalId, values.publicationId, values.instructorId, values.type,
-        values.presentationType, values.title, values.venueOrOutlet, values.organizer,
+        values.presentationType, values.conferenceStatus ?? null, values.title, values.venueOrOutlet, values.organizer,
         values.eventDate, values.url, values.description,
       ]
     );

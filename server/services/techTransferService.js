@@ -69,7 +69,8 @@ const TechTransferService = {
     const instructorId = resolveOwnerInstructorId(user, body);
 
     const values = schema.normalizeAll(WRITABLE, body);
-    values.stage  = values.stage  || 'disclosure';
+    values.stage  = values.stage  || 'for_assessment';
+    values.ip_status = values.ip_status || 'none';
     values.status = values.status || 'active';
 
     // Verify the referenced proposal exists and belongs to the acting user,

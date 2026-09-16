@@ -42,6 +42,10 @@ const VERIFIABLE_TYPES = Object.freeze({
     label: 'Commercialization', table: 'commercialization_records',
     titleColumn: 'product_name', dateColumn: 'launch_date', link: '/commercialization',
   },
+  policy_utilization: {
+    label: 'Policy Utilization', table: 'research_policy_utilizations',
+    titleColumn: 'title', dateColumn: 'stage_date', link: '/research', linkIdColumn: 'proposal_id',
+  },
 });
 
 const REMARKS_MAX = 500;

@@ -7,7 +7,7 @@ import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import RequestCertificateModal from '../../components/certificates/RequestCertificateModal.jsx';
-import { PUBLICATION_TYPES, PUBLICATION_UTILIZATIONS, PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
+import { PUBLICATION_TYPES, PUBLICATION_STATUSES, PUBLICATION_UTILIZATIONS, PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
 import { rowNumber } from '../../utils/helpers.js';
 import VerificationBadge from '../../components/ui/VerificationBadge.jsx';
 
@@ -27,6 +27,7 @@ const emptyForm = {
   // The exact day the work was published. The year the reports group by is
   // derived from it server-side, so the form only asks for the date.
   publication_date: '',
+  publication_status: 'published',
   utilization: 'none',
   url: '',
   // Co-authors who hold a faculty account, as [{ id, name }] — see
@@ -203,7 +204,13 @@ const COLUMNS = {
   // for still show their year.
   date:         { label: 'Date Published', minWidth: 130, nowrap: true,
                   render: p => (p.publication_date ? fmtDate(p.publication_date) : (p.publication_year || '—')) },
-  // Every publication is Completed, so what varies is what became of it.
+  status:       { label: 'Status', minWidth: 130, render: p => (
+                    <span className="badge badge--sm" style={{
+                      background: (p.publication_status || 'published') === 'published' ? 'var(--color-success-light)' : 'var(--color-warning-light)',
+                      color: (p.publication_status || 'published') === 'published' ? 'var(--color-success)' : 'var(--color-warning)',
+                    }}>{PUBLICATION_STATUSES[p.publication_status || 'published']}</span>
+                  ) },
+  // Only published papers count; what varies after that is what became of it.
   utilization:  { label: 'Utilization', minWidth: 140, render: p => <StatusBadge status={p.utilization || 'none'} /> },
   verification: { label: 'Verification', minWidth: 150, render: p => <VerificationBadge record={p} /> },
   url:          { label: 'URL', minWidth: 150, render: p => (p.url ? (
@@ -223,7 +230,7 @@ const COLUMNS = {
                   ) : <span style={{ color: 'var(--text-muted)' }}>—</span>) },
 };
 
-const COMMON_TAIL = ['co_faculty', 'co_external', 'indexing', 'date', 'utilization', 'verification', 'url', 'file'];
+const COMMON_TAIL = ['co_faculty', 'co_external', 'indexing', 'status', 'date', 'utilization', 'verification', 'url', 'file'];
 
 const TYPE_COLUMNS = {
   journal_article: ['type', 'title', 'journal_name', 'volume_no', 'issue_no', ...COMMON_TAIL],
@@ -581,6 +588,7 @@ export default function PublicationList() {
         ? parseIndexTypes(p.index_type)
         : ['non_indexed'],
       publication_date: toDateInput(p.publication_date),
+      publication_status: p.publication_status || 'published',
       utilization: p.utilization || 'none',
       url: p.url || '',
       co_author_links: parseCoAuthorLinks(p),
@@ -624,9 +632,10 @@ export default function PublicationList() {
     try {
       if (!form.title.trim())
         throw new Error('Title is required.');
-      if (!form.publication_date)
-        throw new Error('Date published is required.');
-      if (form.publication_date < '1900-01-01' || form.publication_date > todayISO())
+      const isPublished = form.publication_status === 'published';
+      if (isPublished && !form.publication_date)
+        throw new Error('Date published is required once the paper is published.');
+      if (form.publication_date && (form.publication_date < '1900-01-01' || form.publication_date > todayISO()))
         throw new Error('Date published must be between 1900 and today.');
       // A co-author from outside the institution is only an attribution once
       // both halves are there. Rows saved before the school became required
@@ -645,6 +654,7 @@ export default function PublicationList() {
         publication_type: form.publication_type,
         index_type: form.index_types,
         publication_date: form.publication_date,
+        publication_status: form.publication_status,
         utilization: form.utilization,
         // Sent even when empty: on PATCH an omitted field means "leave as is",
         // so clearing the box has to travel as an empty string to stick.
@@ -849,7 +859,7 @@ export default function PublicationList() {
                       {(canCreate || isReviewer) && (
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                            {(isReviewer || p.instructor_id === user?.instructor_id) && (
+                            {(isReviewer || p.instructor_id === user?.instructor_id) && (p.publication_status || 'published') === 'published' && (
                               <button
                                 className="btn btn--ghost btn--icon btn--sm"
                                 title="Request Research Certificate"
@@ -1076,7 +1086,19 @@ export default function PublicationList() {
 
               <div className="form-row">
                 <div className="form-group" style={{ flex: 1 }}>
-                  <label className="form-label">Date Published *</label>
+                  <label className="form-label">Publication Status *</label>
+                  <select className="form-input" value={form.publication_status} onChange={handleFormChange('publication_status')}>
+                    {Object.entries(PUBLICATION_STATUSES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                  <div style={{ color: '#9CA3AF', fontSize: '0.75rem', marginTop: 2 }}>
+                    Only a published paper counts in reports and compliance.
+                  </div>
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label">Date Published{form.publication_status === 'published' ? ' *' : ''}</label>
                   <input
                     type="date"
                     className="form-input"
@@ -1084,7 +1106,7 @@ export default function PublicationList() {
                     onChange={handleFormChange('publication_date')}
                     min="1900-01-01"
                     max={todayISO()}
-                    required
+                    required={form.publication_status === 'published'}
                   />
                   <div style={{ color: '#9CA3AF', fontSize: '0.75rem', marginTop: 2 }}>
                     The exact date of publication, as printed on the work.

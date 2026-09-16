@@ -5,7 +5,7 @@ import VerificationBadge from '../ui/VerificationBadge.jsx';
 import ConfirmDialog from '../ui/ConfirmDialog.jsx';
 import { formatDate } from '../../utils/helpers.js';
 import {
-  PRESENTATION_TYPES, PRESENTATION_TYPE_COLORS, PRESENTATION_DOC_TYPES,
+  PRESENTATION_TYPES, PRESENTATION_TYPE_COLORS, PRESENTATION_DOC_TYPES, CONFERENCE_STATUSES,
   PRESENTATION_COMBINED_DOC, presentationDocLabel,
 } from '../../utils/constants.js';
 
@@ -37,6 +37,7 @@ const DOC_TYPE_ICONS = {
 const emptyForm = {
   title: '',
   presentation_type: 'regional',
+  conference_status: 'presented',
   venue_or_outlet: '',
   organizer: '',
   event_date: '',
@@ -194,6 +195,7 @@ export default function PresentationsSection({ user }) {
     setForm({
       title: rec.title || '',
       presentation_type: rec.presentation_type || 'regional',
+      conference_status: rec.conference_status || 'presented',
       venue_or_outlet: rec.venue_or_outlet || '',
       organizer: rec.organizer || '',
       // <input type="date"> only accepts YYYY-MM-DD, so trim the time the API sends.
@@ -319,6 +321,7 @@ export default function PresentationsSection({ user }) {
                   <th style={{ paddingLeft: 20, paddingRight: 8, width: 36 }}>#</th>
                   <th>Title</th>
                   <th>Level</th>
+                  <th>Status</th>
                   <th>Conference</th>
                   <th>Organizer</th>
                   <th>Date</th>
@@ -358,6 +361,10 @@ export default function PresentationsSection({ user }) {
                         )}
                       </td>
                       <td><TypeBadge type={rec.presentation_type} /></td>
+                      <td style={{ fontSize: 'var(--text-xs)', fontWeight: 600, whiteSpace: 'nowrap',
+                        color: ['presented', 'published_in_proceedings'].includes(rec.conference_status || 'presented') ? 'var(--color-success)' : 'var(--color-warning)' }}>
+                        {CONFERENCE_STATUSES[rec.conference_status || 'presented']}
+                      </td>
                       <td style={{ fontSize: 'var(--text-sm)', maxWidth: 220 }}>
                         {rec.venue_or_outlet ? (
                           <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{rec.venue_or_outlet}</span>
@@ -446,6 +453,12 @@ export default function PresentationsSection({ user }) {
               <label className="form-label">Type *</label>
               <select className="form-select" value={form.presentation_type} onChange={upd('presentation_type')}>
                 {Object.entries(PRESENTATION_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">Status *</label>
+              <select className="form-select" value={form.conference_status} onChange={upd('conference_status')}>
+                {Object.entries(CONFERENCE_STATUSES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
             </div>
             <div className="form-group" style={{ flex: 1 }}>

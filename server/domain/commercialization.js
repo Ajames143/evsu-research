@@ -1,7 +1,8 @@
 const { createFieldSchema } = require('./fieldSchema');
 
 /** Commercialization vocabulary and the columns a client may write. */
-const VALID_STAGES        = ['prototype', 'pilot', 'market_ready', 'launched', 'scaled', 'discontinued'];
+// Version 1 pipeline (migration 089); discontinued is kept as an end state.
+const VALID_STAGES        = ['potential', 'under_assessment', 'market_validation', 'licensed', 'commercialized', 'discontinued'];
 const VALID_PARTNER_TYPES = ['industry', 'lgu', 'ngo', 'academic', 'government', 'cooperative'];
 
 const ENUM_FIELDS = {

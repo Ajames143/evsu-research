@@ -1,4 +1,5 @@
 const { BaseRepository } = require('../data/BaseRepository');
+const { countsAsDisseminated } = require('../domain/dissemination');
 
 /**
  * `scope` is (facultyIdExpr) => ({ sql, params }) from utils/scope orgScopeSql,
@@ -151,9 +152,9 @@ class DashboardRepository extends BaseRepository {
     return this.row(`
       SELECT
         (SELECT COUNT(*) FROM publications
-          WHERE deleted_at IS NULL AND verification_status = 'verified' AND publication_year = ? AND ${s.sql}) AS publications,
+          WHERE deleted_at IS NULL AND status = 'completed' AND verification_status = 'verified' AND publication_year = ? AND ${s.sql}) AS publications,
         (SELECT COUNT(*) FROM dissemination_records
-          WHERE deleted_at IS NULL AND verification_status = 'verified' AND YEAR(event_date) = ? AND ${s.sql}) AS disseminations
+          WHERE deleted_at IS NULL AND verification_status = 'verified' AND ${countsAsDisseminated()} AND YEAR(event_date) = ? AND ${s.sql}) AS disseminations
     `, [year, ...s.params, year, ...s.params]);
   }
 
@@ -207,7 +208,7 @@ class DashboardRepository extends BaseRepository {
     return this.rows(`
       SELECT index_type, COUNT(*) AS count
       FROM publications
-      WHERE deleted_at IS NULL AND verification_status = 'verified' AND publication_year = ? AND ${s.sql}
+      WHERE deleted_at IS NULL AND status = 'completed' AND verification_status = 'verified' AND publication_year = ? AND ${s.sql}
       GROUP BY index_type
     `, [year, ...s.params]);
   }
@@ -221,7 +222,7 @@ class DashboardRepository extends BaseRepository {
         COUNT(DISTINCT rp.id) AS proposals,
         COUNT(DISTINCT CASE WHEN rp.stage = 'completed' THEN rp.id END) AS completed,
         (SELECT COUNT(*) FROM publications pb
-          WHERE pb.instructor_id = f.id AND pb.deleted_at IS NULL AND pb.verification_status = 'verified') AS publications
+          WHERE pb.instructor_id = f.id AND pb.deleted_at IS NULL AND pb.status = 'completed' AND pb.verification_status = 'verified') AS publications
       FROM faculty f
       JOIN departments d ON d.id = f.department_id
       LEFT JOIN research_proposals rp
@@ -233,7 +234,7 @@ class DashboardRepository extends BaseRepository {
         COUNT(DISTINCT CASE WHEN rp.stage = 'completed' THEN rp.id END) * 3
         + COUNT(DISTINCT rp.id)
         + (SELECT COUNT(*) FROM publications pb
-            WHERE pb.instructor_id = f.id AND pb.deleted_at IS NULL AND pb.verification_status = 'verified') * 2
+            WHERE pb.instructor_id = f.id AND pb.deleted_at IS NULL AND pb.status = 'completed' AND pb.verification_status = 'verified') * 2
       ) DESC
       LIMIT 6
     `, s.params);

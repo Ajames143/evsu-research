@@ -39,10 +39,10 @@ const DEFAULT_CERTIFICATE_TYPE = 'published';
 const SOURCE_COLUMNS = [...new Set(Object.values(CERTIFICATE_TYPES).map(t => t.column))];
 
 /**
- * Technology transfer stages at which an IP filing exists to be certified. A
- * case still at disclosure has nothing filed yet.
+ * IP statuses at which a filing exists to be certified (tech_transfers.ip_status,
+ * migration 089). Anything before filing has nothing to certify yet.
  */
-const IP_CERTIFIABLE_STAGES = ['ip_filed', 'ip_granted', 'licensed', 'deployed', 'adopted'];
+const IP_CERTIFIABLE_STATUSES = ['filed', 'granted'];
 
 function isCertificateType(type) {
   return Object.prototype.hasOwnProperty.call(CERTIFICATE_TYPES, type);
@@ -187,7 +187,7 @@ module.exports = {
   CERTIFICATE_TYPE_KEYS,
   DEFAULT_CERTIFICATE_TYPE,
   SOURCE_COLUMNS,
-  IP_CERTIFIABLE_STAGES,
+  IP_CERTIFIABLE_STATUSES,
   CREATIVE_WORK_TYPE,
   VALID_PURPOSES,
   PURPOSE_LABELS,

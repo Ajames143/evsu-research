@@ -57,7 +57,7 @@ const CommercializationService = {
     const instructorId = resolveOwnerInstructorId(user, body);
 
     const values = schema.normalizeAll(WRITABLE, body);
-    values.stage = values.stage || 'prototype';
+    values.stage = values.stage || 'under_assessment';
 
     // Verify the referenced proposal exists and belongs to the acting user,
     // matching the guard outcomeService applies on every proposal-linked create.

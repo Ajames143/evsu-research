@@ -9,7 +9,7 @@ import { disseminationApi } from '../../api/disseminationApi';
 import {
   CERTIFICATE_TYPES,
   certificateTypeOf,
-  IP_CERTIFIABLE_STAGES,
+  IP_CERTIFIABLE_STATUSES,
   IP_STAGE_LABELS,
   IP_TYPE_LABELS,
 } from '../../components/certificates/certificateTypes.js';
@@ -40,8 +40,8 @@ const CERTIFIABLE_RECORDS = {
 function loadCertifiableRecords(type) {
   return CERTIFIABLE_RECORDS[type]().then((res) => {
     const rows = res.data?.data || [];
-    // A technology transfer case still at disclosure has no IP filed to certify.
-    return type === 'ip_products' ? rows.filter((t) => IP_CERTIFIABLE_STAGES.includes(t.stage)) : rows;
+    // A technology transfer case with no IP filed yet has nothing to certify.
+    return type === 'ip_products' ? rows.filter((t) => IP_CERTIFIABLE_STATUSES.includes(t.ip_status)) : rows;
   });
 }
 
@@ -49,7 +49,7 @@ const NO_RECORDS = {
   published: 'No published papers on record yet. Add one under Plans → Publication first.',
   completed: 'None of your research projects is marked completed yet.',
   ongoing: 'None of your research projects is on-going right now.',
-  ip_products: 'No IP filing on record. Record it under Technology Transfer (stage "IP filed" or later) first.',
+  ip_products: 'No IP filing on record. Set the IP status to "Filed" or "Registered/Granted" under Technology Transfer first.',
   cw: 'No creative works on record yet. Describe one above to request its certificate.',
 };
 
@@ -68,7 +68,7 @@ function recordMeta(type, r) {
     case 'ongoing':
       return [r.reference_code, r.cycle_year && `Cycle ${r.cycle_year}`, r.end_date && `Ends ${shortDate(r.end_date)}`];
     case 'ip_products':
-      return [IP_TYPE_LABELS[r.ip_type] || r.ip_type, IP_STAGE_LABELS[r.stage] || r.stage, r.ip_registration_no];
+      return [IP_TYPE_LABELS[r.ip_type] || r.ip_type, IP_STAGE_LABELS[r.ip_status] || r.ip_status, r.ip_registration_no];
     case 'cw':
       return [r.venue_or_outlet, shortDate(r.event_date)];
     default:

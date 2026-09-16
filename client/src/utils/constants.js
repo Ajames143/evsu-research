@@ -40,6 +40,16 @@ export const PUBLICATION_TYPES = {
  * the row, alongside its status, which is always Completed. A paper is
  * "completed, and technology transferred", never one instead of the other.
  */
+// Where a paper is on its way to publication; only Published counts (migration 090).
+export const PUBLICATION_STATUSES = {
+  not_submitted: 'Not Submitted',
+  submitted:     'Submitted',
+  under_review:  'Under Review',
+  revision:      'Revision',
+  accepted:      'Accepted',
+  published:     'Published',
+};
+
 export const PUBLICATION_UTILIZATIONS = {
   none: 'Not yet utilized',
   technology_transfer: 'Technology Transferred',
@@ -422,18 +432,29 @@ export const POLICY_STATUS_COLORS = {
 // The API rejects anything outside these lists rather than defaulting, so keys
 // must stay in step with VALID_STAGES / VALID_IP_TYPES / VALID_MODES there.
 export const TECH_TRANSFER_STAGES = {
-  disclosure: 'Disclosure',
-  ip_filed:   'IP Filed',
-  ip_granted: 'IP Granted',
-  licensed:   'Licensed',
-  deployed:   'Deployed',
-  adopted:    'Adopted',
+  potential:          'Potential',
+  for_assessment:     'For Assessment',
+  ready_for_transfer: 'Ready for Transfer',
+  partner_identified: 'Partner Identified',
+  transferred:        'Transferred',
+  utilized:           'Utilized',
 };
 
 // Ordered as the pipeline runs, for the stage tracker on the card.
 export const TECH_TRANSFER_STAGE_ORDER = [
-  'disclosure', 'ip_filed', 'ip_granted', 'licensed', 'deployed', 'adopted',
+  'potential', 'for_assessment', 'ready_for_transfer', 'partner_identified', 'transferred', 'utilized',
 ];
+
+// The IP pipeline, tracked alongside the transfer (tech_transfers.ip_status).
+export const IP_STATUSES = {
+  none:                 'Not applicable / none yet',
+  potential:            'Potential IP Identified',
+  referred:             'Referred to Innovation Office',
+  assessment:           'IP Assessment',
+  application_prepared: 'Application Prepared',
+  filed:                'Filed',
+  granted:              'Registered/Granted',
+};
 
 export const IP_TYPES = {
   patent:            'Patent',
@@ -475,26 +496,35 @@ export const TECH_TRANSFER_STATUS_COLORS = {
 
 // ── Commercialization (server/routes/commercialization.js) ───────────────────
 export const COMMERCIALIZATION_STAGES = {
-  prototype:    'Prototype',
-  pilot:        'Pilot',
-  market_ready: 'Market Ready',
-  launched:     'Launched',
-  scaled:       'Scaled',
-  discontinued: 'Discontinued',
+  potential:         'Potential',
+  under_assessment:  'Under Assessment',
+  market_validation: 'Business/Market Validation',
+  licensed:          'Licensed',
+  commercialized:    'Commercialized',
+  discontinued:      'Discontinued',
 };
 
 export const COMMERCIALIZATION_STAGE_COLORS = {
-  prototype:    { bg: 'var(--bg-tertiary)',         color: 'var(--text-muted)' },
-  pilot:        { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
-  market_ready: { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
-  launched:     { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
-  scaled:       { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
-  discontinued: { bg: 'var(--color-danger-light)',  color: 'var(--color-danger)' },
+  potential:         { bg: 'var(--bg-tertiary)',         color: 'var(--text-muted)' },
+  under_assessment:  { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
+  market_validation: { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
+  licensed:          { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  commercialized:    { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  discontinued:      { bg: 'var(--color-danger-light)',  color: 'var(--color-danger)' },
 };
 
 // ── Conference presentations (server/routes/dissemination.js) ───────────────
 // The reach of a presentation. Kept in the canonical order rather than
 // alphabetical, so the select reads as a ladder.
+// Where a conference paper is; only Presented or later counts (migration 090).
+export const CONFERENCE_STATUSES = {
+  not_submitted:            'Not Submitted',
+  submitted:                'Submitted',
+  accepted:                 'Accepted',
+  presented:                'Presented',
+  published_in_proceedings: 'Published in Proceedings',
+};
+
 export const PRESENTATION_TYPES = {
   regional:      'Regional',
   national:      'National',

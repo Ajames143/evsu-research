@@ -6,10 +6,11 @@ const { VERIFIABLE_TYPES, VERIFICATION_STATUS } = require('../domain/verificatio
  * Table and column names come from VERIFIABLE_TYPES, never from the request.
  */
 function queueSelect(type) {
-  const { table, titleColumn, dateColumn } = VERIFIABLE_TYPES[type];
+  const { table, titleColumn, dateColumn, linkIdColumn } = VERIFIABLE_TYPES[type];
   return `
     SELECT '${type}' AS record_type, r.id, r.${titleColumn} AS title,
            r.${dateColumn} AS record_date, r.instructor_id,
+           ${linkIdColumn ? `r.${linkIdColumn}` : 'NULL'} AS link_id,
            r.verification_status, r.verification_remarks, r.verified_at,
            r.updated_at, f.first_name, f.last_name, d.name AS department,
            TRIM(CONCAT(COALESCE(vf.first_name, ''), ' ', COALESCE(vf.last_name, ''))) AS verified_by_name,

@@ -10,13 +10,13 @@ import FlashMessage from '../components/ui/FlashMessage.jsx';
 import Pagination from '../components/ui/Pagination.jsx';
 import { formatDate } from '../utils/helpers.js';
 import {
-  TECH_TRANSFER_STAGES, TECH_TRANSFER_STAGE_ORDER, IP_TYPES, TRANSFER_MODES,
+  TECH_TRANSFER_STAGES, TECH_TRANSFER_STAGE_ORDER, IP_TYPES, IP_STATUSES, TRANSFER_MODES,
   PARTNER_TYPES, TECH_TRANSFER_STATUS, TECH_TRANSFER_STATUS_COLORS,
 } from '../utils/constants.js';
 
 const emptyForm = {
-  title: '', description: '', proposal_id: '', stage: 'disclosure', status: 'active',
-  ip_type: '', ip_application_no: '', ip_registration_no: '', ip_filing_date: '', ip_grant_date: '',
+  title: '', description: '', proposal_id: '', stage: 'for_assessment', status: 'active',
+  ip_status: 'none', ip_type: '', ip_application_no: '', ip_registration_no: '', ip_filing_date: '', ip_grant_date: '',
   transfer_mode: '', partner_name: '', partner_type: '',
   agreement_ref: '', agreement_date: '', agreement_end_date: '', remarks: '',
 };
@@ -199,7 +199,7 @@ export default function TechTransfer() {
         <div>
           <h1 className="content__title">Technology Transfer</h1>
           <p className="content__subtitle">
-            Track disclosures, IP filings, and the partners research technologies are transferred to.
+            Track each technology from assessment to transfer and utilization, with its IP protection alongside.
           </p>
         </div>
         {canWrite && (
@@ -250,7 +250,7 @@ export default function TechTransfer() {
             <h3 className="empty-state__title">No technology transfer cases</h3>
             <p className="empty-state__body">
               {canWrite
-                ? 'Start with a disclosure — the IP filing and the partner can be filled in as the case moves.'
+                ? 'Start at For Assessment — the IP status and the partner can be filled in as the case moves.'
                 : 'Nothing has been disclosed yet, or nothing matches your filters.'}
             </p>
           </div>
@@ -404,6 +404,12 @@ export default function TechTransfer() {
             Intellectual Property
           </h4>
           <div className="form-row">
+            <div className="form-group" style={{ flex: 1 }}>
+              <label className="form-label">IP Status</label>
+              <select className="form-select" value={form.ip_status || 'none'} onChange={upd('ip_status')}>
+                {Object.entries(IP_STATUSES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
             <div className="form-group" style={{ flex: 1 }}>
               <label className="form-label">IP Type</label>
               <select className="form-select" value={form.ip_type} onChange={upd('ip_type')}>

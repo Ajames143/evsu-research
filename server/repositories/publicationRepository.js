@@ -55,17 +55,17 @@ class PublicationRepository extends BaseRepository {
   }
 
   async create({ instructorId, coAuthors, title, publicationType, typeFields, indexTypes, status,
-                 utilization, publicationYear, publicationDate, url }) {
+                 publicationStatus = 'published', utilization, publicationYear, publicationDate, url }) {
     const result = await this.run(
       `INSERT INTO publications
          (instructor_id, co_authors, title, publication_type, journal_name, volume_no, issue_no,
-          publisher, isbn, index_type, status, utilization, publication_year, publication_date, url,
+          publisher, isbn, index_type, status, publication_status, utilization, publication_year, publication_date, url,
           created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
       [instructorId, coAuthors, title, publicationType,
        typeFields.journal_name, typeFields.volume_no, typeFields.issue_no,
        typeFields.publisher, typeFields.isbn,
-       indexTypes, status, utilization, publicationYear, publicationDate, url]
+       indexTypes, status, publicationStatus, utilization, publicationYear, publicationDate, url]
     );
     return result.insertId;
   }

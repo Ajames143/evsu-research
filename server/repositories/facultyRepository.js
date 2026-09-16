@@ -100,7 +100,7 @@ class FacultyRepository extends BaseRepository {
   findPublications(facultyId) {
     return this.rows(
       `SELECT id, title, publication_type, journal_name, volume_no, issue_no,
-              publisher, isbn, index_type, status, publication_year, url, created_at
+              publisher, isbn, index_type, status, publication_status, publication_year, url, created_at
        FROM publications
        WHERE instructor_id = ? AND deleted_at IS NULL
        ORDER BY publication_year DESC, created_at DESC`,
@@ -128,7 +128,7 @@ class FacultyRepository extends BaseRepository {
    */
   findConferences(facultyId) {
     return this.rows(
-      `SELECT d.id, d.title, d.venue_or_outlet, d.event_date, d.url, d.description,
+      `SELECT d.id, d.title, d.venue_or_outlet, d.event_date, d.url, d.description, d.conference_status,
               d.proposal_id, d.publication_id, rp.title AS proposal_title
        FROM dissemination_records d
        LEFT JOIN research_proposals rp ON rp.id = d.proposal_id

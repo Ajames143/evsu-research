@@ -58,16 +58,16 @@ export function certificateTypeOf(key) {
   return CERTIFICATE_TYPE_MAP[key] || CERTIFICATE_TYPE_MAP.published;
 }
 
-/** Technology transfer stages at which an IP filing exists to be certified. */
-export const IP_CERTIFIABLE_STAGES = ['ip_filed', 'ip_granted', 'licensed', 'deployed', 'adopted'];
+/** IP statuses (tech_transfers.ip_status) at which a filing exists to be certified. */
+export const IP_CERTIFIABLE_STATUSES = ['filed', 'granted'];
 
 export const IP_STAGE_LABELS = {
-  disclosure: 'Disclosure',
-  ip_filed: 'IP Filed',
-  ip_granted: 'IP Granted',
-  licensed: 'Licensed',
-  deployed: 'Deployed',
-  adopted: 'Adopted',
+  potential: 'Potential IP Identified',
+  referred: 'Referred to Innovation Office',
+  assessment: 'IP Assessment',
+  application_prepared: 'Application Prepared',
+  filed: 'Filed',
+  granted: 'Registered/Granted',
 };
 
 export const IP_TYPE_LABELS = {

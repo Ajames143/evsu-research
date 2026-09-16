@@ -6,7 +6,10 @@ const { createFieldSchema } = require('./fieldSchema');
  * Driving both the INSERT and the PATCH off one table keeps the two from
  * drifting.
  */
-const VALID_STAGES        = ['disclosure', 'ip_filed', 'ip_granted', 'licensed', 'deployed', 'adopted'];
+// The two Version 1 pipelines (migration 089): technology transfer, and the
+// IP protection that often runs alongside it.
+const VALID_STAGES        = ['potential', 'for_assessment', 'ready_for_transfer', 'partner_identified', 'transferred', 'utilized'];
+const VALID_IP_STATUSES   = ['none', 'potential', 'referred', 'assessment', 'application_prepared', 'filed', 'granted'];
 const VALID_IP_TYPES      = ['patent', 'utility_model', 'industrial_design', 'copyright', 'trademark', 'trade_secret'];
 const VALID_MODES         = ['license', 'assignment', 'joint_venture', 'mou', 'non_commercial_adoption'];
 const VALID_PARTNER_TYPES = ['industry', 'lgu', 'ngo', 'academic', 'government', 'cooperative'];
@@ -14,6 +17,7 @@ const VALID_STATUSES      = ['active', 'completed', 'terminated'];
 
 const ENUM_FIELDS = {
   stage:         VALID_STAGES,
+  ip_status:     VALID_IP_STATUSES,
   ip_type:       VALID_IP_TYPES,
   transfer_mode: VALID_MODES,
   partner_type:  VALID_PARTNER_TYPES,
@@ -41,6 +45,7 @@ const schema = createFieldSchema({
 
 module.exports = {
   VALID_STAGES,
+  VALID_IP_STATUSES,
   VALID_IP_TYPES,
   VALID_MODES,
   VALID_PARTNER_TYPES,

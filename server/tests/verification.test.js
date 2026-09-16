@@ -116,7 +116,7 @@ describe('VerificationService.list', () => {
     const result = await VerificationService.list({});
 
     expect(verifications.count).toHaveBeenCalledWith({
-      types: ['publication', 'dissemination', 'tech_transfer', 'commercialization'],
+      types: ['publication', 'dissemination', 'tech_transfer', 'commercialization', 'policy_utilization'],
       status: 'for_verification',
       search: null,
     });

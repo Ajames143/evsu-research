@@ -4,7 +4,7 @@ const { requireRole } = require('../middleware/roles');
 const { auditLog } = require('../middleware/auditLog');
 const CommercializationController = require('../controllers/commercializationController');
 
-/** Commercialization routes — prototype through launch and scale-up. */
+/** Commercialization routes — assessment and market validation through licensing and commercialization. */
 router.use(verifyToken);
 
 const contributors = requireRole('faculty', 'admin', 'coordinator');
