@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
 import { proposalsApi } from '../../api/proposalsApi';
@@ -12,7 +12,7 @@ import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
 import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
 import SdgAgendaSections, { SdgAgendaPicker } from '../../components/proposals/SdgAgendaSections.jsx';
-import { SDG_AGENDAS, PROPOSAL_SDG_AGENDA_VALUES, selectSdgAgenda } from '../../utils/sdgCatalog.js';
+import { SDG_AGENDAS, selectSdgAgenda, agendasFromOptions } from '../../utils/sdgCatalog.js';
 
 // Mirrors ProposalCreate: Cluster, Priority Agenda and Socioeconomic
 // Objective as one state object. Sustainable Development Goal is handled
@@ -58,6 +58,11 @@ export default function ProposalEdit() {
   // Cluster, Priority Agenda and Socioeconomic Objective — backed by the
   // admin-editable form_options catalogue and saved with the rest of the form.
   const { lists: optionLists } = useFormOptions();
+  // The SDG agenda table from the Proposal form's editable catalogue (migration 093).
+  const agendas = useMemo(
+    () => agendasFromOptions(optionLists, SDG_AGENDAS.filter(a => a.agenda !== 'Waray Culture and the Arts')),
+    [optionLists]
+  );
   const [classification, setClassification] = useState(EMPTY_CLASSIFICATION);
   const setClassificationField = (field, ids) => setClassification(c => ({ ...c, [field]: ids }));
 
@@ -68,7 +73,7 @@ export default function ProposalEdit() {
   const setSdgChoice = (field, choice) => setSdgSelection(s => ({ ...s, [field]: choice }));
   const handleUrdeaAgendaChange = (v) => {
     setUrdeaAgenda(v);
-    setSdgSelection(s => selectSdgAgenda(s, v));
+    setSdgSelection(s => selectSdgAgenda(s, v, agendas));
   };
 
   const isProposal = data?.proposal?.submission_type === 'proposal';
@@ -102,9 +107,9 @@ export default function ProposalEdit() {
 
       if (p.urdea_agenda) {
         setUrdeaAgenda(p.urdea_agenda);
-        const agendaEntry = SDG_AGENDAS.find(a => a.agenda === p.urdea_agenda);
-        if (agendaEntry && p.urdea_target) {
-          setSdgSelection({ [agendaEntry.field]: { target: p.urdea_target, indicator: p.urdea_indicator || '' } });
+        // Keyed by the agenda's own name, as agendasFromOptions keys it.
+        if (p.urdea_target) {
+          setSdgSelection({ [p.urdea_agenda]: { target: p.urdea_target, indicator: p.urdea_indicator || '' } });
         }
       }
       setLoaded(true);
@@ -117,7 +122,7 @@ export default function ProposalEdit() {
     e.preventDefault();
     setError(''); setMissing([]); setSaving(true);
     try {
-      const agendaEntry = SDG_AGENDAS.find(a => a.agenda === urdeaAgenda);
+      const agendaEntry = agendas.find(a => a.agenda === urdeaAgenda);
       const { target: urdeaTarget = '', indicator: urdeaIndicator = '' } = (agendaEntry && sdgSelection[agendaEntry.field]) || {};
       await proposalsApi.update(id, {
         ...form, ...classification,
@@ -262,7 +267,7 @@ export default function ProposalEdit() {
                 <SdgAgendaPicker
                   title="Sustainable Development Goal"
                   questionLabel="Sustainable Development Goal"
-                  values={PROPOSAL_SDG_AGENDA_VALUES}
+                  values={agendas.map(a => a.agenda)}
                   agenda={urdeaAgenda}
                   onSelect={handleUrdeaAgendaChange}
                 />
@@ -270,6 +275,7 @@ export default function ProposalEdit() {
                   agenda={urdeaAgenda}
                   selection={sdgSelection}
                   onChange={setSdgChoice}
+                  agendas={agendas}
                 />
               </>
             )}

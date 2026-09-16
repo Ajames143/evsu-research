@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { proposalsApi } from '../../api/proposalsApi';
 import { useFetch } from '../../hooks/useFetch.js';
@@ -13,7 +13,7 @@ import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
 import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
 import SdgAgendaSections, { SdgAgendaPicker } from '../../components/proposals/SdgAgendaSections.jsx';
-import { SDG_AGENDAS, SDG_AGENDA_VALUES, PROPOSAL_SDG_AGENDA_VALUES, selectSdgAgenda } from '../../utils/sdgCatalog.js';
+import { SDG_AGENDAS, selectSdgAgenda, agendasFromOptions } from '../../utils/sdgCatalog.js';
 
 // Default instruction lists — used as fallback until the DB value loads.
 const DEFAULT_INSTRUCTIONS_PROPOSAL = [
@@ -129,6 +129,14 @@ export default function ProposalCreate() {
   // catalogue (migration 054) — edited separately from the Proposal form's
   // lists above so the two forms never share options.
   const { lists: completePaperOptionLists } = useFormOptions({ formType: 'complete_paper' });
+  // The agenda -> target -> indicator tables, from each form's editable
+  // catalogue (migration 093): the Proposal form's SDGs, and the In-House
+  // Review form's URDEA agenda (the SDGs plus Waray Culture and the Arts).
+  const proposalAgendas = useMemo(
+    () => agendasFromOptions(optionLists, SDG_AGENDAS.filter(a => a.agenda !== 'Waray Culture and the Arts')),
+    [optionLists]
+  );
+  const urdeaAgendas = useMemo(() => agendasFromOptions(completePaperOptionLists, SDG_AGENDAS), [completePaperOptionLists]);
   const [classification, setClassification] = useState(EMPTY_CLASSIFICATION);
   const setClassificationField = (field, ids) => setClassification(c => ({ ...c, [field]: ids }));
   const [presenters, setPresenters] = useState([]);
@@ -148,7 +156,7 @@ export default function ProposalCreate() {
   // picked under the previous one, which is no longer being asked for.
   const handleUrdeaAgendaChange = (v) => {
     setUrdeaAgenda(v);
-    setSdgSelection(s => selectSdgAgenda(s, v));
+    setSdgSelection(s => selectSdgAgenda(s, v, isProposal ? proposalAgendas : urdeaAgendas));
   };
   const [cluster, setCluster] = useState('');
 
@@ -362,7 +370,7 @@ export default function ProposalCreate() {
       // Target and indicator for the chosen agenda only. The indicator is
       // sent only when it belongs to a target of that agenda, so a stale
       // answer can never ride along under a different agenda's field.
-      const agendaEntry = SDG_AGENDAS.find(a => a.agenda === urdeaAgenda);
+      const agendaEntry = (isProposal ? proposalAgendas : urdeaAgendas).find(a => a.agenda === urdeaAgenda);
       if (agendaEntry) {
         const { target = '', indicator = '' } = sdgSelection[agendaEntry.field] || {};
         if (target) fd.append('urdea_target', target);
@@ -1087,7 +1095,7 @@ export default function ProposalCreate() {
                 title="University Research and Development and Extension Agenda (URDEA)"
                 description="Indicate which Agenda your paper belongs to. Revised Agenda was approved last University Research and Development and Extension Council Meeting last March 29, 2022."
                 questionLabel="University Research and Development and Extension Agenda (URDEA)"
-                values={SDG_AGENDA_VALUES}
+                values={urdeaAgendas.map(a => a.agenda)}
                 agenda={urdeaAgenda}
                 onSelect={handleUrdeaAgendaChange}
               />
@@ -1095,6 +1103,7 @@ export default function ProposalCreate() {
                 agenda={urdeaAgenda}
                 selection={sdgSelection}
                 onChange={setSdgChoice}
+                agendas={urdeaAgendas}
               />
 
               {/* Cluster */}
@@ -1199,7 +1208,7 @@ export default function ProposalCreate() {
               <SdgAgendaPicker
                 title="Sustainable Development Goal"
                 questionLabel="Sustainable Development Goal"
-                values={PROPOSAL_SDG_AGENDA_VALUES}
+                values={proposalAgendas.map(a => a.agenda)}
                 agenda={urdeaAgenda}
                 onSelect={handleUrdeaAgendaChange}
               />
@@ -1207,6 +1216,7 @@ export default function ProposalCreate() {
                 agenda={urdeaAgenda}
                 selection={sdgSelection}
                 onChange={setSdgChoice}
+                agendas={proposalAgendas}
               />
             </>
           )}

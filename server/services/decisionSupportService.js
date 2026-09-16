@@ -15,13 +15,14 @@ const DecisionSupportService = {
   async overview(user) {
     const scope = (expr) => orgScopeSql(user, expr);
 
-    const [publicationRows, delayRows, participationRows, techRows, fundingRow, agendaRows, opportunities] = await Promise.all([
+    const [publicationRows, delayRows, participationRows, techRows, fundingRow, agendaRows, urdeaRows, opportunities] = await Promise.all([
       repo.publicationConversion(scope),
       repo.delays(scope),
       repo.participation(scope),
       repo.techTransfer(scope),
       repo.fundingPotential(scope),
       repo.agendaCoverage(scope),
+      repo.urdeaCoverage(scope),
       OpportunityService.summary(user),
     ]);
 
@@ -30,6 +31,7 @@ const DecisionSupportService = {
     const participation = numbers(participationRows, ['faculty', 'active']);
     const techTransfer = numbers(techRows, ['candidates', 'referred']);
     const agenda = numbers(agendaRows, ['proposals']);
+    const urdea = numbers(urdeaRows, ['proposals']);
     const funding = { potential: num(fundingRow?.potential), unfunded: num(fundingRow?.unfunded) };
 
     // One row per college, with each rate beside its counts.
@@ -54,9 +56,10 @@ const DecisionSupportService = {
         unfunded_potential: funding.unfunded,
       },
       benchmarks: BENCHMARKS,
-      insights: buildInsights({ publication, delays, participation, techTransfer, agenda, funding }),
+      insights: buildInsights({ publication, delays, participation, techTransfer, agenda, urdea, funding }),
       by_college: [...colleges.values()].sort((a, b) => a.college.localeCompare(b.college)),
       agenda,
+      urdea,
       opportunities,
     };
   },

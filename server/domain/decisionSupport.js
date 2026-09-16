@@ -22,10 +22,10 @@ const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 1000) / 10
 
 /**
  * Turns per-college figures into findings.
- * @param {object} data — { publication, delays, participation, techTransfer, agenda, funding }
+ * @param {object} data — { publication, delays, participation, techTransfer, agenda, urdea, funding }
  * @returns {Array<{ key, severity, area, title, finding, action, metric }>}
  */
-function buildInsights({ publication, delays, participation, techTransfer, agenda, funding }) {
+function buildInsights({ publication, delays, participation, techTransfer, agenda, urdea = [], funding }) {
   const insights = [];
 
   for (const r of publication) {
@@ -92,6 +92,17 @@ function buildInsights({ publication, delays, participation, techTransfer, agend
       finding: `${lowAgenda.length} of ${agenda.length} priority agenda areas have ${BENCHMARKS.agendaLowActivity.atMost} proposal or fewer: ${lowAgenda.map(a => a.label).join('; ')}.`,
       action: 'Targeted calls for proposals in under-served agenda areas',
       metric: { name: 'low_activity_agenda', value: lowAgenda.length, benchmark: BENCHMARKS.agendaLowActivity.atMost },
+    });
+  }
+
+  const lowUrdea = urdea.filter(a => a.proposals <= BENCHMARKS.agendaLowActivity.atMost);
+  if (lowUrdea.length && urdea.length) {
+    insights.push({
+      key: 'urdea:low', severity: lowUrdea.length > urdea.length / 2 ? 'high' : 'medium', area: 'University',
+      title: 'URDEA agendas with little research',
+      finding: `${lowUrdea.length} of ${urdea.length} URDEA agendas have ${BENCHMARKS.agendaLowActivity.atMost} research record or fewer: ${lowUrdea.map(a => a.label).join('; ')}.`,
+      action: 'Encourage proposals and papers under the least-covered URDEA agendas',
+      metric: { name: 'low_activity_urdea', value: lowUrdea.length, benchmark: BENCHMARKS.agendaLowActivity.atMost },
     });
   }
 

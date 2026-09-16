@@ -196,7 +196,7 @@ export default function FormOptions() {
           <p className="content__subtitle">
             {selectedForm === 'proposal'
               ? 'Edit the choices the EVSU R&D Proposal Submission Form offers for Sustainable Development Goal, Cluster, Priority Agenda and Socioeconomic Objective. Every section accepts more than one answer.'
-              : 'Edit the choices the EVSU In-House Review Submission Form offers for Type of Research, Cluster and Socioeconomic Objective.'}
+              : 'Edit the choices the EVSU In-House Review Submission Form offers for the URDEA agenda, Type of Research, Cluster and Socioeconomic Objective.'}
             {' '}This catalogue is separate from the other form's — changes here only affect{' '}
             <strong>{SUBMISSION_FORMS.find(f => f.value === selectedForm)?.label}</strong>.
           </p>
@@ -220,17 +220,21 @@ export default function FormOptions() {
 
       <FlashMessage type="danger" message={error} onClose={() => setError('')} />
 
-      {/* Sustainable Development Goal — the only nested list: each goal holds
-            targets, each target holds indicators. R&D Proposal Form only —
-            the In-House Review form's URDEA agenda section is not yet backed
-            by this catalogue. */}
-      {selectedForm === 'proposal' && (
+      {/* The only nested list: each agenda holds targets, each target holds
+            indicators. On the R&D Proposal form it is the Sustainable
+            Development Goal section; on the In-House Review form, the URDEA
+            agenda (the SDGs plus Waray Culture and the Arts) — migration 093. */}
+      {(
         <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-5)' }}>
           <SectionHeader
-            title="Sustainable Development Goal"
-            blurb="Goals, and the targets and indicators nested under each. Only SDG 1 shipped with its targets filled in — add the rest here."
+            title={selectedForm === 'proposal'
+              ? 'Sustainable Development Goal'
+              : 'University Research and Development and Extension Agenda (URDEA)'}
+            blurb={selectedForm === 'proposal'
+              ? 'Goals, and the targets and indicators nested under each.'
+              : 'The agendas complete papers are tagged against, with the targets and indicators under each. Waray Culture and the Arts has no targets yet — add them here.'}
             onAdd={() => openCreate('sdg_goal')}
-            addLabel="New Goal"
+            addLabel={selectedForm === 'proposal' ? 'New Goal' : 'New Agenda'}
           />
 
           {goals.length === 0 ? (
@@ -367,7 +371,7 @@ export default function FormOptions() {
               value={form.label}
               onChange={upd('label')}
               required
-              maxLength={500}
+              maxLength={1000}
               placeholder="The wording faculty will see on the submission form"
             />
           </div>

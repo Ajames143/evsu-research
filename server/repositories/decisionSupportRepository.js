@@ -109,6 +109,32 @@ class DecisionSupportRepository extends BaseRepository {
     );
   }
 
+  /**
+   * Research per active URDEA agenda (the In-House Review form's catalogue,
+   * migration 093). A record counts under an agenda through the urdea_agenda
+   * column both forms store it in, or a linked sdg_goal option of that name —
+   * the way the research list's SDG / URDEA filter matches it.
+   */
+  urdeaCoverage(scope) {
+    const s = scope('rp.instructor_id');
+    return this.rows(
+      `SELECT a.label,
+              (SELECT COUNT(DISTINCT rp.id)
+                 ${RESEARCH_FROM}
+                WHERE rp.deleted_at IS NULL AND rp.stage <> 'draft' AND ${s.sql}
+                  AND (rp.urdea_agenda = a.label
+                       OR EXISTS (SELECT 1 FROM proposal_form_options pfo
+                                    JOIN form_options fo ON fo.id = pfo.option_id
+                                   WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'sdg_goal'
+                                     AND fo.label = a.label))) AS proposals
+         FROM (SELECT label, MIN(sort_order) AS sort_order FROM form_options
+                WHERE list_key = 'sdg_goal' AND form_type = 'complete_paper' AND is_active = 1
+                GROUP BY label) a
+        ORDER BY proposals ASC, a.sort_order`,
+      s.params
+    );
+  }
+
   /** Proposals per active priority agenda area, matched as the research list matches it. */
   agendaCoverage(scope) {
     const s = scope('rp.instructor_id');

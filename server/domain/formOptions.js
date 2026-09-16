@@ -24,7 +24,7 @@ const PARENT_LIST = { sdg_target: 'sdg_goal', sdg_indicator: 'sdg_target' };
 // never touches the other's.
 const FORM_TYPES = ['proposal', 'complete_paper'];
 
-const MAX_LABEL = 500;
+const MAX_LABEL = 1000;
 const MAX_CODE  = 20;
 
 module.exports = { LIST_KEYS, PARENT_LIST, FORM_TYPES, MAX_LABEL, MAX_CODE };

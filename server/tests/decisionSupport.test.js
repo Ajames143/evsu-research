@@ -40,6 +40,15 @@ describe('decision support rules', () => {
     expect(insights.find(i => i.key === 'funding:potential').finding).toContain('4 of 6');
   });
 
+  it('flags URDEA agendas with little research', () => {
+    const insights = buildInsights({ ...empty,
+      urdea: [{ label: 'Waray Culture and the Arts', proposals: 0 }, { label: 'Quality Education', proposals: 1 }, { label: 'Climate Action', proposals: 4 }],
+    });
+    const urdea = insights.find(i => i.key === 'urdea:low');
+    expect(urdea.finding).toContain('2 of 3 URDEA agendas');
+    expect(urdea.severity).toBe('high');
+  });
+
   it('computes rates safely', () => {
     expect(pct(1, 3)).toBe(33.3);
     expect(pct(0, 0)).toBeNull();

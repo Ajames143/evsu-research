@@ -121,6 +121,17 @@ export default function DecisionSupport() {
             </div>
 
             <div className="card" style={{ padding: 'var(--space-5)' }}>
+              <h2 className="card__title">URDEA agenda coverage</h2>
+              <p className="form-hint" style={{ marginBottom: 'var(--space-3)' }}>Research filed under each University R&D and Extension Agenda, fewest first.</p>
+              {(data.urdea || []).map(a => (
+                <div key={a.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-3)', fontSize: 'var(--text-sm)', padding: '4px 0' }}>
+                  <span>{a.label}</span>
+                  <strong style={{ color: a.proposals <= data.benchmarks.agendaLowActivity.atMost ? 'var(--color-danger)' : 'var(--text-primary)' }}>{a.proposals}</strong>
+                </div>
+              ))}
+            </div>
+
+            <div className="card" style={{ padding: 'var(--space-5)' }}>
               <h2 className="card__title">Research opportunities</h2>
               <p className="form-hint" style={{ marginBottom: 'var(--space-3)' }}>
                 Official ORME ratings.{data.opportunities.pending_suggestions > 0 && ` ${data.opportunities.pending_suggestions} researcher suggestion(s) awaiting ORME.`}

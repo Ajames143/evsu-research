@@ -103,9 +103,11 @@ export function SdgAgendaPicker({ title, description, questionLabel, values, age
  * @param {object}   selection  { [field]: { target, indicator } } keyed by the
  *                              agenda's submit-field prefix
  * @param {function} onChange   (field, { target, indicator }) => void
+ * @param {object[]} [agendas]  the agenda table — agendasFromOptions() for the
+ *                              editable catalogue; the hard-coded one by default
  */
-export default function SdgAgendaSections({ agenda, selection, onChange }) {
-  const active = SDG_AGENDAS.find(a => a.agenda === agenda);
+export default function SdgAgendaSections({ agenda, selection, onChange, agendas = SDG_AGENDAS }) {
+  const active = agendas.find(a => a.agenda === agenda);
   if (!active) return null;
 
   const { target = '', indicator = '' } = selection[active.field] || {};

@@ -1661,7 +1661,54 @@ export const PROPOSAL_SDG_AGENDA_VALUES = SDG_AGENDA_VALUES.filter(v => v !== 'W
  *                              the agenda's submit-field prefix
  * @param {string} nextAgenda  the newly selected agenda
  */
-export function selectSdgAgenda(selection, nextAgenda) {
-  const { field } = SDG_AGENDAS.find(a => a.agenda === nextAgenda) || {};
+export function selectSdgAgenda(selection, nextAgenda, agendas = SDG_AGENDAS) {
+  const { field } = agendas.find(a => a.agenda === nextAgenda) || {};
   return field && selection[field] ? { [field]: selection[field] } : {};
+}
+
+/**
+ * The agenda table in the shape SdgAgendaPicker/SdgAgendaSections read, built
+ * from the admin-editable form_options catalogue (migration 093): sdg_goal ->
+ * sdg_target -> sdg_indicator for one submission form. Each option's value is
+ * "<code> <label>", exactly what research records store, and each agenda's
+ * field is its own name so a saved selection is found whichever source built
+ * the table.
+ *
+ * Until the catalogue has loaded (or when the request failed and only the
+ * offline fallback — negative ids — is there), the hard-coded table above is
+ * used instead.
+ *
+ * @param {object}   lists     useFormOptions().lists
+ * @param {object[]} fallback  hard-coded agendas to use meanwhile
+ */
+export function agendasFromOptions(lists, fallback) {
+  const active = (key) => (lists?.[key] || []).filter(o => Number(o.id) > 0 && o.is_active !== 0 && o.is_active !== false);
+  const goals = active('sdg_goal');
+  if (!goals.length) return fallback.map(a => ({ ...a, field: a.agenda }));
+
+  const valueOf = (o) => (o.code ? `${o.code} ${o.label}` : o.label);
+  const byParent = (key) => {
+    const map = new Map();
+    for (const o of active(key)) map.set(o.parent_id, [...(map.get(o.parent_id) || []), o]);
+    for (const list of map.values()) list.sort((a, b) => a.sort_order - b.sort_order);
+    return map;
+  };
+  const targets = byParent('sdg_target');
+  const indicators = byParent('sdg_indicator');
+
+  return [...goals].sort((a, b) => a.sort_order - b.sort_order).map(goal => {
+    const name = /^\d+$/.test(goal.code || '') ? `SDG ${goal.code} ${goal.label}` : goal.label;
+    return {
+      agenda: goal.label,
+      field: goal.label,
+      title: `${name} — Target`,
+      prompt: 'Choose the target this research addresses.',
+      targets: (targets.get(goal.id) || []).map(t => ({
+        value: valueOf(t),
+        title: `${name} — Indicator${t.code ? ` ${t.code}` : ''}`,
+        prompt: 'Choose the indicator.',
+        indicators: (indicators.get(t.id) || []).map(valueOf),
+      })),
+    };
+  });
 }
