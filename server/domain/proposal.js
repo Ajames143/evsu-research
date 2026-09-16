@@ -39,7 +39,7 @@ const MAX_TITLE_LENGTH = 500;
 const EDITABLE_STATUSES = ['draft', 'revision'];
 
 /** Stage changes that are recorded as a decision in the proposal's history. */
-const DECISION_ACTIONS = ['approve', 'revise', 'defer', 'reject', 'reopen', 'complete_review'];
+const DECISION_ACTIONS = ['approve', 'revise', 'defer', 'reject', 'reopen', 'complete_review', 'suspend', 'resume', 'terminate'];
 
 // multer-parsed bodies bypass the global sanitizeInput middleware, so free-text
 // fields arriving as multipart/form-data are cleaned here. Same options as chat.

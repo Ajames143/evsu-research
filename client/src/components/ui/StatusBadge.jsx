@@ -8,6 +8,8 @@ const STATUS_MAP = {
   in_house_review:   { label: 'For In-House Review',  color: 'var(--color-accent)', bg: 'var(--color-accent-light)' },
   review_completed:  { label: 'Hearing Completed', color: 'var(--color-accent)',  bg: 'var(--color-accent-light)' },
   deferred:          { label: 'Deferred',          color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },
+  suspended:         { label: 'Suspended',         color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },
+  terminated:        { label: 'Terminated',        color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },
   approved:          { label: 'Approved',          color: 'var(--color-success)', bg: 'var(--color-success-light)' },
   rejected:          { label: 'Rejected',          color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },
   revision:          { label: 'Needs Revision',    color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },

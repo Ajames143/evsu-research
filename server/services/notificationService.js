@@ -96,6 +96,9 @@ const NotificationService = {
       completed: { title: 'Research Marked as Completed',  icon: 'fa-flag-checkered' },
       submitted: { title: 'Proposal Submitted for Review', icon: 'fa-paper-plane' },
       reopen:    { title: 'Reopened for Revision',         icon: 'fa-folder-open' },
+      suspend:   { title: 'Research Suspended',            icon: 'fa-circle-pause' },
+      resume:    { title: 'Research Resumed',              icon: 'fa-circle-play' },
+      terminate: { title: 'Research Terminated',           icon: 'fa-circle-stop' },
     };
 
     const cfg = MESSAGES[action];

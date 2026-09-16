@@ -21,7 +21,7 @@ import { FEATURES } from '../../config/features.js';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 import { getInitials, formatDate, formatBudget } from '../../utils/helpers.js';
 import {
-  STATUS_ACTIONS, SUBMISSION_TYPES, isProposalOverdue,
+  STATUS_ACTIONS, SUBMISSION_TYPES, IMPLEMENTATION_STATUS, isProposalOverdue,
   TECH_TRANSFER_STAGES, COMMERCIALIZATION_STAGES,
 } from '../../utils/constants.js';
 
@@ -39,6 +39,8 @@ const STAGE_ACCENT = {
   review_completed: { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
   deferred:         { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' },
   rejected:         { bg: 'rgba(184,80,80,0.1)',    border: '#B85050', label: '#B85050' },
+  suspended:        { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' },
+  terminated:       { bg: 'rgba(120,120,110,0.1)',  border: '#78786E', label: '#78786E' },
   revision:         { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' },
   approved:         { bg: 'rgba(78,138,110,0.1)',   border: '#4E8A6E', label: '#4E8A6E' },
   ongoing:          { bg: 'rgba(74,127,160,0.1)',   border: '#4A7FA0', label: '#4A7FA0' },
@@ -134,7 +136,7 @@ export default function ProposalDetail() {
   if (!proposal) return null;
 
   const canReview = (user?.role === 'admin' || user?.role === 'coordinator') &&
-    ['submitted', 'under_review', 'approved', 'ongoing', 'rejected'].includes(proposal.status);
+    ['submitted', 'under_review', 'approved', 'ongoing', 'rejected', 'suspended'].includes(proposal.status);
   const isPaper = proposal.submission_type === 'complete_paper';
   const actionLabel = (a) => (isPaper && a?.paperLabel) || a?.label;
   const reviewStageLabel = proposal.submission_type === 'complete_paper' ? 'In-House Review' : 'Research Hearing';
@@ -348,6 +350,9 @@ export default function ProposalDetail() {
                 case 'reopen':          return proposal.stage === 'rejected';
                 case 'ongoing':         return proposal.stage === 'approved';
                 case 'completed':       return proposal.stage === 'ongoing';
+                case 'suspend':         return proposal.stage === 'ongoing';
+                case 'resume':          return proposal.stage === 'suspended';
+                case 'terminate':       return ['approved', 'ongoing', 'suspended'].includes(proposal.stage);
                 default:                return false;
               }
             }).map(a => (
@@ -373,6 +378,15 @@ export default function ProposalDetail() {
         {/* Stage stepper */}
         <div style={{ marginTop: 'var(--space-5)' }}>
           <StageStepper submissionType={proposal.submission_type} stage={proposal.stage} />
+          {IMPLEMENTATION_STATUS[proposal.implementation_status] && proposal.submission_type === 'proposal' && (
+            <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-sm)' }}>
+              <span style={{ color: 'var(--text-muted)' }}>Implementation: </span>
+              <strong style={{ color: IMPLEMENTATION_STATUS[proposal.implementation_status].tone === 'muted'
+                ? 'var(--text-muted)' : `var(--color-${IMPLEMENTATION_STATUS[proposal.implementation_status].tone})` }}>
+                {IMPLEMENTATION_STATUS[proposal.implementation_status].label}
+              </strong>
+            </div>
+          )}
         </div>
 
         {/* Overdue banner */}

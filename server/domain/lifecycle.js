@@ -25,6 +25,7 @@ const COMMERCIALIZATION_LABELS = {
 };
 const POLICY_LABELS = { draft: 'Draft Policy', active: 'Adopted', superseded: 'Adopted (since superseded)', archived: 'Archived' };
 const { POLICY_UTILIZATION_STAGES } = require('./policyUtilization');
+const { IMPLEMENTATION_LABELS, implementationStatus } = require('./implementationStatus');
 
 const PUBLICATION_LABELS = {
   not_submitted: 'Not Submitted', submitted: 'Submitted', under_review: 'Under Review',
@@ -92,19 +93,16 @@ function implementationTrack(proposal, papers, today) {
     return track('implementation', label, 'done', 'Completed (complete paper filed)');
   }
   const progress = proposal.progress_percent === null || proposal.progress_percent === undefined ? null : Number(proposal.progress_percent);
-  const overdue = proposal.end_date && String(proposal.end_date).slice(0, 10) < today;
-  switch (proposal.stage) {
-    case 'approved':
-      return track('implementation', label, overdue ? 'attention' : 'not_started',
-        overdue ? 'For Implementation — end date passed' : 'For Implementation', { end_date: proposal.end_date });
-    case 'ongoing':
-      return track('implementation', label, overdue ? 'attention' : 'in_progress',
-        `${overdue ? 'Overdue' : 'Ongoing'}${progress !== null ? ` — ${progress}%` : ''}`, { end_date: proposal.end_date, progress });
-    case 'completed':
-      return track('implementation', label, 'done', 'Completed', { end_date: proposal.end_date });
-    default:
-      return track('implementation', label, 'not_started', 'Not started');
-  }
+  const status = implementationStatus(proposal, today);
+  if (!status) return track('implementation', label, 'not_started', 'Not started');
+  const STATE = {
+    not_started: 'not_started', on_schedule: 'in_progress', due_soon: 'in_progress',
+    delayed: 'attention', past_due: 'attention', completed: 'done', suspended: 'attention', terminated: 'attention',
+  };
+  const withProgress = ['on_schedule', 'delayed', 'due_soon', 'past_due'].includes(status) && progress !== null
+    ? ` — ${progress}%` : '';
+  return track('implementation', label, STATE[status], `${IMPLEMENTATION_LABELS[status]}${withProgress}`,
+    { end_date: proposal.end_date, progress, implementation_status: status });
 }
 
 function inHouseReviewTrack(papers, implementationDone) {

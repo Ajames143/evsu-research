@@ -7,10 +7,13 @@ describe('research lifecycle profile', () => {
   it('reads the hearing and implementation from the proposal', () => {
     const ongoing = buildLifecycle({ proposal: { id: 1, stage: 'ongoing', progress_percent: 70, end_date: '2026-12-31' } }, TODAY);
     expect(stateOf(ongoing, 'hearing')).toMatchObject({ state: 'done', text: 'Completed — Approved' });
-    expect(stateOf(ongoing, 'implementation')).toMatchObject({ state: 'in_progress', text: 'Ongoing — 70%' });
+    expect(stateOf(ongoing, 'implementation')).toMatchObject({ state: 'in_progress', text: 'Ongoing – On Schedule — 70%' });
 
     const overdue = buildLifecycle({ proposal: { id: 1, stage: 'ongoing', end_date: '2026-01-31' } }, TODAY);
-    expect(stateOf(overdue, 'implementation')).toMatchObject({ state: 'attention', text: 'Overdue' });
+    expect(stateOf(overdue, 'implementation')).toMatchObject({ state: 'attention', text: 'Past Due' });
+
+    const suspended = buildLifecycle({ proposal: { id: 1, stage: 'suspended' } }, TODAY);
+    expect(stateOf(suspended, 'implementation')).toMatchObject({ state: 'attention', text: 'Suspended' });
 
     const hearing = buildLifecycle({ proposal: { id: 1, stage: 'research_hearing' } }, TODAY);
     expect(stateOf(hearing, 'hearing')).toMatchObject({ state: 'in_progress', text: 'For Research Hearing' });

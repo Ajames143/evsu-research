@@ -174,6 +174,20 @@ export const STAGE_LABELS = {
   ongoing: 'Ongoing',
   completed: 'Completed',
   rejected: 'Not Approved',
+  suspended: 'Suspended',
+  terminated: 'Terminated',
+};
+
+// Implementation status of approved research (server/domain/implementationStatus.js).
+export const IMPLEMENTATION_STATUS = {
+  not_started: { label: 'Not Started',          tone: 'muted' },
+  on_schedule: { label: 'Ongoing – On Schedule', tone: 'success' },
+  delayed:     { label: 'Ongoing – Delayed',     tone: 'warning' },
+  due_soon:    { label: 'Due Soon',              tone: 'warning' },
+  past_due:    { label: 'Past Due',              tone: 'danger' },
+  completed:   { label: 'Completed',             tone: 'success' },
+  suspended:   { label: 'Suspended',             tone: 'warning' },
+  terminated:  { label: 'Terminated',            tone: 'danger' },
 };
 
 const PAPER_STAGE_LABELS = {
@@ -196,6 +210,8 @@ export const STAGE_COLORS = {
   revision: '#F97316',
   deferred: '#A855F7',
   rejected: '#B85050',
+  suspended: '#D97706',
+  terminated: '#6B7280',
   approved: '#10B981',
   ongoing: '#06B6D4',
   completed: '#8B5CF6',
@@ -362,6 +378,9 @@ export const STATUS_ACTIONS = [
   { key: 'defer',    label: 'Defer',             icon: 'fa-clock',          className: 'btn--ghost' },
   { key: 'reject',   label: 'Not Approved',      paperLabel: 'Not Accepted', icon: 'fa-xmark', className: 'btn--danger' },
   { key: 'reopen',   label: 'Reopen for Revision', icon: 'fa-folder-open',  className: 'btn--ghost' },
+  { key: 'suspend',  label: 'Suspend',           icon: 'fa-circle-pause',   className: 'btn--warning' },
+  { key: 'resume',   label: 'Resume',            icon: 'fa-circle-play',    className: 'btn--primary' },
+  { key: 'terminate', label: 'Terminate',        icon: 'fa-circle-stop',    className: 'btn--danger' },
   { key: 'ongoing',  label: 'Mark Ongoing',      icon: 'fa-spinner',        className: 'btn--primary' },
   { key: 'completed',label: 'Mark Completed',    icon: 'fa-flag-checkered', className: 'btn--success' },
 ];

@@ -76,7 +76,7 @@ class ResearchLinkRepository extends BaseRepository {
   findLifecycleResearch(id) {
     return this.row(
       `SELECT id, instructor_id, submission_type, parent_proposal_id, title, reference_code, stage,
-              progress_percent, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date, is_published_study, updated_at
+              progress_percent, DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date, is_published_study, updated_at
          FROM research_proposals WHERE id = ? AND deleted_at IS NULL`,
       [id]
     );

@@ -27,6 +27,7 @@ const { findInactiveWindow } = require('../utils/callWindow');
 const { ensureReferenceCode } = require('../utils/referenceCode');
 const { logger } = require('../utils/logger');
 const { SUBMISSION_TYPES, STAGE_STATUS, resolveTarget, canTransition } = require('../constants/workflow');
+const { implementationStatus } = require('../domain/implementationStatus');
 const { reviewSettings, currentRound } = require('../utils/reviewPanel');
 const {
   MAX_TITLE_LENGTH, EDITABLE_STATUSES, DECISION_ACTIONS,
@@ -467,7 +468,8 @@ const ProposalService = {
     ]);
 
     return {
-      proposal, documents, authors, progress_updates: progress, reviews,
+      proposal: { ...proposal, implementation_status: implementationStatus(proposal) },
+      documents, authors, progress_updates: progress, reviews,
       sdgs: sdgRows.map(r => r.sdg_number),
       sdg_details: sdgRows,
       form_options: optionRows,

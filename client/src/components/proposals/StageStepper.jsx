@@ -17,6 +17,8 @@ export default function StageStepper({ submissionType, stage }) {
     revision: { icon: 'fa-rotate-left', tone: 'warning' },
     deferred: { icon: 'fa-clock',       tone: 'warning' },
     rejected: { icon: 'fa-xmark',       tone: 'danger' },
+    suspended:  { icon: 'fa-circle-pause', tone: 'warning' },
+    terminated: { icon: 'fa-circle-stop',  tone: 'danger' },
   };
   if (OFF_TRACK[stage]) {
     const { icon, tone } = OFF_TRACK[stage];

@@ -49,6 +49,17 @@ describe('workflow.canTransition', () => {
     expect(canTransition('complete_paper', 'in_house_review', 'deferred')).toBe(false);
   });
 
+  test('ongoing research can be suspended, resumed or terminated', () => {
+    expect(resolveTarget('suspend', 'proposal')).toBe('suspended');
+    expect(canTransition('proposal', 'ongoing', 'suspended')).toBe(true);
+    expect(canTransition('proposal', 'suspended', 'ongoing')).toBe(true);
+    expect(canTransition('proposal', 'suspended', 'terminated')).toBe(true);
+    expect(canTransition('proposal', 'approved', 'terminated')).toBe(true);
+    expect(canTransition('proposal', 'suspended', 'completed')).toBe(false);
+    expect(canTransition('proposal', 'terminated', 'ongoing')).toBe(false);
+    expect(canTransition('complete_paper', 'completed', 'suspended')).toBe(false);
+  });
+
   test('Not Approved is a recordable outcome at the hearing', () => {
     expect(resolveTarget('reject', 'proposal')).toBe('rejected');
     expect(canTransition('proposal', 'research_hearing', 'rejected')).toBe(true);
@@ -112,7 +123,7 @@ describe('workflow.resolveTarget', () => {
 
 describe('workflow.STAGE_STATUS', () => {
   test('every stage maps to exactly one legacy status value', () => {
-    const legacyStatuses = ['draft', 'submitted', 'under_review', 'approved', 'rejected', 'revision', 'ongoing', 'completed'];
+    const legacyStatuses = ['draft', 'submitted', 'under_review', 'approved', 'rejected', 'revision', 'ongoing', 'completed', 'suspended', 'terminated'];
     Object.values(STAGE_STATUS).forEach(status => {
       expect(legacyStatuses).toContain(status);
     });

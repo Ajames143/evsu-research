@@ -23,7 +23,7 @@ import { FEATURES } from '../config/features.js';
 
 const STAGE_ORDER = [
   'draft', 'submitted', 'research_hearing', 'in_house_review', 'review_completed',
-  'revision', 'deferred', 'approved', 'ongoing', 'completed', 'rejected',
+  'revision', 'deferred', 'approved', 'ongoing', 'suspended', 'completed', 'terminated', 'rejected',
 ];
 
 const STAGE_LABELS = {
@@ -35,6 +35,8 @@ const STAGE_LABELS = {
   revision:         'For Revision',
   deferred:         'Deferred',
   rejected:         'Not Approved',
+  suspended:        'Suspended',
+  terminated:       'Terminated',
   approved:         'Approved – For Implementation',
   ongoing:          'Ongoing',
   completed:        'Completed',

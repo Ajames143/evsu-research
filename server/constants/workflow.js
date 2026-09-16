@@ -25,6 +25,8 @@ const REVIEW_STAGE = { proposal: 'research_hearing', complete_paper: 'in_house_r
  *   approved          Approved – For Implementation (proposal)
  *   ongoing           Ongoing                     (proposal)
  *   completed         Completed; for a complete paper, Accepted as Completed Research
+ *   suspended         Suspended                   (proposal) — implementation on hold
+ *   terminated        Terminated                  (proposal) — implementation stopped for good
  */
 
 // Every stage maps to exactly one legacy status, so existing reports/dashboard
@@ -41,6 +43,8 @@ const STAGE_STATUS = {
   ongoing:           'ongoing',
   completed:         'completed',
   rejected:          'rejected',
+  suspended:         'suspended',
+  terminated:        'terminated',
 };
 
 /** Awaiting a hearing/review or its outcome — the "pending" figure everywhere. */
@@ -65,8 +69,11 @@ const TRANSITIONS = {
   revision:          ['submitted', 'research_hearing', 'in_house_review'],
   // 'completed' is only reachable from 'ongoing' — work that was approved but
   // never started cannot be finished.
-  approved:          ['ongoing'],
-  ongoing:           ['completed'],
+  approved:          ['ongoing', 'terminated'],
+  ongoing:           ['completed', 'suspended', 'terminated'],
+  // A suspended project resumes as ongoing, or is terminated.
+  suspended:         ['ongoing', 'terminated'],
+  terminated:        [],
   completed:         [],
   // Not Approved can be reopened as a revision, never straight back into the queue.
   rejected:          ['revision'],
@@ -85,6 +92,9 @@ const ACTIONS = {
   reopen:          'revision',
   ongoing:         'ongoing',
   completed:       'completed',
+  suspend:         'suspended',
+  resume:          'ongoing',
+  terminate:       'terminated',
 };
 
 /** Resolve the stage an action moves a submission to, given its type. */
@@ -96,7 +106,7 @@ function resolveTarget(action, submissionType) {
 }
 
 /** Stages only one track uses. */
-const PROPOSAL_ONLY = ['research_hearing', 'deferred', 'approved', 'ongoing'];
+const PROPOSAL_ONLY = ['research_hearing', 'deferred', 'approved', 'ongoing', 'suspended', 'terminated'];
 const PAPER_ONLY = ['in_house_review'];
 
 /**

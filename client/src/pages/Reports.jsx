@@ -325,7 +325,7 @@ const REPORT_FILTER_FIELDS = { section: 'value', year: 'value', department: 'val
 
 const REPORT_STAGES = [
   'draft', 'submitted', 'research_hearing', 'in_house_review', 'review_completed',
-  'revision', 'deferred', 'approved', 'ongoing', 'completed', 'rejected',
+  'revision', 'deferred', 'approved', 'ongoing', 'suspended', 'completed', 'terminated', 'rejected',
 ];
 
 const REPORT_SECTIONS = [
