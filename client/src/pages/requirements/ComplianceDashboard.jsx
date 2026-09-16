@@ -5,17 +5,34 @@ import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import DateRangeFilter from '../../components/ui/DateRangeFilter.jsx';
 import { ACADEMIC_RANKS } from '../../utils/constants.js';
+import { ExemptionModal, ExemptionList } from '../../components/requirements/ComplianceExemptions.jsx';
 
 const CURRENT_YEAR = new Date().getFullYear();
 const YEAR_OPTIONS = Array.from({ length: 6 }, (_, i) => CURRENT_YEAR - i);
 
-/** "actual / required" — dims to muted text when nothing was ever required. */
-function RatioCell({ actual, required }) {
+/** The compliance results in the order the summary shows them. */
+const RESULTS = [
+  { key: 'exceeded',            label: 'Exceeded' },
+  { key: 'compliant',           label: 'Compliant' },
+  { key: 'partially_compliant', label: 'Partially Compliant' },
+  { key: 'at_risk',             label: 'At Risk' },
+  { key: 'non_compliant',       label: 'Non-Compliant' },
+  { key: 'exempt',              label: 'Exempt' },
+  { key: 'no_requirement',      label: 'No Requirement' },
+];
+
+const SHORT_COLOR = { at_risk: 'var(--color-warning)', partially_compliant: 'var(--color-warning)', non_compliant: 'var(--color-danger)' };
+
+/**
+ * "actual / required" — dims to muted text when nothing was ever required, and
+ * takes the colour of that requirement's result (amber while still at risk).
+ */
+function RatioCell({ actual, required, result }) {
   const met = Number(required) === 0 || Number(actual) >= Number(required);
   return (
     <span style={{
       fontWeight: 600,
-      color: Number(required) === 0 ? 'var(--text-muted)' : (met ? 'var(--color-success)' : 'var(--color-danger)'),
+      color: Number(required) === 0 ? 'var(--text-muted)' : (met ? 'var(--color-success)' : (SHORT_COLOR[result] || 'var(--color-danger)')),
     }}>
       {actual} / {required}
     </span>
@@ -41,6 +58,11 @@ export default function ComplianceDashboard() {
   const [department, setDepartment] = useState('');
   const [college, setCollege] = useState('');
   const [campus, setCampus] = useState('');
+  const [status, setStatus] = useState('');
+  const [counts, setCounts] = useState({});
+  const [periodOpen, setPeriodOpen] = useState(true);
+  const [exemptRow, setExemptRow] = useState(null);
+  const [exemptionsKey, setExemptionsKey] = useState(0);
   const [departments, setDepartments] = useState([]);
   // Served by the compliance endpoint from the roster itself — CAMPUS_OPTIONS
   // has drifted from the campus names the faculty records actually use.
@@ -79,16 +101,30 @@ export default function ComplianceDashboard() {
     if (department) params.department = department;
     if (college) params.college = college;
     if (campus) params.campus = campus;
+    if (status) params.status = status;
 
     researchRequirementsApi.complianceDashboard(params)
       .then(r => {
         setRows(r.data.rows || []);
         setCampuses(r.data.campuses || []);
         setPeriod(r.data.period || null);
+        setCounts(r.data.counts || {});
+        setPeriodOpen(r.data.period_open !== false);
       })
       .catch(e => setError(e.response?.data?.error || 'Failed to load the compliance dashboard.'))
       .finally(() => setLoading(false));
-  }, [year, dateFrom, dateTo, rank, department, college, campus]);
+  }, [year, dateFrom, dateTo, rank, department, college, campus, status]);
+
+  // The exemption form starts on the period being looked at.
+  const exemptionWindow = period?.from || period?.to
+    ? { starts_on: period.from || '', ends_on: period.to || '' }
+    : (year ? { starts_on: `${year}-01-01`, ends_on: `${year}-12-31` } : null);
+
+  const exemptionSaved = () => {
+    setExemptRow(null);
+    setExemptionsKey(k => k + 1);
+    fetchRows();
+  };
 
   useEffect(() => { fetchRows(); }, [fetchRows]);
   useEffect(() => { document.title = 'Compliance Dashboard | EVSU RMEIMS'; }, []);
@@ -99,7 +135,7 @@ export default function ComplianceDashboard() {
         <div>
           <h1 className="content__title">Compliance Dashboard</h1>
           <p className="content__subtitle">
-            Actual research output versus each faculty member's rank threshold, for a cycle year
+            Required output versus verified accomplishment for each faculty member, for a cycle year
             or any date range you choose.
           </p>
         </div>
@@ -161,11 +197,30 @@ export default function ComplianceDashboard() {
         ) : (
           <>Counting output credited to cycle year <strong>{year}</strong>.</>
         )}
+        {' '}{periodOpen
+          ? 'The period is still open, so a shortfall reads as At Risk.'
+          : 'The period has closed, so a shortfall reads as Partially Compliant or Non-Compliant.'}
       </p>
+
+      <div className="cluster" style={{ gap: 8, marginBottom: 16 }}>
+        <button type="button" className={`btn btn--sm ${status === '' ? 'btn--primary' : 'btn--ghost'}`} onClick={() => setStatus('')}>
+          All
+        </button>
+        {RESULTS.map(r => (
+          <button
+            key={r.key}
+            type="button"
+            className={`btn btn--sm ${status === r.key ? 'btn--primary' : 'btn--ghost'}`}
+            onClick={() => setStatus(s => (s === r.key ? '' : r.key))}
+          >
+            {r.label} <strong style={{ marginLeft: 4 }}>{counts[r.key] || 0}</strong>
+          </button>
+        ))}
+      </div>
 
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-scroll">
-          <table className="table" style={{ minWidth: 1040 }}>
+          <table className="table" style={{ minWidth: 1180 }}>
             <thead>
               <tr>
                 <th style={{ paddingLeft: 24 }}>Name</th>
@@ -176,40 +231,67 @@ export default function ComplianceDashboard() {
                 <th>Proposals</th>
                 <th>Publications</th>
                 <th>Completed Papers</th>
-                <th style={{ paddingRight: 24 }}>Status</th>
+                <th>Compliance</th>
+                <th>Status</th>
+                <th style={{ paddingRight: 24 }} />
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: 40, textAlign: 'center' }}>
+                  <td colSpan={11} style={{ padding: 40, textAlign: 'center' }}>
                     <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan={11} style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>
                     <i className="fas fa-clipboard-check" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
                     No faculty found for the selected filters.
                   </td>
                 </tr>
-              ) : rows.map(r => (
+              ) : rows.map(r => {
+                const resultOf = (key) => r.requirements?.find(q => q.key === key)?.status;
+                return (
                 <tr key={r.faculty_id}>
                   <td style={{ paddingLeft: 24, fontWeight: 500, color: 'var(--text-primary)' }}>{r.name}</td>
                   <td style={{ color: 'var(--text-secondary)' }}>{r.academic_rank || '—'}</td>
                   <td style={{ color: 'var(--text-secondary)' }}>{r.department || '—'}</td>
                   <td style={{ color: 'var(--text-secondary)' }}>{r.college || '—'}</td>
                   <td style={{ color: 'var(--text-secondary)' }}>{r.campus || '—'}</td>
-                  <td><RatioCell actual={r.actual_proposals} required={r.min_proposals} /></td>
-                  <td><RatioCell actual={r.actual_publications} required={r.min_publications} /></td>
-                  <td><RatioCell actual={r.actual_completed} required={r.min_completed_papers} /></td>
-                  <td style={{ paddingRight: 24 }}><StatusBadge status={r.status} /></td>
+                  <td><RatioCell actual={r.actual_proposals} required={r.min_proposals} result={resultOf('proposals')} /></td>
+                  <td><RatioCell actual={r.actual_publications} required={r.min_publications} result={resultOf('publications')} /></td>
+                  <td><RatioCell actual={r.actual_completed} required={r.min_completed_papers} result={resultOf('completed_papers')} /></td>
+                  <td style={{ fontWeight: 600 }}>{r.compliance_percent === null || r.compliance_percent === undefined ? '—' : `${r.compliance_percent}%`}</td>
+                  <td>
+                    <StatusBadge status={r.status} />
+                    {r.exemption && (
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }} title={r.exemption.reason}>
+                        {r.exemption.kind === 'exempt' ? 'Exempt' : 'Adjusted'} {r.exemption.starts_on} – {r.exemption.ends_on}
+                      </div>
+                    )}
+                  </td>
+                  <td style={{ paddingRight: 24, textAlign: 'right' }}>
+                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => setExemptRow(r)} title="Exempt this faculty member or adjust what they owe">
+                      Exempt / Adjust
+                    </button>
+                  </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
       </div>
+
+      <ExemptionList refreshKey={exemptionsKey} onChanged={fetchRows} />
+
+      <ExemptionModal
+        row={exemptRow}
+        defaultWindow={exemptionWindow}
+        onClose={() => setExemptRow(null)}
+        onSaved={exemptionSaved}
+      />
     </div>
   );
 }

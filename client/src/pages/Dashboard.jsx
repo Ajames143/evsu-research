@@ -99,6 +99,15 @@ function FacultyComplianceCard({ year }) {
 
   if (!loaded || !data || data.status === 'no_requirement') return null;
 
+  if (data.status === 'exempt') {
+    return (
+      <div className="alert alert--info" style={{ marginBottom: 'var(--space-6)' }}>
+        <strong>Exempt from the research requirement</strong> for {data.exemption?.starts_on} – {data.exemption?.ends_on}.
+        {data.exemption?.reason && <> Reason: {data.exemption.reason}</>}
+      </div>
+    );
+  }
+
   const rawMetrics = [
     { key: 'proposal', min: data.min_proposals, actual: data.actual_proposals, noun: 'proposal' },
     { key: 'publication', min: data.min_publications, actual: data.actual_publications, noun: 'publication' },
@@ -117,8 +126,12 @@ function FacultyComplianceCard({ year }) {
     return { ...m, ...cfg, min, actual, percent, isMet, remaining };
   });
 
-  const metCount = metrics.filter(m => m.isMet).length;
-  const allMet = metCount === metrics.length;
+  const allMet = data.status === 'compliant' || data.status === 'exceeded';
+  const statusLabel = {
+    exceeded: 'Exceeded', compliant: 'Compliant', at_risk: 'At Risk',
+    partially_compliant: 'Partially Compliant', non_compliant: 'Non-Compliant',
+  }[data.status] || 'In Progress';
+  const statusColor = allMet ? 'success' : (data.status === 'non_compliant' ? 'danger' : 'warning');
 
   return (
     <div
@@ -148,14 +161,14 @@ function FacultyComplianceCard({ year }) {
             gap: 6,
             padding: '4px 12px',
             borderRadius: 9999,
-            background: allMet ? 'var(--color-success-light)' : 'var(--color-warning-light)',
-            color: allMet ? 'var(--color-success)' : 'var(--color-warning)',
+            background: `var(--color-${statusColor}-light)`,
+            color: `var(--color-${statusColor})`,
             fontWeight: 600,
             fontSize: 'var(--text-xs)',
           }}
         >
           <i className={`fas ${allMet ? 'fa-check' : 'fa-hourglass-half'}`} />
-          {allMet ? 'Annual Quota Met' : `In Progress (${metCount} of ${metrics.length} Complete)`}
+          {statusLabel}{data.compliance_percent !== null && data.compliance_percent !== undefined && ` · ${data.compliance_percent}%`}
         </span>
       </div>
 

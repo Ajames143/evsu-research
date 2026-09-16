@@ -1,4 +1,5 @@
 const ResearchRequirementService = require('../services/researchRequirementService');
+const ComplianceExemptionService = require('../services/complianceExemptionService');
 const { handle } = require('../core/http/handlers');
 const { BadRequestError } = require('../core/AppError');
 
@@ -26,6 +27,20 @@ const ResearchRequirementController = {
     if (!req.user.instructor_id) throw new BadRequestError('No linked faculty record.');
     const cycleYear = req.query.cycle_year ? parseInt(req.query.cycle_year, 10) : new Date().getFullYear();
     res.json(await ResearchRequirementService.submissionQuota(req.user.instructor_id, { cycleYear }));
+  }),
+
+  listExemptions: handle(async (req, res) => {
+    res.json(await ComplianceExemptionService.list(req.query));
+  }),
+
+  createExemption: handle(async (req, res) => {
+    const exemption = await ComplianceExemptionService.create(req.body, req.user);
+    res.locals.auditNewValues = exemption;
+    res.status(201).json(exemption);
+  }),
+
+  revokeExemption: handle(async (req, res) => {
+    res.json(await ComplianceExemptionService.revoke(Number(req.params.id), req.user));
   }),
 
   complianceForMe: handle(async (req, res) => {

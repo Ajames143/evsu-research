@@ -36,6 +36,7 @@ router.get('/:id',             ProposalController.find);
 // publication -> research. Owner or manager; checked per record in the service.
 const linkers = requireRole('faculty', 'admin', 'coordinator');
 router.get('/:id/links', ResearchLinkController.get);
+router.get('/:id/lifecycle', ResearchLinkController.lifecycle);
 router.put('/:id/links/parent', linkers, auditLog('link', 'proposal'), ResearchLinkController.setParent);
 router.put('/:id/links/publications/:publicationId', linkers, auditLog('link', 'publication'), ResearchLinkController.linkPublication);
 router.delete('/:id/links/publications/:publicationId', linkers, auditLog('unlink', 'publication'), ResearchLinkController.unlinkPublication);

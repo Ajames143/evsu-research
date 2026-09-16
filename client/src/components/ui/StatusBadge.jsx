@@ -19,6 +19,13 @@ const STATUS_MAP = {
   met:               { label: 'Met',               color: 'var(--color-success)', bg: 'var(--color-success-light)' },
   not_met:           { label: 'Not Met',           color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },
   no_requirement:    { label: 'No Requirement',    color: 'var(--text-muted)',    bg: 'var(--border-color-subtle)' },
+  // Compliance results: required output vs. verified accomplishment (domain/compliance.js).
+  exceeded:            { label: 'Exceeded',            color: 'var(--color-success)', bg: 'var(--color-success-light)' },
+  compliant:           { label: 'Compliant',           color: 'var(--color-success)', bg: 'var(--color-success-light)' },
+  partially_compliant: { label: 'Partially Compliant', color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },
+  at_risk:             { label: 'At Risk',             color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },
+  non_compliant:       { label: 'Non-Compliant',       color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },
+  exempt:              { label: 'Exempt',              color: 'var(--color-info)',    bg: 'var(--color-info-light)' },
   // Faculty research clearance (076) — a verdict for one clearance period.
   cleared:           { label: 'Cleared',           color: 'var(--color-success)', bg: 'var(--color-success-light)' },
   not_cleared:       { label: 'Not Cleared',       color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },

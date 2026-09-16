@@ -13,6 +13,7 @@ import StageStepper from '../../components/proposals/StageStepper.jsx';
 import InHouseReviewPanel from '../../components/proposals/InHouseReviewPanel.jsx';
 import ProposalFormPanel from '../../components/proposals/ProposalFormPanel.jsx';
 import ResearchLinksPanel from '../../components/proposals/ResearchLinksPanel.jsx';
+import LifecyclePanel from '../../components/proposals/LifecyclePanel.jsx';
 import OpportunityRatingsPanel from '../../components/proposals/OpportunityRatingsPanel.jsx';
 import PanelSummary from '../../components/reviews/PanelSummary.jsx';
 import { FEATURES } from '../../config/features.js';
@@ -416,6 +417,9 @@ export default function ProposalDetail() {
           {/* ── Overview ──────────────────────────────────────────────────── */}
           {activeTab === 'overview' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+
+              {/* Where the whole project stands on every track (domain/lifecycle.js) */}
+              <LifecyclePanel proposalId={proposal.id} />
 
               {/* Authors card */}
               <div className="card" style={{ padding: 'var(--space-6)' }}>

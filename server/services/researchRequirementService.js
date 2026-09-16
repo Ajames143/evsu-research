@@ -2,6 +2,8 @@ const requirements = require('../repositories/researchRequirementRepository');
 const { withTransaction } = require('../data/transaction');
 const { ACADEMIC_RANKS } = require('../constants/workflow');
 const { AppError, BadRequestError, NotFoundError } = require('../core/AppError');
+const ComplianceExemptionService = require('./complianceExemptionService');
+const { periodWindow, evaluate } = require('../domain/compliance');
 
 /** A rank with no saved row yet reads as "no threshold set" rather than being omitted. */
 function defaultRow(academic_rank) {
@@ -28,23 +30,6 @@ const QUOTA_FIELDS = {
 
 function isNonNegativeInt(v) {
   return Number.isInteger(v) && v >= 0;
-}
-
-/**
- * met/not_met/no_requirement — pure, so the dashboard and the "how am I doing"
- * card on a faculty member's own dashboard compute it identically.
- */
-function computeStatus(required, actual) {
-  const mins = [required.min_proposals, required.min_publications, required.min_completed_papers];
-  if (mins.every(m => Number(m) === 0)) return 'no_requirement';
-
-  const pairs = [
-    [required.min_proposals, actual.actual_proposals],
-    [required.min_publications, actual.actual_publications],
-    [required.min_completed_papers, actual.actual_completed],
-  ];
-  const allMet = pairs.every(([min, act]) => Number(min) === 0 || Number(act) >= Number(min));
-  return allMet ? 'met' : 'not_met';
 }
 
 /**
@@ -124,6 +109,20 @@ function dateParam(value, field) {
   return text;
 }
 
+/** A compliance row with numeric counts and its evaluated status (domain/compliance). */
+function toComplianceRow(r, window, exemption) {
+  const counts = {
+    actual_proposals: Number(r.actual_proposals),
+    actual_completed: Number(r.actual_completed),
+    actual_publications: Number(r.actual_publications),
+  };
+  return {
+    ...r,
+    ...counts,
+    ...evaluate({ ...r, ...counts }, { open: window.open, exemption }),
+  };
+}
+
 const ResearchRequirementService = {
   /** Every rank from the roster, saved or not, so the editor always shows all 10. */
   async list() {
@@ -152,8 +151,6 @@ const ResearchRequirementService = {
     await withTransaction(conn => requirements.upsertMany(rows, user.id, conn));
     return rows;
   },
-
-  computeStatus,
 
   /**
    * The submit-quota state for one faculty member in `cycleYear`: their rank's
@@ -234,26 +231,25 @@ const ResearchRequirementService = {
     const onlyActive = query.only_active === 'true' || query.only_active === true ||
       (query.only_active !== 'false' && Boolean(period.from || period.to));
 
-    const rows = await requirements.complianceRows(period, extraWhere, params, { onlyActive });
+    const window = periodWindow(period);
+    const [rows, exemptions] = await Promise.all([
+      requirements.complianceRows(period, extraWhere, params, { onlyActive }),
+      ComplianceExemptionService.byFacultyFor(window),
+    ]);
+
+    const evaluated = rows.map(r => toComplianceRow(r, window, exemptions.get(r.faculty_id)));
+    const counts = {};
+    for (const r of evaluated) counts[r.status] = (counts[r.status] || 0) + 1;
+
     return {
       // `year` stays on the payload for the year mode the page defaults to;
       // `period` tells it which window the numbers actually came from.
       year: period.year ?? null,
       period,
+      period_open: window.open,
       campuses: campusRows.map(r => r.campus),
-      rows: rows.map(r => ({
-        ...r,
-        actual_proposals: Number(r.actual_proposals),
-        actual_completed: Number(r.actual_completed),
-        actual_publications: Number(r.actual_publications),
-        min_proposals: Number(r.min_proposals) || 0,
-        min_publications: Number(r.min_publications) || 0,
-        min_completed_papers: Number(r.min_completed_papers) || 0,
-        status: computeStatus(
-          { min_proposals: r.min_proposals || 0, min_publications: r.min_publications || 0, min_completed_papers: r.min_completed_papers || 0 },
-          { actual_proposals: r.actual_proposals, actual_publications: r.actual_publications, actual_completed: r.actual_completed }
-        ),
-      })),
+      counts,
+      rows: query.status ? evaluated.filter(r => r.status === query.status) : evaluated,
     };
   },
 
@@ -263,30 +259,19 @@ const ResearchRequirementService = {
     const period = parsePeriod(query);
     const { extraWhere, params } = buildExtraWhere({ facultyId: instructorId });
 
-    const [row] = await requirements.complianceRows(period, extraWhere, params);
+    const window = periodWindow(period);
+    const [[row], exemptions] = await Promise.all([
+      requirements.complianceRows(period, extraWhere, params),
+      ComplianceExemptionService.byFacultyFor(window, instructorId),
+    ]);
     if (!row) throw new NotFoundError('No linked faculty record.');
 
-    const required = {
-      min_proposals: Number(row.min_proposals) || 0,
-      min_publications: Number(row.min_publications) || 0,
-      min_completed_papers: Number(row.min_completed_papers) || 0,
-    };
-    const actual = {
-      actual_proposals: Number(row.actual_proposals),
-      actual_completed: Number(row.actual_completed),
-      actual_publications: Number(row.actual_publications),
-    };
-
+    const result = toComplianceRow(row, window, exemptions.get(row.faculty_id));
     return {
       year: period.year ?? null,
       period,
-      faculty_id: row.faculty_id,
-      name: row.name,
-      academic_rank: row.academic_rank,
-      department: row.department,
-      ...required,
-      ...actual,
-      status: computeStatus(required, actual),
+      period_open: window.open,
+      ...result,
     };
   },
 };

@@ -71,6 +71,65 @@ class ResearchLinkRepository extends BaseRepository {
     );
   }
 
+  // ── Research Lifecycle Profile reads (domain/lifecycle.js) ──────────────
+
+  findLifecycleResearch(id) {
+    return this.row(
+      `SELECT id, instructor_id, submission_type, parent_proposal_id, title, reference_code, stage,
+              progress_percent, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date, is_published_study, updated_at
+         FROM research_proposals WHERE id = ? AND deleted_at IS NULL`,
+      [id]
+    );
+  }
+
+  findLifecyclePapers(proposalId) {
+    return this.rows(
+      `SELECT id, title, reference_code, stage, is_published_study, updated_at FROM research_proposals
+        WHERE parent_proposal_id = ? AND deleted_at IS NULL ORDER BY id`,
+      [proposalId]
+    );
+  }
+
+  /** The project's outputs across every one of its research ids. */
+  async findLifecycleOutputs(ids) {
+    const marks = ids.map(() => '?').join(',');
+    const [conferences, publications, transfers, commercialization, policies] = await Promise.all([
+      this.rows(
+        `SELECT id, title, venue_or_outlet, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, verification_status, updated_at
+           FROM dissemination_records
+          WHERE deleted_at IS NULL AND type = 'conference_presentation' AND proposal_id IN (${marks})
+          ORDER BY event_date DESC, id DESC`, ids),
+      this.rows(
+        `SELECT id, title, journal_name, publication_year, verification_status, updated_at
+           FROM publications WHERE deleted_at IS NULL AND proposal_id IN (${marks})
+          ORDER BY publication_year DESC, id DESC`, ids),
+      this.rows(
+        `SELECT id, title, stage, status, ip_type, ip_filing_date, ip_grant_date, verification_status, updated_at
+           FROM tech_transfers WHERE deleted_at IS NULL AND proposal_id IN (${marks})
+          ORDER BY updated_at DESC, id DESC`, ids),
+      this.rows(
+        `SELECT id, product_name, stage, verification_status, updated_at
+           FROM commercialization_records WHERE deleted_at IS NULL AND proposal_id IN (${marks})
+          ORDER BY updated_at DESC, id DESC`, ids),
+      this.rows(
+        `SELECT id, title, status, updated_at FROM policies
+          WHERE deleted_at IS NULL AND source_proposal_id IN (${marks})
+          ORDER BY updated_at DESC, id DESC`, ids),
+    ]);
+    return { conferences, publications, transfers, commercialization, policies };
+  }
+
+  /** When the researcher last confirmed this project in an update cycle (migration 080). */
+  lastConfirmed(ids) {
+    return this.value(
+      `SELECT MAX(s.submitted_at)
+         FROM update_cycle_confirmations c
+         JOIN update_cycle_submissions s ON s.cycle_id = c.cycle_id AND s.faculty_id = c.faculty_id
+        WHERE c.record_type = 'proposal' AND c.record_id IN (${ids.map(() => '?').join(',')})`,
+      ids
+    );
+  }
+
   setParent(id, parentId) {
     return this.run('UPDATE research_proposals SET parent_proposal_id = ? WHERE id = ?', [parentId, id]);
   }

@@ -7,6 +7,10 @@ const ResearchLinkController = {
     res.json(await ResearchLinkService.get(toId(req.params.id), req.user));
   }),
 
+  lifecycle: handle(async (req, res) => {
+    res.json(await ResearchLinkService.lifecycle(toId(req.params.id), req.user));
+  }),
+
   setParent: handle(async (req, res) => {
     const { oldValues, newValues } = await ResearchLinkService.setParent(toId(req.params.id), req.body, req.user);
     res.locals.auditOldValues = oldValues;

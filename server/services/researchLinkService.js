@@ -3,6 +3,8 @@ const proposals = require('../repositories/proposalRepository');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { isManager, isScoped } = require('../utils/scope');
 const OrgScopeService = require('./orgScopeService');
+const OpportunityService = require('./opportunityService');
+const { buildLifecycle } = require('../domain/lifecycle');
 
 /**
  * Links a research project across its records: complete paper -> proposal, and
@@ -76,6 +78,50 @@ const ResearchLinkService = {
 
     await links.setParent(id, parentId);
     return { oldValues: { parent_proposal_id: research.parent_proposal_id }, newValues: { parent_proposal_id: parentId } };
+  },
+
+  /**
+   * The Research Lifecycle Profile: the whole project (proposal plus complete
+   * papers) on every track at once, with its opportunity ratings.
+   */
+  async lifecycle(id, user) {
+    const research = await links.findLifecycleResearch(id);
+    if (!research) throw new NotFoundError('Research record not found.');
+    await assertMayRead(user, research);
+
+    const proposal = research.submission_type === 'proposal'
+      ? research
+      : (research.parent_proposal_id ? await links.findLifecycleResearch(research.parent_proposal_id) : null);
+    const papers = proposal
+      ? await links.findLifecyclePapers(proposal.id)
+      : [research];
+
+    const ids = [...new Set([...(proposal ? [proposal.id] : []), ...papers.map(p => p.id)])];
+    const [outputs, lastConfirmed, opportunities] = await Promise.all([
+      links.findLifecycleOutputs(ids),
+      links.lastConfirmed(ids),
+      OpportunityService.get(proposal ? proposal.id : research.id, user),
+    ]);
+
+    const { tracks, follow_ups } = buildLifecycle({
+      proposal, papers, ...outputs,
+      publishedFlag: [proposal, ...papers].some(r => r && Number(r.is_published_study) === 1),
+    });
+
+    const stamps = [proposal, ...papers, ...Object.values(outputs).flat()]
+      .filter(Boolean).map(r => r.updated_at).filter(Boolean).map(d => new Date(d).getTime());
+
+    return {
+      project: {
+        proposal: proposal ? { id: proposal.id, title: proposal.title, reference_code: proposal.reference_code } : null,
+        papers: papers.map(p => ({ id: p.id, title: p.title, reference_code: p.reference_code })),
+      },
+      tracks,
+      follow_ups,
+      opportunities: opportunities.dimensions.map(d => ({ dimension: d.dimension, label: d.label, rating: d.official_rating })),
+      last_update: stamps.length ? new Date(Math.max(...stamps)).toISOString() : null,
+      last_confirmed: lastConfirmed || null,
+    };
   },
 
   async linkPublication(id, publicationId, user) {
