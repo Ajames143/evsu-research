@@ -1,4 +1,6 @@
 jest.mock('../config/db', () => ({ query: jest.fn(), getConnection: jest.fn() }));
+// Campus/college scoping has its own tests (orgScope.test.js).
+jest.mock('../services/orgScopeService', () => ({ assertCovers: jest.fn(), covers: jest.fn(() => Promise.resolve(true)) }));
 jest.mock('../repositories/researchLinkRepository', () => ({
   findResearch:             jest.fn(),
   findParent:               jest.fn(),

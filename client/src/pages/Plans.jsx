@@ -19,7 +19,7 @@ import Presentations from './publications/Presentations.jsx';
 const VIEWS = [
   { key: 'policies',       label: 'Policies',              icon: 'fa-gavel',              Component: Policies },
   { key: 'tech-transfer',  label: 'Technology Transfer',   icon: 'fa-lightbulb',          Component: TechTransfer },
-  { key: 'funding',        label: 'Funding Opportunities', icon: 'fa-hand-holding-dollar', Component: FundingOpportunities, roles: ['admin', 'coordinator', 'director'] },
+  { key: 'funding',        label: 'Funding Opportunities', icon: 'fa-hand-holding-dollar', Component: FundingOpportunities, roles: ['admin', 'coordinator', 'director', 'executive'] },
   { key: 'publication',    label: 'Publication',           icon: 'fa-book',               Component: PublicationList },
   { key: 'commercialization', label: 'Commercialization',  icon: 'fa-store',              Component: Commercialization },
   { key: 'presentation',   label: 'Presentation',          icon: 'fa-chalkboard',         Component: Presentations },

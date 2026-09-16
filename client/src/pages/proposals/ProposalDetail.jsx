@@ -768,7 +768,7 @@ function EmptyState({ icon, title, body }) {
 // The duplicate pipeline stages are intentionally removed — the horizontal
 // StageStepper at the top of the page already covers those.
 function JourneyTimeline({ isPublished, userRole, outcomeLinks = {} }) {
-  const canSeeAll = ['admin', 'coordinator', 'staff', 'director'].includes(userRole);
+  const canSeeAll = ['admin', 'coordinator', 'staff', 'director', 'executive'].includes(userRole);
 
   const policyLink       = outcomeLinks?.policy || null;
   const techTransferLink = outcomeLinks?.tech_transfer || null;

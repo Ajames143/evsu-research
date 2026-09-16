@@ -65,7 +65,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   // highlighting it on them.
   const onRequirementsSection = location.pathname.startsWith('/research-requirements');
 
-  const canViewReports = isManager || role === 'staff' || role === 'director';
+  const canViewReports = isManager || role === 'staff' || role === 'director' || role === 'executive';
 
   // ORME Head (admin) and ORME Staff verify faculty-reported outputs.
   const isVerifier = isAdmin || role === 'staff';
@@ -262,6 +262,13 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               <NavLink to="/monitoring" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
                 <span className="sidebar__link-icon"><i className="fas fa-chart-line" /></span>
                 <span className="sidebar__link-text">Monitoring &amp; Evaluation</span>
+              </NavLink>
+            )}
+
+            {canViewReports && (
+              <NavLink to="/decision-support" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><i className="fas fa-lightbulb" /></span>
+                <span className="sidebar__link-text">Decision Support</span>
               </NavLink>
             )}
 

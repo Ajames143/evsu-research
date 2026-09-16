@@ -85,7 +85,7 @@ export function isProposalOverdue(proposal) {
  * Roles that see institution-wide figures rather than only their own records.
  * Mirrors server/utils/scope.js OVERSIGHT_ROLES.
  */
-export const OVERSIGHT_ROLES = ['admin', 'coordinator', 'staff', 'director'];
+export const OVERSIGHT_ROLES = ['admin', 'coordinator', 'staff', 'director', 'executive'];
 
 /**
  * Two-series chart colors. Validated for colorblind separation and 3:1 contrast

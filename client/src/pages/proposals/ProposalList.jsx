@@ -138,7 +138,7 @@ export default function ProposalList({ mode = 'default' }) {
   const refetchList = list.refetch;
   const refetchAnalytics = analytics.refetch;
   useEffect(() => {
-    if (!['admin', 'coordinator', 'director'].includes(user?.role)) return undefined;
+    if (!['admin', 'coordinator', 'director', 'executive'].includes(user?.role)) return undefined;
     const onProposalUpdated = () => { refetchList(); refetchAnalytics(); };
     window.addEventListener('rmeims:proposal_updated', onProposalUpdated);
     return () => window.removeEventListener('rmeims:proposal_updated', onProposalUpdated);

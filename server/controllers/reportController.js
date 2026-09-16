@@ -10,7 +10,7 @@ const ReportController = {
     res.json(await ReportService.byDepartment(req.user, req.query));
   }),
 
-  byStage: handle(async (_req, res) => {
+  byStage: handle(async (req, res) => {
     res.json(await ReportService.byStage(req.user));
   }),
 
@@ -18,11 +18,11 @@ const ReportController = {
     res.json(await ReportService.monthlyTrend(req.user, req.query));
   }),
 
-  budgetDistribution: handle(async (_req, res) => {
+  budgetDistribution: handle(async (req, res) => {
     res.json(await ReportService.budgetDistribution(req.user));
   }),
 
-  byYear: handle(async (_req, res) => {
+  byYear: handle(async (req, res) => {
     res.json(await ReportService.byYear(req.user));
   }),
 
@@ -30,7 +30,7 @@ const ReportController = {
     res.json(await ReportService.turnaround(req.user, req.query));
   }),
 
-  reviewerLoad: handle(async (_req, res) => {
+  reviewerLoad: handle(async (req, res) => {
     res.json({ reviewers: await ReportService.reviewerLoad() });
   }),
 
@@ -46,7 +46,7 @@ const ReportController = {
     res.json(await ReportService.byCollege(req.user, req.query));
   }),
 
-  byFundingSource: handle(async (_req, res) => {
+  byFundingSource: handle(async (req, res) => {
     res.json(await ReportService.byFundingSource(req.user));
   }),
 
@@ -54,7 +54,7 @@ const ReportController = {
     res.json(await ReportService.publicationStats(req.user, req.query));
   }),
 
-  outcomesMonitoring: handle(async (_req, res) => {
+  outcomesMonitoring: handle(async (req, res) => {
     res.json(await ReportService.outcomesMonitoring(req.user));
   }),
 };

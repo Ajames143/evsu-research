@@ -57,6 +57,7 @@ const Verification      = lazy(() => import('./pages/Verification.jsx'));
 const NeedsAttention    = lazy(() => import('./pages/NeedsAttention.jsx'));
 const UpdateCycles      = lazy(() => import('./pages/UpdateCycles.jsx'));
 const MyUpdate          = lazy(() => import('./pages/MyUpdate.jsx'));
+const DecisionSupport   = lazy(() => import('./pages/DecisionSupport.jsx'));
 const ComplianceDashboard  = lazy(() => import('./pages/requirements/ComplianceDashboard.jsx'));
 const Clearance            = lazy(() => import('./pages/requirements/Clearance.jsx'));
 // Shell with a view dropdown over Thresholds, Compliance and Clearance. It
@@ -121,7 +122,7 @@ export default function App() {
             <Route path="research/files/:type" element={<ProtectedRoute roles={['admin', 'coordinator', 'faculty']}><SubmittedFiles /></ProtectedRoute>} />
             <Route path="research/create"     element={<ProtectedRoute roles={['faculty']}><ProposalCreate /></ProtectedRoute>} />
             {/* Declared before research/:id — otherwise :id would swallow this path first. */}
-            <Route path="research/funding-opportunities" element={<ProtectedRoute roles={['admin', 'coordinator', 'director']}><FundingOpportunities /></ProtectedRoute>} />
+            <Route path="research/funding-opportunities" element={<ProtectedRoute roles={['admin', 'coordinator', 'director', 'executive']}><FundingOpportunities /></ProtectedRoute>} />
             <Route path="research/:id"        element={<ProposalDetail />} />
             <Route path="research/:id/edit"   element={<ProtectedRoute roles={['faculty', 'admin', 'coordinator']}><ProposalEdit /></ProtectedRoute>} />
 
@@ -157,7 +158,7 @@ export default function App() {
             <Route path="certificates"  element={<ResearchCertificates />} />
             <Route path="presentations" element={<Presentations />} />
             <Route path="commercialization" element={<Commercialization />} />
-            <Route path="reports"       element={<ProtectedRoute roles={['admin','coordinator','staff','director']}><Reports /></ProtectedRoute>} />
+            <Route path="reports"       element={<ProtectedRoute roles={['admin','coordinator','staff','director','executive']}><Reports /></ProtectedRoute>} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="categories"    element={<ProtectedRoute roles={['admin']}><Categories /></ProtectedRoute>} />
             <Route path="form-options"  element={<ProtectedRoute roles={['admin']}><FormOptions /></ProtectedRoute>} />
@@ -177,6 +178,8 @@ export default function App() {
             {/* Faculty Update Cycle — ORME runs it, faculty answer it (routes/updateCycles.js). */}
             <Route path="update-cycles" element={<ProtectedRoute roles={['admin', 'staff']}><UpdateCycles /></ProtectedRoute>} />
             <Route path="my-update"     element={<ProtectedRoute roles={['faculty']}><MyUpdate /></ProtectedRoute>} />
+            {/* Oversight roles, matching GET /reports/decision-support. */}
+            <Route path="decision-support" element={<ProtectedRoute roles={['admin','coordinator','staff','director','executive']}><DecisionSupport /></ProtectedRoute>} />
             {/* One shell with a view dropdown covering the three threshold
                 screens; the per-view routes below stay so old links resolve. */}
             <Route path="research-requirements"             element={<ProtectedRoute roles={['admin', 'director']}><ResearchRequirementsHub /></ProtectedRoute>} />

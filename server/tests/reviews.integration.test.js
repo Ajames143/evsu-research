@@ -5,6 +5,8 @@ const jwt = require('jsonwebtoken');
 
 const db = require('../config/db');
 jest.mock('../config/db', () => ({ query: jest.fn(), getConnection: jest.fn() }));
+// Campus/college scoping has its own tests (orgScope.test.js).
+jest.mock('../services/orgScopeService', () => ({ assertCovers: jest.fn(), covers: jest.fn(() => Promise.resolve(true)) }));
 jest.mock('../utils/logger', () => ({
   logger: { error: jest.fn(), info: jest.fn(), warn: jest.fn() },
   requestLogger: (_req, _res, next) => next(),

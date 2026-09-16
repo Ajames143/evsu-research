@@ -6,6 +6,8 @@ const { exportLimiter } = require('../middleware/rateLimiter');
 const ReportController = require('../controllers/reportController');
 const ProposalController = require('../controllers/proposalController');
 const OpportunityController = require('../controllers/opportunityController');
+const DecisionSupportService = require('../services/decisionSupportService');
+const { handle } = require('../core/http/handlers');
 
 /**
  * Reporting routes — historical, filterable and exportable, as against the
@@ -31,6 +33,8 @@ router.get('/by-rank',            ReportController.byRank);
 router.get('/by-college',         ReportController.byCollege);
 // Official opportunity ratings per pathway (migration 083).
 router.get('/opportunities',      OpportunityController.summary);
+// Findings and suggested actions, within the user's campus or college (migration 085).
+router.get('/decision-support',   handle(async (req, res) => res.json(await DecisionSupportService.overview(req.user))));
 router.get('/publication-stats',  ReportController.publicationStats);
 router.get('/by-funding-source',  ReportController.byFundingSource);
 router.get('/outcomes-monitoring', ReportController.outcomesMonitoring);

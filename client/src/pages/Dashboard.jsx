@@ -343,6 +343,14 @@ export default function Dashboard() {
   return (
     <div style={{ padding: 'var(--space-8)' }}>
 
+      {/* A coordinator sees nothing until the ORME Head assigns an area (migration 085). */}
+      {user?.role === 'coordinator' && !user?.scope_campus && !user?.scope_college && (
+        <div className="alert alert--warning" style={{ marginBottom: 'var(--space-5)' }}>
+          <strong>No campus or college assigned.</strong> Your account shows no research until the ORME Head
+          assigns your area in User Management.
+        </div>
+      )}
+
       {/* Page Header */}
       <div className="content__header">
         <div>

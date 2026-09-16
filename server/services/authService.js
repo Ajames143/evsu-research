@@ -107,7 +107,10 @@ const AuthService = {
     });
 
     logger.info('Login successful', { userId: user.id, email, role: user.role });
-    return { claims, token };
+    // Organisational scope (migration 085) is not in the token — verifyToken reads it
+    // live — but the client needs it straight away, before its first /auth/me.
+    const scope = { scope_campus: user.scope_campus || null, scope_college: user.scope_college || null };
+    return { claims, token, scope };
   },
 
   /** Self-service registration — creates an inactive account awaiting email verification. */

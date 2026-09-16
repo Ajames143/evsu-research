@@ -58,6 +58,8 @@ const emptyUserForm = {
   program_id: '',
   academic_rank: '',
   campus: '',
+  scope_campus: '',
+  scope_college: '',
 };
 function fmtDate(ds) {
   if (!ds) return '—';
@@ -71,7 +73,19 @@ const ROLE_STYLE = {
   faculty: { bg: '#FEF9C3', color: '#92400E', label: 'Faculty' },
   staff: { bg: '#E0E7FF', color: '#3730A3', label: 'Staff' },
   director: { bg: '#DBEAFE', color: '#1D4ED8', label: 'Director' },
+  executive: { bg: '#EDE9FE', color: '#5B21B6', label: 'Executive' },
 };
+
+/** Roles that can be limited to one campus or college (migration 085). */
+const SCOPED_ROLES = ['coordinator', 'executive'];
+
+/** A coordinator's or executive's area, as shown under their role. */
+function scopeText(u) {
+  if (!SCOPED_ROLES.includes(u.role)) return null;
+  const parts = [u.scope_campus, u.scope_college].filter(Boolean);
+  if (parts.length) return parts.join(' · ');
+  return u.role === 'executive' ? 'University-wide' : 'No area assigned — sees nothing';
+}
 const POSITION_LABELS = { head: 'Head', rmeo: 'RMEO' };
 function RoleBadge({ role, position }) {
   const s = ROLE_STYLE[role] || { bg: '#F3F4F6', color: '#374151', label: role };
@@ -319,6 +333,8 @@ export default function UserManagement() {
       program_id:    u.program_id    || '',
       academic_rank: u.academic_rank || '',
       campus:        u.campus        || '',
+      scope_campus:  u.scope_campus  || '',
+      scope_college: u.scope_college || '',
     });
     setFormError('');
     setFormSuccess('');
@@ -384,6 +400,9 @@ export default function UserManagement() {
         // Both live on the faculty profile, so they only travel with that role.
         academic_rank: form.role === 'faculty' ? form.academic_rank || null : undefined,
         campus:        form.role === 'faculty' ? form.campus        || null : undefined,
+        // A coordinator's or executive's area; blank for an executive means university-wide.
+        scope_campus:  SCOPED_ROLES.includes(form.role) ? form.scope_campus  || null : undefined,
+        scope_college: SCOPED_ROLES.includes(form.role) ? form.scope_college || null : undefined,
       };
 
       if (form.password) {
@@ -521,6 +540,7 @@ export default function UserManagement() {
             <option value="faculty">Faculty</option>
             <option value="staff">Staff</option>
             <option value="director">Director</option>
+            <option value="executive">Executive</option>
           </select>
           <i className="fas fa-chevron-down" style={{
             position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
@@ -637,7 +657,12 @@ export default function UserManagement() {
                     <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>{u.email}</td>
 
                     {/* Role */}
-                    <td><RoleBadge role={u.role} position={u.position} /></td>
+                    <td>
+                      <RoleBadge role={u.role} position={u.position} />
+                      {scopeText(u) && (
+                        <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>{scopeText(u)}</span>
+                      )}
+                    </td>
 
                     {/* Status */}
                     <td><StatusBadge active={u.is_active} /></td>
@@ -817,7 +842,12 @@ export default function UserManagement() {
                       <span style={{ fontWeight: 600, color: '#111827', fontSize: '0.875rem' }}>{displayName(u)}</span>
                       <div style={{ color: '#6B7280', fontSize: '0.75rem' }}>{u.email}</div>
                     </td>
-                    <td><RoleBadge role={u.role} position={u.position} /></td>
+                    <td>
+                      <RoleBadge role={u.role} position={u.position} />
+                      {scopeText(u) && (
+                        <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>{scopeText(u)}</span>
+                      )}
+                    </td>
                     <td style={{ paddingLeft: 16, paddingRight: 16 }}>
                       <MembershipChips rows={roster?.memberships?.[u.id]} />
                     </td>
@@ -933,6 +963,7 @@ export default function UserManagement() {
                 <option value="faculty">Faculty</option>
                 <option value="staff">Staff</option>
                 <option value="director">Director</option>
+                <option value="executive">Executive</option>
               </select>
             </div>
             <div className="form-group" style={{ flex: 1 }}>
@@ -973,6 +1004,32 @@ export default function UserManagement() {
                 <option value="head">Head</option>
                 <option value="rmeo">RMEO</option>
               </select>
+            </div>
+          )}
+
+          {SCOPED_ROLES.includes(form.role) && (
+            <div className="form-row">
+              <div className="form-group">
+                <label className="form-label">Area — Campus</label>
+                <select className="form-input" value={form.scope_campus} onChange={handleFormChange('scope_campus')}>
+                  <option value="">Any campus</option>
+                  {campusNames.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Area — College</label>
+                <select className="form-input" value={form.scope_college} onChange={handleFormChange('scope_college')}>
+                  <option value="">Any college</option>
+                  {[...new Set(departments.map(d => d.college).filter(c => c && c !== 'Unassigned'))].sort().map(c => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <span className="form-hint" style={{ flexBasis: '100%' }}>
+                {form.role === 'coordinator'
+                  ? 'A coordinator sees and acts on research from this campus or college only, and sees nothing until one is set.'
+                  : 'Leave both blank for university-wide access, e.g. the President or a Vice President.'}
+              </span>
             </div>
           )}
 

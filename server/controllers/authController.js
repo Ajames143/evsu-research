@@ -16,9 +16,9 @@ const AuthController = {
   },
 
   login: handle(async (req, res) => {
-    const { claims, token } = await AuthService.login(req.body, req.ip);
+    const { claims, token, scope } = await AuthService.login(req.body, req.ip);
     res.cookie('token', token, getSessionCookieOptions());
-    res.json({ user: claims, message: `Welcome back, ${claims.first_name}!` });
+    res.json({ user: { ...claims, ...scope }, message: `Welcome back, ${claims.first_name}!` });
   }),
 
   logout: handle(async (req, res) => {
