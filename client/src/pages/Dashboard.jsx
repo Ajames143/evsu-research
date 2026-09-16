@@ -18,6 +18,7 @@ import { timeAgo, getInitials, avatarColor } from '../utils/helpers.js';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
 import { DashboardSkeleton } from '../components/ui/Skeleton.jsx';
 import { researchRequirementsApi } from '../api/researchRequirementsApi';
+import { clearanceApi } from '../api/clearanceApi';
 
 ChartJS.register(
   ArcElement, Tooltip, Legend,
@@ -253,6 +254,69 @@ function FacultyComplianceCard({ year }) {
   );
 }
 
+/**
+ * Faculty-facing "am I cleared this period?" card.
+ *
+ * Clearance reads output already recorded by the period's cutoff — nothing is
+ * submitted here, so this card is a statement of standing, not a form. A
+ * member with no clearance period open sees nothing at all rather than an
+ * empty shell.
+ *
+ * The verdict shown is the effective one: the RMEO's override where there is
+ * one, otherwise what the rank thresholds computed.
+ */
+function FacultyClearanceCard() {
+  const [data, setData] = useState(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    clearanceApi.forMe()
+      .then(r => { if (!cancelled) setData(r.data); })
+      .catch(() => { if (!cancelled) setData(null); })
+      .finally(() => { if (!cancelled) setLoaded(true); });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (!loaded || !data?.period || !data?.clearance) return null;
+
+  const { period, clearance } = data;
+  const cleared = clearance.effective_status === 'cleared';
+  const cutoff = new Date(period.cutoff_on).toLocaleDateString('en-US', {
+    month: 'long', day: 'numeric', year: 'numeric',
+  });
+
+  // One status strip, not a second scorecard: the Research Output Commitment
+  // card directly above already shows the counts against the same thresholds,
+  // so repeating them here only invited the two to be read as disagreeing.
+  return (
+    <div className="card animate-in" style={{
+      padding: 'var(--space-4) var(--space-6)', marginBottom: 'var(--space-6)',
+      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+      flexWrap: 'wrap', gap: 12,
+    }}>
+      <div>
+        <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--text-primary)' }}>
+          Research Clearance — {period.name}
+        </span>
+        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 2 }}>
+          {cleared
+            ? `Cleared on ${period.cycle_year} output recorded by ${cutoff}.`
+            : `Record the outstanding ${period.cycle_year} output on or before ${cutoff} to be cleared.`}
+        </div>
+        {clearance.override_status && (
+          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-warning)', fontWeight: 600, marginTop: 2 }}>
+            <i className="fas fa-user-pen" style={{ marginRight: 5 }} />
+            Set by the Research Office
+            {clearance.override_reason ? ` — ${clearance.override_reason}` : ''}
+          </div>
+        )}
+      </div>
+      <StatusBadge status={clearance.effective_status} />
+    </div>
+  );
+}
+
 /* ── Dashboard ── */
 export default function Dashboard() {
   const { user } = useAuth();
@@ -305,6 +369,9 @@ export default function Dashboard() {
       {user?.role === 'faculty' && (
         <FacultyComplianceCard year={displayYear || new Date().getFullYear()} />
       )}
+
+      {/* Clearance for the open period, judged against the same thresholds. */}
+      {user?.role === 'faculty' && <FacultyClearanceCard />}
 
       {/* Stat Cards */}
       <div className="stat-cards animate-in">

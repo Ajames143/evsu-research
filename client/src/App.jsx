@@ -52,9 +52,11 @@ const Settings          = lazy(() => import('./pages/Settings.jsx'));
 const Forbidden         = lazy(() => import('./pages/Forbidden.jsx'));
 const ChatPage          = lazy(() => import('./pages/ChatPage.jsx'));
 const Monitoring        = lazy(() => import('./pages/Monitoring.jsx'));
-const ResearchRequirements = lazy(() => import('./pages/requirements/ResearchRequirements.jsx'));
 const ComplianceDashboard  = lazy(() => import('./pages/requirements/ComplianceDashboard.jsx'));
 const Clearance            = lazy(() => import('./pages/requirements/Clearance.jsx'));
+// Shell with a view dropdown over Thresholds, Compliance and Clearance. It
+// imports the thresholds page directly, so that one has no lazy const here.
+const ResearchRequirementsHub = lazy(() => import('./pages/requirements/ResearchRequirementsHub.jsx'));
 
 // ── Protected Route wrapper ───────────────────────────────────────────────────
 function ProtectedRoute({ children, roles }) {
@@ -157,7 +159,9 @@ export default function App() {
                 'director' here let the page mount and then fail on its own fetches
                 with 403 instead of routing to /403. */}
             <Route path="monitoring"    element={<ProtectedRoute roles={['admin']}><Monitoring /></ProtectedRoute>} />
-            <Route path="research-requirements"             element={<ProtectedRoute roles={['admin', 'director']}><ResearchRequirements /></ProtectedRoute>} />
+            {/* One shell with a view dropdown covering the three threshold
+                screens; the per-view routes below stay so old links resolve. */}
+            <Route path="research-requirements"             element={<ProtectedRoute roles={['admin', 'director']}><ResearchRequirementsHub /></ProtectedRoute>} />
             <Route path="research-requirements/compliance"  element={<ProtectedRoute roles={['admin', 'director']}><ComplianceDashboard /></ProtectedRoute>} />
             {/* Clearance is judged against the same rank thresholds, so it sits
                 with them and carries the same guard as the API route. */}

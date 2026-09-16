@@ -25,17 +25,39 @@ const RECORDED_BY = {
 };
 
 /**
- * An inclusive window as SQL. `counts_from` may be absent — "everything on
- * record by the cutoff" is the common case — and the upper bound covers the
- * whole of the cutoff day, so output entered at 4pm on the deadline counts.
+ * What counts for a period: output of the period's own cycle year that was on
+ * record by its cutoff. Both halves are needed, and they answer different
+ * questions.
+ *
+ * The cutoff answers "was it filed in time?". The cycle year answers "is this
+ * the year's work?" — without it a paper published in 2019 and entered today
+ * would clear 2026, because entering it is all the date window can see. That
+ * is not hypothetical here: this install's publications span 2023–2026 but
+ * were all bulk-loaded on the same August afternoon, so the cutoff alone
+ * credited every one of them to the current period.
+ *
+ * `counts_from` may be absent — "everything on record by the cutoff" is the
+ * common case — and the upper bound covers the whole of the cutoff day, so
+ * output entered at 4pm on the deadline counts.
+ *
+ * Clause and argument order are built together so the placeholders stay in
+ * step with the SQL they are spliced into.
  */
-function window(expr, { counts_from: from, cutoff_on: to }) {
-  const clauses = [`${expr} < DATE_ADD(?, INTERVAL 1 DAY)`];
-  const args = [to];
-  if (from) {
-    clauses.unshift(`${expr} >= ?`);
-    args.unshift(from);
+function window(expr, yearExpr, { counts_from: from, cutoff_on: to, cycle_year: year }) {
+  const clauses = [];
+  const args = [];
+
+  if (year) {
+    clauses.push(`${yearExpr} = ?`);
+    args.push(year);
   }
+  if (from) {
+    clauses.push(`${expr} >= ?`);
+    args.push(from);
+  }
+  clauses.push(`${expr} < DATE_ADD(?, INTERVAL 1 DAY)`);
+  args.push(to);
+
   return { clause: clauses.join(' AND '), args };
 }
 
@@ -103,9 +125,12 @@ class ClearanceRepository extends BaseRepository {
    * `recorded_*` columns are what was snapshotted the last time it was.
    */
   clearanceRows(period, extraWhere = '', params = [], conn) {
-    const proposals    = window(RECORDED_BY.proposal, period);
-    const completed    = window(RECORDED_BY.completed, period);
-    const publications = window(RECORDED_BY.publication, period);
+    // Proposals carry the cycle year outright; publications are dated by the
+    // year they were published, which is the same column the compliance
+    // dashboard measures a year by — so the two screens now agree.
+    const proposals    = window(RECORDED_BY.proposal,    'rp.cycle_year',       period);
+    const completed    = window(RECORDED_BY.completed,   'rp.cycle_year',       period);
+    const publications = window(RECORDED_BY.publication, 'p.publication_year',  period);
 
     return this.rows(
       `SELECT

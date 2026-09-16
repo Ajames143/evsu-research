@@ -58,6 +58,12 @@ export default function Sidebar({ collapsed, mobileOpen }) {
     || location.pathname.startsWith('/form-options')
     || location.pathname.startsWith('/users');
 
+  // Research Requirements is a single link now: Thresholds, Compliance and
+  // Clearance are picked from the dropdown on the page itself rather than from
+  // three sidebar items. The old per-view routes still resolve, so keep
+  // highlighting it on them.
+  const onRequirementsSection = location.pathname.startsWith('/research-requirements');
+
   const canViewReports = isManager || role === 'staff' || role === 'director';
 
   // Fetch unread notification count for badge
@@ -215,25 +221,12 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               </NavLink>
             )}
 
-            {/* RMEO Head (Director) & Admin: set rank-based thresholds and review compliance */}
+            {/* RMEO Head (Director) & Admin: rank thresholds, the compliance
+                report and clearance — one link, three views on the page. */}
             {(isAdmin || role === 'director') && (
-              <NavLink to="/research-requirements" end className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+              <NavLink to="/research-requirements" className={() => `sidebar__link ${onRequirementsSection ? 'active' : ''}`}>
                 <span className="sidebar__link-icon"><i className="fas fa-clipboard-check" /></span>
                 <span className="sidebar__link-text">Research Requirements</span>
-              </NavLink>
-            )}
-
-            {(isAdmin || role === 'director') && (
-              <NavLink to="/research-requirements/compliance" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-                <span className="sidebar__link-icon"><i className="fas fa-chart-pie" /></span>
-                <span className="sidebar__link-text">Compliance Dashboard</span>
-              </NavLink>
-            )}
-
-            {(isAdmin || role === 'director') && (
-              <NavLink to="/research-requirements/clearance" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-                <span className="sidebar__link-icon"><i className="fas fa-stamp" /></span>
-                <span className="sidebar__link-text">Research Clearance</span>
               </NavLink>
             )}
           </div>
