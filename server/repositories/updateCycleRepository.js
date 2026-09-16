@@ -25,7 +25,7 @@ const ACTIVE_RECORDS = `
     FROM commercialization_records c
    WHERE c.deleted_at IS NULL AND c.instructor_id = ? AND c.stage <> 'discontinued'`;
 
-const CYCLE_COLUMNS = `id, name, DATE_FORMAT(opens_on, '%Y-%m-%d') AS opens_on,
+const CYCLE_COLUMNS = `id, name, period_id, DATE_FORMAT(opens_on, '%Y-%m-%d') AS opens_on,
   DATE_FORMAT(due_on, '%Y-%m-%d') AS due_on, closed_at, created_at`;
 
 /** Faculty who hold a live faculty account — the people a cycle asks. */
@@ -65,10 +65,10 @@ class UpdateCycleRepository extends BaseRepository {
     );
   }
 
-  async create({ name, opensOn, dueOn, userId }) {
+  async create({ name, periodId, opensOn, dueOn, userId }) {
     const result = await this.run(
-      'INSERT INTO update_cycles (name, opens_on, due_on, created_by) VALUES (?, ?, ?, ?)',
-      [name, opensOn, dueOn, userId]
+      'INSERT INTO update_cycles (name, period_id, opens_on, due_on, created_by) VALUES (?, ?, ?, ?, ?)',
+      [name, periodId ?? null, opensOn, dueOn, userId]
     );
     return result.insertId;
   }

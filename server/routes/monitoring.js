@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const { verifyToken } = require('../middleware/auth');
 const { requireRole } = require('../middleware/roles');
+const { auditLog } = require('../middleware/auditLog');
 const MonitoringController = require('../controllers/monitoringController');
 
 /**
@@ -14,6 +15,8 @@ router.use(verifyToken);
 
 router.get('/queue',         requireRole('admin', 'staff'), MonitoringController.queue);
 router.get('/queue/summary', requireRole('admin', 'staff'), MonitoringController.queueSummary);
+router.get('/thresholds',    requireRole('admin', 'staff'), MonitoringController.thresholds);
+router.put('/thresholds',    requireRole('admin'), auditLog('update', 'system_settings'), MonitoringController.saveThresholds);
 
 router.get('/',        requireRole('admin'), MonitoringController.list);
 router.get('/summary', requireRole('admin'), MonitoringController.summary);

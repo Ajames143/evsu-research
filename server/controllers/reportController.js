@@ -11,19 +11,19 @@ const ReportController = {
   }),
 
   byStage: handle(async (_req, res) => {
-    res.json(await ReportService.byStage());
+    res.json(await ReportService.byStage(req.user));
   }),
 
   monthlyTrend: handle(async (req, res) => {
-    res.json(await ReportService.monthlyTrend(req.query));
+    res.json(await ReportService.monthlyTrend(req.user, req.query));
   }),
 
   budgetDistribution: handle(async (_req, res) => {
-    res.json(await ReportService.budgetDistribution());
+    res.json(await ReportService.budgetDistribution(req.user));
   }),
 
   byYear: handle(async (_req, res) => {
-    res.json(await ReportService.byYear());
+    res.json(await ReportService.byYear(req.user));
   }),
 
   turnaround: handle(async (req, res) => {
@@ -47,15 +47,15 @@ const ReportController = {
   }),
 
   byFundingSource: handle(async (_req, res) => {
-    res.json(await ReportService.byFundingSource());
+    res.json(await ReportService.byFundingSource(req.user));
   }),
 
   publicationStats: handle(async (req, res) => {
-    res.json(await ReportService.publicationStats(req.query));
+    res.json(await ReportService.publicationStats(req.user, req.query));
   }),
 
   outcomesMonitoring: handle(async (_req, res) => {
-    res.json(await ReportService.outcomesMonitoring());
+    res.json(await ReportService.outcomesMonitoring(req.user));
   }),
 };
 

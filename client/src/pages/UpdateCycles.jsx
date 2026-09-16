@@ -29,7 +29,7 @@ const STATUS_BADGES = {
   overdue:     { cls: 'badge--danger',  label: 'Update overdue' },
 };
 
-const EMPTY_FORM = { name: '', opens_on: '', due_on: '' };
+const EMPTY_FORM = { period_id: '', name: '', opens_on: '', due_on: '' };
 
 export default function UpdateCycles() {
   const { user } = useAuth();
@@ -37,6 +37,16 @@ export default function UpdateCycles() {
 
   const { data: cycleData, loading: cyclesLoading, refetch: refetchCycles } = useFetch('/update-cycles');
   const cycles = cycleData?.data || [];
+  const { data: periodData } = useFetch(isHead ? '/reporting-periods' : null);
+  const periods = periodData?.data || [];
+
+  // Picking a period fills in its name and dates; the due date defaults to the period's end.
+  const pickPeriod = (e) => {
+    const period = periods.find(p => String(p.id) === e.target.value);
+    setForm(f => (period
+      ? { ...f, period_id: String(period.id), name: period.name, opens_on: period.starts_on, due_on: period.ends_on }
+      : { ...f, period_id: '' }));
+  };
 
   const [cycleId, setCycleId] = useState(null);
   const [status, setStatus]   = useState('');
@@ -239,6 +249,15 @@ export default function UpdateCycles() {
           </button>
         </>}
       >
+        {periods.length > 0 && (
+          <div className="form-group">
+            <label className="form-label">Reporting period</label>
+            <select className="form-input" value={form.period_id} onChange={pickPeriod}>
+              <option value="">Choose a period, or enter the details below</option>
+              {periods.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+        )}
         <div className="form-group">
           <label className="form-label">Name <span className="required">*</span></label>
           <input className="form-input" value={form.name} onChange={upd('name')} maxLength={100}

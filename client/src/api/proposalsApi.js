@@ -20,6 +20,10 @@ export const proposalsApi = {
   setLinkParent: (id, parentId) => api.put(`/proposals/${id}/links/parent`, { parent_proposal_id: parentId }),
   linkPublication: (id, pubId) => api.put(`/proposals/${id}/links/publications/${pubId}`),
   unlinkPublication: (id, pubId) => api.delete(`/proposals/${id}/links/publications/${pubId}`),
+  // Opportunity ratings (migration 083)
+  opportunities: (id) => api.get(`/proposals/${id}/opportunities`),
+  rateOpportunity: (id, dimension, body) => api.put(`/proposals/${id}/opportunities/${dimension}`, body),
+  suggestOpportunity: (id, dimension, body) => api.put(`/proposals/${id}/opportunities/${dimension}/suggestion`, body),
 };
 
 export default proposalsApi;

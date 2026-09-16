@@ -1,6 +1,6 @@
 const { SUBMISSION_TYPES, STAGE_STATUS } = require('../constants/workflow');
 const { buildFilters } = require('../core/filters');
-const { isScoped, scopedInstructorId } = require('../utils/scope');
+const { isScoped, scopedInstructorId, isOrgScoped, orgScopeSql } = require('../utils/scope');
 
 /**
  * The one definition of how research_proposals can be filtered.
@@ -74,6 +74,12 @@ const PROPOSAL_FILTERS = {
   campus:          { type: 'string', column: CAMPUS_EXPR },
   college:         { type: 'string', column: COLLEGE_EXPR },
   department:      { type: 'string', column: 'd.name' },
+  // The proponent's program (migration 082) and academic rank, from their profile.
+  program: {
+    type: 'string',
+    match: ph => `EXISTS (SELECT 1 FROM programs pg WHERE pg.id = f.program_id AND pg.name IN (${ph}))`,
+  },
+  academic_rank:   { type: 'string', column: 'f.academic_rank' },
   cluster:                 formOptionMatch('cluster', 'rp.research_cluster'),
   priority_agenda:         formOptionMatch('priority_agenda', 'rp.priority_agenda'),
   socioeconomic_objective: formOptionMatch('socioeconomic_objective', 'rp.socioeconomic_objective'),
@@ -132,6 +138,12 @@ function recordConditions(user, spec, query, { base = [], omit } = {}) {
   if (isScoped(user)) {
     conditions.push('rp.instructor_id = ?');
     params.push(scopedInstructorId(user));
+  }
+  // A coordinator or executive limited to a campus or college (migration 085).
+  if (isOrgScoped(user)) {
+    const scope = orgScopeSql(user, 'rp.instructor_id');
+    conditions.push(scope.sql);
+    params.push(...scope.params);
   }
   const filters = buildFilters(spec, query, { omit });
   return { conditions: [...conditions, ...filters.conditions], params: [...params, ...filters.params] };

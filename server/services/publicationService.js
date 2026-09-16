@@ -6,7 +6,9 @@ const { storedPathFor, MAX_BYTES } = require('../middleware/publicationUpload');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { buildPatch } = require('../core/sqlPatch');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
-const { isScoped, scopedInstructorId, isManager } = require('../utils/scope');
+const { isScoped, scopedInstructorId, isManager, isOrgScoped, orgScopeSql } = require('../utils/scope');
+const OrgScopeService = require('./orgScopeService');
+
 const {
   PUBLICATION_STATUS,
   UTILIZATION_NONE,
@@ -62,6 +64,11 @@ const PublicationService = {
                       OR EXISTS (SELECT 1 FROM publication_co_authors pca
                                   WHERE pca.publication_id = p.id AND pca.faculty_id = ?))`;
       params.push(scopedInstructorId(user), scopedInstructorId(user));
+    }
+    if (isOrgScoped(user)) {
+      const org = orgScopeSql(user, 'p.instructor_id');
+      where += ` AND ${org.sql}`;
+      params.push(...org.params);
     }
 
     if (query.utilization && VALID_UTILIZATIONS.includes(query.utilization)) {
@@ -141,6 +148,7 @@ const PublicationService = {
 
     const isOwner = pub.instructor_id === user.instructor_id;
     if (!isOwner && !isManager(user)) throw new ForbiddenError('You can only edit your own publications.');
+    if (!isOwner) await OrgScopeService.assertCovers(user, pub.instructor_id);
 
     if (title && !title.trim()) throw new BadRequestError('Title cannot be empty.');
     if (publication_type !== undefined && !VALID_PUBLICATION_TYPES.includes(publication_type)) {
@@ -208,6 +216,7 @@ const PublicationService = {
       if (!isOwner && !isManager(user)) {
         throw new ForbiddenError('You can only attach files to your own publications.');
       }
+      if (!isOwner) await OrgScopeService.assertCovers(user, pub.instructor_id);
 
       // Multer has already written the file, so the content check happens here,
       // before the path reaches the database — the same check the proposal,
@@ -248,6 +257,7 @@ const PublicationService = {
     if (!isOwner && !isManager(user)) {
       throw new ForbiddenError('You can only remove files from your own publications.');
     }
+    if (!isOwner) await OrgScopeService.assertCovers(user, pub.instructor_id);
 
     const existing = await publications.findFile(pubId);
     if (!existing?.file_path) throw new NotFoundError('This publication has no file.');
@@ -263,6 +273,7 @@ const PublicationService = {
 
     const isOwner = pub.instructor_id === user.instructor_id;
     if (!isOwner && !isManager(user)) throw new ForbiddenError('You can only delete your own publications.');
+    if (!isOwner) await OrgScopeService.assertCovers(user, pub.instructor_id);
 
     await publications.softDelete(pubId);
   },

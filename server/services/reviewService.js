@@ -4,6 +4,8 @@ const { withTransaction } = require('../data/transaction');
 const { AppError, BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { STAGE_STATUS, resolveTarget, canTransition } = require('../constants/workflow');
 const { parsePagination, buildMeta } = require('../core/pagination');
+const { orgScopeSql } = require('../utils/scope');
+const OrgScopeService = require('./orgScopeService');
 const {
   reviewSettings, activeRubric, weightedTotal, bandedRecommendation,
   currentRound, panelSummary, eligibleReviewers,
@@ -50,7 +52,8 @@ async function requireOwnAssignment(assignmentId, user, load = reviews.findAssig
 
 const ReviewService = {
   /** The chair's pending queue, across both review tracks. */
-  async queue(query) {
+  async queue(query, user) {
+    const scope = orgScopeSql(user, 'rp.instructor_id');
     const pagination = parsePagination(query, { defaultPerPage: 25, maxPerPage: 100 });
 
     const filter = query.filter || 'all';
@@ -59,9 +62,9 @@ const ReviewService = {
     if (filter === 'under_review') stageWhere = "rp.stage IN ('research_hearing','in_house_review')";
 
     const [total, proposals, counts, settings] = await Promise.all([
-      reviews.countQueue(stageWhere),
-      reviews.findQueue(stageWhere, pagination),
-      reviews.queueCounts(),
+      reviews.countQueue(stageWhere, scope),
+      reviews.findQueue(stageWhere, pagination, scope),
+      reviews.queueCounts(scope),
       reviewSettings(),
     ]);
 
@@ -406,6 +409,7 @@ const ReviewService = {
     const outcome = await withTransaction(async (conn) => {
       const proposal = await reviews.findProposalForDecision(proposalId, conn);
       if (!proposal) throw new NotFoundError('Proposal not found.');
+      await OrgScopeService.assertCovers(user, proposal.instructor_id);
 
       const targetStage = resolveTarget(decision, proposal.submission_type);
       if (!canTransition(proposal.submission_type, proposal.stage, targetStage)) {
@@ -470,9 +474,10 @@ const ReviewService = {
    * Start the type-specific review track (Research Hearing for proposals,
    * In-House Review for complete papers).
    */
-  async startReview(proposalId) {
+  async startReview(proposalId, user) {
     const proposal = await reviews.findProposalStage(proposalId);
     if (!proposal) throw new NotFoundError('Proposal not found.');
+    await OrgScopeService.assertCovers(user, proposal.instructor_id);
 
     const targetStage = resolveTarget('start_review', proposal.submission_type);
     if (!canTransition(proposal.submission_type, proposal.stage, targetStage)) {

@@ -11,6 +11,10 @@ jest.mock('../repositories/monitoringQueueRepository', () => ({
   updateCycleOverdue:    jest.fn(),
 }));
 
+jest.mock('../services/monitoringSettingsService', () => ({
+  getThresholds: jest.fn(() => Promise.resolve(require('../domain/monitoringQueue').THRESHOLDS)),
+}));
+
 const queue = require('../repositories/monitoringQueueRepository');
 const MonitoringQueueService = require('../services/monitoringQueueService');
 const { toQueueItem, THRESHOLDS, REASON_KEYS } = require('../domain/monitoringQueue');

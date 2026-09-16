@@ -6,7 +6,9 @@ const { validateMagicBytes } = require('../middleware/upload');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { buildPatch, raw } = require('../core/sqlPatch');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
-const { isScoped, scopedInstructorId, isManager } = require('../utils/scope');
+const { isScoped, scopedInstructorId, isManager, isOrgScoped, orgScopeSql } = require('../utils/scope');
+const OrgScopeService = require('./orgScopeService');
+
 const { logger } = require('../utils/logger');
 const {
   VALID_TYPES,
@@ -30,6 +32,7 @@ async function loadRecordForWrite(recordId, user, options) {
   if (!isOwner && !isManager(user)) {
     throw new ForbiddenError('You can only modify your own dissemination records.');
   }
+  if (!isOwner) await OrgScopeService.assertCovers(user, record.instructor_id);
   return record;
 }
 
@@ -66,6 +69,11 @@ const DisseminationService = {
     if (isScoped(user)) {
       where += ' AND d.instructor_id = ?';
       params.push(scopedInstructorId(user));
+    }
+    if (isOrgScoped(user)) {
+      const org = orgScopeSql(user, 'd.instructor_id');
+      where += ` AND ${org.sql}`;
+      params.push(...org.params);
     }
     if (query.proposal_id) {
       where += ' AND d.proposal_id = ?';

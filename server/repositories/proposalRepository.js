@@ -29,6 +29,8 @@ const BREAKDOWNS = {
   campus:           { expr: CAMPUS_EXPR },
   college:          { expr: COLLEGE_EXPR },
   department:       { expr: 'd.name' },
+  program:          { expr: '(SELECT pg.name FROM programs pg WHERE pg.id = f.program_id)' },
+  academic_rank:    { expr: "NULLIF(f.academic_rank, '')" },
   type_of_research: { expr: "NULLIF(rp.type_of_research, '')" },
   cluster:                 formOptionBreakdown('cluster', 'rp.research_cluster'),
   priority_agenda:         formOptionBreakdown('priority_agenda', 'rp.priority_agenda'),
@@ -677,7 +679,7 @@ class ProposalRepository extends BaseRepository {
 
   findStage(proposalId, conn) {
     return this.row(
-      'SELECT submission_type, stage FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
+      'SELECT submission_type, stage, instructor_id FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
       [proposalId],
       conn
     );

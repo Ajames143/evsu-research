@@ -7,6 +7,7 @@ const upload = require('../middleware/upload');
 const { appErrors } = require('../core/http/handlers');
 const ProposalController = require('../controllers/proposalController');
 const ResearchLinkController = require('../controllers/researchLinkController');
+const OpportunityController = require('../controllers/opportunityController');
 
 /** Proposal and complete-paper submission routes. */
 router.use(verifyToken);
@@ -38,6 +39,13 @@ router.get('/:id/links', ResearchLinkController.get);
 router.put('/:id/links/parent', linkers, auditLog('link', 'proposal'), ResearchLinkController.setParent);
 router.put('/:id/links/publications/:publicationId', linkers, auditLog('link', 'publication'), ResearchLinkController.linkPublication);
 router.delete('/:id/links/publications/:publicationId', linkers, auditLog('unlink', 'publication'), ResearchLinkController.unlinkPublication);
+
+// Opportunity ratings (migration 083): ORME rates, the researcher suggests.
+router.get('/:id/opportunities', OpportunityController.get);
+router.put('/:id/opportunities/:dimension', requireRole('admin', 'staff'),
+  auditLog('rate_opportunity', 'proposal'), OpportunityController.rate);
+router.put('/:id/opportunities/:dimension/suggestion', requireRole('faculty'),
+  auditLog('suggest_opportunity', 'proposal'), OpportunityController.suggest);
 
 router.post('/',
   requireRole('faculty'),

@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import OrgUnitManager from '../../components/config/OrgUnitManager.jsx';
 import FormInstructionsEditor from '../../components/config/FormInstructionsEditor.jsx';
+import ReportingPeriodsManager from '../../components/config/ReportingPeriodsManager.jsx';
+import MonitoringThresholdsEditor from '../../components/config/MonitoringThresholdsEditor.jsx';
 import RubricEditor from '../../components/reviews/RubricEditor.jsx';
 import { FEATURES } from '../../config/features.js';
 
@@ -28,6 +30,8 @@ const TABS = [
   { key: 'campuses',     label: 'Campuses',     icon: 'fa-building-columns' },
   { key: 'schools',      label: 'Schools',      icon: 'fa-school' },
   { key: 'programs',     label: 'Programs',     icon: 'fa-graduation-cap' },
+  { key: 'periods',      label: 'Reporting Periods', icon: 'fa-calendar-days' },
+  { key: 'monitoring',   label: 'Monitoring Rules',  icon: 'fa-triangle-exclamation' },
   { key: 'users',        label: 'Users',        icon: 'fa-users-cog' },
   { key: 'categories',   label: 'Categories',   icon: 'fa-tags' },
   { key: 'forms',        label: 'Form Options', icon: 'fa-list-check' },
@@ -108,6 +112,8 @@ export default function SystemConfiguration() {
       {activeTab === 'campuses' && <OrgUnitManager kind="campus" />}
       {activeTab === 'schools'  && <OrgUnitManager kind="school" />}
       {activeTab === 'programs' && <OrgUnitManager kind="program" />}
+      {activeTab === 'periods'  && <ReportingPeriodsManager />}
+      {activeTab === 'monitoring' && <MonitoringThresholdsEditor />}
 
       {activeTab === 'users'      && <EmbeddedPage><UserManagement /></EmbeddedPage>}
       {activeTab === 'categories' && <EmbeddedPage><Categories /></EmbeddedPage>}

@@ -1,6 +1,12 @@
 const { BaseRepository } = require('../data/BaseRepository');
 
 /**
+ * `scope` is (facultyIdExpr) => ({ sql, params }) from utils/scope orgScopeSql,
+ * limiting a coordinator or executive to their campus or college (migration 085).
+ */
+const UNSCOPED = () => ({ sql: '1 = 1', params: [] });
+
+/**
  * Dashboard reads.
  *
  * Deliberately separate from reportRepository: this answers "what needs
@@ -51,14 +57,18 @@ class DashboardRepository extends BaseRepository {
     `, params);
   }
 
-  countPendingReviews() {
+  countPendingReviews(scope = UNSCOPED) {
+    const s = scope('rp.instructor_id');
     return this.value(
-      "SELECT COUNT(*) AS pending FROM research_proposals WHERE stage IN ('submitted','research_hearing','in_house_review') AND deleted_at IS NULL"
+      `SELECT COUNT(*) AS pending FROM research_proposals rp
+        WHERE rp.stage IN ('submitted','research_hearing','in_house_review') AND rp.deleted_at IS NULL AND ${s.sql}`,
+      s.params
     );
   }
 
-  countFaculty() {
-    return this.value('SELECT COUNT(*) AS count FROM faculty');
+  countFaculty(scope = UNSCOPED) {
+    const s = scope('f.id');
+    return this.value(`SELECT COUNT(*) AS count FROM faculty f WHERE ${s.sql}`, s.params);
   }
 
   // ── Institution-wide analytics ────────────────────────────────────────────
@@ -67,7 +77,8 @@ class DashboardRepository extends BaseRepository {
    * Pipeline funnel — every proposal that has *reached* each phase, so the
    * stages read as a funnel instead of a snapshot of current status.
    */
-  funnel() {
+  funnel(scope = UNSCOPED) {
+    const s = scope('instructor_id');
     return this.row(`
       SELECT
         COUNT(*) AS total,
@@ -78,12 +89,13 @@ class DashboardRepository extends BaseRepository {
         SUM(stage = 'completed') AS completed,
         SUM(stage = 'rejected') AS rejected
       FROM research_proposals
-      WHERE deleted_at IS NULL
-    `);
+      WHERE deleted_at IS NULL AND ${s.sql}
+    `, s.params);
   }
 
   /** Decision speed, and the length of the full research cycle. */
-  turnaround() {
+  turnaround(scope = UNSCOPED) {
+    const s = scope('instructor_id');
     return this.row(`
       SELECT
         ROUND(AVG(CASE WHEN submitted_at IS NOT NULL AND approved_at IS NOT NULL
@@ -91,58 +103,63 @@ class DashboardRepository extends BaseRepository {
         ROUND(AVG(CASE WHEN submitted_at IS NOT NULL AND completed_at IS NOT NULL
                        THEN DATEDIFF(completed_at, submitted_at) END)) AS avg_cycle_days
       FROM research_proposals
-      WHERE deleted_at IS NULL
-    `);
+      WHERE deleted_at IS NULL AND ${s.sql}
+    `, s.params);
   }
 
   /**
    * Budget utilisation. Only approved expenditures count as spent — pending
    * claims would overstate the burn rate.
    */
-  budgetTotals() {
+  budgetTotals(scope = UNSCOPED) {
+    const s = scope('rp.instructor_id');
     return this.row(`
       SELECT
         (SELECT COALESCE(SUM(bl.allocated_amount), 0)
            FROM proposal_budget_lines bl
            JOIN research_proposals rp ON rp.id = bl.proposal_id
-          WHERE bl.deleted_at IS NULL AND rp.deleted_at IS NULL) AS allocated,
+          WHERE bl.deleted_at IS NULL AND rp.deleted_at IS NULL AND ${s.sql}) AS allocated,
         (SELECT COALESCE(SUM(e.amount), 0)
            FROM proposal_expenditures e
            JOIN research_proposals rp ON rp.id = e.proposal_id
           WHERE e.deleted_at IS NULL AND rp.deleted_at IS NULL
-            AND e.approval_status = 'approved') AS spent,
+            AND e.approval_status = 'approved' AND ${s.sql}) AS spent,
         (SELECT COALESCE(SUM(e.amount), 0)
            FROM proposal_expenditures e
            JOIN research_proposals rp ON rp.id = e.proposal_id
           WHERE e.deleted_at IS NULL AND rp.deleted_at IS NULL
-            AND e.approval_status = 'pending') AS pending
-    `);
+            AND e.approval_status = 'pending' AND ${s.sql}) AS pending
+    `, [...s.params, ...s.params, ...s.params]);
   }
 
   /** How much of the roster is actually researching. */
-  participation() {
+  participation(scope = UNSCOPED) {
+    const sf = scope('f.id');
+    const sr = scope('instructor_id');
     return this.row(`
       SELECT
-        (SELECT COUNT(*) FROM faculty) AS total_faculty,
+        (SELECT COUNT(*) FROM faculty f WHERE ${sf.sql}) AS total_faculty,
         (SELECT COUNT(DISTINCT instructor_id)
            FROM research_proposals
-          WHERE deleted_at IS NULL AND stage <> 'draft') AS active_faculty
-    `);
+          WHERE deleted_at IS NULL AND stage <> 'draft' AND ${sr.sql}) AS active_faculty
+    `, [...sf.params, ...sr.params]);
   }
 
   /** Research output for one year. */
-  outputs(year) {
+  outputs(year, scope = UNSCOPED) {
+    const s = scope('instructor_id');
     return this.row(`
       SELECT
         (SELECT COUNT(*) FROM publications
-          WHERE deleted_at IS NULL AND verification_status = 'verified' AND publication_year = ?) AS publications,
+          WHERE deleted_at IS NULL AND verification_status = 'verified' AND publication_year = ? AND ${s.sql}) AS publications,
         (SELECT COUNT(*) FROM dissemination_records
-          WHERE deleted_at IS NULL AND verification_status = 'verified' AND YEAR(event_date) = ?) AS disseminations
-    `, [year, year]);
+          WHERE deleted_at IS NULL AND verification_status = 'verified' AND YEAR(event_date) = ? AND ${s.sql}) AS disseminations
+    `, [year, ...s.params, year, ...s.params]);
   }
 
   /** Department scoreboard — output per department, not just raw volume. */
-  departmentScoreboard() {
+  departmentScoreboard(scope = UNSCOPED) {
+    const s = scope('f.id');
     return this.rows(`
       SELECT
         d.id, d.name, d.code,
@@ -155,15 +172,17 @@ class DashboardRepository extends BaseRepository {
       JOIN faculty f ON f.department_id = d.id
       LEFT JOIN research_proposals rp
              ON rp.instructor_id = f.id AND rp.deleted_at IS NULL AND rp.stage <> 'draft'
+      WHERE ${s.sql}
       GROUP BY d.id, d.name, d.code
       HAVING proposals > 0
       ORDER BY proposals DESC
       LIMIT 8
-    `);
+    `, s.params);
   }
 
   /** Where the money is committed versus actually drawn down. */
-  budgetByCategory() {
+  budgetByCategory(scope = UNSCOPED) {
+    const s = scope('rp.instructor_id');
     return this.rows(`
       SELECT
         bl.category,
@@ -175,24 +194,26 @@ class DashboardRepository extends BaseRepository {
                      AND e.approval_status = 'approved'), 0) AS spent
       FROM proposal_budget_lines bl
       JOIN research_proposals rp ON rp.id = bl.proposal_id
-      WHERE bl.deleted_at IS NULL AND rp.deleted_at IS NULL
-    `);
+      WHERE bl.deleted_at IS NULL AND rp.deleted_at IS NULL AND ${s.sql}
+    `, s.params);
   }
 
   /**
    * index_type is a comma-separated list (a paper can be Scopus + WoS), so
    * these rows are split and tallied by the service.
    */
-  publicationsByIndex(year) {
+  publicationsByIndex(year, scope = UNSCOPED) {
+    const s = scope('instructor_id');
     return this.rows(`
       SELECT index_type, COUNT(*) AS count
       FROM publications
-      WHERE deleted_at IS NULL AND verification_status = 'verified' AND publication_year = ?
+      WHERE deleted_at IS NULL AND verification_status = 'verified' AND publication_year = ? AND ${s.sql}
       GROUP BY index_type
-    `, [year]);
+    `, [year, ...s.params]);
   }
 
-  topResearchers() {
+  topResearchers(scope = UNSCOPED) {
+    const s = scope('f.id');
     return this.rows(`
       SELECT
         f.id, f.first_name, f.last_name, f.photo,
@@ -205,6 +226,7 @@ class DashboardRepository extends BaseRepository {
       JOIN departments d ON d.id = f.department_id
       LEFT JOIN research_proposals rp
              ON rp.instructor_id = f.id AND rp.deleted_at IS NULL AND rp.stage <> 'draft'
+      WHERE ${s.sql}
       GROUP BY f.id, f.first_name, f.last_name, f.photo, d.name
       HAVING proposals > 0 OR publications > 0
       ORDER BY (
@@ -214,7 +236,7 @@ class DashboardRepository extends BaseRepository {
             WHERE pb.instructor_id = f.id AND pb.deleted_at IS NULL AND pb.verification_status = 'verified') * 2
       ) DESC
       LIMIT 6
-    `);
+    `, s.params);
   }
 
   /** Reviewer throughput over the last 90 days. */
@@ -239,7 +261,8 @@ class DashboardRepository extends BaseRepository {
 
   // ── Needs attention ───────────────────────────────────────────────────────
 
-  stalledProposals(thresholdDays) {
+  stalledProposals(thresholdDays, scope = UNSCOPED) {
+    const s = scope('rp.instructor_id');
     return this.rows(`
       SELECT rp.id, rp.title, rp.stage,
              f.first_name, f.last_name,
@@ -249,13 +272,14 @@ class DashboardRepository extends BaseRepository {
       WHERE rp.deleted_at IS NULL
         AND rp.stage IN ('submitted','research_hearing','in_house_review')
         AND rp.submitted_at IS NOT NULL
-        AND DATEDIFF(NOW(), rp.submitted_at) > ?
+        AND DATEDIFF(NOW(), rp.submitted_at) > ? AND ${s.sql}
       ORDER BY days_pending DESC
       LIMIT 5
-    `, [thresholdDays]);
+    `, [thresholdDays, ...s.params]);
   }
 
-  overdueMilestones() {
+  overdueMilestones(scope = UNSCOPED) {
+    const s = scope('rp.instructor_id');
     return this.rows(`
       SELECT m.id, m.title, m.due_date,
              rp.id AS proposal_id, rp.title AS proposal_title,
@@ -264,13 +288,14 @@ class DashboardRepository extends BaseRepository {
       JOIN research_proposals rp ON rp.id = m.proposal_id
       WHERE m.deleted_at IS NULL AND rp.deleted_at IS NULL
         AND m.status <> 'completed'
-        AND m.due_date IS NOT NULL AND m.due_date < CURDATE()
+        AND m.due_date IS NOT NULL AND m.due_date < CURDATE() AND ${s.sql}
       ORDER BY m.due_date ASC
       LIMIT 5
-    `);
+    `, s.params);
   }
 
-  pendingEthics() {
+  pendingEthics(scope = UNSCOPED) {
+    const s = scope('rp.instructor_id');
     return this.rows(`
       SELECT er.id, er.protocol_number, er.status, er.submission_date,
              rp.id AS proposal_id, rp.title AS proposal_title,
@@ -279,9 +304,10 @@ class DashboardRepository extends BaseRepository {
       JOIN research_proposals rp ON rp.id = er.proposal_id
       WHERE rp.deleted_at IS NULL
         AND er.status IN ('pending','submitted','under_review','revision_required')
+        AND ${s.sql}
       ORDER BY er.submission_date ASC
       LIMIT 5
-    `);
+    `, s.params);
   }
 }
 

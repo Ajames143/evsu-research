@@ -175,7 +175,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
           {isFaculty && (
             <NavLink to="/my-update" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
               <span className="sidebar__link-icon"><i className="fas fa-clipboard-check" /></span>
-              <span className="sidebar__link-text">Research Update</span>
+              <span className="sidebar__link-text">Updates</span>
               {updateDue && (
                 <span className="sidebar__link-badge" title={`Your research update for ${myUpdate.cycle.name} is due`}>!</span>
               )}
@@ -286,7 +286,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             {(isAdmin || role === 'director') && (
               <NavLink to="/research-requirements" className={() => `sidebar__link ${onRequirementsSection ? 'active' : ''}`}>
                 <span className="sidebar__link-icon"><i className="fas fa-clipboard-check" /></span>
-                <span className="sidebar__link-text">Research Requirements</span>
+                <span className="sidebar__link-text">Requirements</span>
               </NavLink>
             )}
           </div>

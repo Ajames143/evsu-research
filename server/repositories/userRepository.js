@@ -16,7 +16,7 @@ class UserRepository extends BaseRepository {
 
   findPage(where, params, { perPage, offset }) {
     return this.rows(
-      `SELECT u.id, u.email, u.role, u.position, u.is_active, u.last_login, u.created_at,
+      `SELECT u.id, u.email, u.role, u.position, u.scope_campus, u.scope_college, u.is_active, u.last_login, u.created_at,
               i.id AS faculty_id,
               i.first_name, i.last_name, i.photo, i.department_id, i.is_mentor,
               i.academic_rank, i.campus, d.name AS department,
@@ -70,10 +70,10 @@ class UserRepository extends BaseRepository {
     return this.row('SELECT role, email FROM users WHERE id = ?', [userId]);
   }
 
-  async createAccount({ email, passwordHash, role, position }, conn) {
+  async createAccount({ email, passwordHash, role, position, scopeCampus = null, scopeCollege = null }, conn) {
     const result = await this.run(
-      'INSERT INTO users(email,password,role,position,is_active,created_at,updated_at) VALUES(?,?,?,?,1,NOW(),NOW())',
-      [email, passwordHash, role, position],
+      'INSERT INTO users(email,password,role,position,scope_campus,scope_college,is_active,created_at,updated_at) VALUES(?,?,?,?,?,?,1,NOW(),NOW())',
+      [email, passwordHash, role, position, scopeCampus, scopeCollege],
       conn
     );
     return result.insertId;

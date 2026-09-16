@@ -89,7 +89,11 @@ const verifyToken = async (req, res, next) => {
 
     // Role and position come from the database, not the token, so a role change
     // applies on the very next request instead of at the next login.
-    req.user = { ...payload, role: user.role, position: user.position };
+    // Organisational scope (migration 085) is read live for the same reason.
+    req.user = {
+      ...payload, role: user.role, position: user.position,
+      scope_campus: user.scope_campus || null, scope_college: user.scope_college || null,
+    };
     next();
   } catch (err) {
     next(err);

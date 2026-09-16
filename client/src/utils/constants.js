@@ -104,6 +104,7 @@ export const ROLE_LABELS = {
   faculty: 'Faculty',
   staff: 'Staff',
   director: 'Director',
+  executive: 'Executive',
 };
 
 export const ADMIN_POSITION_LABELS = {
@@ -359,6 +360,9 @@ export const PERMISSIONS = {
   director: ['proposals.view', 'reports.*', 'dashboard.view', 'faculty.view', 'publications.view', 'notifications.*', 'settings.*',
     'outcomes.view', 'budget.view', 'ethics.view', 'dissemination.view', 'policies.view',
     'tech_transfer.view', 'commercialization.view'],
+  // University management: dashboards, reports and research records, read-only.
+  executive: ['proposals.view', 'reports.view', 'dashboard.view', 'publications.view', 'notifications.*', 'settings.*',
+    'dissemination.view', 'policies.view', 'tech_transfer.view', 'commercialization.view'],
 };
 
 // ── Policy register (server/routes/policies.js) ──────────────────────────────

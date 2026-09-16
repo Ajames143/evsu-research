@@ -3,7 +3,7 @@ const { assertOwnsProposal } = require('./proposalAccess');
 const { buildPatch, raw } = require('../core/sqlPatch');
 const { BadRequestError, NotFoundError } = require('../core/AppError');
 const { cleanPastDate } = require('../domain/fieldSchema');
-const { isScoped, scopedInstructorId, isManager } = require('../utils/scope');
+const { isScoped, scopedInstructorId, isManager, isOrgScoped, orgScopeSql } = require('../utils/scope');
 const { parsePagination, buildMeta } = require('../core/pagination');
 
 const OWNERSHIP_MESSAGE = 'You can only manage outcomes for your own proposals.';
@@ -21,6 +21,11 @@ function scopeList(user, proposalId, baseWhere, proposalColumn) {
   if (isScoped(user)) {
     where += ' AND rp.instructor_id = ?';
     params.push(scopedInstructorId(user));
+  }
+  if (isOrgScoped(user)) {
+    const org = orgScopeSql(user, 'rp.instructor_id');
+    where += ` AND ${org.sql}`;
+    params.push(...org.params);
   }
   return { where, params };
 }

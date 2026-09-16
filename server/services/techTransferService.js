@@ -5,7 +5,9 @@ const { assertOwnsProposal } = require('./proposalAccess');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { buildPatch } = require('../core/sqlPatch');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
-const { isScoped, scopedInstructorId } = require('../utils/scope');
+const { isScoped, scopedInstructorId, isOrgScoped, orgScopeSql } = require('../utils/scope');
+const OrgScopeService = require('./orgScopeService');
+
 const { VALID_STAGES, VALID_STATUSES, WRITABLE, schema } = require('../domain/techTransfer');
 
 const OWNERSHIP_MESSAGE = 'You can only link a technology transfer record to your own proposals.';
@@ -22,6 +24,11 @@ const TechTransferService = {
     if (isScoped(user)) {
       where += ' AND t.instructor_id = ?';
       params.push(scopedInstructorId(user));
+    }
+    if (isOrgScoped(user)) {
+      const org = orgScopeSql(user, 't.instructor_id');
+      where += ` AND ${org.sql}`;
+      params.push(...org.params);
     }
     if (query.proposal_id) {
       where += ' AND t.proposal_id = ?';
@@ -52,6 +59,7 @@ const TechTransferService = {
     if (isScoped(user) && row.instructor_id !== scopedInstructorId(user)) {
       throw new ForbiddenError('Access denied.');
     }
+    await OrgScopeService.assertCovers(user, row.instructor_id);
     return row;
   },
 
@@ -78,6 +86,7 @@ const TechTransferService = {
     const row = await techTransfers.findLiveForWrite(id);
     if (!row) throw new NotFoundError(NOT_FOUND);
     assertMayModify(user, row, 'You can only edit your own technology transfer records.');
+    await OrgScopeService.assertCovers(user, row.instructor_id);
 
     if (body.title !== undefined && !String(body.title).trim()) {
       throw new BadRequestError('Title cannot be empty.');
@@ -95,6 +104,7 @@ const TechTransferService = {
     const row = await techTransfers.findLiveForWrite(id);
     if (!row) throw new NotFoundError(NOT_FOUND);
     assertMayModify(user, row, 'You can only delete your own technology transfer records.');
+    await OrgScopeService.assertCovers(user, row.instructor_id);
     await techTransfers.softDelete(id);
   },
 };

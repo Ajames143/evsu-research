@@ -77,7 +77,7 @@ const ProposalController = {
   }),
 
   remove: handle(async (req, res) => {
-    await ProposalService.remove(proposalId(req));
+    await ProposalService.remove(proposalId(req), req.user);
     res.json({ message: 'Proposal deleted.' });
   }),
 };

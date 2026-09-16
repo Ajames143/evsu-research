@@ -1,5 +1,5 @@
 const dashboard = require('../repositories/dashboardRepository');
-const { isScoped, scopedInstructorId } = require('../utils/scope');
+const { isScoped, scopedInstructorId, isOrgScoped, orgScopeSql } = require('../utils/scope');
 const { buildRecentProposalsWorkbook } = require('../infrastructure/reportWorkbook');
 
 /**
@@ -18,7 +18,10 @@ function resolveYear(raw) {
   return (!Number.isNaN(year) && year >= 2000 && year <= currentYear + 1) ? year : currentYear;
 }
 
-/** Every proposal for oversight roles; only their own for everyone else. */
+/**
+ * Every proposal for oversight roles — within a coordinator's or executive's
+ * campus or college (migration 085) — and only their own for everyone else.
+ */
 function proposalScope(user) {
   const scopeParams = [];
   let scopeWhere = 'WHERE rp.deleted_at IS NULL';
@@ -26,8 +29,16 @@ function proposalScope(user) {
     scopeWhere += ' AND rp.instructor_id = ?';
     scopeParams.push(scopedInstructorId(user));
   }
+  if (isOrgScoped(user)) {
+    const org = orgScopeSql(user, 'rp.instructor_id');
+    scopeWhere += ` AND ${org.sql}`;
+    scopeParams.push(...org.params);
+  }
   return { scopeWhere, scopeParams };
 }
+
+/** The org scope in the form the dashboard repository takes. */
+const scopeFor = (user) => (expr) => orgScopeSql(user, expr);
 
 const DashboardService = {
   /** The dashboard's recent proposals as a styled workbook, scoped like the dashboard itself. */
@@ -59,13 +70,18 @@ const DashboardService = {
       monthScope = 'AND rp.instructor_id = ?';
       monthParams.push(scopedInstructorId(user));
     }
+    if (isOrgScoped(user)) {
+      const org = orgScopeSql(user, 'rp.instructor_id');
+      monthScope += ` AND ${org.sql}`;
+      monthParams.push(...org.params);
+    }
     const monthlyRows = await dashboard.monthlyTrend(monthScope, monthParams);
 
     let pendingReviews = 0;
     let totalFaculty   = 0;
     if (!ownRecordsOnly) {
-      pendingReviews = await dashboard.countPendingReviews();
-      totalFaculty   = await dashboard.countFaculty();
+      pendingReviews = await dashboard.countPendingReviews(scopeFor(user));
+      totalFaculty   = await dashboard.countFaculty(scopeFor(user));
     }
 
     const stageMap = Object.fromEntries(stageRows.map(r => [r.stage, Number(r.count)]));
@@ -109,27 +125,29 @@ const DashboardService = {
    * The figures are unscoped by design, so the route restricts this to
    * oversight roles.
    */
-  async analytics(query) {
+  async analytics(user, query) {
     const year = resolveYear(query.year);
+    const scope = scopeFor(user);
 
     const [
       funnel, turnaround, budget, participation, outputs,
       deptRows, budgetCatRows, pubIndexRows, topRows, reviewerRows,
       stalledRows, milestoneRows, ethicsRows,
     ] = await Promise.all([
-      dashboard.funnel(),
-      dashboard.turnaround(),
-      dashboard.budgetTotals(),
-      dashboard.participation(),
-      dashboard.outputs(year),
-      dashboard.departmentScoreboard(),
-      dashboard.budgetByCategory(),
-      dashboard.publicationsByIndex(year),
-      dashboard.topResearchers(),
-      dashboard.reviewerActivity(),
-      dashboard.stalledProposals(STALLED_THRESHOLD_DAYS),
-      dashboard.overdueMilestones(),
-      dashboard.pendingEthics(),
+      dashboard.funnel(scope),
+      dashboard.turnaround(scope),
+      dashboard.budgetTotals(scope),
+      dashboard.participation(scope),
+      dashboard.outputs(year, scope),
+      dashboard.departmentScoreboard(scope),
+      dashboard.budgetByCategory(scope),
+      dashboard.publicationsByIndex(year, scope),
+      dashboard.topResearchers(scope),
+      // Reviewer throughput is the office's own workload, not a campus figure.
+      isOrgScoped(user) ? Promise.resolve([]) : dashboard.reviewerActivity(),
+      dashboard.stalledProposals(STALLED_THRESHOLD_DAYS, scope),
+      dashboard.overdueMilestones(scope),
+      dashboard.pendingEthics(scope),
     ]);
 
     const decided   = num(funnel.approved) + num(funnel.rejected);

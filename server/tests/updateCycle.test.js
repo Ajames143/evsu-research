@@ -19,6 +19,7 @@ jest.mock('../repositories/updateCycleRepository', () => ({
   findRosterUserIds:  jest.fn(),
 }));
 jest.mock('../services/notificationService', () => ({ notifyBulk: jest.fn() }));
+jest.mock('../services/reportingPeriodService', () => ({ find: jest.fn() }));
 
 const cycles = require('../repositories/updateCycleRepository');
 const notificationService = require('../services/notificationService');

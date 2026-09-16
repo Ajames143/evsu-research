@@ -2,6 +2,7 @@ const links = require('../repositories/researchLinkRepository');
 const proposals = require('../repositories/proposalRepository');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { isManager, isScoped } = require('../utils/scope');
+const OrgScopeService = require('./orgScopeService');
 
 /**
  * Links a research project across its records: complete paper -> proposal, and
@@ -19,13 +20,15 @@ function mayLink(user, research) {
   return isManager(user) || research.instructor_id === user.instructor_id;
 }
 
-function assertMayLink(user, research) {
+async function assertMayLink(user, research) {
   if (!mayLink(user, research)) throw new ForbiddenError('Only the researcher or ORME can link this record.');
+  await OrgScopeService.assertCovers(user, research.instructor_id);
 }
 
 /** Same rule as viewing the proposal: oversight roles, the owner, or a listed author. */
 async function assertMayRead(user, research) {
-  if (!isScoped(user) || research.instructor_id === user.instructor_id) return;
+  if (!isScoped(user)) return OrgScopeService.assertCovers(user, research.instructor_id);
+  if (research.instructor_id === user.instructor_id) return;
   if (await proposals.findAuthorship(research.id, user.instructor_id)) return;
   throw new ForbiddenError('Access denied.');
 }
@@ -56,7 +59,7 @@ const ResearchLinkService = {
   /** Sets (or clears, with null) the proposal a complete paper completes. */
   async setParent(id, body, user) {
     const research = await loadResearch(id);
-    assertMayLink(user, research);
+    await assertMayLink(user, research);
     if (research.submission_type !== 'complete_paper') {
       throw new BadRequestError('Only a complete paper is linked to the proposal it completes.');
     }
@@ -77,7 +80,7 @@ const ResearchLinkService = {
 
   async linkPublication(id, publicationId, user) {
     const research = await loadResearch(id);
-    assertMayLink(user, research);
+    await assertMayLink(user, research);
 
     const publication = await links.findPublication(publicationId);
     if (!publication) throw new NotFoundError('Publication not found.');
@@ -91,7 +94,7 @@ const ResearchLinkService = {
 
   async unlinkPublication(id, publicationId, user) {
     const research = await loadResearch(id);
-    assertMayLink(user, research);
+    await assertMayLink(user, research);
 
     const publication = await links.findPublication(publicationId);
     if (!publication || publication.proposal_id !== id) {

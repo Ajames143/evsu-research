@@ -133,14 +133,16 @@ class ReviewRepository extends BaseRepository {
    * *current* round, so the queue can show "2/3 reviews in" without a query
    * per row.
    */
-  countQueue(stageWhere) {
+  /** `scope` is utils/scope orgScopeSql for rp.instructor_id (migration 085). */
+  countQueue(stageWhere, scope = { sql: '1 = 1', params: [] }) {
     return this.value(
       `SELECT COUNT(*) AS total FROM research_proposals rp
-        WHERE ${stageWhere} AND rp.deleted_at IS NULL`
+        WHERE ${stageWhere} AND rp.deleted_at IS NULL AND ${scope.sql}`,
+      scope.params
     );
   }
 
-  findQueue(stageWhere, { perPage, offset }) {
+  findQueue(stageWhere, { perPage, offset }, scope = { sql: '1 = 1', params: [] }) {
     return this.rows(
       `SELECT rp.*, i.first_name, i.last_name, d.name AS department,
               (SELECT COUNT(*) FROM review_assignments a
@@ -156,20 +158,21 @@ class ReviewRepository extends BaseRepository {
        FROM research_proposals rp
        JOIN faculty i ON rp.instructor_id = i.id
        JOIN departments d ON i.department_id  = d.id
-       WHERE ${stageWhere} AND rp.deleted_at IS NULL
+       WHERE ${stageWhere} AND rp.deleted_at IS NULL AND ${scope.sql}
        ORDER BY rp.submitted_at ASC
        LIMIT ? OFFSET ?`,
-      [perPage, offset]
+      [...scope.params, perPage, offset]
     );
   }
 
-  queueCounts() {
+  queueCounts(scope = { sql: '1 = 1', params: [] }) {
     return this.row(
       `SELECT
-         SUM(stage IN ('submitted','research_hearing','in_house_review')) AS all_count,
-         SUM(stage = 'submitted')                                        AS submitted_count,
-         SUM(stage IN ('research_hearing','in_house_review'))             AS under_review_count
-       FROM research_proposals WHERE deleted_at IS NULL`
+         SUM(rp.stage IN ('submitted','research_hearing','in_house_review')) AS all_count,
+         SUM(rp.stage = 'submitted')                                        AS submitted_count,
+         SUM(rp.stage IN ('research_hearing','in_house_review'))             AS under_review_count
+       FROM research_proposals rp WHERE rp.deleted_at IS NULL AND ${scope.sql}`,
+      scope.params
     );
   }
 
@@ -344,7 +347,7 @@ class ReviewRepository extends BaseRepository {
 
   findProposalForDecision(proposalId, conn) {
     return this.row(
-      `SELECT rp.title, rp.submission_type, rp.stage, i.user_id FROM research_proposals rp
+      `SELECT rp.title, rp.submission_type, rp.stage, rp.instructor_id, i.user_id FROM research_proposals rp
          JOIN faculty i ON rp.instructor_id=i.id WHERE rp.id=? AND rp.deleted_at IS NULL`,
       [proposalId],
       conn
@@ -373,7 +376,7 @@ class ReviewRepository extends BaseRepository {
 
   findProposalStage(proposalId) {
     return this.row(
-      'SELECT submission_type, stage FROM research_proposals WHERE id=? AND deleted_at IS NULL',
+      'SELECT submission_type, stage, instructor_id FROM research_proposals WHERE id=? AND deleted_at IS NULL',
       [proposalId]
     );
   }

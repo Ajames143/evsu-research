@@ -43,6 +43,8 @@ const FILTER_FIELDS = {
   campus: 'list',
   college: 'list',
   department: 'list',
+  program: 'list',
+  academic_rank: 'list',
   cluster: 'list',
   priority_agenda: 'list',
   socioeconomic_objective: 'list',
@@ -76,6 +78,8 @@ const ANALYTICS_BREAKDOWNS = [
   { key: 'submission_type',  title: 'By track',            label: LABELS.submission_type },
   { key: 'campus',           title: 'By campus',           hint: 'Presenter campus, else the proponent profile' },
   { key: 'college',          title: 'By college / school', hint: 'Presenter school, else the proponent department' },
+  { key: 'program',          title: 'By program',          hint: "The proponent's program" },
+  { key: 'academic_rank',    title: 'By academic rank',    hint: "The proponent's rank" },
   { key: 'cluster',          title: 'By research cluster' },
   { key: 'type_of_research', title: 'By type of research' },
   { key: 'funding_source',   title: 'By funding source',   hint: 'Funding already received, per DOST survey', label: LABELS.funding_source },
@@ -156,6 +160,10 @@ export default function ProposalList({ mode = 'default' }) {
 
   const canCreate = !isFundingView && ['admin', 'coordinator', 'faculty'].includes(user?.role);
 
+  // Reporting periods ORME defined, as one-click date ranges.
+  const { data: periodData } = useFetch('/reporting-periods');
+  const periodPresets = (periodData?.data || []).map(p => ({ label: p.name, from: p.starts_on, to: p.ends_on }));
+
   // Track, stage and potential tags keep their chip rows below, so they are not repeated here.
   const fields = [
     { key: 'search', type: 'search', placeholder: 'Search title, reference code, presenter or researcher…' },
@@ -163,8 +171,10 @@ export default function ProposalList({ mode = 'default' }) {
     { key: 'quarter', type: 'select', label: 'Quarter', allLabel: 'All Quarters', options: Object.entries(QUARTERS).map(([value, label]) => ({ value, label })) },
     { key: 'campus', type: 'multi', label: 'Campus', options: toOptions(options?.campus, 'campus') },
     { key: 'college', type: 'multi', label: 'College / School', options: toOptions(options?.college, 'college') },
-    { type: 'dateRange', label: 'Submitted', from: 'date_from', to: 'date_to' },
+    { type: 'dateRange', label: 'Submitted', from: 'date_from', to: 'date_to', presets: periodPresets },
     { key: 'department', type: 'multi', label: 'Department', options: toOptions(options?.department, 'department') },
+    { key: 'program', type: 'multi', label: 'Program', options: toOptions(options?.program, 'program') },
+    { key: 'academic_rank', type: 'multi', label: 'Academic rank', options: toOptions(options?.academic_rank, 'academic_rank') },
     { key: 'cluster', type: 'multi', label: 'Cluster', options: toOptions(options?.cluster, 'cluster') },
     { key: 'priority_agenda', type: 'multi', label: 'Priority Agenda', options: toOptions(options?.priority_agenda, 'priority_agenda') },
     { key: 'socioeconomic_objective', type: 'multi', label: 'Socioeconomic Objective', options: toOptions(options?.socioeconomic_objective, 'socioeconomic_objective') },

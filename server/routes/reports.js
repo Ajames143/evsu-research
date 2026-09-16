@@ -5,6 +5,7 @@ const { OVERSIGHT_ROLES } = require('../utils/scope');
 const { exportLimiter } = require('../middleware/rateLimiter');
 const ReportController = require('../controllers/reportController');
 const ProposalController = require('../controllers/proposalController');
+const OpportunityController = require('../controllers/opportunityController');
 
 /**
  * Reporting routes — historical, filterable and exportable, as against the
@@ -28,6 +29,8 @@ router.get('/export-excel', exportLimiter, ProposalController.export);
 router.get('/by-campus',          ReportController.byCampus);
 router.get('/by-rank',            ReportController.byRank);
 router.get('/by-college',         ReportController.byCollege);
+// Official opportunity ratings per pathway (migration 083).
+router.get('/opportunities',      OpportunityController.summary);
 router.get('/publication-stats',  ReportController.publicationStats);
 router.get('/by-funding-source',  ReportController.byFundingSource);
 router.get('/outcomes-monitoring', ReportController.outcomesMonitoring);

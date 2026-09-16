@@ -13,6 +13,7 @@ import StageStepper from '../../components/proposals/StageStepper.jsx';
 import InHouseReviewPanel from '../../components/proposals/InHouseReviewPanel.jsx';
 import ProposalFormPanel from '../../components/proposals/ProposalFormPanel.jsx';
 import ResearchLinksPanel from '../../components/proposals/ResearchLinksPanel.jsx';
+import OpportunityRatingsPanel from '../../components/proposals/OpportunityRatingsPanel.jsx';
 import PanelSummary from '../../components/reviews/PanelSummary.jsx';
 import { FEATURES } from '../../config/features.js';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
@@ -61,7 +62,6 @@ export default function ProposalDetail() {
   const [msgLoading,        setMsgLoading]        = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [submitting,        setSubmitting]        = useState(false);
-  const [savingFlag,        setSavingFlag]        = useState('');
 
   // ── Team Chat ──────────────────────────────────────────────────────────────
   const [showTeamModal,        setShowTeamModal]        = useState(false);
@@ -130,10 +130,6 @@ export default function ProposalDetail() {
     ['submitted', 'under_review', 'approved', 'ongoing'].includes(proposal.status);
   const reviewStageLabel = proposal.submission_type === 'complete_paper' ? 'In-House Review' : 'Research Hearing';
   const isOwner = user?.instructor_id === proposal.instructor_id;
-  // Research Potential tags: the owner, or an oversight role that can act on
-  // any proposal (not staff, not other faculty — mirrors PATCH /:id/flags).
-  const canTagResearchPotential = isOwner || ['admin', 'coordinator', 'director'].includes(user?.role);
-
   const accent        = STAGE_ACCENT[proposal.stage] || STAGE_ACCENT.draft;
   const progress      = Number(proposal.progress_percent) || 0;
   const progressColor = progress === 100
@@ -214,18 +210,6 @@ export default function ProposalDetail() {
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to submit.' });
     } finally { setSubmitting(false); }
-  };
-
-  // Forward-looking research-potential tags (funding-eligible / tech-transfer /
-  // commercialization) — a partial PATCH, independent of workflow stage.
-  const toggleFlag = async (field, nextValue) => {
-    setSavingFlag(field);
-    try {
-      await proposalsApi.updateFlags(id, { [field]: nextValue });
-      refetch();
-    } catch (err) {
-      setFlash({ type: 'danger', msg: err.response?.data?.message || err.response?.data?.error || 'Failed to update tag.' });
-    } finally { setSavingFlag(''); }
   };
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -635,40 +619,9 @@ export default function ProposalDetail() {
             </div>
           </div>
 
-          {/* ── Research Potential tags ── */}
-          {canTagResearchPotential && (
-            <div className="card" style={{ padding: 'var(--space-4) var(--space-5)' }}>
-              <div style={{ fontWeight: 700, fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 'var(--space-4)' }}>
-                Research Potential
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                {[
-                  { field: 'funding_eligible',           label: 'Candidate for external funding' },
-                  { field: 'tech_transfer_potential',    label: 'Candidate for tech transfer' },
-                  { field: 'commercialization_potential', label: 'Candidate for commercialization' },
-                ].map(({ field, label }) => {
-                  const checked = !!proposal[field];
-                  const isSaving = savingFlag === field;
-                  return (
-                    <label key={field} style={{
-                      display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
-                      fontSize: 'var(--text-sm)', color: 'var(--text-secondary)',
-                      cursor: isSaving ? 'wait' : 'pointer',
-                    }}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={isSaving}
-                        onChange={() => toggleFlag(field, !checked)}
-                      />
-                      <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{label}</span>
-                      {isSaving && <i className="fas fa-circle-notch fa-spin" style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }} />}
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          {/* ── Research Opportunities (migration 083) — replaces the three
+               yes/no potential tags, which now follow ORME's official rating ── */}
+          <OpportunityRatingsPanel proposalId={proposal.id} onError={msg => setFlash({ type: 'danger', msg })} />
 
           {/* ── Post-completion cross-links (Published / Policy / Tech Transfer) ── */}
           {(proposal.stage === 'completed' || !!proposal.is_published_study) && (

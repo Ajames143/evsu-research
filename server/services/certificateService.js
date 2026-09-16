@@ -33,6 +33,8 @@ const {
 } = require('../domain/certificateTemplate');
 const { SUBJECT_TITLE } = require('../repositories/certificateRepository');
 const { VERIFICATION_STATUS } = require('../domain/verification');
+const { isOrgScoped, orgScopeSql } = require('../utils/scope');
+const OrgScopeService = require('./orgScopeService');
 
 const MANAGER_ROLES = ['admin', 'coordinator', 'director', 'staff'];
 const SETTINGS_ROLES = ['admin', 'coordinator'];
@@ -301,6 +303,11 @@ class CertificateService {
       conds.push('rc.faculty_id = ?');
       params.push(query.faculty_id);
     }
+    if (isManager && isOrgScoped(user)) {
+      const org = orgScopeSql(user, 'rc.faculty_id');
+      conds.push(org.sql);
+      params.push(...org.params);
+    }
 
     if (query.status && Object.values(CERTIFICATE_STATUS).includes(query.status)) {
       conds.push('rc.status = ?');
@@ -460,6 +467,7 @@ class CertificateService {
     if (cert.status === CERTIFICATE_STATUS.READY_FOR_PICKUP) {
       throw new BadRequestError('Certificate has already been generated and marked ready for pickup.');
     }
+    await OrgScopeService.assertCovers(adminUser, cert.faculty_id);
     await assertSubjectVerified(cert);
 
     // The layout is fixed at the moment of issue, so replacing the template
@@ -501,6 +509,7 @@ class CertificateService {
 
     const cert = await certificateRepository.findDetailedById(id);
     if (!cert) throw new NotFoundError('Certificate request not found.');
+    await OrgScopeService.assertCovers(adminUser, cert.faculty_id);
     await assertSubjectVerified(cert);
 
     const now = new Date();
@@ -539,6 +548,7 @@ class CertificateService {
 
     const cert = await certificateRepository.findDetailedById(id);
     if (!cert) throw new NotFoundError('Certificate request not found.');
+    await OrgScopeService.assertCovers(adminUser, cert.faculty_id);
 
     await certificateRepository.updateStatus(id, {
       status: CERTIFICATE_STATUS.REJECTED,

@@ -1,5 +1,9 @@
 const reports = require('../repositories/reportRepository');
 const { proposalConditions } = require('../domain/proposalFilters');
+const { orgScopeSql } = require('../utils/scope');
+
+/** The org scope (migration 085) in the form the report repository takes. */
+const scopeFor = (user) => (expr) => orgScopeSql(user, expr);
 
 /** Matches the dashboard's "needs attention" threshold. */
 const STALLED_THRESHOLD_DAYS = 14;
@@ -30,7 +34,7 @@ const ReportService = {
 
     const proposals   = await reports.proposalStats(where, params);
     const review      = await reports.reviewStats(where, params);
-    const faculty     = await reports.countFaculty();
+    const faculty     = await reports.countFaculty(scopeFor(user));
     const departments = await reports.countDepartments();
     const years       = await reports.distinctYears();
     const deptNames   = await reports.departmentNames();
@@ -50,14 +54,14 @@ const ReportService = {
     return reports.byDepartment(extra, params);
   },
 
-  byStage() {
-    return reports.byStage();
+  byStage(user) {
+    return reports.byStage(scopeFor(user));
   },
 
   /** Submissions per month, with every month present even when empty. */
-  async monthlyTrend(query) {
+  async monthlyTrend(user, query) {
     const year = query.year || new Date().getFullYear();
-    const rows = await reports.monthlyTrend(year);
+    const rows = await reports.monthlyTrend(year, scopeFor(user));
 
     return MONTHS.map((label, i) => {
       const found = rows.find(r => Number(r.month) === i + 1);
@@ -65,12 +69,12 @@ const ReportService = {
     });
   },
 
-  budgetDistribution() {
-    return reports.budgetDistribution();
+  budgetDistribution(user) {
+    return reports.budgetDistribution(scopeFor(user));
   },
 
-  byYear() {
-    return reports.byYear();
+  byYear(user) {
+    return reports.byYear(scopeFor(user));
   },
 
   async turnaround(user, query) {
@@ -139,8 +143,8 @@ const ReportService = {
    * proposal count and total PHP amount. Distinct from the manual
    * research-potential tags surfaced via /proposals?tags=.
    */
-  async byFundingSource() {
-    const rows = await reports.fundingBySource();
+  async byFundingSource(user) {
+    const rows = await reports.fundingBySource(scopeFor(user));
     return rows.map(r => ({
       source: r.source,
       proposal_count: Number(r.proposal_count),
@@ -149,30 +153,32 @@ const ReportService = {
   },
 
   /** Publication counts grouped by index type, rank, campus, college and optional year. */
-  async publicationStats(query) {
+  async publicationStats(user, query) {
     const year = query.year ? Number(query.year) : null;
+    const scope = scopeFor(user);
     const [byIndex, byYear, topPublishers, byRank, byCampus, byCollege] = await Promise.all([
-      reports.publicationsByIndex(year),
-      reports.publicationsByYear(),
-      reports.topPublishers(year),
-      reports.publicationsByRank(year),
-      reports.publicationsByCampus(year),
-      reports.publicationsByCollege(year),
+      reports.publicationsByIndex(year, scope),
+      reports.publicationsByYear(scope),
+      reports.topPublishers(year, scope),
+      reports.publicationsByRank(year, scope),
+      reports.publicationsByCampus(year, scope),
+      reports.publicationsByCollege(year, scope),
     ]);
     return { byIndex, byYear, topPublishers, byRank, byCampus, byCollege };
   },
 
   /** Institution-wide research-outcome monitoring: overdue studies and what became of completed ones. */
-  async outcomesMonitoring() {
+  async outcomesMonitoring(user) {
+    const scope = scopeFor(user);
     const [
       overdue, completed, published, policyLinked, techTransferByStage, commercializationByStage,
     ] = await Promise.all([
-      reports.overdueCount(),
-      reports.completedCount(),
-      reports.publishedCount(),
-      reports.policyLinkedCount(),
-      reports.techTransferByStage(),
-      reports.commercializationByStage(),
+      reports.overdueCount(scope),
+      reports.completedCount(scope),
+      reports.publishedCount(scope),
+      reports.policyLinkedCount(scope),
+      reports.techTransferByStage(scope),
+      reports.commercializationByStage(scope),
     ]);
 
     return {

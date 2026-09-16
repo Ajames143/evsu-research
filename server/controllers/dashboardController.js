@@ -15,7 +15,7 @@ const DashboardController = {
   }),
 
   analytics: handle(async (req, res) => {
-    res.json(await DashboardService.analytics(req.query));
+    res.json(await DashboardService.analytics(req.user, req.query));
   }),
 };
 

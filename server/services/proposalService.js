@@ -22,6 +22,7 @@ const { buildProposalsWorkbook, buildProposalsCsv } = require('../infrastructure
 const { AppError, BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { presenterProfile, resolveSchoolName, fullName } = require('../domain/presenter');
 const { isScoped, scopedInstructorId } = require('../utils/scope');
+const OrgScopeService = require('./orgScopeService');
 const { findInactiveWindow } = require('../utils/callWindow');
 const { ensureReferenceCode } = require('../utils/referenceCode');
 const { logger } = require('../utils/logger');
@@ -59,13 +60,13 @@ const RESUMABLE_STAGES = ['research_hearing', 'in_house_review'];
  * rather than every filterable field.
  */
 const ANALYTICS_BREAKDOWNS = [
-  'stage', 'submission_type', 'campus', 'college', 'cluster', 'type_of_research', 'funding_source', 'sdg',
+  'stage', 'submission_type', 'campus', 'college', 'program', 'academic_rank', 'cluster', 'type_of_research', 'funding_source', 'sdg',
 ];
 const BREAKDOWN_LIMIT = 10;
 
 /** The fields whose values (with counts) populate the filter controls. */
 const FILTER_OPTION_FIELDS = [
-  'stage', 'submission_type', 'cycle_year', 'campus', 'college', 'department', 'cluster',
+  'stage', 'submission_type', 'cycle_year', 'campus', 'college', 'department', 'program', 'academic_rank', 'cluster',
   'priority_agenda', 'socioeconomic_objective', 'type_of_research', 'sdg', 'funding_source',
 ];
 const FILTER_OPTION_LIMIT = 200;
@@ -432,6 +433,7 @@ const ProposalService = {
   async find(proposalId, user) {
     const proposal = await proposals.findDetail(proposalId);
     if (!proposal) throw new NotFoundError('Proposal not found.');
+    await OrgScopeService.assertCovers(user, proposal.instructor_id);
 
     // Faculty may only view their own proposals, or ones they are a listed
     // author on.
@@ -624,6 +626,7 @@ const ProposalService = {
   async update(proposalId, body, user) {
     const existing = await proposals.findEditable(proposalId);
     if (!existing) throw new NotFoundError('Proposal not found.');
+    await OrgScopeService.assertCovers(user, existing.instructor_id);
 
     if (user.role === 'faculty') {
       if (existing.instructor_id !== user.instructor_id) {
@@ -824,6 +827,7 @@ const ProposalService = {
     const outcome = await withTransaction(async (conn) => {
       const proposal = await proposals.findStage(proposalId, conn);
       if (!proposal) throw new NotFoundError('Proposal not found.');
+      await OrgScopeService.assertCovers(user, proposal.instructor_id);
 
       const targetStage = resolveTarget(action, proposal.submission_type);
       if (!targetStage) throw new BadRequestError('Invalid action.');
@@ -896,7 +900,10 @@ const ProposalService = {
     return { ...outcome, action };
   },
 
-  remove(proposalId) {
+  async remove(proposalId, user) {
+    const existing = await proposals.findEditable(proposalId);
+    if (!existing) throw new NotFoundError('Proposal not found.');
+    await OrgScopeService.assertCovers(user, existing.instructor_id);
     return proposals.softDelete(proposalId);
   },
 

@@ -13,7 +13,7 @@ import DateRangeFilter from './DateRangeFilter.jsx';
  *   search     { key, placeholder }
  *   select     { key, label, options, allLabel }      one value
  *   multi      { key, label, options }                 several values, OR-ed server-side
- *   dateRange  { label, from, to }                     two param keys
+ *   dateRange  { label, from, to, presets? }           two param keys; presets [{ label, from, to }]
  *   range      { label, min, max, prefix }             two param keys (declare both 'text' in useFilters)
  *   tristate   { key, label, yesLabel, noLabel }       '' | 'true' | 'false'
  *   chip       { key, label }                          no control (the page has its own); only its chip
@@ -157,6 +157,7 @@ function FieldControl({ field, filters }) {
           onFromChange={v => set(field.from, v)}
           onToChange={v => set(field.to, v)}
           label={field.label}
+          extraPresets={field.presets}
         />
       );
 

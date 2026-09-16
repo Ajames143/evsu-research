@@ -7,7 +7,7 @@ const assignmentId = (req) => toId(req.params.id);
 
 const ReviewController = {
   queue: handle(async (req, res) => {
-    res.json(await ReviewService.queue(req.query));
+    res.json(await ReviewService.queue(req.query, req.user));
   }),
 
   eligibleReviewers: handle(async (req, res) => {
@@ -78,7 +78,7 @@ const ReviewController = {
   }),
 
   startReview: handle(async (req, res) => {
-    const stage = await ReviewService.startReview(proposalId(req));
+    const stage = await ReviewService.startReview(proposalId(req), req.user);
     res.json({ success: true, stage });
   }),
 };

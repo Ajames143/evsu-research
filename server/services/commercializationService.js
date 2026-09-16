@@ -5,7 +5,9 @@ const { assertOwnsProposal } = require('./proposalAccess');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { buildPatch } = require('../core/sqlPatch');
 const { BadRequestError, NotFoundError } = require('../core/AppError');
-const { isScoped, scopedInstructorId } = require('../utils/scope');
+const { isScoped, scopedInstructorId, isOrgScoped, orgScopeSql } = require('../utils/scope');
+const OrgScopeService = require('./orgScopeService');
+
 const { VALID_STAGES, WRITABLE, schema } = require('../domain/commercialization');
 
 const OWNERSHIP_MESSAGE = 'You can only link a commercialization record to your own proposals.';
@@ -22,6 +24,11 @@ const CommercializationService = {
     if (isScoped(user)) {
       where += ' AND c.instructor_id = ?';
       params.push(scopedInstructorId(user));
+    }
+    if (isOrgScoped(user)) {
+      const org = orgScopeSql(user, 'c.instructor_id');
+      where += ` AND ${org.sql}`;
+      params.push(...org.params);
     }
     if (query.proposal_id) {
       where += ' AND c.proposal_id = ?';
@@ -66,6 +73,7 @@ const CommercializationService = {
     const row = await records.findLiveForWrite(id);
     if (!row) throw new NotFoundError(NOT_FOUND);
     assertMayModify(user, row, 'You can only edit your own commercialization records.');
+    await OrgScopeService.assertCovers(user, row.instructor_id);
 
     if (body.product_name !== undefined && !String(body.product_name).trim()) {
       throw new BadRequestError('Product name cannot be empty.');
@@ -83,6 +91,7 @@ const CommercializationService = {
     const row = await records.findLiveForWrite(id);
     if (!row) throw new NotFoundError(NOT_FOUND);
     assertMayModify(user, row, 'You can only delete your own commercialization records.');
+    await OrgScopeService.assertCovers(user, row.instructor_id);
     await records.softDelete(id);
   },
 };

@@ -1,5 +1,6 @@
 const cycles = require('../repositories/updateCycleRepository');
 const notificationService = require('./notificationService');
+const ReportingPeriodService = require('./reportingPeriodService');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { BadRequestError, ForbiddenError, NotFoundError, ConflictError } = require('../core/AppError');
 const {
@@ -63,8 +64,15 @@ const UpdateCycleService = {
       throw new ConflictError('Close the current update cycle before opening another.');
     }
 
+    let periodId = null;
+    if (body.period_id) {
+      const period = await ReportingPeriodService.find(Number(body.period_id));
+      if (!period) throw new BadRequestError('That reporting period does not exist.');
+      periodId = period.id;
+    }
+
     const name = body.name.trim();
-    const id = await cycles.create({ name, opensOn: body.opens_on, dueOn: body.due_on, userId: user.id });
+    const id = await cycles.create({ name, periodId, opensOn: body.opens_on, dueOn: body.due_on, userId: user.id });
 
     const today = await cycles.today();
     if (body.opens_on <= today) await UpdateCycleService.notifyFaculty({ id, name, due_on: body.due_on });

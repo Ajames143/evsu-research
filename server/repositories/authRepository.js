@@ -13,7 +13,7 @@ class AuthRepository extends BaseRepository {
    */
   findSessionUser(userId) {
     return this.row(
-      'SELECT id, role, position, is_active, deleted_at, token_version FROM users WHERE id = ?',
+      'SELECT id, role, position, scope_campus, scope_college, is_active, deleted_at, token_version FROM users WHERE id = ?',
       [userId]
     );
   }

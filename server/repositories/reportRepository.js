@@ -1,6 +1,13 @@
 const { BaseRepository } = require('../data/BaseRepository');
 const { CAMPUS_EXPR, COLLEGE_EXPR } = require('../domain/proposalFilters');
 
+/**
+ * `scope` is (facultyIdExpr) => ({ sql, params }) from utils/scope orgScopeSql,
+ * limiting a coordinator or executive to their campus or college (migration 085).
+ * The filtered reports get the same limit through proposalConditions.
+ */
+const UNSCOPED = () => ({ sql: '1 = 1', params: [] });
+
 /** Historical, filterable reporting reads. */
 class ReportRepository extends BaseRepository {
   constructor() {
@@ -61,8 +68,9 @@ class ReportRepository extends BaseRepository {
     `, params);
   }
 
-  countFaculty() {
-    return this.value('SELECT COUNT(*) AS total FROM faculty');
+  countFaculty(scope = UNSCOPED) {
+    const s = scope('f.id');
+    return this.value(`SELECT COUNT(*) AS total FROM faculty f WHERE ${s.sql}`, s.params);
   }
 
   countDepartments() {
@@ -96,35 +104,42 @@ class ReportRepository extends BaseRepository {
     `, params);
   }
 
-  byStage() {
+  byStage(scope = UNSCOPED) {
+    const s = scope('instructor_id');
     return this.rows(
-      'SELECT stage, COUNT(*) AS count FROM research_proposals WHERE deleted_at IS NULL GROUP BY stage'
+      `SELECT stage, COUNT(*) AS count FROM research_proposals WHERE deleted_at IS NULL AND ${s.sql} GROUP BY stage`,
+      s.params
     );
   }
 
-  monthlyTrend(year) {
+  monthlyTrend(year, scope = UNSCOPED) {
+    const s = scope('instructor_id');
     return this.rows(`
       SELECT MONTH(created_at) AS month, COUNT(*) AS submissions
       FROM research_proposals
-      WHERE deleted_at IS NULL AND YEAR(created_at) = ?
+      WHERE deleted_at IS NULL AND YEAR(created_at) = ? AND ${s.sql}
       GROUP BY month ORDER BY month
-    `, [year]);
+    `, [year, ...s.params]);
   }
 
-  budgetDistribution() {
+  budgetDistribution(scope = UNSCOPED) {
+    const s = scope('instructor_id');
     return this.row(`
       SELECT
         SUM(budget > 0 AND budget < 100000)           AS below_100k,
         SUM(budget >= 100000 AND budget < 200000)     AS b100k_200k,
         SUM(budget >= 200000 AND budget < 500000)     AS b200k_500k,
         SUM(budget >= 500000)                         AS above_500k
-      FROM research_proposals WHERE deleted_at IS NULL
-    `);
+      FROM research_proposals WHERE deleted_at IS NULL AND ${s.sql}
+    `, s.params);
   }
 
-  byYear() {
+  byYear(scope = UNSCOPED) {
+    const s = scope('instructor_id');
     return this.rows(
-      'SELECT YEAR(created_at) AS year, COUNT(*) AS count FROM research_proposals WHERE deleted_at IS NULL GROUP BY year ORDER BY year DESC'
+      `SELECT YEAR(created_at) AS year, COUNT(*) AS count FROM research_proposals
+        WHERE deleted_at IS NULL AND ${s.sql} GROUP BY year ORDER BY year DESC`,
+      s.params
     );
   }
 
@@ -266,7 +281,8 @@ class ReportRepository extends BaseRepository {
    * distinct from the forward-looking research-potential tags on
    * research_proposals, which are a manual, separate concept.
    */
-  fundingBySource() {
+  fundingBySource(scope = UNSCOPED) {
+    const s = scope('frp.instructor_id');
     return this.rows(`
       SELECT pde.source_of_funding AS source,
              COUNT(DISTINCT pde.proposal_id) AS proposal_count,
@@ -278,14 +294,16 @@ class ReportRepository extends BaseRepository {
                    WHEN 'other_sources'  THEN pde.funding_amount_other_sources
                  END) AS total_amount
         FROM proposal_dost_entries pde
-       WHERE pde.source_of_funding IS NOT NULL
+        JOIN research_proposals frp ON frp.id = pde.proposal_id
+       WHERE pde.source_of_funding IS NOT NULL AND ${s.sql}
        GROUP BY pde.source_of_funding
        ORDER BY proposal_count DESC
-    `);
+    `, s.params);
   }
 
   /** Publication counts broken down by index type (Scopus, WoS, ACI, Non-indexed). */
-  publicationsByIndex(year) {
+  publicationsByIndex(year, scope = UNSCOPED) {
+    const s = scope('p.instructor_id');
     const yearCond = year ? 'AND p.publication_year = ?' : '';
     const yearParam = year ? [year] : [];
     return this.rows(`
@@ -299,26 +317,29 @@ class ReportRepository extends BaseRepository {
         END AS index_label,
         COUNT(*) AS count
       FROM publications p
-      WHERE p.deleted_at IS NULL AND p.status = 'completed' AND p.verification_status = 'verified' ${yearCond}
+      WHERE p.deleted_at IS NULL AND p.status = 'completed' AND p.verification_status = 'verified' ${yearCond} AND ${s.sql}
       GROUP BY index_label
       ORDER BY count DESC
-    `, yearParam);
+    `, [...yearParam, ...s.params]);
   }
 
   /** Publications submitted per year, for a trend sparkline. */
-  publicationsByYear() {
+  publicationsByYear(scope = UNSCOPED) {
+    const s = scope('instructor_id');
     return this.rows(`
       SELECT publication_year AS year, COUNT(*) AS count
       FROM publications
       WHERE deleted_at IS NULL AND status = 'completed' AND verification_status = 'verified' AND publication_year IS NOT NULL
+        AND ${s.sql}
       GROUP BY publication_year
       ORDER BY publication_year DESC
       LIMIT 10
-    `);
+    `, s.params);
   }
 
   /** Published-work counts grouped by faculty academic rank, for a given year (optional). */
-  publicationsByRank(year) {
+  publicationsByRank(year, scope = UNSCOPED) {
+    const s = scope('p.instructor_id');
     const yearCond = year ? 'AND p.publication_year = ?' : '';
     const yearParam = year ? [year] : [];
     return this.rows(`
@@ -327,14 +348,15 @@ class ReportRepository extends BaseRepository {
         COUNT(*) AS count
       FROM publications p
       JOIN faculty f ON f.id = p.instructor_id
-      WHERE p.deleted_at IS NULL AND p.status='completed' AND p.verification_status = 'verified' ${yearCond}
+      WHERE p.deleted_at IS NULL AND p.status='completed' AND p.verification_status = 'verified' ${yearCond} AND ${s.sql}
       GROUP BY f.academic_rank
       ORDER BY count DESC
-    `, yearParam);
+    `, [...yearParam, ...s.params]);
   }
 
   /** Published-work counts grouped by EVSU campus, for a given year (optional). */
-  publicationsByCampus(year) {
+  publicationsByCampus(year, scope = UNSCOPED) {
+    const s = scope('p.instructor_id');
     const yearCond = year ? 'AND p.publication_year = ?' : '';
     const yearParam = year ? [year] : [];
     return this.rows(`
@@ -343,14 +365,15 @@ class ReportRepository extends BaseRepository {
         COUNT(*) AS count
       FROM publications p
       JOIN faculty f ON f.id = p.instructor_id
-      WHERE p.deleted_at IS NULL AND p.status='completed' AND p.verification_status = 'verified' ${yearCond}
+      WHERE p.deleted_at IS NULL AND p.status='completed' AND p.verification_status = 'verified' ${yearCond} AND ${s.sql}
       GROUP BY f.campus
       ORDER BY count DESC
-    `, yearParam);
+    `, [...yearParam, ...s.params]);
   }
 
   /** Published-work counts grouped by college/school, for a given year (optional). */
-  publicationsByCollege(year) {
+  publicationsByCollege(year, scope = UNSCOPED) {
+    const s = scope('p.instructor_id');
     const yearCond = year ? 'AND p.publication_year = ?' : '';
     const yearParam = year ? [year] : [];
     return this.rows(`
@@ -360,50 +383,62 @@ class ReportRepository extends BaseRepository {
       FROM publications p
       JOIN faculty f ON f.id = p.instructor_id
       JOIN departments d ON d.id = f.department_id
-      WHERE p.deleted_at IS NULL AND p.status='completed' AND p.verification_status = 'verified' ${yearCond}
+      WHERE p.deleted_at IS NULL AND p.status='completed' AND p.verification_status = 'verified' ${yearCond} AND ${s.sql}
       GROUP BY d.college
       ORDER BY count DESC
-    `, yearParam);
+    `, [...yearParam, ...s.params]);
   }
 
   /** Proposals whose end date has passed while still approved/ongoing. */
-  overdueCount() {
+  overdueCount(scope = UNSCOPED) {
+    const s = scope('instructor_id');
     return this.value(`
       SELECT COUNT(*) AS c FROM research_proposals
-      WHERE stage IN ('approved','ongoing') AND end_date IS NOT NULL AND end_date < CURDATE()
-    `);
+      WHERE stage IN ('approved','ongoing') AND end_date IS NOT NULL AND end_date < CURDATE() AND ${s.sql}
+    `, s.params);
   }
 
-  completedCount() {
-    return this.value("SELECT COUNT(*) AS c FROM research_proposals WHERE stage = 'completed'");
+  completedCount(scope = UNSCOPED) {
+    const s = scope('instructor_id');
+    return this.value(`SELECT COUNT(*) AS c FROM research_proposals WHERE stage = 'completed' AND ${s.sql}`, s.params);
   }
 
-  publishedCount() {
-    return this.value('SELECT COUNT(*) AS c FROM research_proposals WHERE is_published_study = 1');
+  publishedCount(scope = UNSCOPED) {
+    const s = scope('instructor_id');
+    return this.value(`SELECT COUNT(*) AS c FROM research_proposals WHERE is_published_study = 1 AND ${s.sql}`, s.params);
   }
 
   /** Distinct proposals that led to an active policy citation. */
-  policyLinkedCount() {
+  policyLinkedCount(scope = UNSCOPED) {
+    const s = scope('prp.instructor_id');
     return this.value(`
-      SELECT COUNT(DISTINCT source_proposal_id) AS c FROM policies
-      WHERE deleted_at IS NULL AND source_proposal_id IS NOT NULL
-    `);
+      SELECT COUNT(DISTINCT pol.source_proposal_id) AS c FROM policies pol
+        JOIN research_proposals prp ON prp.id = pol.source_proposal_id
+      WHERE pol.deleted_at IS NULL AND ${s.sql}
+    `, s.params);
   }
 
-  techTransferByStage() {
+  techTransferByStage(scope = UNSCOPED) {
+    const s = scope('instructor_id');
     return this.rows(
-      "SELECT stage, COUNT(*) AS count FROM tech_transfers WHERE deleted_at IS NULL AND verification_status = 'verified' GROUP BY stage"
+      `SELECT stage, COUNT(*) AS count FROM tech_transfers
+        WHERE deleted_at IS NULL AND verification_status = 'verified' AND ${s.sql} GROUP BY stage`,
+      s.params
     );
   }
 
-  commercializationByStage() {
+  commercializationByStage(scope = UNSCOPED) {
+    const s = scope('instructor_id');
     return this.rows(
-      "SELECT stage, COUNT(*) AS count FROM commercialization_records WHERE deleted_at IS NULL AND verification_status = 'verified' GROUP BY stage"
+      `SELECT stage, COUNT(*) AS count FROM commercialization_records
+        WHERE deleted_at IS NULL AND verification_status = 'verified' AND ${s.sql} GROUP BY stage`,
+      s.params
     );
   }
 
   /** Top 10 faculty by publication count. */
-  topPublishers(year) {
+  topPublishers(year, scope = UNSCOPED) {
+    const s = scope('p.instructor_id');
     const yearCond = year ? 'AND p.publication_year = ?' : '';
     const yearParam = year ? [year] : [];
     return this.rows(`
@@ -414,11 +449,11 @@ class ReportRepository extends BaseRepository {
       FROM publications p
       JOIN faculty f ON f.id = p.instructor_id
       JOIN departments d ON d.id = f.department_id
-      WHERE p.deleted_at IS NULL AND p.status = 'completed' AND p.verification_status = 'verified' ${yearCond}
+      WHERE p.deleted_at IS NULL AND p.status = 'completed' AND p.verification_status = 'verified' ${yearCond} AND ${s.sql}
       GROUP BY p.instructor_id
       ORDER BY publications DESC
       LIMIT 10
-    `, yearParam);
+    `, [...yearParam, ...s.params]);
   }
 }
 

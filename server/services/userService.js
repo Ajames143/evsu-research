@@ -1,12 +1,13 @@
 const bcrypt = require('bcrypt');
 const users = require('../repositories/userRepository');
 const EmailService = require('./emailService');
-const { revokeSessions } = require('../middleware/auth');
+const { revokeSessions, invalidateUser } = require('../middleware/auth');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { BadRequestError, NotFoundError, ConflictError } = require('../core/AppError');
 const { validatePassword } = require('../utils/password');
 const { ROLES, ADMIN_POSITIONS } = require('../constants/roles');
 const OrgUnitService = require('./orgUnitService');
+const OrgScopeService = require('./orgScopeService');
 const { ACADEMIC_RANKS } = require('../constants/workflow');
 
 const BCRYPT_ROUNDS = 12;
@@ -98,12 +99,15 @@ const UserService = {
     await assertRosterFields(body);
 
     if (await users.findByEmail(email)) throw new ConflictError('Email already in use.');
+    const scope = await OrgScopeService.resolveScope(role, body);
 
     const userId = await users.createAccount({
       email,
       passwordHash: await bcrypt.hash(password, BCRYPT_ROUNDS),
       role,
       position: positionFor(role, position),
+      scopeCampus: scope.scope_campus,
+      scopeCollege: scope.scope_college,
     });
 
     if (role === 'faculty' && first_name && last_name && department_id) {
@@ -141,8 +145,9 @@ const UserService = {
     const before = await users.findRoleAndEmail(userId);
     if (!before) throw new NotFoundError('User not found.');
 
-    const sets   = ['email = ?', 'role = ?', 'position = ?', 'updated_at = NOW()'];
-    const params = [email, role, positionFor(role, position)];
+    const scope = await OrgScopeService.resolveScope(role, body);
+    const sets   = ['email = ?', 'role = ?', 'position = ?', 'scope_campus = ?', 'scope_college = ?', 'updated_at = NOW()'];
+    const params = [email, role, positionFor(role, position), scope.scope_campus, scope.scope_college];
 
     if (password) {
       sets.push('password = ?');
@@ -150,6 +155,8 @@ const UserService = {
     }
 
     await users.updateAccount(userId, sets, params);
+    // Scope is read live per request; drop the cached row so a change applies now.
+    invalidateUser(userId);
 
     if (role === 'faculty') {
       const profile = profileFrom(body, userId);
@@ -175,7 +182,7 @@ const UserService = {
 
     return {
       oldValues: { email: before.email, role: before.role },
-      newValues: { email, role, department_id },
+      newValues: { email, role, department_id, ...scope },
     };
   },
 

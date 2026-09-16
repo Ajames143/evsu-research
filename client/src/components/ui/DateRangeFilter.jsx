@@ -69,6 +69,8 @@ export default function DateRangeFilter({
   onFromChange,
   onToChange,
   label = 'Submitted',
+  // Reporting periods ORME defines (migration 084), offered ahead of the relative presets.
+  extraPresets = [],
   className = '',
   style,
 }) {
@@ -77,7 +79,7 @@ export default function DateRangeFilter({
   const triggerRef = useRef(null);
 
   const isSet = Boolean(from || to);
-  const presets = getPresets();
+  const presets = [...extraPresets, ...getPresets()];
 
   // Close preset popover on click outside or Escape
   useEffect(() => {
