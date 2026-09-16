@@ -4,6 +4,7 @@ const { requireRole } = require('../middleware/roles');
 const { OVERSIGHT_ROLES } = require('../utils/scope');
 const { exportLimiter } = require('../middleware/rateLimiter');
 const ReportController = require('../controllers/reportController');
+const ProposalController = require('../controllers/proposalController');
 
 /**
  * Reporting routes — historical, filterable and exportable, as against the
@@ -21,7 +22,8 @@ router.get('/monthly-trend',       ReportController.monthlyTrend);
 router.get('/budget-distribution', ReportController.budgetDistribution);
 router.get('/by-year',             ReportController.byYear);
 router.get('/turnaround',          ReportController.turnaround);
-router.get('/export-excel', exportLimiter, ReportController.exportExcel);
+// The same export as GET /proposals/export (xlsx unless ?format= says otherwise).
+router.get('/export-excel', exportLimiter, ProposalController.export);
 
 router.get('/by-campus',          ReportController.byCampus);
 router.get('/by-rank',            ReportController.byRank);

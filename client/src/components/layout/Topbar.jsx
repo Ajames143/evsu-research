@@ -5,6 +5,7 @@ import { useSocket } from '../../contexts/SocketContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
 import { notificationsApi } from '../../api/notificationsApi';
 import { timeAgo, getInitials } from '../../utils/helpers.js';
+import { FEATURES } from '../../config/features.js';
 
 const NOTIF_ICON_MAP = {
   'fa-check-circle': { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
@@ -63,7 +64,7 @@ export default function Topbar({ collapsed, onToggle }) {
   const notifications = (data?.notifications || []).slice(0, 5);
   const unread = data?.unread || 0;
 
-  const { data: chatData, refetch: refetchChat } = useFetch('/chat/conversations');
+  const { data: chatData, refetch: refetchChat } = useFetch(FEATURES.chat ? '/chat/conversations' : null);
   const { socketRef } = useSocket();
 
   // A local copy of the conversation list, re-seeded from `chatData` on every
@@ -98,7 +99,7 @@ export default function Topbar({ collapsed, onToggle }) {
   // Keep the message badge live when a chat message arrives over the socket
   useEffect(() => {
     const socket = socketRef.current;
-    if (!socket) return;
+    if (!socket || !FEATURES.chat) return;
     socket.on('new_message', refetchChat);
     return () => socket.off('new_message', refetchChat);
   }, [socketRef.current, refetchChat]);
@@ -177,6 +178,7 @@ export default function Topbar({ collapsed, onToggle }) {
           <strong className="topbar__pst-val">{pstTime || 'Loading...'}</strong>
         </div>
 
+        {FEATURES.chat && (<>
         {/* Messages Dropdown */}
         <div className="dropdown" ref={chatRef}>
           <button
@@ -255,6 +257,7 @@ export default function Topbar({ collapsed, onToggle }) {
         >
           <i className={`fas ${bubbleVisible ? 'fa-toggle-on' : 'fa-toggle-off'}`} />
         </button>
+        </>)}
 
         {/* Notifications Dropdown */}
         <div className="dropdown" ref={notifRef}>

@@ -2,6 +2,7 @@ import { useSearchParams } from 'react-router-dom';
 import Outcomes from './Outcomes.jsx';
 import Budget from './Budget.jsx';
 import Ethics from './Ethics.jsx';
+import { FEATURES } from '../config/features.js';
 
 /**
  * Single shell for what used to be the Compliance sidebar dropdown, mirroring
@@ -13,9 +14,9 @@ import Ethics from './Ethics.jsx';
  */
 const VIEWS = [
   { key: 'outcomes', label: 'Outcomes', icon: 'fa-bullseye',       Component: Outcomes },
-  { key: 'budget',   label: 'Budget',   icon: 'fa-wallet',         Component: Budget },
-  { key: 'ethics',   label: 'Ethics',   icon: 'fa-balance-scale',  Component: Ethics },
-];
+  { key: 'budget',   label: 'Budget',   icon: 'fa-wallet',         Component: Budget, hidden: !FEATURES.budget },
+  { key: 'ethics',   label: 'Ethics',   icon: 'fa-balance-scale',  Component: Ethics, hidden: !FEATURES.ethics },
+].filter(v => !v.hidden);
 
 export default function Compliance() {
   const [searchParams, setSearchParams] = useSearchParams();

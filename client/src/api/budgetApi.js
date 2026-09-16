@@ -12,6 +12,11 @@ export const budgetApi = {
   removeExpenditure: (id) => api.delete(`/budget/expenditures/${id}`),
 
   summary: (proposalId) => api.get('/budget/summary', { params: { proposal_id: proposalId } }),
+
+  // analytics / exportBlob take the same filter params as lines() and expenditures().
+  analytics: (params) => api.get('/budget/analytics', { params }),
+  filterOptions: () => api.get('/budget/filter-options'),
+  exportBlob: (params) => api.get('/budget/export', { params, responseType: 'blob' }),
 };
 
 export default budgetApi;

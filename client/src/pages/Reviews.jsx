@@ -13,6 +13,7 @@ import PanelSummary     from '../components/reviews/PanelSummary.jsx';
 import RubricScoreSheet from '../components/reviews/RubricScoreSheet.jsx';
 import { SUBMISSION_TYPES, STAGE_LABELS, ASSIGNMENT_STATUS } from '../utils/constants.js';
 import { rowNumber } from '../utils/helpers.js';
+import { FEATURES } from '../config/features.js';
 
 const FILTERS = [
   { key: 'all',          label: 'All Pending' },
@@ -27,7 +28,7 @@ export default function Reviews() {
   const isChair = user?.role === 'admin' || user?.role === 'coordinator';
 
   // Anyone may hold assignments — a director or a mentor is not a chair.
-  const [tab, setTab] = useState(isChair ? 'panel' : 'mine');
+  const [tab, setTab] = useState(isChair || !FEATURES.evaluatorScoring ? 'panel' : 'mine');
   const [flash, setFlash] = useState(null);
 
   return (
@@ -37,7 +38,9 @@ export default function Reviews() {
           <h1 className="content__title">Reviews</h1>
           <p className="content__subtitle">
             {isChair
-              ? 'Seat panels, follow the scoring, and record the panel decision.'
+              ? (FEATURES.evaluatorScoring
+                ? 'Seat panels, follow the scoring, and record the panel decision.'
+                : 'Record the official outcome of research hearings and in-house reviews held outside the system.')
               : 'Submissions assigned to you for review.'}
           </p>
         </div>
@@ -45,7 +48,7 @@ export default function Reviews() {
 
       {flash && <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />}
 
-      {isChair && (
+      {isChair && FEATURES.evaluatorScoring && (
         <div className="filter-chips" style={{ marginBottom: 'var(--space-4)' }}>
           <button className={`filter-chip${tab === 'panel' ? ' filter-chip--active' : ''}`} onClick={() => setTab('panel')}>
             <i className="fas fa-users" /> Panel Management
@@ -288,7 +291,7 @@ function PanelManagement({ onFlash }) {
   }, []);
 
   useEffect(() => {
-    if (decisionFor) loadPanel(decisionFor.id);
+    if (decisionFor && FEATURES.evaluatorScoring) loadPanel(decisionFor.id);
   }, [decisionFor, loadPanel]);
 
   const handleMarkReviewing = async (id) => {
@@ -375,7 +378,7 @@ function PanelManagement({ onFlash }) {
                   <th>Proponent</th>
                   <th>Submitted</th>
                   <th>Stage</th>
-                  <th>Panel</th>
+                  {FEATURES.evaluatorScoring && <th>Panel</th>}
                   <th style={{ paddingRight: 24, textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
@@ -404,7 +407,7 @@ function PanelManagement({ onFlash }) {
                         {p.submitted_at ? new Date(p.submitted_at).toLocaleDateString() : '—'}
                       </td>
                       <td><StatusBadge status={p.stage} /></td>
-                      <td style={{ whiteSpace: 'nowrap' }}>
+                      {FEATURES.evaluatorScoring && <td style={{ whiteSpace: 'nowrap' }}>
                         {inReview ? (
                           <span style={{
                             fontSize: 'var(--text-xs)', fontWeight: 600,
@@ -417,7 +420,7 @@ function PanelManagement({ onFlash }) {
                         ) : (
                           <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>—</span>
                         )}
-                      </td>
+                      </td>}
                       <td style={{ paddingRight: 24 }}>
                         <div className="table__actions" style={{ justifyContent: 'flex-end' }}>
                           {/* Explicit route into the submission, next to the actions — the
@@ -430,7 +433,7 @@ function PanelManagement({ onFlash }) {
                               <i className="fas fa-play" /> Start Review
                             </button>
                           )}
-                          {inReview && (
+                          {inReview && FEATURES.evaluatorScoring && (
                             <button className="btn btn--ghost btn--sm" onClick={() => setAssignFor(p)}>
                               <i className="fas fa-user-plus" /> Assign Panel
                             </button>
@@ -462,7 +465,7 @@ function PanelManagement({ onFlash }) {
       <Modal
         open={!!decisionFor}
         onClose={() => setDecisionFor(null)}
-        title="Record Panel Decision"
+        title={FEATURES.evaluatorScoring ? 'Record Panel Decision' : 'Record Official Outcome'}
         footer={<>
           <button className="btn btn--ghost" onClick={() => setDecisionFor(null)}>Cancel</button>
           <button

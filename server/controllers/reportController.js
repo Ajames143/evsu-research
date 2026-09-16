@@ -1,15 +1,13 @@
 const ReportService = require('../services/reportService');
 const { handle } = require('../core/http/handlers');
 
-const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-
 const ReportController = {
   stats: handle(async (req, res) => {
-    res.json(await ReportService.stats(req.query));
+    res.json(await ReportService.stats(req.user, req.query));
   }),
 
   byDepartment: handle(async (req, res) => {
-    res.json(await ReportService.byDepartment(req.query));
+    res.json(await ReportService.byDepartment(req.user, req.query));
   }),
 
   byStage: handle(async (_req, res) => {
@@ -29,16 +27,7 @@ const ReportController = {
   }),
 
   turnaround: handle(async (req, res) => {
-    res.json(await ReportService.turnaround(req.query));
-  }),
-
-  exportExcel: handle(async (req, res) => {
-    const workbook = await ReportService.exportWorkbook(req.query);
-
-    res.setHeader('Content-Type', XLSX_MIME);
-    res.setHeader('Content-Disposition', 'attachment; filename="proposals-report.xlsx"');
-    await workbook.xlsx.write(res);
-    res.end();
+    res.json(await ReportService.turnaround(req.user, req.query));
   }),
 
   reviewerLoad: handle(async (_req, res) => {
@@ -46,15 +35,15 @@ const ReportController = {
   }),
 
   byCampus: handle(async (req, res) => {
-    res.json(await ReportService.byCampus(req.query));
+    res.json(await ReportService.byCampus(req.user, req.query));
   }),
 
   byRank: handle(async (req, res) => {
-    res.json(await ReportService.byRank(req.query));
+    res.json(await ReportService.byRank(req.user, req.query));
   }),
 
   byCollege: handle(async (req, res) => {
-    res.json(await ReportService.byCollege(req.query));
+    res.json(await ReportService.byCollege(req.user, req.query));
   }),
 
   byFundingSource: handle(async (_req, res) => {

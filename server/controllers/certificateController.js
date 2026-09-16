@@ -79,6 +79,14 @@ const CertificateController = {
     });
   }),
 
+  remove: handle(async (req, res) => {
+    const deleted = await CertificateService.deleteRequest(toId(req.params.id), req.user);
+    res.json({
+      message: 'Certificate request deleted.',
+      data: deleted,
+    });
+  }),
+
   getSettings: handle(async (_req, res) => {
     res.json({ data: await CertificateService.getSettings() });
   }),

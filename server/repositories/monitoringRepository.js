@@ -1,4 +1,5 @@
 const { BaseRepository } = require('../data/BaseRepository');
+const { CAMPUS_EXPR } = require('../domain/proposalFilters');
 
 // The evaluation half of a monitoring row. Kept as correlated subqueries
 // rather than a GROUP BY join: a submission can carry several rounds of scored
@@ -27,6 +28,7 @@ class MonitoringRepository extends BaseRepository {
       `SELECT COUNT(*) AS total
          FROM research_proposals rp
          JOIN faculty f ON f.id = rp.instructor_id
+         JOIN departments d ON d.id = f.department_id
         ${where}`,
       params
     );
@@ -37,7 +39,7 @@ class MonitoringRepository extends BaseRepository {
       `SELECT rp.id, rp.reference_code, rp.title, rp.submission_type, rp.stage, rp.status,
               rp.cycle_year, rp.quarter, rp.progress_percent, rp.budget,
               rp.submitted_at, rp.stage_changed_at, rp.approved_at, rp.completed_at,
-              COALESCE(rp.presenter_campus, f.campus) AS campus,
+              ${CAMPUS_EXPR} AS campus,
               f.id AS faculty_id, f.first_name, f.last_name, f.photo,
               d.name AS department,
               DATEDIFF(NOW(), COALESCE(rp.stage_changed_at, rp.submitted_at, rp.created_at)) AS days_in_stage,
@@ -46,7 +48,7 @@ class MonitoringRepository extends BaseRepository {
               ${SCORE_SELECT}
          FROM research_proposals rp
          JOIN faculty f ON f.id = rp.instructor_id
-         LEFT JOIN departments d ON d.id = f.department_id
+         JOIN departments d ON d.id = f.department_id
         ${where}
         ORDER BY rp.stage_changed_at IS NULL, rp.stage_changed_at DESC, rp.id DESC
         LIMIT ? OFFSET ?`,
@@ -67,6 +69,7 @@ class MonitoringRepository extends BaseRepository {
               ROUND(AVG(NULLIF(rp.progress_percent, 0)), 0) AS avg_progress
          FROM research_proposals rp
          JOIN faculty f ON f.id = rp.instructor_id
+         JOIN departments d ON d.id = f.department_id
         ${where}`,
       [staleDays, ...params]
     );
@@ -77,6 +80,7 @@ class MonitoringRepository extends BaseRepository {
       `SELECT rp.stage, rp.submission_type, COUNT(*) AS count
          FROM research_proposals rp
          JOIN faculty f ON f.id = rp.instructor_id
+         JOIN departments d ON d.id = f.department_id
         ${where}
         GROUP BY rp.stage, rp.submission_type`,
       params

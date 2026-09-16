@@ -7,6 +7,7 @@ import { ToastProvider } from './components/ui/Toast.jsx';
 import ErrorBoundary from './components/ui/ErrorBoundary.jsx';
 import AppLayout from './components/layout/AppLayout.jsx';
 import ChatWidget from './components/ui/ChatWidget.jsx';
+import { FEATURES } from './config/features.js';
 
 // Pages — login stays eager so the unauthenticated entry point paints
 import Login             from './pages/Login.jsx';
@@ -52,6 +53,7 @@ const Settings          = lazy(() => import('./pages/Settings.jsx'));
 const Forbidden         = lazy(() => import('./pages/Forbidden.jsx'));
 const ChatPage          = lazy(() => import('./pages/ChatPage.jsx'));
 const Monitoring        = lazy(() => import('./pages/Monitoring.jsx'));
+const Verification      = lazy(() => import('./pages/Verification.jsx'));
 const ComplianceDashboard  = lazy(() => import('./pages/requirements/ComplianceDashboard.jsx'));
 const Clearance            = lazy(() => import('./pages/requirements/Clearance.jsx'));
 // Shell with a view dropdown over Thresholds, Compliance and Clearance. It
@@ -67,13 +69,18 @@ function ProtectedRoute({ children, roles }) {
   return children;
 }
 
+/** A route whose screen is hidden for now (config/features.js) falls back to the dashboard. */
+function Feature({ on, children }) {
+  return on ? children : <Navigate to="/dashboard" replace />;
+}
+
 // ── Protected layout with socket & chat widget ────────────────────────────────
 function ProtectedApp() {
   return (
     <ProtectedRoute>
       <SocketProvider>
         <AppLayout />
-        <ChatWidget />
+        {FEATURES.chat && <ChatWidget />}
       </SocketProvider>
     </ProtectedRoute>
   );
@@ -121,8 +128,9 @@ export default function App() {
             <Route path="faculty/create" element={<ProtectedRoute roles={['admin', 'coordinator']}><FacultyCreate /></ProtectedRoute>} />
             <Route path="faculty/:id"    element={<FacultyProfile />} />
 
-            {/* Not chair-only: a director or mentor with an assignment scores it here. */}
-            <Route path="reviews"       element={<ProtectedRoute><Reviews /></ProtectedRoute>} />
+            {/* Not chair-only: a director or mentor with an assignment scores it here.
+                With evaluator scoring hidden, only the chair records outcomes. */}
+            <Route path="reviews"       element={<ProtectedRoute roles={FEATURES.evaluatorScoring ? undefined : ['admin', 'coordinator']}><Reviews /></ProtectedRoute>} />
             {/* Open to every role: Staff and Director read them, and both the
                 pages and the API withhold the write actions from those roles. */}
             <Route path="progress"      element={<Progress />} />
@@ -130,8 +138,8 @@ export default function App() {
                 Compliance sidebar sub-links; the per-view routes stay below. */}
             <Route path="compliance"    element={<Compliance />} />
             <Route path="outcomes"      element={<Outcomes />} />
-            <Route path="budget"        element={<Budget />} />
-            <Route path="ethics"        element={<Ethics />} />
+            <Route path="budget"        element={<Feature on={FEATURES.budget}><Budget /></Feature>} />
+            <Route path="ethics"        element={<Feature on={FEATURES.ethics}><Ethics /></Feature>} />
             {/* Every role reads the register; the API withholds drafts and the
                 write actions from anyone but admin/coordinator. */}
             {/* One shell with a view dropdown covering everything that used to
@@ -159,6 +167,8 @@ export default function App() {
                 'director' here let the page mount and then fail on its own fetches
                 with 403 instead of routing to /403. */}
             <Route path="monitoring"    element={<ProtectedRoute roles={['admin']}><Monitoring /></ProtectedRoute>} />
+            {/* ORME Head and Staff, matching routes/verifications.js. */}
+            <Route path="verification"  element={<ProtectedRoute roles={['admin', 'staff']}><Verification /></ProtectedRoute>} />
             {/* One shell with a view dropdown covering the three threshold
                 screens; the per-view routes below stay so old links resolve. */}
             <Route path="research-requirements"             element={<ProtectedRoute roles={['admin', 'director']}><ResearchRequirementsHub /></ProtectedRoute>} />
@@ -167,7 +177,7 @@ export default function App() {
                 with them and carries the same guard as the API route. */}
             <Route path="research-requirements/clearance"   element={<ProtectedRoute roles={['admin', 'director']}><Clearance /></ProtectedRoute>} />
             <Route path="settings"      element={<Settings />} />
-            <Route path="chat"          element={<ChatPage />} />
+            <Route path="chat"          element={<Feature on={FEATURES.chat}><ChatPage /></Feature>} />
             <Route path="403"           element={<Forbidden />} />
           </Route>
 

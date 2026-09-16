@@ -10,6 +10,7 @@ export const certificatesApi = {
   approve: (id, payload) => api.post(`/certificates/${id}/approve`, payload),
   markReady: (id, payload) => api.post(`/certificates/${id}/ready`, payload),
   reject: (id, payload) => api.post(`/certificates/${id}/reject`, payload),
+  remove: (id) => api.delete(`/certificates/${id}`),
   getSettings: () => api.get('/certificates/settings'),
   updateSettings: (payload) => api.put('/certificates/settings', payload),
   uploadTemplate: (type, formData) =>

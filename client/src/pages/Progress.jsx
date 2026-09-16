@@ -6,6 +6,25 @@ import FlashMessage      from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
 import { useAuth }       from '../contexts/AuthContext.jsx';
 import ProposalComboBox  from '../components/ui/ProposalComboBox.jsx';
+import FilterBar         from '../components/ui/FilterBar.jsx';
+import { useFilters }    from '../hooks/useFilters.js';
+import { useFetch }      from '../hooks/useFetch.js';
+
+/**
+ * Query keys this page filters on — server/domain/progressFilters.js. Each
+ * selects whole projects, so a project's newest update stays its current state.
+ */
+const FILTER_FIELDS = {
+  search: 'text',
+  campus: 'list',
+  college: 'list',
+  department: 'list',
+  cycle_year: 'value',
+  quarter: 'value',
+  submission_type: 'value',
+};
+
+const toOptions = (rows = []) => rows.map(r => ({ value: r.value, label: r.value, count: r.count }));
 
 /* ── helpers ──────────────────────────────────────────────────────────── */
 function pctColor(p) {
@@ -166,8 +185,12 @@ export default function Progress() {
   const [showForm, setShowForm] = useState(false);
   const [form, setF]  = useState({ proposal_id: '', milestone: '', percentage: '', remarks: '' });
   const [saving, setSaving]     = useState(false);
+  // Completion bucket is derived per project on the page; everything else filters server-side.
   const [filter, setFilter]     = useState('all'); // all | complete | in-progress | early
-  const [search, setSearch]     = useState('');
+  const filters = useFilters(FILTER_FIELDS);
+  const { filterParams } = filters;
+  const filterKey = JSON.stringify(filterParams);
+  const { data: options } = useFetch('/proposals/filter-options');
 
   /* ── Fetch ALL progress pages ─────────────────────────────────────── */
   const [updates,     setUpdates]     = useState([]);
@@ -183,7 +206,7 @@ export default function Progress() {
       let all  = [];
       let lastPage = 1;
       do {
-        const res = await api.get('/progress', { params: { page, per_page: 100 } });
+        const res = await api.get('/progress', { params: { ...filterParams, page, per_page: 100 } });
         const { data, meta } = res.data;
         all      = all.concat(data);
         lastPage = meta?.last_page ?? 1;
@@ -196,7 +219,8 @@ export default function Progress() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterKey]);
 
   useEffect(() => { fetchAllProgress(); }, [fetchAllProgress]);
 
@@ -262,17 +286,23 @@ export default function Progress() {
     return c;
   }, [projects]);
 
-  /* Filtered + searched list */
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return projects.filter(p => {
-      if (filter !== 'all' && bucketOf(p.latest.percentage) !== filter) return false;
-      if (!q) return true;
-      return p.title?.toLowerCase().includes(q)
-        || p.researcher?.toLowerCase().includes(q)
-        || p.latest.milestone?.toLowerCase().includes(q);
-    });
-  }, [projects, filter, search]);
+  /* Projects in the chosen completion bucket (search and the rest are applied server-side) */
+  const filtered = useMemo(
+    () => projects.filter(p => filter === 'all' || bucketOf(p.latest.percentage) === filter),
+    [projects, filter]
+  );
+
+  const fields = [
+    { key: 'search', type: 'search', placeholder: 'Search project, reference code, researcher or milestone…' },
+    { key: 'campus', type: 'multi', label: 'Campus', options: toOptions(options?.campus) },
+    { key: 'college', type: 'multi', label: 'College / School', options: toOptions(options?.college) },
+    { key: 'cycle_year', type: 'select', label: 'Year', allLabel: 'All Years', options: toOptions(options?.cycle_year) },
+    { key: 'quarter', type: 'select', label: 'Quarter', allLabel: 'All Quarters', options: [1, 2, 3, 4].map(q => ({ value: String(q), label: `Q${q}` })) },
+    { key: 'submission_type', type: 'select', label: 'Track', allLabel: 'All Tracks', options: [
+      { value: 'proposal', label: 'Proposals' }, { value: 'complete_paper', label: 'Complete Papers' },
+    ] },
+    { key: 'department', type: 'multi', label: 'Department', options: toOptions(options?.department) },
+  ];
 
   const FILTERS = [
     { key: 'all',         label: 'All',          icon: 'fa-list' },
@@ -416,13 +446,25 @@ export default function Progress() {
         </div>
       )}
 
+      <FilterBar fields={fields} filters={filters} primaryCount={4} />
+
       {/* ── Loading / error ─────────────────────────────────────────────── */}
       {loading && <ProgressSkeleton />}
       {error   && <div className="alert alert--danger">{error}</div>}
 
       {/* ── Content ─────────────────────────────────────────────────────── */}
       {!loading && !error && (
-        projects.length === 0 ? (
+        projects.length === 0 && filters.activeCount > 0 ? (
+          <div className="card">
+            <div className="empty-state">
+              <i className="fas fa-filter empty-state__icon" />
+              <h3 className="empty-state__title">No projects match these filters</h3>
+              <p className="empty-state__body">
+                <button type="button" className="btn btn--ghost btn--sm" onClick={filters.clear}>Clear filters</button>
+              </p>
+            </div>
+          </div>
+        ) : projects.length === 0 ? (
           <div className="card">
             <div className="empty-state">
               <i className="fas fa-chart-line empty-state__icon" />
@@ -436,7 +478,7 @@ export default function Progress() {
           </div>
         ) : (
           <>
-            {/* Filters + search */}
+            {/* Completion buckets */}
             <div className="ongoing-toolbar">
               <div className="filter-chips">
                 {FILTERS.map(f => (
@@ -452,17 +494,6 @@ export default function Progress() {
                 ))}
               </div>
 
-              <div className="ongoing-toolbar__search">
-                <i className="fas fa-search" />
-                <input
-                  type="search"
-                  className="form-input"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search project, researcher or milestone…"
-                  aria-label="Search ongoing research"
-                />
-              </div>
             </div>
 
             {filtered.length === 0 ? (
@@ -470,7 +501,7 @@ export default function Progress() {
                 <div className="empty-state" style={{ padding: 'var(--space-8) 0' }}>
                   <i className="fas fa-filter empty-state__icon" style={{ fontSize: '2rem' }} />
                   <h3 className="empty-state__title">No projects match</h3>
-                  <p className="empty-state__body">Try a different filter or search term.</p>
+                  <p className="empty-state__body">No project in this selection is at that stage.</p>
                 </div>
               </div>
             ) : (

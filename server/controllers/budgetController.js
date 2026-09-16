@@ -47,6 +47,20 @@ const BudgetController = {
     res.json({ message: 'Expenditure deleted.' });
   }),
 
+  analytics: handle(async (req, res) => {
+    res.json(await BudgetService.analytics(req.user, req.query));
+  }),
+
+  filterOptions: handle(async (req, res) => {
+    res.json(await BudgetService.filterOptions(req.user));
+  }),
+
+  exportExpenditures: handle(async (req, res) => {
+    const { filename, body } = await BudgetService.exportExpenditures(req.user, req.query);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.type('text/csv; charset=utf-8').send(body);
+  }),
+
   summary: handle(async (req, res) => {
     res.json(await BudgetService.summary(req.query.proposal_id, req.user));
   }),

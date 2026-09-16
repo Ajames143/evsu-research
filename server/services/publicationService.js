@@ -1,4 +1,5 @@
 const publications = require('../repositories/publicationRepository');
+const verificationService = require('./verificationService');
 const { removeStored } = require('../infrastructure/fileStore');
 const { validateMagicBytes } = require('../middleware/upload');
 const { storedPathFor, MAX_BYTES } = require('../middleware/publicationUpload');
@@ -186,6 +187,7 @@ const PublicationService = {
     await publications.patch(pubId, buildPatch(assignments));
 
     if (coAuthorIds !== undefined) await publications.setCoAuthors(pubId, coAuthorIds);
+    await verificationService.afterEdit('publication', pubId, user);
 
     return { title, publication_type, index_type: indexTypes, utilization, publication_date: pubDate, url };
   },
@@ -226,6 +228,7 @@ const PublicationService = {
       });
 
       if (previous?.file_path) removeStored(previous.file_path);
+      await verificationService.afterEdit('publication', pubId, user);
 
       return { file_name: file.originalname, file_size: file.size };
     } catch (err) {
@@ -251,6 +254,7 @@ const PublicationService = {
 
     await publications.setFile(pubId, { fileName: null, filePath: null, fileSize: null });
     removeStored(existing.file_path);
+    await verificationService.afterEdit('publication', pubId, user);
   },
 
   async remove(pubId, user) {

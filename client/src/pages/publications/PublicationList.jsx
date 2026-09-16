@@ -9,6 +9,7 @@ import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import RequestCertificateModal from '../../components/certificates/RequestCertificateModal.jsx';
 import { PUBLICATION_TYPES, PUBLICATION_UTILIZATIONS, PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
 import { rowNumber } from '../../utils/helpers.js';
+import VerificationBadge from '../../components/ui/VerificationBadge.jsx';
 
 const emptyForm = {
   title: '',
@@ -204,6 +205,7 @@ const COLUMNS = {
                   render: p => (p.publication_date ? fmtDate(p.publication_date) : (p.publication_year || '—')) },
   // Every publication is Completed, so what varies is what became of it.
   utilization:  { label: 'Utilization', minWidth: 140, render: p => <StatusBadge status={p.utilization || 'none'} /> },
+  verification: { label: 'Verification', minWidth: 150, render: p => <VerificationBadge record={p} /> },
   url:          { label: 'URL', minWidth: 150, render: p => (p.url ? (
                     <a href={p.url} target="_blank" rel="noopener noreferrer" title={p.url}
                        style={{ color: '#0891B2', fontSize: '0.8125rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -221,7 +223,7 @@ const COLUMNS = {
                   ) : <span style={{ color: 'var(--text-muted)' }}>—</span>) },
 };
 
-const COMMON_TAIL = ['co_faculty', 'co_external', 'indexing', 'date', 'utilization', 'url', 'file'];
+const COMMON_TAIL = ['co_faculty', 'co_external', 'indexing', 'date', 'utilization', 'verification', 'url', 'file'];
 
 const TYPE_COLUMNS = {
   journal_article: ['type', 'title', 'journal_name', 'volume_no', 'issue_no', ...COMMON_TAIL],

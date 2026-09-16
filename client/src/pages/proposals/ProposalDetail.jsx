@@ -13,6 +13,7 @@ import StageStepper from '../../components/proposals/StageStepper.jsx';
 import InHouseReviewPanel from '../../components/proposals/InHouseReviewPanel.jsx';
 import ProposalFormPanel from '../../components/proposals/ProposalFormPanel.jsx';
 import PanelSummary from '../../components/reviews/PanelSummary.jsx';
+import { FEATURES } from '../../config/features.js';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
 import { getInitials, formatDate, formatBudget } from '../../utils/helpers.js';
 import {
@@ -47,7 +48,7 @@ export default function ProposalDetail() {
   const { user }     = useAuth();
   const navigate     = useNavigate();
   const { data, loading, error, refetch } = useFetch(`/proposals/${id}`);
-  const { data: panelData } = useFetch(`/reviews/${id}/panel`);
+  const { data: panelData } = useFetch(FEATURES.evaluatorScoring ? `/reviews/${id}/panel` : null);
 
   const [activeTab,         setActiveTab]         = useState('overview');
   const [modal,             setModal]             = useState(false);
@@ -312,12 +313,14 @@ export default function ProposalDetail() {
 
           {/* Action buttons */}
           <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center', flexShrink: 0 }}>
+            {FEATURES.chat && (
             <button className="btn btn--ghost btn--sm" onClick={handleTeamChatClick} disabled={chatLoading || teamUsersLoading}>
               {(chatLoading || teamUsersLoading) ? <i className="fas fa-circle-notch fa-spin" /> : <i className="fas fa-comments" />}
               {' '}Team Chat
             </button>
+            )}
 
-            {proposal.author_user_id && user?.id !== proposal.author_user_id && (
+            {FEATURES.chat && proposal.author_user_id && user?.id !== proposal.author_user_id && (
               <button className="btn btn--ghost btn--sm" onClick={() => openDirectMessage(proposal.author_user_id)} disabled={msgLoading}>
                 {msgLoading ? <i className="fas fa-circle-notch fa-spin" /> : <i className="fas fa-comment-dots" />}
                 {' '}Message Author

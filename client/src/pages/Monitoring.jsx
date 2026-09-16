@@ -10,12 +10,14 @@
  * All write actions (seating a panel, recording a decision, advancing a
  * stage) still happen on their own pages; this is deliberately read-only.
  */
-import { useState, useCallback, useEffect } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useFetch }      from '../hooks/useFetch.js';
+import { useFilters }    from '../hooks/useFilters.js';
+import FilterBar         from '../components/ui/FilterBar.jsx';
 import { formatDate }    from '../utils/helpers.js';
 import { useOrgUnits } from '../hooks/useOrgUnits.js';
 import StatusBadge       from '../components/ui/StatusBadge.jsx';
+import { FEATURES } from '../config/features.js';
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -97,55 +99,29 @@ function SummaryTile({ icon, label, value, sub, color, loading }) {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
+/** Query keys this page filters on — a subset of server/domain/proposalFilters.js. */
+const MONITORING_FIELDS = {
+  search: 'text',
+  submission_type: 'value',
+  stage: 'value',
+  cycle_year: 'value',
+  campus: 'list',
+  stale: 'value',
+};
+
 export default function Monitoring() {
   // Campuses and schools are admin-managed data (System Configuration).
   const { campusNames } = useOrgUnits();
-  const [searchParams, setSearchParams] = useSearchParams();
 
-  // Controlled filter state — read from URL so the page is bookmarkable and
-  // the browser's back button restores the exact filter set the admin left on.
-  const [filters, setFilters] = useState({
-    type:       searchParams.get('type')       || '',
-    stage:      searchParams.get('stage')      || '',
-    cycle_year: searchParams.get('cycle_year') || '',
-    campus:     searchParams.get('campus')     || '',
-    stale:      searchParams.get('stale')      || '',
-    search:     searchParams.get('search')     || '',
-    page:       searchParams.get('page')       || '1',
-  });
-
-  const [searchInput, setSearchInput] = useState(filters.search);
-
-  // Debounce search to avoid a request per keystroke
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setFilters(f => ({ ...f, search: searchInput, page: '1' }));
-    }, 350);
-    return () => clearTimeout(t);
-  }, [searchInput]);
-
-  // Keep URL in sync with filter state (replaces history entry rather than
-  // pushing, so the filter changes don't pile up in the back-button stack).
-  useEffect(() => {
-    const p = {};
-    Object.entries(filters).forEach(([k, v]) => { if (v) p[k] = v; });
-    setSearchParams(p, { replace: true });
-  }, [filters, setSearchParams]);
-
-  // Build query strings for both endpoints
-  const qs = new URLSearchParams();
-  Object.entries(filters).forEach(([k, v]) => { if (v) qs.set(k, v); });
-  qs.set('per_page', '20');
-
-  const summaryQs = new URLSearchParams();
-  ['type', 'stage', 'cycle_year', 'campus', 'stale', 'search'].forEach(k => {
-    if (filters[k]) summaryQs.set(k, filters[k]);
-  });
+  // Filters live in the URL (server/domain/proposalFilters.js — the same spec
+  // as the Research list), so the page is bookmarkable and back/forward works.
+  const filters = useFilters(MONITORING_FIELDS);
+  const { values, params, filterParams } = filters;
 
   const { data: listData,    loading: listLoading,    error: listError,    refetch }
-    = useFetch(`/monitoring?${qs}`);
+    = useFetch('/monitoring', { ...params, per_page: 20 });
   const { data: summaryData, loading: summaryLoading }
-    = useFetch(`/monitoring/summary?${summaryQs}`);
+    = useFetch('/monitoring/summary', filterParams);
 
   const rows    = listData?.data   || [];
   const meta    = listData?.meta   || {};
@@ -153,15 +129,19 @@ export default function Monitoring() {
   const cycles  = summaryData?.cycle_years || [];
   const staleDays = summaryData?.stale_days || 30;
 
-  const setFilter = useCallback((key, val) => {
-    setFilters(f => ({ ...f, [key]: val, page: '1' }));
-  }, []);
+  const setPage = filters.setPage;
+  const staleActive = values.stale === 'true';
 
-  const setPage = useCallback((p) => {
-    setFilters(f => ({ ...f, page: String(p) }));
-  }, []);
-
-  const staleActive = filters.stale === 'true';
+  const fields = [
+    { key: 'search', type: 'search', placeholder: 'Search title, ref code, researcher…' },
+    { key: 'submission_type', type: 'select', label: 'Type', allLabel: 'All Types', options: [
+      { value: 'proposal', label: 'Proposals' }, { value: 'complete_paper', label: 'Complete Papers' },
+    ] },
+    { key: 'stage', type: 'select', label: 'Stage', allLabel: 'All Stages', options: STAGE_ORDER.map(st => ({ value: st, label: STAGE_LABELS[st] })) },
+    { key: 'cycle_year', type: 'select', label: 'Cycle', allLabel: 'All Cycles', options: cycles.map(y => ({ value: String(y), label: String(y) })) },
+    { key: 'campus', type: 'multi', label: 'Campus', options: campusNames.map(c => ({ value: c, label: c })) },
+    { key: 'stale', type: 'chip', label: `Stale (> ${staleDays} days)` },
+  ];
 
   return (
     <div className="content animate-in">
@@ -179,7 +159,7 @@ export default function Monitoring() {
         <div className="content__actions">
           <button
             className={`btn ${staleActive ? 'btn--warning' : 'btn--ghost'}`}
-            onClick={() => setFilter('stale', staleActive ? '' : 'true')}
+            onClick={() => filters.set('stale', staleActive ? '' : 'true')}
             title={`Show only submissions inactive for more than ${staleDays} days`}
           >
             <i className="fas fa-exclamation-triangle" />
@@ -210,94 +190,7 @@ export default function Monitoring() {
       </div>
 
       {/* ── Filters ───────────────────────────────────────────────────── */}
-      <div className="card" style={{ marginBottom: 'var(--space-5)', padding: 'var(--space-4)' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', alignItems: 'center' }}>
-
-          {/* Search */}
-          <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 180 }}>
-            <i className="fas fa-search" style={{
-              position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)',
-              color: 'var(--text-muted)', pointerEvents: 'none',
-            }} />
-            <input
-              id="monitoring-search"
-              className="form-input"
-              style={{ paddingLeft: 32 }}
-              placeholder="Search title, ref code, researcher…"
-              value={searchInput}
-              onChange={e => setSearchInput(e.target.value)}
-            />
-          </div>
-
-          {/* Type */}
-          <select
-            id="monitoring-type"
-            className="form-select"
-            style={{ flex: '1 1 160px', minWidth: 140 }}
-            value={filters.type}
-            onChange={e => setFilter('type', e.target.value)}
-          >
-            <option value="">All Types</option>
-            <option value="proposal">Proposals</option>
-            <option value="complete_paper">Complete Papers</option>
-          </select>
-
-          {/* Stage */}
-          <select
-            id="monitoring-stage"
-            className="form-select"
-            style={{ flex: '1 1 180px', minWidth: 150 }}
-            value={filters.stage}
-            onChange={e => setFilter('stage', e.target.value)}
-          >
-            <option value="">All Stages</option>
-            {STAGE_ORDER.map(s => (
-              <option key={s} value={s}>{STAGE_LABELS[s]}</option>
-            ))}
-          </select>
-
-          {/* Cycle year */}
-          <select
-            id="monitoring-cycle"
-            className="form-select"
-            style={{ flex: '1 1 130px', minWidth: 110 }}
-            value={filters.cycle_year}
-            onChange={e => setFilter('cycle_year', e.target.value)}
-          >
-            <option value="">All Cycles</option>
-            {cycles.map(y => (
-              <option key={y} value={y}>{y}</option>
-            ))}
-          </select>
-
-          {/* Campus */}
-          <select
-            id="monitoring-campus"
-            className="form-select"
-            style={{ flex: '1 1 140px', minWidth: 120 }}
-            value={filters.campus}
-            onChange={e => setFilter('campus', e.target.value)}
-          >
-            <option value="">All Campuses</option>
-            {campusNames.map(c => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-
-          {/* Reset */}
-          {(filters.type || filters.stage || filters.cycle_year || filters.campus || filters.search || filters.stale) && (
-            <button
-              className="btn btn--ghost"
-              onClick={() => {
-                setFilters({ type: '', stage: '', cycle_year: '', campus: '', stale: '', search: '', page: '1' });
-                setSearchInput('');
-              }}
-            >
-              <i className="fas fa-times" /> Clear
-            </button>
-          )}
-        </div>
-      </div>
+      <FilterBar fields={fields} filters={filters} />
 
       {/* ── Error ─────────────────────────────────────────────────────── */}
       {listError && (
@@ -312,7 +205,7 @@ export default function Monitoring() {
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
             <thead>
               <tr style={{ background: 'var(--sidebar-bg)', borderBottom: '2px solid var(--border-color)' }}>
-                {['Ref Code', 'Title / Researcher', 'Type', 'Stage', 'Progress', 'Score', 'Days in Stage', 'Last Progress', 'Campus', ''].map((h, i) => (
+                {['Ref Code', 'Title / Researcher', 'Type', 'Stage', 'Progress', FEATURES.evaluatorScoring && 'Score', 'Days in Stage', 'Last Progress', 'Campus', ''].filter(h => h !== false).map((h, i) => (
                   <th key={i} style={{
                     padding: '10px 14px', textAlign: 'left',
                     fontSize: '0.75rem', fontWeight: 700,
@@ -403,7 +296,7 @@ export default function Monitoring() {
                     </td>
 
                     {/* Score */}
-                    <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                    {FEATURES.evaluatorScoring && <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
                       {row.avg_score != null ? (
                         <span style={{ fontWeight: 700, color: 'var(--color-primary)' }}>
                           {row.avg_score}
@@ -418,7 +311,7 @@ export default function Monitoring() {
                             : '—'}
                         </span>
                       )}
-                    </td>
+                    </td>}
 
                     {/* Days in stage */}
                     <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>

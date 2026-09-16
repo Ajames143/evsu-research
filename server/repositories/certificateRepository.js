@@ -253,6 +253,14 @@ class CertificateRepository extends BaseRepository {
     );
   }
 
+  /** Soft-deletes a request; every read already skips rows with deleted_at set. */
+  softDelete(id) {
+    return this.run(
+      'UPDATE research_certificates SET deleted_at = NOW(), updated_at = NOW() WHERE id = ? AND deleted_at IS NULL',
+      [id]
+    );
+  }
+
   /** Records the template a certificate was issued with. */
   setTemplate(id, { path, name }) {
     return this.run(

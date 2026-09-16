@@ -2,6 +2,10 @@ import api from './axios';
 
 export const proposalsApi = {
   list: (params) => api.get('/proposals', { params }),
+  // analytics / filterOptions / export take the same filter params as list().
+  analytics: (params) => api.get('/proposals/analytics', { params }),
+  filterOptions: () => api.get('/proposals/filter-options'),
+  exportBlob: (params) => api.get('/proposals/export', { params, responseType: 'blob' }),
   presenters: () => api.get('/proposals/meta/presenters'),
   documents: (params) => api.get('/proposals/documents', { params }),
   find: (id) => api.get(`/proposals/${id}`),

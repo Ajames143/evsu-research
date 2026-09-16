@@ -2,6 +2,7 @@ const {
   generateCertificateId,
   validateCertificateRequest,
   isCertificateType,
+  canDeleteCertificate,
   CERTIFICATE_STATUS,
   CERTIFICATE_TYPES,
   SOURCE_COLUMNS,
@@ -90,6 +91,45 @@ describe('Research Certificate Domain Logic', () => {
       expect(CERTIFICATE_STATUS.APPROVED).toBe('approved');
       expect(CERTIFICATE_STATUS.READY_FOR_PICKUP).toBe('ready_for_pickup');
       expect(CERTIFICATE_STATUS.REJECTED).toBe('rejected');
+    });
+  });
+
+  describe('canDeleteCertificate', () => {
+    const admin = { id: 1, role: 'admin' };
+    const coordinator = { id: 2, role: 'coordinator' };
+    const owner = { id: 10, role: 'faculty', instructor_id: 100 };
+    const other = { id: 11, role: 'faculty', instructor_id: 101 };
+    const director = { id: 3, role: 'director' };
+    const cert = status => ({ status, faculty_id: 100, requested_by_user_id: 10 });
+
+    it('lets admins and coordinators delete pending and declined requests', () => {
+      for (const user of [admin, coordinator]) {
+        expect(canDeleteCertificate(cert('pending'), user).ok).toBe(true);
+        expect(canDeleteCertificate(cert('rejected'), user).ok).toBe(true);
+      }
+    });
+
+    it('never deletes an issued certificate', () => {
+      for (const status of ['approved', 'ready_for_pickup']) {
+        const result = canDeleteCertificate(cert(status), admin);
+        expect(result.ok).toBe(false);
+        expect(result.forbidden).toBe(false);
+      }
+    });
+
+    it('lets the owner withdraw only a pending request', () => {
+      expect(canDeleteCertificate(cert('pending'), owner).ok).toBe(true);
+      expect(canDeleteCertificate(cert('rejected'), owner)).toMatchObject({ ok: false, forbidden: true });
+    });
+
+    it('counts the requester as an owner', () => {
+      const requester = { id: 10, role: 'faculty', instructor_id: 999 };
+      expect(canDeleteCertificate(cert('pending'), requester).ok).toBe(true);
+    });
+
+    it('refuses other faculty and non-owning reviewers', () => {
+      expect(canDeleteCertificate(cert('pending'), other)).toMatchObject({ ok: false, forbidden: true });
+      expect(canDeleteCertificate(cert('pending'), director)).toMatchObject({ ok: false, forbidden: true });
     });
   });
 });

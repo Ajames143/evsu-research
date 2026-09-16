@@ -2,7 +2,7 @@ const router = require('express').Router();
 const { verifyToken } = require('../middleware/auth');
 const { requireRole } = require('../middleware/roles');
 const { auditLog } = require('../middleware/auditLog');
-const { strictLimiter } = require('../middleware/rateLimiter');
+const { strictLimiter, exportLimiter } = require('../middleware/rateLimiter');
 const upload = require('../middleware/upload');
 const { appErrors } = require('../core/http/handlers');
 const ProposalController = require('../controllers/proposalController');
@@ -21,7 +21,11 @@ const uploadSubmissionFiles = upload.fields([
 ]);
 
 router.get('/', ProposalController.list);
-// Declared before GET /:id so "meta" and "documents" aren't captured as ids.
+// Declared before GET /:id so these paths aren't captured as ids.
+// All three read the same filters as GET / and are role-scoped in the service.
+router.get('/analytics',       ProposalController.analytics);
+router.get('/filter-options',  ProposalController.filterOptions);
+router.get('/export', exportLimiter, ProposalController.export);
 router.get('/meta/presenters', ProposalController.listPresenters);
 router.get('/documents',       ProposalController.listDocuments);
 router.get('/:id',             ProposalController.find);

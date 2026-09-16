@@ -146,7 +146,7 @@ class ClearanceRepository extends BaseRepository {
          COUNT(DISTINCT CASE WHEN ${proposals.clause} THEN rp.id END) AS actual_proposals,
          COUNT(DISTINCT CASE WHEN rp.stage = 'completed' AND ${completed.clause} THEN rp.id END) AS actual_completed,
          (SELECT COUNT(*) FROM publications p
-           WHERE p.instructor_id = f.id AND p.status = 'completed' AND p.deleted_at IS NULL
+           WHERE p.instructor_id = f.id AND p.status = 'completed' AND p.deleted_at IS NULL AND p.verification_status = 'verified'
              AND ${publications.clause}) AS actual_publications,
          fc.status          AS recorded_status,
          fc.override_status AS override_status,

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import OrgUnitManager from '../../components/config/OrgUnitManager.jsx';
 import FormInstructionsEditor from '../../components/config/FormInstructionsEditor.jsx';
 import RubricEditor from '../../components/reviews/RubricEditor.jsx';
+import { FEATURES } from '../../config/features.js';
 
 /**
  * System Configuration — the admin's single home for everything the system
@@ -30,8 +31,8 @@ const TABS = [
   { key: 'categories',   label: 'Categories',   icon: 'fa-tags' },
   { key: 'forms',        label: 'Form Options', icon: 'fa-list-check' },
   { key: 'instructions', label: 'Form Instructions', icon: 'fa-file-lines' },
-  { key: 'rubrics',      label: 'Review Rubrics',    icon: 'fa-clipboard-check' },
-];
+  { key: 'rubrics',      label: 'Review Rubrics',    icon: 'fa-clipboard-check', hidden: !FEATURES.evaluatorScoring },
+].filter(t => !t.hidden);
 
 const DEFAULT_TAB = 'campuses';
 

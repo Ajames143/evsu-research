@@ -74,4 +74,11 @@ router.post('/:id/reject',
   CertificateController.reject
 );
 
+// Delete a pending or declined request. Who may delete what is decided in the
+// service: admins/coordinators any, faculty only their own pending request.
+router.delete('/:id',
+  auditLog('delete', 'research_certificate'),
+  CertificateController.remove
+);
+
 module.exports = router;

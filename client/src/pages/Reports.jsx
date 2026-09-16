@@ -4,6 +4,8 @@ import {
   FUNDING_SOURCE_LABELS,
 } from '../utils/constants.js';
 import { useOrgUnits } from '../hooks/useOrgUnits.js';
+import { useFilters } from '../hooks/useFilters.js';
+import FilterBar from '../components/ui/FilterBar.jsx';
 import {
   Chart as ChartJS,
   ArcElement, Tooltip, Legend,
@@ -12,6 +14,7 @@ import {
 } from 'chart.js';
 import { Bar, Line, Doughnut } from 'react-chartjs-2';
 import { reportsApi } from '../api/reportsApi';
+import { saveBlobResponse, todayStamp } from '../utils/download.js';
 
 ChartJS.register(
   ArcElement, Tooltip, Legend,
@@ -125,7 +128,8 @@ function KpiCard({ label, value, icon, accentColor, loading }) {
           <i className={icon} style={{ color: accentColor, fontSize: '0.875rem' }} />
         </div>
       </div>
-      <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.625rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1 }}>
+      {/* Long values (₱205,500) step down a size rather than wrapping onto two lines. */}
+      <div style={{ fontFamily: 'var(--font-heading)', fontSize: String(value ?? '').length > 7 ? '1.375rem' : '1.625rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1, whiteSpace: 'nowrap' }}>
         {loading ? <span style={{ display: 'inline-block', width: 80, height: 28, borderRadius: 6, background: 'var(--border-color-subtle)', animation: 'pulse 1.4s ease infinite' }} /> : value}
       </div>
     </div>
@@ -134,7 +138,7 @@ function KpiCard({ label, value, icon, accentColor, loading }) {
 
 function SectionHeader({ id, title, subtitle, icon }) {
   return (
-    <div id={id} style={{ display: 'flex', alignItems: 'flex-start', gap: 14, margin: '40px 0 20px', scrollMarginTop: 80 }}>
+    <div id={id} className="report-avoid-break" style={{ display: 'flex', alignItems: 'flex-start', gap: 14, margin: '40px 0 20px', scrollMarginTop: 80 }}>
       <div style={{
         width: 40, height: 40, borderRadius: 10,
         background: 'var(--color-primary-light)',
@@ -153,7 +157,7 @@ function SectionHeader({ id, title, subtitle, icon }) {
 
 function ChartCard({ title, subtitle, children, style = {} }) {
   return (
-    <div style={{
+    <div className="report-avoid-break" style={{
       background: 'var(--bg-card)',
       border: '1px solid var(--border-color)',
       borderRadius: 14,
@@ -317,14 +321,32 @@ const RANK_ORDER = [
   'Instructor III', 'Instructor II', 'Instructor I',
 ];
 
+const REPORT_FILTER_FIELDS = { section: 'value', year: 'value', department: 'value', campus: 'value', stage: 'value' };
+
+const REPORT_STAGES = [
+  'draft', 'submitted', 'research_hearing', 'in_house_review',
+  'revision', 'approved', 'ongoing', 'completed',
+];
+
+const REPORT_SECTIONS = [
+  { id: 'sec-overview', label: 'Overview' },
+  { id: 'sec-colleges', label: 'Colleges' },
+  { id: 'sec-campuses', label: 'Campuses' },
+  { id: 'sec-ranks', label: 'Academic Ranks' },
+  { id: 'sec-publications', label: 'Publications' },
+  { id: 'sec-stalled', label: 'Stalled' },
+  { id: 'sec-outcomes', label: 'Outcomes' },
+  { id: 'sec-funding', label: 'Funding' },
+];
+
 export default function Reports() {
   // Campuses and schools are admin-managed data (System Configuration).
   const { campusNames } = useOrgUnits();
-  /* ── filters ── */
-  const [year, setYear]           = useState('');
-  const [department, setDepartment] = useState('');
-  const [stage, setStage]         = useState('');
-  const [campus, setCampus]       = useState('');
+  /* ── filters (kept in the URL, like the other list pages) ── */
+  const filters = useFilters(REPORT_FILTER_FIELDS);
+  const { section, year, department, stage, campus } = filters.values;
+  // Which report section to show; unset stacks every section.
+  const showSection = id => !section || section === id;
 
   /* ── data ── */
   const [stats, setStats]           = useState(null);
@@ -343,7 +365,6 @@ export default function Reports() {
   const [error, setError]             = useState('');
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
-
   const fetchAll = useCallback(() => {
     setLoading(true); setError('');
     const q = new URLSearchParams();
@@ -388,13 +409,13 @@ export default function Reports() {
   const years       = stats?.years      || [];
   const departments = stats?.departments || [];
 
-  const hasActiveFilters = Boolean(year || department || stage || campus);
-  const resetFilters = () => {
-    setYear('');
-    setDepartment('');
-    setStage('');
-    setCampus('');
-  };
+  const filterFields = [
+    { key: 'section', type: 'select', label: 'Section', allLabel: 'All Sections', options: REPORT_SECTIONS.map(s => ({ value: s.id, label: s.label })) },
+    { key: 'year', type: 'select', label: 'Academic Year', allLabel: 'All Years', options: years.map(y => ({ value: String(y) })) },
+    { key: 'department', type: 'select', label: 'Department', allLabel: 'All Departments', options: departments.map(d => ({ value: d })) },
+    { key: 'campus', type: 'select', label: 'Campus', allLabel: 'All Campuses', options: campusNames.map(c => ({ value: c })) },
+    { key: 'stage', type: 'select', label: 'Stage', allLabel: 'All Stages', options: REPORT_STAGES.map(s => ({ value: s, label: STAGE_LABELS[s] || s })) },
+  ];
 
   /* ── export handlers ── */
   const handleExportExcel = async () => {
@@ -406,17 +427,7 @@ export default function Reports() {
       if (stage)      q.set('stage', stage);
       if (campus)     q.set('campus', campus);
       const res = await reportsApi.exportExcelBlob(Object.fromEntries(q));
-      const blob = new Blob([res.data], {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `evsu-proposals-report-${new Date().toISOString().slice(0, 10)}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      saveBlobResponse(res, `evsu-proposals-report-${todayStamp()}.xlsx`);
     } catch {
       setError('Could not export Excel spreadsheet. Please try again.');
     } finally {
@@ -424,17 +435,93 @@ export default function Reports() {
     }
   };
 
+  /**
+   * Builds the PDF one page block at a time — a section heading, a KPI row, a
+   * row of charts, a table — so a block is never split across pages or pulled
+   * out of line with its neighbours. Headings stay with the block after them.
+   */
   const handleExportPdf = async () => {
     setExportingPdf(true);
+    // Let the letterhead and the fixed export width render, and the charts resize to it.
+    await new Promise(r => setTimeout(r, 700));
     try {
-      const { default: html2pdf } = await import('html2pdf.js');
-      await html2pdf().set({
-        margin: 0.5,
-        filename: `evsu-reports-${new Date().toISOString().slice(0, 10)}.pdf`,
-        image: { type: 'jpeg', quality: 0.97 },
-        html2canvas: { scale: 2, useCORS: true },
-        jsPDF: { unit: 'in', format: 'a4', orientation: 'landscape' },
-      }).from(document.getElementById('reports-content')).save();
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
+      const content = document.getElementById('reports-content');
+      const blocks = Array.from(content.children)
+        .filter(el => !el.hasAttribute('data-html2canvas-ignore') && el.offsetHeight > 0);
+
+      const pdf = new jsPDF({ unit: 'in', format: 'a4', orientation: 'landscape' });
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const MARGIN = 0.4;
+      const TOP = MARGIN;
+      const BOTTOM = pageH - 0.6;           // footer lives below this line
+      const usableW = pageW - MARGIN * 2;
+      const usableH = BOTTOM - TOP;
+      const GAP = 0.14;
+      const inPerPx = usableW / blocks[0].offsetWidth;
+
+      const shots = [];
+      for (const el of blocks) {
+        const canvas = await html2canvas(el, { scale: 2, useCORS: true, backgroundColor: '#FFFFFF', logging: false });
+        shots.push({
+          canvas,
+          w: el.offsetWidth * inPerPx,
+          h: el.offsetHeight * inPerPx,
+          isHeading: el.id?.startsWith('sec-'),
+        });
+      }
+
+      let y = TOP;
+      shots.forEach((shot, i) => {
+        const next = shots[i + 1];
+        const atTop = y === TOP;
+        const gapBefore = atTop ? 0 : (shot.isHeading ? GAP * 2.5 : GAP);
+        // A heading needs room for itself plus the start of what it introduces.
+        const needed = shot.isHeading && next ? shot.h + Math.min(next.h, usableH / 2) : Math.min(shot.h, usableH);
+        if (!atTop && y + gapBefore + needed > BOTTOM) {
+          pdf.addPage();
+          y = TOP;
+        } else {
+          y += gapBefore;
+        }
+
+        if (shot.h <= usableH) {
+          pdf.addImage(shot.canvas, 'JPEG', MARGIN, y, shot.w, shot.h, undefined, 'FAST');
+          y += shot.h;
+          return;
+        }
+
+        // Taller than a page (a long table): slice it across pages.
+        const pxPerIn = shot.canvas.height / shot.h;
+        let offsetIn = 0;
+        while (offsetIn < shot.h) {
+          const sliceIn = Math.min(usableH - (y - TOP), shot.h - offsetIn);
+          const slice = document.createElement('canvas');
+          slice.width = shot.canvas.width;
+          slice.height = Math.round(sliceIn * pxPerIn);
+          slice.getContext('2d').drawImage(shot.canvas, 0, -Math.round(offsetIn * pxPerIn));
+          pdf.addImage(slice, 'JPEG', MARGIN, y, shot.w, sliceIn, undefined, 'FAST');
+          offsetIn += sliceIn;
+          y += sliceIn;
+          if (offsetIn < shot.h) { pdf.addPage(); y = TOP; }
+        }
+      });
+
+      const generated = new Date().toLocaleString('en-PH', { dateStyle: 'long', timeStyle: 'short' });
+      const pages = pdf.internal.getNumberOfPages();
+      for (let i = 1; i <= pages; i++) {
+        pdf.setPage(i);
+        pdf.setDrawColor(124, 51, 56);
+        pdf.setLineWidth(0.02);
+        pdf.line(MARGIN, pageH - 0.45, pageW - MARGIN, pageH - 0.45);
+        pdf.setFontSize(8);
+        pdf.setTextColor(110);
+        pdf.text('EVSU RMEIMS — Reports & Analytics', MARGIN, pageH - 0.27);
+        pdf.text(`Generated ${generated}`, pageW / 2, pageH - 0.27, { align: 'center' });
+        pdf.text(`Page ${i} of ${pages}`, pageW - MARGIN, pageH - 0.27, { align: 'right' });
+      }
+      pdf.save(`evsu-reports-${todayStamp()}.pdf`);
     } catch { setError('Could not export PDF. Please try again.'); }
     finally { setExportingPdf(false); }
   };
@@ -453,15 +540,13 @@ export default function Reports() {
 
   const trendLabels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const trendData = {
-    labels: trend.map(t => trendLabels[(t.month || 1) - 1]),
+    labels: trend.map((t, i) => t.label || trendLabels[(t.month || i + 1) - 1]),
     datasets: [{
       label: 'Submissions',
       data: trend.map(t => t.submissions),
-      borderColor: C.primary,
-      backgroundColor: C.primaryLight,
-      fill: true, tension: 0.4,
-      pointBackgroundColor: C.primary,
-      pointRadius: 4, pointHoverRadius: 6,
+      backgroundColor: C.primary,
+      borderRadius: 4,
+      maxBarThickness: 32,
     }],
   };
 
@@ -552,37 +637,33 @@ export default function Reports() {
     }],
   };
 
-  /* ── Shared select style ── */
-  const selStyle = {
-    width: '100%',
-    padding: '8px 32px 8px 10px',
-    border: '1px solid var(--border-color)',
-    borderRadius: 8,
-    background: 'var(--bg-input)',
-    color: 'var(--text-primary)',
-    fontSize: '0.8125rem',
-    appearance: 'none',
-    cursor: 'pointer',
-    outline: 'none',
-    transition: 'border-color 0.15s',
-  };
-  const selWrap = { position: 'relative' };
-  const chevron = {
-    position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)',
-    color: 'var(--text-muted)', fontSize: '0.65rem', pointerEvents: 'none',
-  };
-
-  const filterLabel = text => (
-    <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-      {text}
-    </label>
-  );
-
   return (
-    <div id="reports-content" style={{ padding: 'var(--space-8)' }}>
+    <div
+      id="reports-content"
+      className={exportingPdf ? 'reports--pdf' : undefined}
+      // A fixed width while exporting keeps the PDF layout the same on any screen.
+      style={{ padding: 'var(--space-8)', ...(exportingPdf ? { width: 1180, maxWidth: 'none' } : {}) }}
+    >
+
+      {/* ── PDF letterhead (only rendered while exporting) ── */}
+      {exportingPdf && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, paddingBottom: 14, marginBottom: 18, borderBottom: `3px solid ${C.primary}` }}>
+          <img src="/evsu-logo.png" alt="" style={{ width: 60, height: 60, objectFit: 'contain' }} />
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: '0.7rem', letterSpacing: '0.12em', fontWeight: 700, color: C.primary }}>EASTERN VISAYAS STATE UNIVERSITY</div>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.3rem', fontWeight: 700, color: '#1f1f1f' }}>Research Reports &amp; Analytics</div>
+            <div style={{ fontSize: '0.75rem', color: '#6b6b6b' }}>Research Monitoring and Evaluation Information Management System</div>
+          </div>
+          <div style={{ textAlign: 'right', fontSize: '0.72rem', color: '#6b6b6b', lineHeight: 1.6 }}>
+            <div><strong>Generated:</strong> {new Date().toLocaleDateString('en-PH', { dateStyle: 'long' })}</div>
+            <div><strong>Year:</strong> {year || 'All'} · <strong>Campus:</strong> {campus || 'All'}</div>
+            <div><strong>Department:</strong> {department || 'All'} · <strong>Stage:</strong> {stage ? (STAGE_LABELS[stage] || stage) : 'All'}</div>
+          </div>
+        </div>
+      )}
 
       {/* ── Page Header ── */}
-      <div className="content__header" style={{ marginBottom: 'var(--space-5)' }}>
+      <div className="content__header" style={{ marginBottom: 'var(--space-5)' }} data-html2canvas-ignore="true">
         <div>
           <h1 className="content__title">Reports &amp; Analytics</h1>
           <p className="content__subtitle">
@@ -603,149 +684,18 @@ export default function Reports() {
         </div>
       </div>
 
-      {/* ── Quick Jump Navigation Pills ── */}
-      <div style={{
-        display: 'flex',
-        gap: 8,
-        overflowX: 'auto',
-        paddingBottom: 6,
-        marginBottom: 20,
-        scrollbarWidth: 'none',
-      }}>
-        {[
-          { id: 'sec-overview', label: 'Overview', icon: 'fa-file-alt' },
-          { id: 'sec-colleges', label: 'Colleges', icon: 'fa-university' },
-          { id: 'sec-campuses', label: 'Campuses', icon: 'fa-map-marker-alt' },
-          { id: 'sec-ranks', label: 'Academic Ranks', icon: 'fa-user-graduate' },
-          { id: 'sec-publications', label: 'Publications', icon: 'fa-book-open' },
-          { id: 'sec-stalled', label: 'Stalled', icon: 'fa-triangle-exclamation' },
-          { id: 'sec-outcomes', label: 'Outcomes', icon: 'fa-arrow-up-right-dots' },
-          { id: 'sec-funding', label: 'Funding', icon: 'fa-sack-dollar' },
-        ].map(item => (
-          <button
-            key={item.id}
-            type="button"
-            className="btn btn--ghost btn--sm"
-            style={{
-              borderRadius: 99,
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border-color)',
-              fontSize: '0.75rem',
-              padding: '5px 12px',
-              whiteSpace: 'nowrap',
-              fontWeight: 600,
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-            }}
-            onClick={() => {
-              document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth' });
-            }}
-          >
-            <i className={`fas ${item.icon}`} style={{ marginRight: 6, opacity: 0.7 }} />
-            {item.label}
-          </button>
-        ))}
-      </div>
-
       {error && (
         <div className="alert alert--danger" style={{ marginBottom: 20 }}>
           <i className="fas fa-triangle-exclamation" style={{ marginRight: 8 }} />{error}
         </div>
       )}
 
-      {/* ── Filter Bar ── */}
-      <div style={{
-        background: 'var(--bg-card)',
-        border: '1px solid var(--border-color)',
-        borderRadius: 14,
-        padding: '16px 20px',
-        marginBottom: 28,
-        boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <i className="fas fa-filter" style={{ color: 'var(--color-primary)', fontSize: '0.8rem' }} />
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Filters</span>
-            {hasActiveFilters && (
-              <span style={{
-                background: 'var(--color-primary-light)',
-                color: 'var(--color-primary)',
-                fontSize: '0.6875rem',
-                fontWeight: 700,
-                padding: '2px 8px',
-                borderRadius: 99,
-              }}>
-                Filtered
-              </span>
-            )}
-          </div>
-          {hasActiveFilters && (
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              style={{ fontSize: '0.75rem', padding: '3px 10px', color: 'var(--color-danger)' }}
-              onClick={resetFilters}
-            >
-              <i className="fas fa-rotate-left" style={{ marginRight: 5 }} /> Reset Filters
-            </button>
-          )}
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14 }}>
-
-          <div>
-            {filterLabel('Academic Year')}
-            <div style={selWrap}>
-              <select id="filter-year" style={selStyle} value={year} onChange={e => setYear(e.target.value)}>
-                <option value="">All Years</option>
-                {years.map(y => <option key={y} value={y}>{y}</option>)}
-              </select>
-              <i className="fas fa-chevron-down" style={chevron} />
-            </div>
-          </div>
-
-          <div>
-            {filterLabel('Department')}
-            <div style={selWrap}>
-              <select id="filter-department" style={selStyle} value={department} onChange={e => setDepartment(e.target.value)}>
-                <option value="">All Departments</option>
-                {departments.map(d => <option key={d} value={d}>{d}</option>)}
-              </select>
-              <i className="fas fa-chevron-down" style={chevron} />
-            </div>
-          </div>
-
-          <div>
-            {filterLabel('Campus')}
-            <div style={selWrap}>
-              <select id="filter-campus" style={selStyle} value={campus} onChange={e => setCampus(e.target.value)}>
-                <option value="">All Campuses</option>
-                {campusNames.map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
-              <i className="fas fa-chevron-down" style={chevron} />
-            </div>
-          </div>
-
-          <div>
-            {filterLabel('Stage')}
-            <div style={selWrap}>
-              <select id="filter-stage" style={selStyle} value={stage} onChange={e => setStage(e.target.value)}>
-                <option value="">All Stages</option>
-                <option value="draft">Draft</option>
-                <option value="submitted">Submitted</option>
-                <option value="research_hearing">Research Hearing</option>
-                <option value="in_house_review">In-House Review</option>
-                <option value="revision">Revision</option>
-                <option value="approved">Approved</option>
-                <option value="ongoing">Ongoing</option>
-                <option value="completed">Completed</option>
-              </select>
-              <i className="fas fa-chevron-down" style={chevron} />
-            </div>
-          </div>
-
-        </div>
+      {/* ── Filters ── */}
+      <div data-html2canvas-ignore="true">
+        <FilterBar fields={filterFields} filters={filters} />
       </div>
 
+      {showSection('sec-overview') && (<>
       {/* ════════════════════════════════════════════════
           § 1 — PROPOSAL OVERVIEW
           ════════════════════════════════════════════════ */}
@@ -777,7 +727,7 @@ export default function Reports() {
             ? <SpinnerBox />
             : trend.length === 0
               ? <EmptyChart text="No submission data." />
-              : <div style={{ height: 240 }}><Line data={trendData} options={LINE_OPTS} /></div>}
+              : <div style={{ height: 240 }}><Bar data={trendData} options={baseBar()} /></div>}
         </ChartCard>
       </div>
 
@@ -806,6 +756,9 @@ export default function Reports() {
         </ChartCard>
       </div>
 
+      </>)}
+
+      {showSection('sec-colleges') && (<>
       {/* ════════════════════════════════════════════════
           § 2 — BY COLLEGE / SCHOOL
           ════════════════════════════════════════════════ */}
@@ -844,6 +797,9 @@ export default function Reports() {
         />
       </ChartCard>
 
+      </>)}
+
+      {showSection('sec-campuses') && (<>
       {/* ════════════════════════════════════════════════
           § 3 — BY CAMPUS
           ════════════════════════════════════════════════ */}
@@ -882,6 +838,9 @@ export default function Reports() {
         />
       </ChartCard>
 
+      </>)}
+
+      {showSection('sec-ranks') && (<>
       {/* ════════════════════════════════════════════════
           § 4 — BY ACADEMIC RANK
           ════════════════════════════════════════════════ */}
@@ -919,6 +878,9 @@ export default function Reports() {
         />
       </ChartCard>
 
+      </>)}
+
+      {showSection('sec-publications') && (<>
       {/* ════════════════════════════════════════════════
           § 5 — PUBLICATION OUTPUT
           ════════════════════════════════════════════════ */}
@@ -961,6 +923,9 @@ export default function Reports() {
         />
       </ChartCard>
 
+      </>)}
+
+      {showSection('sec-stalled') && (<>
       {/* ════════════════════════════════════════════════
           § 6 — STALLED PROPOSALS
           ════════════════════════════════════════════════ */}
@@ -988,6 +953,9 @@ export default function Reports() {
         />
       </ChartCard>
 
+      </>)}
+
+      {showSection('sec-outcomes') && (<>
       {/* ════════════════════════════════════════════════
           § 7 — RESEARCH OUTCOMES MONITORING
           ════════════════════════════════════════════════ */}
@@ -1034,6 +1002,9 @@ export default function Reports() {
         </ChartCard>
       </div>
 
+      </>)}
+
+      {showSection('sec-funding') && (<>
       {/* ════════════════════════════════════════════════
           § 8 — FUNDING ALREADY RECEIVED, BY DOST SOURCE
           ════════════════════════════════════════════════ */}
@@ -1070,6 +1041,8 @@ export default function Reports() {
           />
         </ChartCard>
       </div>
+
+      </>)}
 
     </div>
   );

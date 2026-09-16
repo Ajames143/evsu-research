@@ -7,6 +7,7 @@ import { settingsApi } from '../api/settingsApi';
 import { ACADEMIC_RANKS } from '../utils/constants.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import RubricEditor from '../components/reviews/RubricEditor.jsx';
+import { FEATURES } from '../config/features.js';
 import FormInstructionsEditor from '../components/config/FormInstructionsEditor.jsx';
 import { useOrgUnits } from '../hooks/useOrgUnits.js';
 import PasswordInput from '../components/ui/PasswordInput.jsx';
@@ -320,7 +321,7 @@ export default function Settings() {
       </div>
 
       {/* ── REVIEW RUBRICS TAB ── */}
-          {activeTab === 'rubrics' && isAdmin && (
+          {activeTab === 'rubrics' && isAdmin && FEATURES.evaluatorScoring && (
             <Section title="Review Rubrics" icon="fa-list-check" iconBg="var(--color-primary-light)" iconColor="var(--color-primary)">
               <RubricEditor />
             </Section>

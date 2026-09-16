@@ -149,7 +149,38 @@ function validateCertificateRequest({
   return errors;
 }
 
+/** Roles that may delete any certificate request. */
+const DELETE_ANY_ROLES = ['admin', 'coordinator'];
+
+/**
+ * Whether `user` may delete this certificate request, and if not, why.
+ *
+ * An issued certificate (approved or ready for pickup) is never deleted: the
+ * faculty member may already hold it, and a deleted row would leave a
+ * certificate the system no longer recognises. Admins and coordinators may
+ * delete a pending or declined request; a faculty member may withdraw only
+ * their own request, and only while it is still pending.
+ *
+ * @returns {{ ok: true } | { ok: false, forbidden: boolean, reason: string }}
+ */
+function canDeleteCertificate(cert, user) {
+  const isOwner = cert.faculty_id === user.instructor_id || cert.requested_by_user_id === user.id;
+  const isManager = DELETE_ANY_ROLES.includes(user.role);
+
+  if (!isManager && !isOwner) {
+    return { ok: false, forbidden: true, reason: 'You do not have permission to delete this certificate request.' };
+  }
+  if (![CERTIFICATE_STATUS.PENDING, CERTIFICATE_STATUS.REJECTED].includes(cert.status)) {
+    return { ok: false, forbidden: false, reason: 'An issued certificate cannot be deleted.' };
+  }
+  if (!isManager && cert.status !== CERTIFICATE_STATUS.PENDING) {
+    return { ok: false, forbidden: true, reason: 'Only a pending request can be withdrawn.' };
+  }
+  return { ok: true };
+}
+
 module.exports = {
+  canDeleteCertificate,
   CERTIFICATE_STATUS,
   CERTIFICATE_STATUS_LABELS,
   CERTIFICATE_TYPES,

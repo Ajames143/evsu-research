@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
+import { FEATURES } from '../../config/features.js';
 
 export default function Sidebar({ collapsed, mobileOpen }) {
   const { user } = useAuth();
@@ -66,6 +67,9 @@ export default function Sidebar({ collapsed, mobileOpen }) {
 
   const canViewReports = isManager || role === 'staff' || role === 'director';
 
+  // ORME Head (admin) and ORME Staff verify faculty-reported outputs.
+  const isVerifier = isAdmin || role === 'staff';
+
   // Fetch unread notification count for badge
   const { data: notifData, refetch: refetchNotifs } = useFetch('/notifications?page=1&per_page=1');
   const unreadCount = notifData?.unread_count || 0;
@@ -77,15 +81,20 @@ export default function Sidebar({ collapsed, mobileOpen }) {
 
   // A director or mentor is not a manager but can still be seated on a panel,
   // so the link has to follow the assignment rather than the role.
-  const { data: myAssignmentData } = useFetch(isManager ? null : '/reviews/my-assignments?status=pending');
+  // With evaluator scoring hidden (config/features.js) nobody holds assignments.
+  const { data: myAssignmentData } = useFetch(isManager || !FEATURES.evaluatorScoring ? null : '/reviews/my-assignments?status=pending');
   const myPendingReviews = myAssignmentData?.meta?.total || 0;
 
   const pendingReviewCount = isManager ? (reviewData?.counts?.all_count || 0) : myPendingReviews;
   const showReviewsLink = isManager || myPendingReviews > 0;
 
   // Pending ethics protocols, same idea as the Reviews badge above.
-  const { data: ethicsData, refetch: refetchEthics } = useFetch(isManager ? '/ethics?status=pending&per_page=1' : null);
+  const { data: ethicsData, refetch: refetchEthics } = useFetch(isManager && FEATURES.ethics ? '/ethics?status=pending&per_page=1' : null);
   const pendingEthicsCount = ethicsData?.meta?.total || 0;
+
+  // Faculty-reported outputs waiting for ORME's evidence check.
+  const { data: verificationCounts, refetch: refetchVerification } = useFetch(isVerifier ? '/verifications/counts' : null);
+  const pendingVerificationCount = verificationCounts?.for_verification || 0;
 
   // Pending research certificates count
   const { data: certCountData, refetch: refetchCertCount } = useFetch('/certificates/pending-count');
@@ -98,10 +107,11 @@ export default function Sidebar({ collapsed, mobileOpen }) {
       refetchNotifs();
       refetchCertCount();
       if (isManager) { refetchReviews(); refetchEthics(); }
+      if (isVerifier) refetchVerification();
     };
     window.addEventListener('rmeims:notification', handler);
     return () => window.removeEventListener('rmeims:notification', handler);
-  }, [refetchNotifs, refetchCertCount, refetchReviews, refetchEthics, isManager]);
+  }, [refetchNotifs, refetchCertCount, refetchReviews, refetchEthics, refetchVerification, isManager, isVerifier]);
 
   return (
     <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`} id="sidebar">
@@ -193,6 +203,18 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                 {pendingReviewCount > 0 && (
                   <span className="sidebar__link-badge" title={`${pendingReviewCount} proposal${pendingReviewCount === 1 ? '' : 's'} awaiting review`}>
                     {pendingReviewCount > 99 ? '99+' : pendingReviewCount}
+                  </span>
+                )}
+              </NavLink>
+            )}
+
+            {isVerifier && (
+              <NavLink to="/verification" className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><i className="fas fa-circle-check" /></span>
+                <span className="sidebar__link-text">Verification</span>
+                {pendingVerificationCount > 0 && (
+                  <span className="sidebar__link-badge" title={`${pendingVerificationCount} record${pendingVerificationCount === 1 ? '' : 's'} waiting for verification`}>
+                    {pendingVerificationCount > 99 ? '99+' : pendingVerificationCount}
                   </span>
                 )}
               </NavLink>

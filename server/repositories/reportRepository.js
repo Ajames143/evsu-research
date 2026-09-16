@@ -1,4 +1,5 @@
 const { BaseRepository } = require('../data/BaseRepository');
+const { CAMPUS_EXPR, COLLEGE_EXPR } = require('../domain/proposalFilters');
 
 /** Historical, filterable reporting reads. */
 class ReportRepository extends BaseRepository {
@@ -27,8 +28,8 @@ class ReportRepository extends BaseRepository {
                THEN DATEDIFF(rp.end_date, rp.start_date) END
         )) AS avg_duration_days
       FROM research_proposals rp
-      JOIN faculty i ON rp.instructor_id = i.id
-      JOIN departments d ON i.department_id  = d.id
+      JOIN faculty f ON rp.instructor_id = f.id
+      JOIN departments d ON f.department_id  = d.id
       WHERE ${where}
     `, params);
   }
@@ -52,8 +53,8 @@ class ReportRepository extends BaseRepository {
           FROM reviews r
           JOIN review_assignments a ON a.id = r.assignment_id
           JOIN research_proposals rp ON rp.id = r.proposal_id
-          JOIN faculty i ON rp.instructor_id = i.id
-          JOIN departments d ON i.department_id = d.id
+          JOIN faculty f ON rp.instructor_id = f.id
+          JOIN departments d ON f.department_id = d.id
          WHERE r.is_panel_decision = 0 AND r.total_score IS NOT NULL AND ${where}
          GROUP BY r.proposal_id
       ) panel
@@ -89,8 +90,8 @@ class ReportRepository extends BaseRepository {
              ROUND(100.0 * SUM(rp.stage='completed') / NULLIF(COUNT(rp.id),0), 1) AS rate,
              SUM(NULLIF(rp.budget,0))                       AS total_budget
       FROM departments d
-      LEFT JOIN faculty i  ON i.department_id = d.id
-      LEFT JOIN research_proposals rp ON rp.instructor_id = i.id ${extraWhere}
+      LEFT JOIN faculty f  ON f.department_id = d.id
+      LEFT JOIN research_proposals rp ON rp.instructor_id = f.id ${extraWhere}
       GROUP BY d.id ORDER BY total DESC
     `, params);
   }
@@ -139,8 +140,8 @@ class ReportRepository extends BaseRepository {
                THEN DATEDIFF(rp.end_date, rp.approved_at) END
         )) AS avg_completion_days
       FROM research_proposals rp
-      JOIN faculty i ON rp.instructor_id = i.id
-      JOIN departments d ON i.department_id  = d.id
+      JOIN faculty f ON rp.instructor_id = f.id
+      JOIN departments d ON f.department_id  = d.id
       WHERE ${where}
     `, params);
   }
@@ -149,60 +150,16 @@ class ReportRepository extends BaseRepository {
     return this.rows(`
       SELECT
         rp.id, rp.title, rp.stage,
-        i.first_name, i.last_name,
+        f.first_name, f.last_name,
         d.name AS department,
         DATEDIFF(NOW(), rp.submitted_at) AS days_pending
       FROM research_proposals rp
-      JOIN faculty i ON rp.instructor_id = i.id
-      JOIN departments d ON i.department_id = d.id
+      JOIN faculty f ON rp.instructor_id = f.id
+      JOIN departments d ON f.department_id = d.id
       WHERE ${where} AND DATEDIFF(NOW(), rp.submitted_at) > ?
       ORDER BY days_pending DESC
       LIMIT 20
     `, [...params, thresholdDays]);
-  }
-
-  exportSummary(where, params) {
-    return this.row(`
-      SELECT
-        COUNT(*)                        AS total,
-        ROUND(
-          100.0 * SUM(rp.stage IN('approved','completed','ongoing'))
-          / NULLIF(COUNT(*),0), 1
-        ) AS approval_rate,
-        ROUND(AVG(NULLIF(rp.budget,0))) AS avg_budget,
-        ROUND(AVG(
-          CASE WHEN rp.start_date IS NOT NULL AND rp.end_date IS NOT NULL
-               THEN DATEDIFF(rp.end_date, rp.start_date) END
-        )) AS avg_duration_days,
-        ROUND(AVG(
-          CASE WHEN rp.submitted_at IS NOT NULL AND rp.approved_at IS NOT NULL
-               THEN DATEDIFF(rp.approved_at, rp.submitted_at) END
-        )) AS avg_review_days,
-        ROUND(AVG(
-          CASE WHEN rp.approved_at IS NOT NULL AND rp.end_date IS NOT NULL
-               THEN DATEDIFF(rp.end_date, rp.approved_at) END
-        )) AS avg_completion_days
-      FROM research_proposals rp
-      JOIN faculty i ON rp.instructor_id = i.id
-      JOIN departments d ON i.department_id  = d.id
-      WHERE ${where}
-    `, params);
-  }
-
-  exportProposals(where, params) {
-    return this.rows(`
-      SELECT
-        rp.title, rp.stage, rp.budget, rp.funding_source,
-        rp.start_date, rp.end_date, rp.created_at, rp.submitted_at, rp.approved_at,
-        i.first_name, i.last_name,
-        d.name AS department
-      FROM research_proposals rp
-      JOIN faculty i ON rp.instructor_id = i.id
-      JOIN departments d ON i.department_id = d.id
-      WHERE ${where}
-      ORDER BY rp.created_at DESC
-      LIMIT 5000
-    `, params);
   }
 
   /**
@@ -235,22 +192,24 @@ class ReportRepository extends BaseRepository {
   }
 
   /**
-   * Research output (proposals submitted + completed) grouped by EVSU campus.
-   * Uses faculty.campus which was added in migration 026; falls back to
-   * 'Unknown' for any faculty record that has no campus set.
+   * Research output (proposals submitted + completed) grouped by EVSU campus —
+   * the presenter's campus, falling back to the proponent's profile, as
+   * everywhere else (domain/proposalFilters CAMPUS_EXPR). Faculty with no
+   * proposals still produce their profile campus, at zero.
    */
   byCampus(extraWhere, params) {
     return this.rows(`
       SELECT
-        COALESCE(NULLIF(i.campus, ''), 'Unknown') AS campus,
+        COALESCE(${CAMPUS_EXPR}, 'Unknown') AS campus,
         COUNT(rp.id)                                                               AS total,
         SUM(rp.stage = 'completed')                                                AS completed,
         SUM(rp.stage = 'approved')                                                 AS approved,
         SUM(rp.stage IN('submitted','research_hearing','in_house_review'))          AS pending,
         ROUND(100.0 * SUM(rp.stage = 'completed') / NULLIF(COUNT(rp.id), 0), 1)   AS completion_rate,
         SUM(NULLIF(rp.budget, 0))                                                  AS total_budget
-      FROM faculty i
-      LEFT JOIN research_proposals rp ON rp.instructor_id = i.id ${extraWhere}
+      FROM faculty f
+      JOIN departments d ON d.id = f.department_id
+      LEFT JOIN research_proposals rp ON rp.instructor_id = f.id ${extraWhere}
       GROUP BY campus
       ORDER BY total DESC
     `, params);
@@ -264,29 +223,28 @@ class ReportRepository extends BaseRepository {
   byRank(extraWhere, params) {
     return this.rows(`
       SELECT
-        COALESCE(NULLIF(i.academic_rank, ''), 'Unknown') AS rank,
+        COALESCE(NULLIF(f.academic_rank, ''), 'Unknown') AS rank,
         COUNT(rp.id)                                                               AS total,
         SUM(rp.stage = 'completed')                                                AS completed,
         SUM(rp.stage = 'approved')                                                 AS approved,
         SUM(rp.stage IN('submitted','research_hearing','in_house_review'))          AS pending,
         ROUND(100.0 * SUM(rp.stage = 'completed') / NULLIF(COUNT(rp.id), 0), 1)   AS completion_rate
-      FROM faculty i
-      LEFT JOIN research_proposals rp ON rp.instructor_id = i.id ${extraWhere}
-      GROUP BY i.academic_rank
+      FROM faculty f
+      JOIN departments d ON d.id = f.department_id
+      LEFT JOIN research_proposals rp ON rp.instructor_id = f.id ${extraWhere}
+      GROUP BY f.academic_rank
       ORDER BY total DESC
     `, params);
   }
 
   /**
-   * Research output grouped by college/school (departments.college).
-   * The college column has been in the departments table since the baseline
-   * schema — no migration required. Groups proposals via the
-   * faculty → department → college join chain.
+   * Research output grouped by college/school — the presenter's school,
+   * falling back to the proponent's department college (COLLEGE_EXPR).
    */
   byCollege(extraWhere, params) {
     return this.rows(`
       SELECT
-        COALESCE(NULLIF(d.college, ''), 'Unknown') AS college,
+        COALESCE(${COLLEGE_EXPR}, 'Unknown') AS college,
         COUNT(rp.id)                                                               AS total,
         SUM(rp.stage = 'completed')                                                AS completed,
         SUM(rp.stage = 'approved')                                                 AS approved,
@@ -294,10 +252,10 @@ class ReportRepository extends BaseRepository {
         ROUND(100.0 * SUM(rp.stage = 'completed') / NULLIF(COUNT(rp.id), 0), 1)   AS completion_rate,
         SUM(NULLIF(rp.budget, 0))                                                  AS total_budget
       FROM departments d
-      LEFT JOIN faculty i  ON i.department_id = d.id
-      LEFT JOIN research_proposals rp ON rp.instructor_id = i.id ${extraWhere}
+      LEFT JOIN faculty f  ON f.department_id = d.id
+      LEFT JOIN research_proposals rp ON rp.instructor_id = f.id ${extraWhere}
       WHERE d.name != 'Unassigned'
-      GROUP BY d.college
+      GROUP BY college
       ORDER BY total DESC
     `, params);
   }
@@ -341,7 +299,7 @@ class ReportRepository extends BaseRepository {
         END AS index_label,
         COUNT(*) AS count
       FROM publications p
-      WHERE p.deleted_at IS NULL AND p.status = 'completed' ${yearCond}
+      WHERE p.deleted_at IS NULL AND p.status = 'completed' AND p.verification_status = 'verified' ${yearCond}
       GROUP BY index_label
       ORDER BY count DESC
     `, yearParam);
@@ -352,7 +310,7 @@ class ReportRepository extends BaseRepository {
     return this.rows(`
       SELECT publication_year AS year, COUNT(*) AS count
       FROM publications
-      WHERE deleted_at IS NULL AND status = 'completed' AND publication_year IS NOT NULL
+      WHERE deleted_at IS NULL AND status = 'completed' AND verification_status = 'verified' AND publication_year IS NOT NULL
       GROUP BY publication_year
       ORDER BY publication_year DESC
       LIMIT 10
@@ -365,12 +323,12 @@ class ReportRepository extends BaseRepository {
     const yearParam = year ? [year] : [];
     return this.rows(`
       SELECT
-        COALESCE(NULLIF(i.academic_rank,''),'Unknown') AS rank,
+        COALESCE(NULLIF(f.academic_rank,''),'Unknown') AS rank,
         COUNT(*) AS count
       FROM publications p
-      JOIN faculty i ON i.id = p.instructor_id
-      WHERE p.deleted_at IS NULL AND p.status='completed' ${yearCond}
-      GROUP BY i.academic_rank
+      JOIN faculty f ON f.id = p.instructor_id
+      WHERE p.deleted_at IS NULL AND p.status='completed' AND p.verification_status = 'verified' ${yearCond}
+      GROUP BY f.academic_rank
       ORDER BY count DESC
     `, yearParam);
   }
@@ -381,12 +339,12 @@ class ReportRepository extends BaseRepository {
     const yearParam = year ? [year] : [];
     return this.rows(`
       SELECT
-        COALESCE(NULLIF(i.campus,''),'Unknown') AS campus,
+        COALESCE(NULLIF(f.campus,''),'Unknown') AS campus,
         COUNT(*) AS count
       FROM publications p
-      JOIN faculty i ON i.id = p.instructor_id
-      WHERE p.deleted_at IS NULL AND p.status='completed' ${yearCond}
-      GROUP BY i.campus
+      JOIN faculty f ON f.id = p.instructor_id
+      WHERE p.deleted_at IS NULL AND p.status='completed' AND p.verification_status = 'verified' ${yearCond}
+      GROUP BY f.campus
       ORDER BY count DESC
     `, yearParam);
   }
@@ -400,9 +358,9 @@ class ReportRepository extends BaseRepository {
         COALESCE(NULLIF(d.college,''),'Unknown') AS college,
         COUNT(*) AS count
       FROM publications p
-      JOIN faculty i ON i.id = p.instructor_id
-      JOIN departments d ON d.id = i.department_id
-      WHERE p.deleted_at IS NULL AND p.status='completed' ${yearCond}
+      JOIN faculty f ON f.id = p.instructor_id
+      JOIN departments d ON d.id = f.department_id
+      WHERE p.deleted_at IS NULL AND p.status='completed' AND p.verification_status = 'verified' ${yearCond}
       GROUP BY d.college
       ORDER BY count DESC
     `, yearParam);
@@ -434,13 +392,13 @@ class ReportRepository extends BaseRepository {
 
   techTransferByStage() {
     return this.rows(
-      'SELECT stage, COUNT(*) AS count FROM tech_transfers WHERE deleted_at IS NULL GROUP BY stage'
+      "SELECT stage, COUNT(*) AS count FROM tech_transfers WHERE deleted_at IS NULL AND verification_status = 'verified' GROUP BY stage"
     );
   }
 
   commercializationByStage() {
     return this.rows(
-      'SELECT stage, COUNT(*) AS count FROM commercialization_records WHERE deleted_at IS NULL GROUP BY stage'
+      "SELECT stage, COUNT(*) AS count FROM commercialization_records WHERE deleted_at IS NULL AND verification_status = 'verified' GROUP BY stage"
     );
   }
 
@@ -456,7 +414,7 @@ class ReportRepository extends BaseRepository {
       FROM publications p
       JOIN faculty f ON f.id = p.instructor_id
       JOIN departments d ON d.id = f.department_id
-      WHERE p.deleted_at IS NULL AND p.status = 'completed' ${yearCond}
+      WHERE p.deleted_at IS NULL AND p.status = 'completed' AND p.verification_status = 'verified' ${yearCond}
       GROUP BY p.instructor_id
       ORDER BY publications DESC
       LIMIT 10

@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import { usersApi } from '../../api/usersApi';
 import { authApi } from '../../api/authApi';
 import { panelMembersApi } from '../../api/panelMembersApi';
+import { FEATURES } from '../../config/features.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
@@ -221,7 +222,7 @@ export default function UserManagement() {
       .catch(() => {})
   ), []);
 
-  useEffect(() => { fetchRoster(); }, [fetchRoster]);
+  useEffect(() => { if (FEATURES.evaluatorScoring) fetchRoster(); }, [fetchRoster]);
 
   // Keyed by cluster *label*, not option id: migration 054 duplicated the
   // cluster list per form type, so the same cluster has more than one id and
@@ -461,8 +462,8 @@ export default function UserManagement() {
       <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid #E5E7EB', marginBottom: 20 }}>
         {[
           { key: 'users', label: 'Users', icon: 'fas fa-users' },
-          { key: 'panel', label: 'Review Panel', icon: 'fas fa-scale-balanced' },
-        ].map(t => (
+          { key: 'panel', label: 'Review Panel', icon: 'fas fa-scale-balanced', hidden: !FEATURES.evaluatorScoring },
+        ].filter(t => !t.hidden).map(t => (
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
@@ -770,7 +771,7 @@ export default function UserManagement() {
       )}
 
       {/* ── Review Panel tab ── */}
-      {tab === 'panel' && (
+      {tab === 'panel' && FEATURES.evaluatorScoring && (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <div style={{ padding: '14px 24px', borderBottom: '1px solid #F3F4F6', fontSize: '0.8125rem', color: '#6B7280' }}>
             Record which cluster each reviewer sits for, and on which track. Assignment refuses a
@@ -1039,6 +1040,7 @@ export default function UserManagement() {
                 </div>
               </div>
 
+              {FEATURES.evaluatorScoring && (
               <div className="form-group">
                 <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <input
@@ -1049,6 +1051,7 @@ export default function UserManagement() {
                   Mentor
                 </label>
               </div>
+              )}
             </>
           )}
         </form>

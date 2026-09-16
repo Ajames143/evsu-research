@@ -1,4 +1,5 @@
 const records = require('../repositories/commercializationRepository');
+const verificationService = require('./verificationService');
 const { resolveOwnerInstructorId, assertMayModify } = require('./recordOwnership');
 const { assertOwnsProposal } = require('./proposalAccess');
 const { parsePagination, buildMeta } = require('../core/pagination');
@@ -74,6 +75,7 @@ const CommercializationService = {
     if (patch.isEmpty) throw new BadRequestError('Nothing to update.');
 
     await records.patch(id, patch);
+    await verificationService.afterEdit('commercialization', id, user);
     return { oldValues: { stage: row.stage } };
   },
 

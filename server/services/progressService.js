@@ -2,34 +2,27 @@ const progress = require('../repositories/progressRepository');
 const { withTransaction } = require('../data/transaction');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { BadRequestError, ForbiddenError } = require('../core/AppError');
-const { isScoped, scopedInstructorId } = require('../utils/scope');
+const { toWhere } = require('../core/filters');
+const { recordConditions } = require('../domain/proposalFilters');
+const { PROGRESS_FILTERS } = require('../domain/progressFilters');
 
 /**
  * Progress updates against a proposal.
  */
 const ProgressService = {
+  /**
+   * Updates matching domain/progressFilters. Faculty stay scoped to their own
+   * proposals whatever is asked for, including a specific proposal_id.
+   */
   async list(user, query) {
     const pagination = parsePagination(query);
+    const { conditions, params } = recordConditions(user, PROGRESS_FILTERS, query);
+    const where = toWhere(conditions);
 
-    let where = '';
-    const params = [];
-    if (query.proposal_id) {
-      if (isScoped(user)) {
-        // Faculty may only view progress for a proposal they own, even when
-        // filtering by a specific proposal_id.
-        where = 'WHERE pu.proposal_id = ? AND rp.instructor_id = ?';
-        params.push(query.proposal_id, scopedInstructorId(user));
-      } else {
-        where = 'WHERE pu.proposal_id = ?';
-        params.push(query.proposal_id);
-      }
-    } else if (isScoped(user)) {
-      where = 'WHERE rp.instructor_id = ?';
-      params.push(scopedInstructorId(user));
-    }
-
-    const total = await progress.count(where, params);
-    const rows  = await progress.findPage(where, params, pagination);
+    const [total, rows] = await Promise.all([
+      progress.count(where, params),
+      progress.findPage(where, params, pagination),
+    ]);
 
     return { data: rows, meta: buildMeta(total, pagination) };
   },

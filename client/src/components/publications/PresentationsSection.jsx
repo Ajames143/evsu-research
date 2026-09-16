@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { disseminationApi } from '../../api/disseminationApi';
 import Modal from '../ui/Modal.jsx';
+import VerificationBadge from '../ui/VerificationBadge.jsx';
 import ConfirmDialog from '../ui/ConfirmDialog.jsx';
 import { formatDate } from '../../utils/helpers.js';
 import {
@@ -322,6 +323,7 @@ export default function PresentationsSection({ user }) {
                   <th>Organizer</th>
                   <th>Date</th>
                   <th>Documents</th>
+                  <th>Verification</th>
                   {canWrite && <th style={{ width: 80 }}>Actions</th>}
                 </tr>
               </thead>
@@ -391,6 +393,7 @@ export default function PresentationsSection({ user }) {
                           })}
                         </div>
                       </td>
+                      <td><VerificationBadge record={rec} /></td>
                       {canWrite && (
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

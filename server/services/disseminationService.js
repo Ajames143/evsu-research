@@ -1,4 +1,5 @@
 const dissemination = require('../repositories/disseminationRepository');
+const verificationService = require('./verificationService');
 const { removeStored } = require('../infrastructure/fileStore');
 const { storedPathFor } = require('../middleware/presentationUpload');
 const { validateMagicBytes } = require('../middleware/upload');
@@ -154,6 +155,7 @@ const DisseminationService = {
     }
 
     await dissemination.patch(recordId, buildPatch(assignments));
+    await verificationService.afterEdit('dissemination', recordId, user);
   },
 
   async remove(recordId, user) {
@@ -217,6 +219,7 @@ const DisseminationService = {
       });
       saved.push({ id, doc_type: docType, file_name: file.originalname });
     }
+    await verificationService.afterEdit('dissemination', recordId, user);
 
     return saved;
   },
@@ -229,6 +232,7 @@ const DisseminationService = {
 
     await dissemination.deleteDocument(docId);
     removeStored(doc.file_path);
+    await verificationService.afterEdit('dissemination', recordId, user);
 
     return doc.doc_type;
   },

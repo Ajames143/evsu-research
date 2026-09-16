@@ -1,16 +1,22 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import NewSubmissionButton from '../../components/proposals/NewSubmissionButton.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
-import DateRangeFilter from '../../components/ui/DateRangeFilter.jsx';
+import FilterBar from '../../components/ui/FilterBar.jsx';
+import AnalyticsPanel from '../../components/ui/AnalyticsPanel.jsx';
+import ListViewBar, { useExport } from '../../components/ui/ListViewBar.jsx';
+import { useFilters, useUrlState } from '../../hooks/useFilters.js';
+import { useFetch } from '../../hooks/useFetch.js';
 import { getInitials, timeAgo, formatBudget, avatarColor, rowNumber } from '../../utils/helpers.js';
-import { STAGE_FILTER_CHIPS, QUARTERS, isProposalOverdue, FUNDING_SOURCE_LABELS } from '../../utils/constants.js';
+import {
+  STAGE_FILTER_CHIPS, STAGE_LABELS, QUARTERS, isProposalOverdue, FUNDING_SOURCE_LABELS,
+} from '../../utils/constants.js';
 import { proposalsApi } from '../../api/proposalsApi';
 
 // The three forward-looking research-potential tags — independent of
 // funding already received (FUNDING_SOURCE_LABELS) and independent of
-// workflow stage. Keys mirror server/services/proposalService.js TAG_COLUMNS.
+// workflow stage. Keys mirror POTENTIAL_FLAGS in server/domain/proposalFilters.js.
 const TAG_FILTERS = [
   { key: 'funding_eligible',              label: 'Funding-eligible',              icon: 'fa-hand-holding-dollar' },
   { key: 'tech_transfer_potential',       label: 'Tech-transfer potential',       icon: 'fa-right-left' },
@@ -18,20 +24,63 @@ const TAG_FILTERS = [
 ];
 const TAG_FILTER_MAP = Object.fromEntries(TAG_FILTERS.map(t => [t.key, t]));
 
-const TYPE_TABS = [
-  { key: '',                label: 'All' },
-  { key: 'proposal',        label: 'Proposals' },
-  { key: 'complete_paper',  label: 'Complete Papers' },
-];
-
-const currentYear = new Date().getFullYear();
-const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => currentYear - i);
+const TYPE_LABELS = { proposal: 'Proposals', complete_paper: 'Complete Papers' };
+const TYPE_TABS = [{ key: '', label: 'All' }, ...Object.entries(TYPE_LABELS).map(([key, label]) => ({ key, label }))];
 
 // "All" means "every stage that has a chip", not literally every row in the
 // table — draft/submitted/revision/approved/rejected were deliberately
 // dropped from the chip row, so they stay out of the default view too.
 const VISIBLE_STAGE_KEYS = STAGE_FILTER_CHIPS.map(c => c.key).filter(Boolean);
 
+/** The query keys this page filters on — the params of server/domain/proposalFilters.js. */
+const FILTER_FIELDS = {
+  search: 'text',
+  submission_type: 'value',
+  stage: 'value',
+  tags: 'list',
+  cycle_year: 'value',
+  quarter: 'value',
+  campus: 'list',
+  college: 'list',
+  department: 'list',
+  cluster: 'list',
+  priority_agenda: 'list',
+  socioeconomic_objective: 'list',
+  type_of_research: 'list',
+  sdg: 'list',
+  funding_source: 'list',
+  is_ongoing_study: 'value',
+  is_published_study: 'value',
+  date_from: 'value',
+  date_to: 'value',
+  budget_min: 'text',
+  budget_max: 'text',
+};
+
+/** Value → display label, for filter options and analytics bars. */
+const LABELS = {
+  stage: v => STAGE_LABELS[v] || v,
+  submission_type: v => TYPE_LABELS[v] || v,
+  funding_source: v => FUNDING_SOURCE_LABELS[v] || v,
+};
+
+/** Filter-options rows as FilterBar options, labelled. */
+const toOptions = (rows = [], key) => rows.map(r => ({
+  value: r.value,
+  label: LABELS[key] ? LABELS[key](r.value) : r.value,
+  count: r.count,
+}));
+
+const ANALYTICS_BREAKDOWNS = [
+  { key: 'stage',            title: 'By stage',            label: LABELS.stage },
+  { key: 'submission_type',  title: 'By track',            label: LABELS.submission_type },
+  { key: 'campus',           title: 'By campus',           hint: 'Presenter campus, else the proponent profile' },
+  { key: 'college',          title: 'By college / school', hint: 'Presenter school, else the proponent department' },
+  { key: 'cluster',          title: 'By research cluster' },
+  { key: 'type_of_research', title: 'By type of research' },
+  { key: 'funding_source',   title: 'By funding source',   hint: 'Funding already received, per DOST survey', label: LABELS.funding_source },
+  { key: 'sdg',              title: 'By SDG',              hint: 'Sustainable Development Goal / URDEA agenda' },
+];
 
 /* ── Progress Bar ── */
 function ProgressBar({ value }) {
@@ -54,55 +103,27 @@ function ProgressBar({ value }) {
 // filters, and New-Proposal button differ. See FundingOpportunities.jsx.
 export default function ProposalList({ mode = 'default' }) {
   const { user } = useAuth();
-  const navigate = useNavigate();
   const isFundingView = mode === 'funding_opportunities';
 
-  const [search, setSearch] = useState('');
-  const [stage, setStage] = useState('');
-  const [department, setDepartment] = useState('');
-  const [college, setCollege] = useState('');
-  const [submissionType, setSubmissionType] = useState('');
-  const [cycleYear, setCycleYear] = useState('');
-  const [quarter, setQuarter] = useState('');
-  const [fundingSource, setFundingSource] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [tags, setTags] = useState(() => (isFundingView ? TAG_FILTERS.map(t => t.key) : []));
-  const [page, setPage] = useState(1);
+  // Filters live in the URL (bookmarkable, back/forward-able). With no stage
+  // chosen the list shows the chip stages; the funding view defaults to all tags.
+  const filters = useFilters(FILTER_FIELDS, {
+    defaults: {
+      stage: VISIBLE_STAGE_KEYS.join(','),
+      ...(isFundingView ? { tags: TAG_FILTERS.map(t => t.key).join(',') } : {}),
+    },
+  });
+  const { values, params, filterParams } = filters;
 
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  // The view and the trend grouping are page state kept in the URL, not filters.
+  const [viewParam, setView] = useUrlState('view', 'list');
+  const view = viewParam === 'analytics' ? 'analytics' : 'list';
+  const [group, setGroup] = useUrlState('group', 'month', { replace: true });
 
-  // Debounced search
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(search), 350);
-    return () => clearTimeout(t);
-  }, [search]);
+  const list = useFetch(view === 'list' ? '/proposals' : null, params);
+  const analytics = useFetch(view === 'analytics' ? '/proposals/analytics' : null, { ...filterParams, group });
+  const { data: options } = useFetch('/proposals/filter-options');
 
-  const fetchProposals = useCallback(() => {
-    setLoading(true); setError('');
-    const params = new URLSearchParams({ page });
-    params.set('stage', stage || VISIBLE_STAGE_KEYS.join(','));
-    if (debouncedSearch) params.set('search', debouncedSearch);
-    if (department) params.set('department', department);
-    if (college) params.set('college', college);
-    if (submissionType) params.set('submission_type', submissionType);
-    if (cycleYear) params.set('cycle_year', cycleYear);
-    if (quarter) params.set('quarter', quarter);
-    if (fundingSource) params.set('funding_source', fundingSource);
-    if (dateFrom) params.set('date_from', dateFrom);
-    if (dateTo) params.set('date_to', dateTo);
-    if (tags.length) params.set('tags', tags.join(','));
-
-    proposalsApi.list(Object.fromEntries(params))
-      .then(r => setData(r.data))
-      .catch(e => setError(e.response?.data?.error || 'Failed to load proposals.'))
-      .finally(() => setLoading(false));
-  }, [page, stage, debouncedSearch, department, college, submissionType, cycleYear, quarter, fundingSource, dateFrom, dateTo, tags]);
-
-  useEffect(() => { fetchProposals(); }, [fetchProposals]);
   useEffect(() => { document.title = 'Research | EVSU RMEIMS'; }, []);
 
   // Live refresh: the server pushes 'rmeims:proposal_updated' (via
@@ -110,45 +131,60 @@ export default function ProposalList({ mode = 'default' }) {
   // or changes status. Only admin/coordinator/director sockets join that
   // room server-side, so this only ever fires for those roles — no client
   // gating needed, but the check keeps intent explicit.
+  const refetchList = list.refetch;
+  const refetchAnalytics = analytics.refetch;
   useEffect(() => {
-    if (!['admin', 'coordinator', 'director'].includes(user?.role)) return;
-    const onProposalUpdated = () => fetchProposals();
+    if (!['admin', 'coordinator', 'director'].includes(user?.role)) return undefined;
+    const onProposalUpdated = () => { refetchList(); refetchAnalytics(); };
     window.addEventListener('rmeims:proposal_updated', onProposalUpdated);
     return () => window.removeEventListener('rmeims:proposal_updated', onProposalUpdated);
-  }, [user?.role, fetchProposals]);
+  }, [user?.role, refetchList, refetchAnalytics]);
 
-  const proposals = data?.data || [];
-  const meta = data?.meta || {};
-  const stageCounts = data?.stage_counts || [];
-  const departments = data?.departments || [];
-  const colleges = data?.colleges || [];
+  const exporter = useExport(proposalsApi.exportBlob, 'evsu-proposals');
 
-  // "All" sums only the stages that actually have a chip, matching what
-  // fetchProposals actually requests when no chip is selected.
-  const totalCount = stageCounts
-    .filter(r => VISIBLE_STAGE_KEYS.includes(r.stage))
-    .reduce((s, r) => s + Number(r.cnt), 0);
-  const countOf = (key) => {
-    if (!key) return totalCount;
-    return Number(stageCounts.find(r => r.stage === key)?.cnt) || 0;
-  };
+  const proposals = list.data?.data || [];
+  const meta = list.data?.meta || {};
+  const loading = list.loading;
+  const error = list.error || exporter.error;
+  const setPage = filters.setPage;
+
+  // Chip counts cover everything the user can see, independent of other filters.
+  const stageCounts = options?.stage || [];
+  const countOf = (key) => stageCounts
+    .filter(r => (key ? r.value === key : VISIBLE_STAGE_KEYS.includes(r.value)))
+    .reduce((s, r) => s + r.count, 0);
 
   const canCreate = !isFundingView && ['admin', 'coordinator', 'faculty'].includes(user?.role);
 
-  const handleChip = (key) => { setStage(key); setPage(1); };
-  const handleDept = (e) => { setDepartment(e.target.value); setPage(1); };
-  const handleCollege = (e) => { setCollege(e.target.value); setPage(1); };
-  const handleStageFilter = (e) => { setStage(e.target.value); setPage(1); };
-  const handleTypeTab = (key) => { setSubmissionType(key); setPage(1); };
-  const handleYear = (e) => { setCycleYear(e.target.value); setPage(1); };
-  const handleQuarter = (e) => { setQuarter(e.target.value); setPage(1); };
-  const handleFundingSource = (e) => { setFundingSource(e.target.value); setPage(1); };
-  const handleDateFrom = (v) => { setDateFrom(v); setPage(1); };
-  const handleDateTo = (v) => { setDateTo(v); setPage(1); };
-  const handleTagToggle = (key) => {
-    setTags(prev => prev.includes(key) ? prev.filter(t => t !== key) : [...prev, key]);
-    setPage(1);
+  // Track, stage and potential tags keep their chip rows below, so they are not repeated here.
+  const fields = [
+    { key: 'search', type: 'search', placeholder: 'Search title, reference code, presenter or researcher…' },
+    { key: 'cycle_year', type: 'select', label: 'Year', allLabel: 'All Years', options: toOptions(options?.cycle_year, 'cycle_year') },
+    { key: 'quarter', type: 'select', label: 'Quarter', allLabel: 'All Quarters', options: Object.entries(QUARTERS).map(([value, label]) => ({ value, label })) },
+    { key: 'campus', type: 'multi', label: 'Campus', options: toOptions(options?.campus, 'campus') },
+    { key: 'college', type: 'multi', label: 'College / School', options: toOptions(options?.college, 'college') },
+    { type: 'dateRange', label: 'Submitted', from: 'date_from', to: 'date_to' },
+    { key: 'department', type: 'multi', label: 'Department', options: toOptions(options?.department, 'department') },
+    { key: 'cluster', type: 'multi', label: 'Cluster', options: toOptions(options?.cluster, 'cluster') },
+    { key: 'priority_agenda', type: 'multi', label: 'Priority Agenda', options: toOptions(options?.priority_agenda, 'priority_agenda') },
+    { key: 'socioeconomic_objective', type: 'multi', label: 'Socioeconomic Objective', options: toOptions(options?.socioeconomic_objective, 'socioeconomic_objective') },
+    { key: 'type_of_research', type: 'multi', label: 'Type of Research', options: toOptions(options?.type_of_research, 'type_of_research') },
+    { key: 'sdg', type: 'multi', label: 'SDG / URDEA Agenda', options: toOptions(options?.sdg, 'sdg') },
+    { key: 'funding_source', type: 'multi', label: 'Funding Source', options: toOptions(options?.funding_source, 'funding_source') },
+    { key: 'is_ongoing_study', type: 'tristate', label: 'On-going study' },
+    { key: 'is_published_study', type: 'tristate', label: 'Published study' },
+    { type: 'range', label: 'Budget', min: 'budget_min', max: 'budget_max', prefix: '₱' },
+  ];
+
+  // Clicking an analytics bar applies its value as a filter.
+  const handleSelect = (field, value) => {
+    if (FILTER_FIELDS[field] === 'list') filters.toggle(field, value);
+    else filters.set(field, values[field] === value ? '' : value);
   };
+  const selected = Object.fromEntries(ANALYTICS_BREAKDOWNS.map(b => {
+    const v = values[b.key];
+    return [b.key, Array.isArray(v) ? v : (v ? [v] : [])];
+  }));
 
   return (
     <div className="content animate-in">
@@ -170,164 +206,42 @@ export default function ProposalList({ mode = 'default' }) {
         )}
       </div>
 
+      {/* ── List / Analytics, and export of the current filters ── */}
+      <ListViewBar
+        view={view}
+        onViewChange={setView}
+        formats={['xlsx', 'csv']}
+        exporting={exporter.exporting}
+        onExport={format => exporter.run(format, filterParams)}
+      />
+
       {/* ── Proposals / Complete Papers tabs ── */}
       <div className="filter-chips" style={{ marginBottom: 'var(--space-3)' }}>
         {TYPE_TABS.map(tab => (
           <button
             key={tab.key}
-            className={`filter-chip${submissionType === tab.key ? ' filter-chip--active' : ''}`}
-            aria-pressed={submissionType === tab.key}
-            onClick={() => handleTypeTab(tab.key)}
+            className={`filter-chip${values.submission_type === tab.key ? ' filter-chip--active' : ''}`}
+            aria-pressed={values.submission_type === tab.key}
+            onClick={() => filters.set('submission_type', tab.key)}
           >
             {tab.label}
           </button>
         ))}
       </div>
 
-      {/* ── Search + Dropdowns ── */}
-      <div className="cluster" style={{ marginBottom: 'var(--space-4)' }}>
-        {/* Search */}
-        <div className="cluster__grow" style={{ flexBasis: '16rem', position: 'relative' }}>
-          <i className="fas fa-search" style={{
-            position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)',
-            color: 'var(--text-muted)', fontSize: '0.85rem', pointerEvents: 'none'
-          }} />
-          <input
-            type="text"
-            className="form-input"
-            placeholder="Search proposals..."
-            value={search}
-            onChange={e => { setSearch(e.target.value); setPage(1); }}
-            style={{ paddingLeft: 38 }}
-          />
-        </div>
-
-        {/* Stage dropdown */}
-        <div className="cluster__grow" style={{ flexBasis: '10.5rem', position: 'relative' }}>
-          <select
-            className="form-input"
-            value={stage}
-            onChange={handleStageFilter}
-            style={{ paddingRight: 36, minWidth: 170, appearance: 'none', cursor: 'pointer' }}
-          >
-            <option value="">All Stages</option>
-            {STAGE_FILTER_CHIPS.filter(c => c.key).map(c => (
-              <option key={c.key} value={c.key}>{c.label}</option>
-            ))}
-          </select>
-          <i className="fas fa-chevron-down" style={{
-            position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
-            color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none'
-          }} />
-        </div>
-
-        {/* Year dropdown */}
-        <div style={{ position: 'relative' }}>
-          <select
-            className="form-input"
-            value={cycleYear}
-            onChange={handleYear}
-            style={{ paddingRight: 36, minWidth: 110, appearance: 'none', cursor: 'pointer' }}
-          >
-            <option value="">All Years</option>
-            {YEAR_OPTIONS.map(y => <option key={y} value={y}>{y}</option>)}
-          </select>
-          <i className="fas fa-chevron-down" style={{
-            position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
-            color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none'
-          }} />
-        </div>
-
-        {/* Quarter dropdown */}
-        <div style={{ position: 'relative' }}>
-          <select
-            className="form-input"
-            value={quarter}
-            onChange={handleQuarter}
-            style={{ paddingRight: 36, minWidth: 150, appearance: 'none', cursor: 'pointer' }}
-          >
-            <option value="">All Quarters</option>
-            {Object.entries(QUARTERS).map(([q, label]) => <option key={q} value={q}>{label}</option>)}
-          </select>
-          <i className="fas fa-chevron-down" style={{
-            position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
-            color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none'
-          }} />
-        </div>
-
-        {/* School dropdown — the college a department rolls up to */}
-        <div style={{ position: 'relative' }}>
-          <select
-            className="form-input"
-            value={college}
-            onChange={handleCollege}
-            style={{ paddingRight: 36, minWidth: 180, appearance: 'none', cursor: 'pointer' }}
-          >
-            <option value="">All Schools</option>
-            {colleges.map(c => <option key={c} value={c}>{c}</option>)}
-          </select>
-          <i className="fas fa-chevron-down" style={{
-            position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
-            color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none'
-          }} />
-        </div>
-
-        {/* Department dropdown */}
-        <div style={{ position: 'relative' }}>
-          <select
-            className="form-input"
-            value={department}
-            onChange={handleDept}
-            style={{ paddingRight: 36, minWidth: 180, appearance: 'none', cursor: 'pointer' }}
-          >
-            <option value="">All Departments</option>
-            {departments.map(d => <option key={d} value={d}>{d}</option>)}
-          </select>
-          <i className="fas fa-chevron-down" style={{
-            position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
-            color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none'
-          }} />
-        </div>
-
-        {/* Funding source dropdown — funding already received, per DOST Survey */}
-        <div style={{ position: 'relative' }}>
-          <select
-            className="form-input"
-            value={fundingSource}
-            onChange={handleFundingSource}
-            style={{ paddingRight: 36, minWidth: 190, appearance: 'none', cursor: 'pointer' }}
-          >
-            <option value="">All Funding Sources</option>
-            {Object.entries(FUNDING_SOURCE_LABELS).map(([key, label]) => (
-              <option key={key} value={key}>{label}</option>
-            ))}
-          </select>
-          <i className="fas fa-chevron-down" style={{
-            position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
-            color: 'var(--text-muted)', fontSize: '0.7rem', pointerEvents: 'none'
-          }} />
-        </div>
-
-        {/* Submission date range — last in the same row as the dropdowns */}
-        <DateRangeFilter
-          from={dateFrom}
-          to={dateTo}
-          onFromChange={handleDateFrom}
-          onToChange={handleDateTo}
-          label="Submitted"
-        />
-      </div>
+      {/* ── Search, selects, date and budget ranges ── */}
+      <FilterBar fields={fields} filters={filters} primaryCount={6} />
 
       {/* ── Research Potential tag filters — combine with stage/type/department, don't replace them ── */}
       <div className="filter-chips" style={{ marginBottom: 'var(--space-3)' }}>
         {TAG_FILTERS.map(tag => {
-          const isActive = tags.includes(tag.key);
+          const isActive = values.tags.includes(tag.key);
           return (
             <button
               key={tag.key}
               className={`filter-chip${isActive ? ' filter-chip--active' : ''}`}
               aria-pressed={isActive}
-              onClick={() => handleTagToggle(tag.key)}
+              onClick={() => filters.toggle('tags', tag.key)}
             >
               <i className={`fas ${tag.icon}`} style={{ marginRight: 6 }} />
               {tag.label}
@@ -336,25 +250,38 @@ export default function ProposalList({ mode = 'default' }) {
         })}
       </div>
 
-      {/* ── Filter Chips ── */}
+      {/* ── Stage Chips ── */}
       <div className="filter-chips">
         {STAGE_FILTER_CHIPS.map(chip => {
-          const count = countOf(chip.key);
-          const isActive = stage === chip.key;
+          const isActive = values.stage === chip.key;
           return (
             <button
               key={chip.key}
               className={`filter-chip${isActive ? ' filter-chip--active' : ''}`}
               aria-pressed={isActive}
-              onClick={() => handleChip(chip.key)}
+              onClick={() => filters.set('stage', chip.key)}
             >
               {chip.label}
-              <span className="filter-chip__count">{count}</span>
+              <span className="filter-chip__count">{countOf(chip.key)}</span>
             </button>
           );
         })}
       </div>
 
+      {view === 'analytics' ? (
+        <AnalyticsPanel
+          data={analytics.data}
+          loading={analytics.loading}
+          error={analytics.error}
+          breakdowns={ANALYTICS_BREAKDOWNS}
+          selected={selected}
+          onSelect={handleSelect}
+          onGroupChange={setGroup}
+          trendTitle="Submissions filed"
+          trendHint="Filed by submission date (creation date for drafts)"
+          budgetField="budget"
+        />
+      ) : (<>
 
       {/* ── Error ── */}
       {error && <div className="alert alert--danger" style={{ marginBottom: 'var(--space-4)' }}>{error}</div>}
@@ -599,7 +526,7 @@ export default function ProposalList({ mode = 'default' }) {
               <button
                 className="btn btn--ghost btn--sm"
                 disabled={meta.page <= 1}
-                onClick={() => setPage(p => p - 1)}
+                onClick={() => setPage(meta.page - 1)}
               ><i className="fas fa-chevron-left" /></button>
               {Array.from({ length: meta.last_page }, (_, i) => i + 1)
                 .filter(n => n === 1 || n === meta.last_page || Math.abs(n - meta.page) <= 1)
@@ -614,12 +541,13 @@ export default function ProposalList({ mode = 'default' }) {
               <button
                 className="btn btn--ghost btn--sm"
                 disabled={meta.page >= meta.last_page}
-                onClick={() => setPage(p => p + 1)}
+                onClick={() => setPage(meta.page + 1)}
               ><i className="fas fa-chevron-right" /></button>
             </div>
           </div>
         )}
       </div>
+      </>)}
     </div>
   );
 }

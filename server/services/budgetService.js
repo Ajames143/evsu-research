@@ -3,35 +3,37 @@ const NotificationService = require('./notificationService');
 const { assertOwnsProposal } = require('./proposalAccess');
 const { buildPatch } = require('../core/sqlPatch');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
-const { isScoped, scopedInstructorId, isManager } = require('../utils/scope');
+const { isManager } = require('../utils/scope');
+const { toWhere, exportFilterLabels } = require('../core/filters');
+const { parseTrendGroup, num, percent, toBuckets } = require('../core/analytics');
+const { recordConditions } = require('../domain/proposalFilters');
+const { BUDGET_LINE_FILTERS, EXPENDITURE_FILTERS } = require('../domain/budgetFilters');
+const { buildExpendituresCsv } = require('../infrastructure/budgetExport');
 
 const OWNERSHIP_MESSAGE = 'You can only manage the budget for your own proposals.';
 const DECISIONS = ['approved', 'rejected'];
 
-/**
- * Narrows a list to the proposal asked for and, for scoped roles, to the
- * caller's own records.
- */
-function scopeList(user, proposalId, baseWhere, ownerColumn) {
-  let where = baseWhere;
-  const params = [];
+const BREAKDOWN_LIMIT = 10;
+const EXPORT_ROW_LIMIT = 5000;
+const EXPENDITURE_BREAKDOWNS = ['approval_status', 'category', 'campus', 'college'];
 
-  if (proposalId) {
-    where += ` AND ${ownerColumn} = ?`;
-    params.push(proposalId);
-  }
-  if (isScoped(user)) {
-    where += ' AND rp.instructor_id = ?';
-    params.push(scopedInstructorId(user));
-  }
-  return { where, params };
-}
+/** Live budget lines matching the query, scoped to what the user may see. */
+const lineWhere = (user, query) => {
+  const { conditions, params } = recordConditions(user, BUDGET_LINE_FILTERS, query, { base: ['bl.deleted_at IS NULL'] });
+  return { where: toWhere(conditions), params };
+};
+
+/** Live expenditures matching the query, scoped to what the user may see. */
+const expenditureWhere = (user, query) => {
+  const { conditions, params } = recordConditions(user, EXPENDITURE_FILTERS, query, { base: ['pe.deleted_at IS NULL'] });
+  return { where: toWhere(conditions), params };
+};
 
 const BudgetService = {
   // ── Budget lines ──────────────────────────────────────────────────────────
 
   listLines(user, query) {
-    const { where, params } = scopeList(user, query.proposal_id || null, 'WHERE bl.deleted_at IS NULL', 'bl.proposal_id');
+    const { where, params } = lineWhere(user, query);
     return budget.findLines(where, params);
   },
 
@@ -78,7 +80,7 @@ const BudgetService = {
   // ── Expenditures ──────────────────────────────────────────────────────────
 
   listExpenditures(user, query) {
-    const { where, params } = scopeList(user, query.proposal_id || null, 'WHERE pe.deleted_at IS NULL', 'pe.proposal_id');
+    const { where, params } = expenditureWhere(user, query);
     return budget.findExpenditures(where, params);
   },
 
@@ -141,7 +143,65 @@ const BudgetService = {
     await budget.softDeleteExpenditure(expenditureId);
   },
 
-  // ── Totals ────────────────────────────────────────────────────────────────
+  // ── Analytics, filter options, export ────────────────────────────────────
+
+  /**
+   * Allocation against disbursement for the filtered slice. Allocation reads
+   * the line filters and spending the expenditure filters, so narrowing by
+   * expense date or status measures that spending against the whole allocation.
+   */
+  async analytics(user, query) {
+    const group = parseTrendGroup(query);
+    const lines = lineWhere(user, query);
+    const spend = expenditureWhere(user, query);
+
+    const [lineTotals, spendTotals, trend, allocatedByCategory, ...breakdowns] = await Promise.all([
+      budget.lineTotals(lines.where, lines.params),
+      budget.expenditureTotals(spend.where, spend.params),
+      budget.expenditureTrend(group, spend.where, spend.params),
+      budget.allocatedByCategory(lines.where, lines.params, BREAKDOWN_LIMIT),
+      ...EXPENDITURE_BREAKDOWNS.map(key => budget.expendituresBy(key, spend.where, spend.params, BREAKDOWN_LIMIT)),
+    ]);
+
+    const allocated = num(lineTotals.allocated) || 0;
+    const approved = num(spendTotals.approved) || 0;
+    const pending = num(spendTotals.pending) || 0;
+
+    return {
+      total: (Number(lineTotals.line_count) || 0) + (Number(spendTotals.count) || 0),
+      kpis: [
+        { key: 'allocated',   label: 'Allocated',          value: allocated, unit: 'peso' },
+        { key: 'approved',    label: 'Disbursed',          value: approved, unit: 'peso' },
+        { key: 'pending',     label: 'Pending claims',     value: pending, unit: 'peso' },
+        { key: 'remaining',   label: 'Remaining',          value: Math.max(0, allocated - approved), unit: 'peso' },
+        { key: 'utilization', label: 'Utilization (BUR)',  value: percent(approved, allocated), unit: '%' },
+        { key: 'expenditures', label: 'Expenditures',      value: Number(spendTotals.count) || 0 },
+      ],
+      byField: {
+        allocation_category: toBuckets(allocatedByCategory),
+        ...Object.fromEntries(EXPENDITURE_BREAKDOWNS.map((key, i) => [key, toBuckets(breakdowns[i])])),
+      },
+      trend: {
+        group,
+        points: trend.map(r => ({ period: r.period, count: Number(r.count), sum: num(r.sum) || 0 })),
+      },
+    };
+  },
+
+  /** Budget-specific filter values. Campus, college and cycle come from GET /proposals/filter-options. */
+  async filterOptions(user) {
+    const { where, params } = lineWhere(user, {});
+    return { category: toBuckets(await budget.categories(where, params)) };
+  },
+
+  /** The filtered expenditures as CSV. */
+  async exportExpenditures(user, query) {
+    const { where, params } = expenditureWhere(user, query);
+    const rows = await budget.findExpenditures(where, params, { limit: EXPORT_ROW_LIMIT });
+    return { filename: 'expenditures.csv', body: buildExpendituresCsv(rows, exportFilterLabels(query)) };
+  },
+
+  // ── Per-proposal totals ───────────────────────────────────────────────────
 
   /** Allocated / spent / pending, plus utilisation as a percentage. */
   async summary(proposalId, user) {

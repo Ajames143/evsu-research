@@ -5,6 +5,37 @@ import { budgetApi } from '../api/budgetApi';
 import { formatDate, rowNumber } from '../utils/helpers.js';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
+import FilterBar from '../components/ui/FilterBar.jsx';
+import AnalyticsPanel from '../components/ui/AnalyticsPanel.jsx';
+import ListViewBar, { useExport } from '../components/ui/ListViewBar.jsx';
+import { useFilters, useUrlState } from '../hooks/useFilters.js';
+
+/** Query keys this page filters on — server/domain/budgetFilters.js. */
+const FILTER_FIELDS = {
+  search: 'text',
+  campus: 'list',
+  college: 'list',
+  cycle_year: 'value',
+  category: 'list',
+  approval_status: 'list',
+  date_from: 'value',
+  date_to: 'value',
+  amount_min: 'text',
+  amount_max: 'text',
+};
+
+const STATUS_LABELS = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' };
+
+const toOptions = (rows = [], labels) => rows.map(r => ({ value: r.value, label: labels?.[r.value] ?? r.value, count: r.count }));
+
+/** Spending breakdowns measure pesos, not rows. allocation_category filters the same category key. */
+const BREAKDOWNS = [
+  { key: 'allocation_category', filterKey: 'category', title: 'Allocated by category', metric: 'sum' },
+  { key: 'category',        title: 'Spent by category', hint: 'Budget line each expenditure is charged to', metric: 'sum' },
+  { key: 'approval_status', title: 'Claims by status', metric: 'sum', label: v => STATUS_LABELS[v] || v },
+  { key: 'campus',          title: 'Spent by campus', metric: 'sum' },
+  { key: 'college',         title: 'Spent by college / school', metric: 'sum' },
+];
 
 const emptyLineForm = { proposal_id: '', category: '', allocated_amount: '', notes: '' };
 const emptyExpenseForm = { proposal_id: '', budget_line_id: '', amount: '', expense_date: '', description: '', reference_no: '' };
@@ -24,24 +55,49 @@ export default function Budget() {
   const [expenseForm, setExpenseForm] = useState(emptyExpenseForm);
   const [saving, setSaving] = useState(false);
 
-  const { data: lineData, loading: loadingLines, error: lineError, refetch: refetchLines } = useFetch('/budget/lines');
-  const { data: expenseData, loading: loadingExpenses, error: expenseError, refetch: refetchExpenses } = useFetch('/budget/expenditures');
+  // Filters live in the URL. One set of params goes to both lists and the
+  // analytics; each endpoint reads the keys that apply to it.
+  const filters = useFilters(FILTER_FIELDS);
+  const { filterParams, values } = filters;
+  const [viewParam, setView] = useUrlState('view', 'list');
+  const view = viewParam === 'analytics' ? 'analytics' : 'list';
+  const [group, setGroup] = useUrlState('group', 'month', { replace: true });
+
+  const showLists = view === 'list';
+  const { data: lineData, loading: loadingLines, error: lineError, refetch: refetchLines } = useFetch(showLists ? '/budget/lines' : null, filterParams);
+  const { data: expenseData, loading: loadingExpenses, error: expenseError, refetch: refetchExpenses } = useFetch(showLists ? '/budget/expenditures' : null, filterParams);
+  const analytics = useFetch('/budget/analytics', { ...filterParams, group });
+  const { data: proposalOptions } = useFetch('/proposals/filter-options');
+  const { data: budgetOptions } = useFetch('/budget/filter-options');
   const { data: proposalData } = useFetch('/proposals?per_page=200');
   const proposals = proposalData?.data || [];
+  const exporter = useExport(budgetApi.exportBlob, 'evsu-expenditures');
 
   const lines = lineData?.data || [];
   const expenditures = expenseData?.data || [];
 
-  // Table footers: allocated covers every line; spend counts only approved claims.
+  // Table footers total the rows shown, so they follow the filters too.
   const totalAllocated = lines.reduce((sum, l) => sum + Number(l.allocated_amount || 0), 0);
   const totalApproved = expenditures
     .filter(x => x.approval_status === 'approved')
     .reduce((sum, x) => sum + Number(x.amount || 0), 0);
-  const totalPending = expenditures
-    .filter(x => x.approval_status === 'pending')
-    .reduce((sum, x) => sum + Number(x.amount || 0), 0);
-  const remainingBudget = Math.max(0, totalAllocated - totalApproved);
-  const burPercent = totalAllocated > 0 ? Math.min(100, Math.round((totalApproved / totalAllocated) * 100)) : 0;
+
+  const refetchAll = () => { refetchLines(); refetchExpenses(); analytics.refetch(); };
+
+  const fields = [
+    { key: 'search', type: 'search', placeholder: 'Search description, voucher no., category or proposal…' },
+    { key: 'category', type: 'multi', label: 'Category', options: toOptions(budgetOptions?.category) },
+    { key: 'approval_status', type: 'multi', label: 'Status', options: Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })) },
+    { type: 'dateRange', label: 'Expense date', from: 'date_from', to: 'date_to' },
+    { key: 'campus', type: 'multi', label: 'Campus', options: toOptions(proposalOptions?.campus) },
+    { key: 'college', type: 'multi', label: 'College / School', options: toOptions(proposalOptions?.college) },
+    { key: 'cycle_year', type: 'select', label: 'Year', allLabel: 'All Years', options: toOptions(proposalOptions?.cycle_year) },
+    { type: 'range', label: 'Amount', min: 'amount_min', max: 'amount_max', prefix: '₱' },
+  ];
+
+  const filterKeyOf = (field) => BREAKDOWNS.find(b => b.key === field)?.filterKey || field;
+  const handleSelect = (field, value) => filters.toggle(filterKeyOf(field), value);
+  const selected = Object.fromEntries(BREAKDOWNS.map(b => [b.key, values[filterKeyOf(b.key)] || []]));
 
   const updLine = (k) => (e) => setLineForm(f => ({ ...f, [k]: e.target.value }));
   const updExpense = (k) => (e) => setExpenseForm(f => ({ ...f, [k]: e.target.value }));
@@ -54,7 +110,7 @@ export default function Budget() {
       setFlash({ type: 'success', msg: 'Budget line created.' });
       setShowLineForm(false);
       setLineForm(emptyLineForm);
-      refetchLines();
+      refetchAll();
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to save budget line.' });
     } finally { setSaving(false); }
@@ -68,7 +124,7 @@ export default function Budget() {
       setFlash({ type: 'success', msg: 'Expenditure recorded — pending approval.' });
       setShowExpenseForm(false);
       setExpenseForm(emptyExpenseForm);
-      refetchExpenses();
+      refetchAll();
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to record expenditure.' });
     } finally { setSaving(false); }
@@ -78,14 +134,14 @@ export default function Budget() {
     try {
       await budgetApi.decideExpenditure(expenditure.id, decision);
       setFlash({ type: 'success', msg: `Expenditure ${decision}.` });
-      refetchExpenses();
+      refetchAll();
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to update expenditure.' });
     }
   };
 
   const loading = loadingLines || loadingExpenses;
-  const error = lineError || expenseError;
+  const error = lineError || expenseError || exporter.error;
 
   const STATUS_STYLE = {
     pending:  { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
@@ -212,99 +268,38 @@ export default function Budget() {
         </div>
       )}
 
+      <ListViewBar
+        view={view}
+        onViewChange={setView}
+        formats={['csv']}
+        exporting={exporter.exporting}
+        onExport={format => exporter.run(format, filterParams)}
+      />
+
+      <FilterBar fields={fields} filters={filters} primaryCount={4} />
+
+      {view === 'analytics' ? (
+        <AnalyticsPanel
+          data={analytics.data}
+          loading={analytics.loading}
+          error={analytics.error}
+          breakdowns={BREAKDOWNS}
+          selected={selected}
+          onSelect={handleSelect}
+          onGroupChange={setGroup}
+          trendTitle="Spending"
+          trendHint="Expenditures by expense date. Expense-date and status filters narrow spending, not allocation."
+          trendMetric="sum"
+        />
+      ) : (
+      <>
+      <AnalyticsPanel data={analytics.data} loading={analytics.loading} error={analytics.error} kpisOnly />
+
       {loading && <ProgressSkeleton />}
       {error && <div className="alert alert--danger">{error}</div>}
 
       {!loading && !error && (
         <>
-          {/* ── Budget Utilization Rate (BUR) Overview Card ── */}
-          <div className="card" style={{ padding: 'var(--space-5) var(--space-6)', marginBottom: 'var(--space-6)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 'var(--space-4)' }}>
-              <div>
-                <h3 className="card__title" style={{ margin: 0, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  Financial Execution &amp; Budget Utilization
-                </h3>
-                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 2 }}>
-                  Live tracking of institutional research grant disbursements against approved allocations.
-                </div>
-              </div>
-
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '4px 12px',
-                  borderRadius: 9999,
-                  background: burPercent >= 90 ? 'var(--color-warning-light)' : 'rgba(16, 185, 129, 0.1)',
-                  color: burPercent >= 90 ? 'var(--color-warning)' : 'var(--color-success)',
-                  fontWeight: 600,
-                  fontSize: 'var(--text-xs)',
-                }}
-              >
-                <i className={`fas ${burPercent >= 90 ? 'fa-triangle-exclamation' : 'fa-chart-pie'}`} />
-                {burPercent}% Utilization Rate
-              </span>
-            </div>
-
-            {/* KPI Summary Tiles */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                gap: 'var(--space-4)',
-                marginBottom: 'var(--space-5)',
-              }}
-            >
-              <div style={{ background: 'var(--bg-secondary)', padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>Total Allocation</div>
-                <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>{peso(totalAllocated)}</div>
-              </div>
-
-              <div style={{ background: 'var(--bg-secondary)', padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>Disbursed (Approved)</div>
-                <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--color-success)', marginTop: 2 }}>{peso(totalApproved)}</div>
-              </div>
-
-              <div style={{ background: 'var(--bg-secondary)', padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>Pending Claims</div>
-                <div style={{ fontSize: '1.25rem', fontWeight: 700, color: totalPending > 0 ? 'var(--color-warning)' : 'var(--text-muted)', marginTop: 2 }}>{peso(totalPending)}</div>
-              </div>
-
-              <div style={{ background: 'var(--bg-secondary)', padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>Remaining Balance</div>
-                <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>{peso(remainingBudget)}</div>
-              </div>
-            </div>
-
-            {/* Visual BUR Progress Bar */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, fontSize: 'var(--text-xs)', fontWeight: 600 }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Budget Utilization Rate (BUR)</span>
-              <span style={{ color: burPercent >= 90 ? 'var(--color-warning)' : 'var(--color-success)' }}>
-                {peso(totalApproved)} of {peso(totalAllocated)} ({burPercent}%)
-              </span>
-            </div>
-            <div
-              style={{
-                width: '100%',
-                height: 10,
-                background: 'rgba(0,0,0,0.06)',
-                borderRadius: 5,
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  width: `${burPercent}%`,
-                  height: '100%',
-                  background: burPercent >= 90 ? 'var(--color-warning)' : 'var(--color-primary)',
-                  borderRadius: 5,
-                  transition: 'width 0.5s ease-in-out',
-                }}
-              />
-            </div>
-          </div>
-
           <h3 style={{ marginBottom: 'var(--space-3)', color: 'var(--text-primary)' }}>Allocations</h3>
           <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 'var(--space-6)' }}>
             {lines.length === 0 ? (
@@ -423,6 +418,8 @@ export default function Budget() {
             )}
           </div>
         </>
+      )}
+      </>
       )}
     </div>
   );

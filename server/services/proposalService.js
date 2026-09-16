@@ -13,7 +13,12 @@ const {
 const { withTransaction } = require('../data/transaction');
 const { validateMagicBytes } = require('../middleware/upload');
 const { removeFile } = require('../infrastructure/fileStore');
+const reportRepository = require('../repositories/reportRepository');
 const { parsePagination, buildMeta } = require('../core/pagination');
+const { toWhere, exportFilterLabels } = require('../core/filters');
+const { parseTrendGroup, num, round1, percent, toBuckets } = require('../core/analytics');
+const { proposalConditions } = require('../domain/proposalFilters');
+const { buildProposalsWorkbook, buildProposalsCsv } = require('../infrastructure/reportWorkbook');
 const { AppError, BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { presenterProfile, resolveSchoolName, fullName } = require('../domain/presenter');
 const { isScoped, scopedInstructorId } = require('../utils/scope');
@@ -48,24 +53,25 @@ function dateBound(value, field) {
 const RESUMABLE_STAGES = ['research_hearing', 'in_house_review'];
 
 /**
- * The 5 DOST Survey funding categories a presenter's funding is already
- * drawn from (proposal_dost_entries.source_of_funding). Mirrors
- * FUNDING_SOURCE_LABELS on the client — an allowlist so `?funding_source=`
- * can only ever select one of these EXISTS branches, never arbitrary SQL.
+ * What the analytics panel breaks a filtered slice down by. Kept to the
+ * questions the research office asks of a slice — where it is in the
+ * workflow, where it comes from, what it is about and how it is funded —
+ * rather than every filterable field.
  */
-const FUNDING_SOURCE_KEYS = ['institution', 'other_gov', 'private', 'foreign', 'other_sources'];
+const ANALYTICS_BREAKDOWNS = [
+  'stage', 'submission_type', 'campus', 'college', 'cluster', 'type_of_research', 'funding_source', 'sdg',
+];
+const BREAKDOWN_LIMIT = 10;
 
-/**
- * Forward-looking potential tags a coordinator/director/faculty-owner can set
- * on a proposal (`updateFlags` below) — independent of funding already
- * received above, and independent of workflow stage. Allowlist for
- * `?tags=` so the query only ever ORs together known boolean columns.
- */
-const TAG_COLUMNS = {
-  funding_eligible: 'rp.funding_eligible',
-  tech_transfer_potential: 'rp.tech_transfer_potential',
-  commercialization_potential: 'rp.commercialization_potential',
-};
+/** The fields whose values (with counts) populate the filter controls. */
+const FILTER_OPTION_FIELDS = [
+  'stage', 'submission_type', 'cycle_year', 'campus', 'college', 'department', 'cluster',
+  'priority_agenda', 'socioeconomic_objective', 'type_of_research', 'sdg', 'funding_source',
+];
+const FILTER_OPTION_LIMIT = 200;
+
+const EXPORT_FORMATS = ['xlsx', 'csv'];
+const EXPORT_ROW_LIMIT = 5000;
 
 /**
  * Multer has already written the uploads to disk by the time a use case runs,
@@ -210,97 +216,108 @@ async function announceSubmission(proposalId, instructorId, { status, stage }) {
 }
 
 const ProposalService = {
+  /** One page of proposals matching domain/proposalFilters, scoped to what the user may see. */
   async list(user, query) {
     const pagination = parsePagination(query, { defaultPerPage: 15, maxPerPage: 100 });
+    const { conditions, params } = proposalConditions(user, query);
+    const where = toWhere(conditions);
 
-    const conditions = ['rp.deleted_at IS NULL'];
-    const params = [];
+    const [total, rows] = await Promise.all([
+      proposals.count(where, params),
+      proposals.findPage(where, params, pagination),
+    ]);
 
-    if (isScoped(user)) {
-      conditions.push('rp.instructor_id = ?');
-      params.push(scopedInstructorId(user));
-    }
+    return { data: rows, meta: buildMeta(total, pagination) };
+  },
 
-    if (query.stage) {
-      // Supports a single stage or a comma-separated list (the "All" chip on
-      // the client means "all stages with a visible chip", not literally every
-      // stage in the table).
-      const stages = query.stage.split(',').map(s => s.trim()).filter(Boolean);
-      if (stages.length === 1) {
-        conditions.push('rp.stage = ?');
-        params.push(stages[0]);
-      } else if (stages.length > 1) {
-        conditions.push(`rp.stage IN (${stages.map(() => '?').join(',')})`);
-        params.push(...stages);
-      }
-    } else if (query.status) {
-      // "pending_review" maps to submitted — proposals waiting to be picked up.
-      conditions.push('rp.status = ?');
-      params.push(query.status === 'pending_review' ? 'submitted' : query.status);
-    }
+  /**
+   * Figures for exactly the slice the list shows — same scope, same filters —
+   * so a chart can never count rows the table would not.
+   */
+  async analytics(user, query) {
+    const group = parseTrendGroup(query);
 
-    if (query.submission_type) { conditions.push('rp.submission_type = ?'); params.push(query.submission_type); }
-    if (query.cycle_year)      { conditions.push('rp.cycle_year = ?');      params.push(query.cycle_year); }
-    if (query.quarter)         { conditions.push('rp.quarter = ?');         params.push(query.quarter); }
-    if (query.search)          { conditions.push('rp.title LIKE ?');        params.push(`%${query.search}%`); }
-    if (query.department)      { conditions.push('d.name = ?');             params.push(query.department); }
-    // School — the college a department rolls up to, one level above department.
-    if (query.college)         { conditions.push('d.college = ?');          params.push(query.college); }
+    const { conditions, params } = proposalConditions(user, query);
+    const where = toWhere(conditions);
 
-    // Submission date range, both bounds inclusive. Drafts have no
-    // submitted_at, so they fall back to when the record was created — the
-    // same date the list itself shows in its Submitted column.
-    const dateFrom = dateBound(query.date_from, 'date_from');
-    const dateTo   = dateBound(query.date_to, 'date_to');
-    if (dateFrom) {
-      conditions.push('COALESCE(rp.submitted_at, rp.created_at) >= ?');
-      params.push(dateFrom);
-    }
-    if (dateTo) {
-      conditions.push('COALESCE(rp.submitted_at, rp.created_at) < DATE_ADD(?, INTERVAL 1 DAY)');
-      params.push(dateTo);
-    }
+    const [totals, trend, ...breakdowns] = await Promise.all([
+      proposals.analyticsTotals(where, params),
+      proposals.trend(group, where, params),
+      ...ANALYTICS_BREAKDOWNS.map(key => proposals.countsBy(key, where, params, { limit: BREAKDOWN_LIMIT })),
+    ]);
 
-    // Funding already received, per the DOST survey — validated against the
-    // 5 known keys rather than trusted blind, even though it's parameterized,
-    // since it's chosen to select which EXISTS clause to run.
-    if (query.funding_source && FUNDING_SOURCE_KEYS.includes(query.funding_source)) {
-      conditions.push('EXISTS (SELECT 1 FROM proposal_dost_entries pde WHERE pde.proposal_id = rp.id AND pde.source_of_funding = ?)');
-      params.push(query.funding_source);
-    }
-
-    // Forward-looking potential tags (funding_eligible / tech_transfer_potential /
-    // commercialization_potential) — independent metadata, not a workflow stage.
-    if (query.tags) {
-      const tagCols = query.tags.split(',').map(t => TAG_COLUMNS[t.trim()]).filter(Boolean);
-      if (tagCols.length) conditions.push(`(${tagCols.map(c => `${c} = 1`).join(' OR ')})`);
-    }
-
-    const where = `WHERE ${conditions.join(' AND ')}`;
-
-    const total = await proposals.count(where, params);
-    const rows  = await proposals.findPage(where, params, pagination);
-
-    // Chip counts are unfiltered, but still scoped by role.
-    const chipParams = [];
-    let chipWhere = 'WHERE rp.deleted_at IS NULL';
-    if (isScoped(user)) {
-      chipWhere += ' AND rp.instructor_id = ?';
-      chipParams.push(scopedInstructorId(user));
-    }
-
-    const statusCounts = await proposals.countsByStatus(chipWhere, chipParams);
-    const stageCounts  = await proposals.countsByStage(chipWhere, chipParams);
-    const departments  = await proposals.departmentNames();
-    const colleges     = await proposals.collegeNames();
+    const total = Number(totals.total) || 0;
 
     return {
-      data: rows,
-      meta: buildMeta(total, pagination),
-      status_counts: statusCounts,
-      stage_counts: stageCounts,
-      departments: departments.map(r => r.name),
-      colleges: colleges.map(r => r.college),
+      total,
+      kpis: [
+        { key: 'total',           label: 'Submissions',   value: total },
+        { key: 'in_review',       label: 'In review',     value: Number(totals.in_review) || 0 },
+        { key: 'approval_rate',   label: 'Approval rate', value: percent(totals.approved, totals.decided), unit: '%' },
+        { key: 'completed',       label: 'Completed',     value: Number(totals.completed) || 0 },
+        { key: 'overdue',         label: 'Past end date', value: Number(totals.overdue) || 0 },
+        { key: 'avg_review_days', label: 'Avg. review',   value: round1(totals.avg_review_days), unit: 'days' },
+      ],
+      byField: Object.fromEntries(ANALYTICS_BREAKDOWNS.map((key, i) => [key, toBuckets(breakdowns[i])])),
+      trend: {
+        group,
+        points: trend.map(r => ({ period: r.period, count: Number(r.count), sum: num(r.budget) || 0 })),
+      },
+      numeric: {
+        budget: {
+          sum: num(totals.budget_sum) || 0,
+          avg: round1(totals.budget_avg),
+          min: num(totals.budget_min),
+          max: num(totals.budget_max),
+        },
+      },
+    };
+  },
+
+  /**
+   * The values each filter control offers, with how many of the user's
+   * visible proposals carry each one. Scoped but unfiltered: an option stays
+   * selectable even when the current filters would leave it empty.
+   */
+  async filterOptions(user) {
+    const { conditions, params } = proposalConditions(user, {});
+    const where = toWhere(conditions);
+    const results = await Promise.all(
+      FILTER_OPTION_FIELDS.map(key => proposals.countsBy(key, where, params, { limit: FILTER_OPTION_LIMIT }))
+    );
+    return Object.fromEntries(FILTER_OPTION_FIELDS.map((key, i) => [key, toBuckets(results[i])]));
+  },
+
+  /** The filtered slice as a download: `{ filename, contentType, body }` or a workbook to stream. */
+  async export(user, query) {
+    const format = query.format || 'xlsx';
+    if (!EXPORT_FORMATS.includes(format)) {
+      throw new BadRequestError(`format must be one of: ${EXPORT_FORMATS.join(', ')}.`);
+    }
+
+    const { conditions, params } = proposalConditions(user, query);
+    const rows = await proposals.findForExport(toWhere(conditions), params, EXPORT_ROW_LIMIT);
+
+    if (format === 'csv') {
+      return { format, filename: 'proposals.csv', body: buildProposalsCsv(rows, exportFilterLabels(query)) };
+    }
+
+    const [totals, byDepartment] = await Promise.all([
+      proposals.analyticsTotals(toWhere(conditions), params),
+      reportRepository.byDepartment(`AND ${conditions.join(' AND ')}`, params),
+    ]);
+    const summary = {
+      total: Number(totals.total) || 0,
+      approval_rate: percent(totals.approved, totals.decided),
+      avg_budget: round1(totals.budget_avg),
+      avg_duration_days: round1(totals.avg_duration_days),
+      avg_review_days: round1(totals.avg_review_days),
+      avg_completion_days: round1(totals.avg_completion_days),
+    };
+    return {
+      format,
+      filename: 'proposals-report.xlsx',
+      workbook: buildProposalsWorkbook({ summary, byDepartment, proposals: rows, filters: exportFilterLabels(query) }),
     };
   },
 

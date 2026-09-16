@@ -76,10 +76,10 @@ describe('audit log redaction', () => {
 
 /**
  * Spreadsheet formula injection in the Excel export (audit finding A-12).
- * safeCell lives with the workbook renderer that uses it.
+ * safeCell lives in infrastructure/csv, shared by every export.
  */
 describe('Excel export cell escaping', () => {
-  const { safeCell } = require('../infrastructure/reportWorkbook');
+  const { safeCell } = require('../infrastructure/csv');
 
   it.each(['=1+1', '+cmd|calc', '-2+3', '@SUM(A1)'])('neutralises a cell starting with %s', (value) => {
     expect(safeCell(value)).toBe(`'${value}`);

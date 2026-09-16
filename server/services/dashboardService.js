@@ -1,5 +1,6 @@
 const dashboard = require('../repositories/dashboardRepository');
 const { isScoped, scopedInstructorId } = require('../utils/scope');
+const { buildRecentProposalsWorkbook } = require('../infrastructure/reportWorkbook');
 
 /**
  * A proposal sitting in submitted/under_review longer than this is flagged as
@@ -17,7 +18,25 @@ function resolveYear(raw) {
   return (!Number.isNaN(year) && year >= 2000 && year <= currentYear + 1) ? year : currentYear;
 }
 
+/** Every proposal for oversight roles; only their own for everyone else. */
+function proposalScope(user) {
+  const scopeParams = [];
+  let scopeWhere = 'WHERE rp.deleted_at IS NULL';
+  if (isScoped(user)) {
+    scopeWhere += ' AND rp.instructor_id = ?';
+    scopeParams.push(scopedInstructorId(user));
+  }
+  return { scopeWhere, scopeParams };
+}
+
 const DashboardService = {
+  /** The dashboard's recent proposals as a styled workbook, scoped like the dashboard itself. */
+  async exportRecent(user) {
+    const { scopeWhere, scopeParams } = proposalScope(user);
+    const rows = await dashboard.findRecent(scopeWhere, scopeParams);
+    return { filename: 'recent-proposals.xlsx', workbook: buildRecentProposalsWorkbook(rows) };
+  },
+
   /**
    * The signed-in user's dashboard.
    *
@@ -27,13 +46,7 @@ const DashboardService = {
    */
   async stats(user, query) {
     const ownRecordsOnly = isScoped(user);
-
-    const scopeParams = [];
-    let scopeWhere = 'WHERE rp.deleted_at IS NULL';
-    if (ownRecordsOnly) {
-      scopeWhere += ' AND rp.instructor_id = ?';
-      scopeParams.push(scopedInstructorId(user));
-    }
+    const { scopeWhere, scopeParams } = proposalScope(user);
 
     const total      = await dashboard.countProposals(scopeWhere, scopeParams);
     const stageRows  = await dashboard.countByStage(scopeWhere, scopeParams);

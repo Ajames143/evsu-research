@@ -5,6 +5,7 @@ import { formatDate } from '../../utils/helpers.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import { chatApi } from '../../api/chatApi';
+import { FEATURES } from '../../config/features.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { FacultyProfileSkeleton } from '../../components/ui/Skeleton.jsx';
 import ResearchPortfolio from '../../components/faculty/ResearchPortfolio.jsx';
@@ -386,7 +387,7 @@ export default function FacultyProfile() {
                   )}
 
                   {/* Senior Mentor Badge */}
-                  {instr.is_mentor === 1 && (
+                  {FEATURES.evaluatorScoring && instr.is_mentor === 1 && (
                     <span
                       className="badge badge--warning"
                       style={{
@@ -460,7 +461,7 @@ export default function FacultyProfile() {
                   >
                     <i className="fas fa-user-pen" /> Edit Profile
                   </Link>
-                ) : (
+                ) : FEATURES.chat && (
                   <button
                     type="button"
                     className="btn btn--primary btn--sm"

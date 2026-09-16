@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { commercializationApi } from '../../api/commercializationApi';
+import VerificationBadge from '../ui/VerificationBadge.jsx';
 import { proposalsApi } from '../../api/proposalsApi';
 import { techTransferApi } from '../../api/techTransferApi';
 import Modal from '../ui/Modal.jsx';
@@ -173,6 +174,7 @@ export default function CommercializationSection({ user }) {
                   <th>Launch</th>
                   <th>Revenue</th>
                   <th>Units</th>
+                  <th>Verification</th>
                   {canWrite && <th style={{ width: 80 }}>Actions</th>}
                 </tr>
               </thead>
@@ -226,6 +228,7 @@ export default function CommercializationSection({ user }) {
                     <td style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', textAlign: 'center' }}>
                       {rec.units_sold != null ? rec.units_sold.toLocaleString() : '—'}
                     </td>
+                    <td><VerificationBadge record={rec} /></td>
                     {canWrite && (
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

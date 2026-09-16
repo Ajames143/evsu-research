@@ -6,6 +6,14 @@ const DashboardController = {
     res.json(await DashboardService.stats(req.user, req.query));
   }),
 
+  exportRecent: handle(async (req, res) => {
+    const { filename, workbook } = await DashboardService.exportRecent(req.user);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    await workbook.xlsx.write(res);
+    res.end();
+  }),
+
   analytics: handle(async (req, res) => {
     res.json(await DashboardService.analytics(req.query));
   }),

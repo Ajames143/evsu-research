@@ -2,6 +2,7 @@ const router = require('express').Router();
 const { verifyToken } = require('../middleware/auth');
 const { requireRole } = require('../middleware/roles');
 const { auditLog } = require('../middleware/auditLog');
+const { exportLimiter } = require('../middleware/rateLimiter');
 const BudgetController = require('../controllers/budgetController');
 
 /**
@@ -27,5 +28,10 @@ router.patch('/expenditures/:id/approve', managers,  auditLog('update', 'expendi
 router.delete('/expenditures/:id',        recorders, auditLog('delete', 'expenditure'), BudgetController.deleteExpenditure);
 
 router.get('/summary', BudgetController.summary);
+
+// Filtered like the two lists above, and role-scoped the same way in the service.
+router.get('/analytics',      BudgetController.analytics);
+router.get('/filter-options', BudgetController.filterOptions);
+router.get('/export', exportLimiter, BudgetController.exportExpenditures);
 
 module.exports = router;

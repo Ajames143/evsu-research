@@ -6,6 +6,7 @@ const proposalRepository = require('../repositories/proposalRepository');
 const techTransferRepository = require('../repositories/techTransferRepository');
 const disseminationRepository = require('../repositories/disseminationRepository');
 const facultyRepository = require('../repositories/facultyRepository');
+const verificationRepository = require('../repositories/verificationRepository');
 const notificationService = require('./notificationService');
 const { resolveStored } = require('../infrastructure/fileStore');
 const { fillDocx, appendNotice, DocxTemplateError } = require('../infrastructure/docxTemplate');
@@ -23,6 +24,7 @@ const {
   isCertificateType,
   generateCertificateId,
   validateCertificateRequest,
+  canDeleteCertificate,
 } = require('../domain/certificate');
 const {
   TEMPLATE_PLACEHOLDERS,
@@ -30,6 +32,7 @@ const {
   buildPlaceholderValues,
 } = require('../domain/certificateTemplate');
 const { SUBJECT_TITLE } = require('../repositories/certificateRepository');
+const { VERIFICATION_STATUS } = require('../domain/verification');
 
 const MANAGER_ROLES = ['admin', 'coordinator', 'director', 'staff'];
 const SETTINGS_ROLES = ['admin', 'coordinator'];
@@ -66,6 +69,25 @@ function discardUpload(file) {
 async function fillStoredTemplate(storedPath, values) {
   const template = await fs.promises.readFile(resolveStored(storedPath));
   return fillDocx(template, { resolveKey, values });
+}
+
+/** Certificate kinds whose subject is a faculty-reported record ORME must verify. */
+const VERIFIED_SOURCE_TYPES = { publication: 'publication', tech_transfer: 'tech_transfer', creative_work: 'dissemination' };
+
+/**
+ * A certificate attests to a record, so it is only issued once ORME has
+ * verified that record. Proposal-based kinds follow the proposal workflow instead.
+ */
+async function assertSubjectVerified(cert) {
+  const { source, column } = CERTIFICATE_TYPES[cert.certificate_type] || {};
+  const recordType = VERIFIED_SOURCE_TYPES[source];
+  if (!recordType || !cert[column]) return;
+
+  const record = await verificationRepository.findRecord(recordType, cert[column]);
+  if (!record) throw new NotFoundError('The record this certificate is for no longer exists.');
+  if (record.verification_status !== VERIFICATION_STATUS.VERIFIED) {
+    throw new BadRequestError('This record has not been verified yet. Verify it in the Verification queue before issuing the certificate.');
+  }
 }
 
 function countOf(text, char) {
@@ -438,6 +460,7 @@ class CertificateService {
     if (cert.status === CERTIFICATE_STATUS.READY_FOR_PICKUP) {
       throw new BadRequestError('Certificate has already been generated and marked ready for pickup.');
     }
+    await assertSubjectVerified(cert);
 
     // The layout is fixed at the moment of issue, so replacing the template
     // later does not change a certificate that has already been handed out.
@@ -478,6 +501,7 @@ class CertificateService {
 
     const cert = await certificateRepository.findDetailedById(id);
     if (!cert) throw new NotFoundError('Certificate request not found.');
+    await assertSubjectVerified(cert);
 
     const now = new Date();
     await certificateRepository.updateStatus(id, {
@@ -535,6 +559,23 @@ class CertificateService {
     );
 
     return updated;
+  }
+
+  /**
+   * Soft-deletes a pending or declined request. Issued certificates stay;
+   * see canDeleteCertificate for who may delete what.
+   */
+  async deleteRequest(id, user) {
+    const cert = await certificateRepository.findDetailedById(id);
+    if (!cert) throw new NotFoundError('Certificate request not found.');
+
+    const check = canDeleteCertificate(cert, user);
+    if (!check.ok) {
+      throw check.forbidden ? new ForbiddenError(check.reason) : new ConflictError(check.reason);
+    }
+
+    await certificateRepository.softDelete(id);
+    return { id: cert.id, certificate_id: cert.certificate_id };
   }
 
   /**

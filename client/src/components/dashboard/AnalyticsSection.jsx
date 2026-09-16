@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
 import { CHART_SERIES, STAGE_LABELS } from '../../utils/constants.js';
 import { getInitials, avatarColor, truncate } from '../../utils/helpers.js';
+import { Panel, EmptyNote } from '../ui/Panel.jsx';
+import { FEATURES } from '../../config/features.js';
 
 /**
  * Peso amounts for analytics. Unlike helpers.formatBudget this renders a real
@@ -13,37 +15,6 @@ function peso(v) {
 
 /** Longest list any attention group shows before collapsing into a count. */
 const ATTENTION_LIMIT = 3;
-
-/* ── Small building blocks ─────────────────────────────────────────────── */
-
-/**
- * Section wrapper. Every panel is a flex column filling its grid row, so two
- * panels sitting side by side end level with each other however much content
- * they hold — ragged card bottoms were the main source of visual noise.
- */
-function Panel({ title, hint, action, children }) {
-  return (
-    <div className="card panel">
-      <div className="panel__head">
-        <div>
-          <h3 className="card__title">{title}</h3>
-          {hint ? <p className="panel__hint">{hint}</p> : null}
-        </div>
-        {action}
-      </div>
-      <div className="panel__body">{children}</div>
-    </div>
-  );
-}
-
-function EmptyNote({ icon = 'fa-circle-info', children }) {
-  return (
-    <p className="panel__empty">
-      <i className={`fas ${icon}`} aria-hidden="true" />
-      {children}
-    </p>
-  );
-}
 
 /* ── Metrics strip ─────────────────────────────────────────────────────── */
 
@@ -66,7 +37,7 @@ function MetricsStrip({ kpis }) {
         : `${kpis.avg_decision_days}d`,
       caption: 'Submission to approval',
     },
-    {
+    FEATURES.budget && {
       label: 'Budget Used',
       value: `${kpis.budget_utilization ?? 0}%`,
       caption: `${peso(kpis.budget_spent)} of ${peso(kpis.budget_allocated)}`,
@@ -86,7 +57,7 @@ function MetricsStrip({ kpis }) {
       value: kpis.disseminations ?? 0,
       caption: 'Recorded this year',
     },
-  ];
+  ].filter(Boolean);
 
   return (
     <div className="card metrics-strip">
@@ -166,7 +137,7 @@ function AttentionPanel({ attention, count, threshold }) {
       tone: 'var(--color-accent)',
       label: 'Ethics awaiting decision',
       to: '/ethics',
-      items: attention.ethics_pending.map(e => ({
+      items: !FEATURES.ethics ? [] : attention.ethics_pending.map(e => ({
         id: `e${e.id}`,
         to: `/research/${e.proposal_id}`,
         title: e.protocol_number || 'Protocol pending number',
@@ -388,7 +359,7 @@ export default function AnalyticsSection({ analytics }) {
   // A department breakdown of one row is a bar chart of nothing — it reads as
   // broken rather than empty. Same for a reviewer table with no decisions.
   const showDepartments = deptBars.length >= 2;
-  const showReviewers   = reviewer_activity.length > 0;
+  const showReviewers   = FEATURES.evaluatorScoring && reviewer_activity.length > 0;
 
   return (
     <section className="analytics" aria-label="Institutional analytics">
@@ -437,12 +408,14 @@ export default function AnalyticsSection({ analytics }) {
           lists — so neither row leaves a tall column of dead space. */}
       <div className="split split--even split--stretch analytics__row">
         <PipelinePanel steps={funnelSteps} />
+        {FEATURES.budget && (
         <BudgetPanel
           rows={budgetBars}
           allocated={kpis.budget_allocated}
           spent={kpis.budget_spent}
           utilization={kpis.budget_utilization ?? 0}
         />
+        )}
       </div>
 
       <div className="split split--even split--stretch analytics__row">

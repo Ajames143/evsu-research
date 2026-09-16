@@ -279,12 +279,10 @@ describe('Proposals API', () => {
 
   // ── A-7: scoping must narrow, and must fail closed ──
   describe('GET / — row scoping', () => {
+    // Filter options moved to GET /filter-options, so the list is two queries.
     const listMocks = () => {
       db.query.mockResolvedValueOnce([[{ total: 0 }]]);  // count
       db.query.mockResolvedValueOnce([[]]);              // rows
-      db.query.mockResolvedValueOnce([[]]);              // status counts
-      db.query.mockResolvedValueOnce([[]]);              // stage counts
-      db.query.mockResolvedValueOnce([[]]);              // departments
     };
 
     it('restricts a faculty member to their own instructor_id', async () => {
@@ -319,6 +317,127 @@ describe('Proposals API', () => {
         const [sql] = db.query.mock.calls[1];
         expect(sql).not.toContain('rp.instructor_id = ?');
       });
+  });
+
+  // ── Filters, analytics, filter options, export ──
+  describe('filtered reads', () => {
+    /** Every db.query call after verifyToken's user lookup. */
+    const dataCalls = () => db.query.mock.calls.slice(1);
+
+    // An aggregate over zero rows still returns one row of NULLs, as MySQL does.
+    beforeEach(() => {
+      db.query.mockImplementation(async (sql) => (/COUNT\(\*\) AS total,/.test(sql) ? [[{ total: 0 }]] : [[]]));
+    });
+
+    it('applies filters as parameters after the role scope', async () => {
+      db.query.mockResolvedValueOnce([[COORD.row]]);
+      db.query.mockResolvedValueOnce([[{ total: 0 }]]);
+      db.query.mockResolvedValueOnce([[]]);
+      const res = await request(app)
+        .get('/api/proposals')
+        .query({ stage: 'ongoing,completed', campus: 'Tanauan', search: '50%' })
+        .set('Authorization', `Bearer ${COORD.token}`);
+
+      expect(res.status).toBe(200);
+      const [sql, params] = dataCalls()[0];
+      expect(sql).toContain('rp.stage IN (?, ?)');
+      expect(params).toEqual(expect.arrayContaining(['ongoing', 'completed', 'Tanauan', '%50\\%%']));
+      expect(sql).not.toContain('Tanauan');
+    });
+
+    it('rejects an unknown stage with 400 before querying', async () => {
+      const res = await request(app)
+        .get('/api/proposals')
+        .query({ stage: 'deleted' })
+        .set('Authorization', `Bearer ${asUser(ADMIN)}`);
+
+      expect(res.status).toBe(400);
+      expect(dataCalls()).toHaveLength(0);
+    });
+
+    it('keeps a faculty member scoped in analytics whatever the query asks for', async () => {
+      db.query.mockResolvedValueOnce([[FACULTY.row]]);
+      const res = await request(app)
+        .get('/api/proposals/analytics')
+        // Attempts to widen the scope: none of these are filters that can.
+        .query({ instructor_id: '99', scope: 'all', role: 'admin' })
+        .set('Authorization', `Bearer ${FACULTY.token}`);
+
+      expect(res.status).toBe(200);
+      const calls = dataCalls();
+      expect(calls.length).toBeGreaterThan(0);
+      for (const [sql, params] of calls) {
+        expect(sql).toContain('rp.instructor_id = ?');
+        expect(params[0]).toBe(50);
+        expect(params).not.toContain('99');
+      }
+    });
+
+    it('returns the analytics shape for an empty slice', async () => {
+      db.query.mockResolvedValueOnce([[ADMIN.row]]);
+      const res = await request(app)
+        .get('/api/proposals/analytics')
+        .query({ group: 'quarter' })
+        .set('Authorization', `Bearer ${ADMIN.token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        total: 0,
+        trend: { group: 'quarter', points: [] },
+        numeric: { budget: { sum: 0 } },
+      });
+      expect(res.body.kpis.map(k => k.key)).toContain('approval_rate');
+      expect(Object.keys(res.body.byField)).toEqual(expect.arrayContaining(['stage', 'campus', 'college']));
+    });
+
+    it('rejects an unknown trend grouping', async () => {
+      const res = await request(app)
+        .get('/api/proposals/analytics')
+        .query({ group: 'week' })
+        .set('Authorization', `Bearer ${asUser(ADMIN)}`);
+      expect(res.status).toBe(400);
+    });
+
+    it('scopes filter options to the faculty member too', async () => {
+      db.query.mockResolvedValueOnce([[FACULTY.row]]);
+      const res = await request(app)
+        .get('/api/proposals/filter-options')
+        .set('Authorization', `Bearer ${FACULTY.token}`);
+
+      expect(res.status).toBe(200);
+      for (const [sql, params] of dataCalls()) {
+        expect(sql).toContain('rp.instructor_id = ?');
+        expect(params[0]).toBe(50);
+      }
+    });
+
+    it('exports the filtered slice as formula-safe CSV', async () => {
+      db.query.mockResolvedValueOnce([[ADMIN.row]]);
+      db.query.mockResolvedValueOnce([[{
+        reference_code: 'PROP-2026-Q3-0001', title: '=HYPERLINK("x")', submission_type: 'proposal',
+        first_name: 'Ana', last_name: 'Niño', stage: 'ongoing', budget: '1000.00',
+      }]]);
+      const res = await request(app)
+        .get('/api/proposals/export')
+        .query({ format: 'csv', stage: 'ongoing' })
+        .set('Authorization', `Bearer ${ADMIN.token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toContain('text/csv');
+      expect(res.headers['content-disposition']).toContain('proposals.csv');
+      expect(res.text).toContain('Reference Code,Title');
+      expect(res.text).toContain(`"'=HYPERLINK(""x"")"`);
+      expect(res.text).toContain('Ana Niño');
+      expect(dataCalls()[0][1]).toContain('ongoing');
+    });
+
+    it('rejects an unknown export format', async () => {
+      const res = await request(app)
+        .get('/api/proposals/export')
+        .query({ format: 'pdf' })
+        .set('Authorization', `Bearer ${asUser(ADMIN)}`);
+      expect(res.status).toBe(400);
+    });
   });
 
   // ── Detail access ──

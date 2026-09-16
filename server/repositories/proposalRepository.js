@@ -1,4 +1,51 @@
 const { BaseRepository } = require('../data/BaseRepository');
+const { CAMPUS_EXPR, COLLEGE_EXPR, FILED_AT_EXPR } = require('../domain/proposalFilters');
+const { periodExpr } = require('../core/analytics');
+
+/** The joins every filtered proposal query shares (see domain/proposalFilters). */
+const PROPOSAL_FROM = `FROM research_proposals rp
+       JOIN faculty f ON f.id = rp.instructor_id
+       JOIN departments d ON d.id = f.department_id`;
+
+/**
+ * The breakdowns analytics and filter options can count by. A multi-valued
+ * field joins its child rows, so one proposal counts once under each value it
+ * carries — which is why countsBy() counts DISTINCT rp.id.
+ */
+function formOptionBreakdown(listKey, legacyColumn) {
+  return {
+    expr: `COALESCE(fo_${listKey}.label, NULLIF(${legacyColumn}, ''))`,
+    join: `LEFT JOIN proposal_form_options pfo_${listKey}
+                  ON pfo_${listKey}.proposal_id = rp.id AND pfo_${listKey}.list_key = '${listKey}'
+           LEFT JOIN form_options fo_${listKey} ON fo_${listKey}.id = pfo_${listKey}.option_id`,
+  };
+}
+
+const BREAKDOWNS = {
+  stage:            { expr: 'rp.stage' },
+  status:           { expr: 'rp.status' },
+  submission_type:  { expr: 'rp.submission_type' },
+  cycle_year:       { expr: 'rp.cycle_year' },
+  campus:           { expr: CAMPUS_EXPR },
+  college:          { expr: COLLEGE_EXPR },
+  department:       { expr: 'd.name' },
+  type_of_research: { expr: "NULLIF(rp.type_of_research, '')" },
+  cluster:                 formOptionBreakdown('cluster', 'rp.research_cluster'),
+  priority_agenda:         formOptionBreakdown('priority_agenda', 'rp.priority_agenda'),
+  socioeconomic_objective: formOptionBreakdown('socioeconomic_objective', 'rp.socioeconomic_objective'),
+  // The SDG goal name, read the way the list column reads it (see domain/proposalFilters sdg).
+  sdg: {
+    expr: `COALESCE(NULLIF(rp.urdea_agenda, ''),
+            (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id
+              WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'sdg_goal' ORDER BY fo.sort_order LIMIT 1),
+            (SELECT CONCAT('SDG ', ps.sdg_number) FROM proposal_sdgs ps
+              WHERE ps.proposal_id = rp.id ORDER BY ps.sdg_number LIMIT 1))`,
+  },
+  funding_source: {
+    expr: 'pde.source_of_funding',
+    join: 'JOIN proposal_dost_entries pde ON pde.proposal_id = rp.id',
+  },
+};
 
 /**
  * research_proposals — the system's central aggregate, plus the tables that
@@ -42,15 +89,12 @@ class ProposalRepository extends BaseRepository {
   }
 
   // ── List ──────────────────────────────────────────────────────────────────
+  //
+  // `where` comes from domain/proposalFilters, which assumes the rp / f / d
+  // aliases of PROPOSAL_FROM.
 
   count(where, params) {
-    return this.value(
-      `SELECT COUNT(*) AS total FROM research_proposals rp
-       JOIN faculty i ON rp.instructor_id = i.id
-       JOIN departments d ON i.department_id  = d.id
-       ${where}`,
-      params
-    );
+    return this.value(`SELECT COUNT(*) AS total ${PROPOSAL_FROM} ${where}`, params);
   }
 
   findPage(where, params, { perPage, offset }) {
@@ -86,26 +130,88 @@ class ProposalRepository extends BaseRepository {
                 rp.socioeconomic_objective,
                 (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'socioeconomic_objective' LIMIT 1)
               ) AS socioeconomic_objective,
-              i.first_name, i.last_name, i.photo,
+              rp.reference_code, ${CAMPUS_EXPR} AS campus, ${COLLEGE_EXPR} AS college,
+              f.first_name, f.last_name, f.photo,
               d.name AS department
-       FROM research_proposals rp
-       JOIN faculty i ON rp.instructor_id = i.id
-       JOIN departments d ON i.department_id  = d.id
+       ${PROPOSAL_FROM}
        ${where} ORDER BY rp.created_at DESC LIMIT ? OFFSET ?`,
       [...params, perPage, offset]
     );
   }
 
-  countsByStatus(where, params) {
-    return this.rows(
-      `SELECT rp.status, COUNT(*) AS cnt FROM research_proposals rp ${where} GROUP BY rp.status`,
+  // ── Analytics ─────────────────────────────────────────────────────────────
+
+  /** Headline figures for a filtered slice. */
+  analyticsTotals(where, params) {
+    return this.row(
+      `SELECT COUNT(*) AS total,
+              SUM(rp.submission_type = 'proposal')       AS proposals,
+              SUM(rp.submission_type = 'complete_paper') AS complete_papers,
+              SUM(rp.stage IN ('submitted', 'research_hearing', 'in_house_review')) AS in_review,
+              SUM(rp.stage IN ('approved', 'ongoing', 'completed')) AS approved,
+              SUM(rp.stage IN ('approved', 'ongoing', 'completed', 'rejected')) AS decided,
+              SUM(rp.stage = 'completed') AS completed,
+              SUM(rp.stage IN ('approved', 'ongoing') AND rp.end_date IS NOT NULL AND rp.end_date < CURDATE()) AS overdue,
+              SUM(rp.budget) AS budget_sum,
+              AVG(NULLIF(rp.budget, 0)) AS budget_avg,
+              MIN(NULLIF(rp.budget, 0)) AS budget_min,
+              MAX(rp.budget) AS budget_max,
+              AVG(CASE WHEN rp.submitted_at IS NOT NULL AND rp.approved_at IS NOT NULL
+                       THEN DATEDIFF(rp.approved_at, rp.submitted_at) END) AS avg_review_days,
+              AVG(CASE WHEN rp.start_date IS NOT NULL AND rp.end_date IS NOT NULL
+                       THEN DATEDIFF(rp.end_date, rp.start_date) END) AS avg_duration_days,
+              AVG(CASE WHEN rp.approved_at IS NOT NULL AND rp.end_date IS NOT NULL
+                       THEN DATEDIFF(rp.end_date, rp.approved_at) END) AS avg_completion_days
+         ${PROPOSAL_FROM}
+         ${where}`,
       params
     );
   }
 
-  countsByStage(where, params) {
+  /** The filtered rows an export writes out, capped so one request cannot dump everything unbounded. */
+  findForExport(where, params, limit) {
     return this.rows(
-      `SELECT rp.stage, COUNT(*) AS cnt FROM research_proposals rp ${where} GROUP BY rp.stage`,
+      `SELECT rp.reference_code, rp.title, rp.submission_type, rp.cycle_year, rp.quarter,
+              rp.stage, rp.budget, rp.funding_source,
+              rp.created_at, rp.submitted_at, rp.approved_at, rp.start_date, rp.end_date,
+              ${CAMPUS_EXPR} AS campus, ${COLLEGE_EXPR} AS college,
+              f.first_name, f.last_name, d.name AS department
+         ${PROPOSAL_FROM}
+         ${where}
+        ORDER BY rp.created_at DESC
+        LIMIT ?`,
+      [...params, limit]
+    );
+  }
+
+  /**
+   * Row counts per value of one breakdown. `dimension` must be a key of
+   * BREAKDOWNS — the grouping SQL never comes from the caller.
+   */
+  countsBy(dimension, where, params, { limit = 50 } = {}) {
+    const breakdown = BREAKDOWNS[dimension];
+    if (!breakdown) throw new Error(`Unknown breakdown "${dimension}".`);
+    return this.rows(
+      `SELECT ${breakdown.expr} AS bucket, COUNT(DISTINCT rp.id) AS count
+         ${PROPOSAL_FROM}
+         ${breakdown.join || ''}
+         ${where}
+        GROUP BY bucket
+        HAVING bucket IS NOT NULL
+        ORDER BY count DESC, bucket
+        LIMIT ?`,
+      [...params, limit]
+    );
+  }
+
+  /** Filed submissions and their budget per period (core/analytics TREND_GROUPS). */
+  trend(grouping, where, params) {
+    return this.rows(
+      `SELECT ${periodExpr(grouping, FILED_AT_EXPR)} AS period, COUNT(*) AS count, SUM(rp.budget) AS budget
+         ${PROPOSAL_FROM}
+         ${where}
+        GROUP BY period
+        ORDER BY period`,
       params
     );
   }

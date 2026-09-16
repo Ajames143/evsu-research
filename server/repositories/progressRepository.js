@@ -1,5 +1,11 @@
 const { BaseRepository } = require('../data/BaseRepository');
 
+// `where` comes from domain/progressFilters, which assumes these aliases.
+const UPDATES_FROM = `FROM progress_updates pu
+       JOIN research_proposals rp ON pu.proposal_id = rp.id
+       JOIN faculty f ON rp.instructor_id = f.id
+       JOIN departments d ON d.id = f.department_id`;
+
 /** Milestone updates logged against a proposal (progress_updates). */
 class ProgressRepository extends BaseRepository {
   constructor() {
@@ -9,9 +15,7 @@ class ProgressRepository extends BaseRepository {
   count(where, params) {
     return this.value(
       `SELECT COUNT(*) AS total
-       FROM progress_updates pu
-       JOIN research_proposals rp ON pu.proposal_id = rp.id
-       JOIN faculty i ON rp.instructor_id = i.id
+       ${UPDATES_FROM}
        ${where}`,
       params
     );
@@ -19,10 +23,8 @@ class ProgressRepository extends BaseRepository {
 
   findPage(where, params, { perPage, offset }) {
     return this.rows(
-      `SELECT pu.*, rp.title AS proposal_title, i.first_name, i.last_name
-       FROM progress_updates pu
-       JOIN research_proposals rp ON pu.proposal_id = rp.id
-       JOIN faculty i ON rp.instructor_id = i.id
+      `SELECT pu.*, rp.title AS proposal_title, f.first_name, f.last_name
+       ${UPDATES_FROM}
        ${where}
        ORDER BY pu.created_at DESC
        LIMIT ? OFFSET ?`,

@@ -359,7 +359,7 @@ export default function Dashboard() {
           <button className="btn btn--ghost" onClick={handleExport} disabled={exporting}>
             {exporting
               ? <><i className="fas fa-spinner fa-spin" /> Exporting…</>
-              : <><i className="fas fa-download" /> Export CSV</>}
+              : <><i className="fas fa-file-excel" /> Export Excel</>}
           </button>
           <NewSubmissionButton label="New Proposal" />
         </div>

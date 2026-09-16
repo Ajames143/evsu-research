@@ -123,6 +123,15 @@ export default function ResearchCertificates() {
   const [rejectModalCert, setRejectModalCert] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
+  const [deleteModalCert, setDeleteModalCert] = useState(null);
+
+  // Mirrors canDeleteCertificate (server/domain/certificate.js); the server decides.
+  const canDelete = (cert) => {
+    if (isAdmin) return cert.status === 'pending' || cert.status === 'rejected';
+    const isOwner = (user?.instructor_id && cert.faculty_id === user.instructor_id)
+      || cert.requested_by_user_id === user?.id;
+    return isOwner && cert.status === 'pending';
+  };
 
   // Approve dialog state
   const [approveModalCert, setApproveModalCert] = useState(null);
@@ -221,6 +230,21 @@ export default function ResearchCertificates() {
       refetch();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to decline certificate.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteModalCert) return;
+    setActionLoading(true);
+    try {
+      await certificatesApi.remove(deleteModalCert.id);
+      toast.success(`Certificate request ${deleteModalCert.certificate_id} deleted.`);
+      setDeleteModalCert(null);
+      refetch();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to delete certificate request.');
     } finally {
       setActionLoading(false);
     }
@@ -356,14 +380,14 @@ export default function ResearchCertificates() {
             })}
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2)' }}>
+          <div style={{ display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 'var(--space-2)', minWidth: 0 }}>
           {/* Certificate Type Filter */}
           <select
             className="form-input form-input--sm"
             value={typeFilter}
             onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
             aria-label="Filter by certificate type"
-            style={{ width: 'auto', borderRadius: 'var(--radius-md)' }}
+            style={{ width: 'auto', flexShrink: 0, borderRadius: 'var(--radius-md)' }}
           >
             <option value="all">All certificate types</option>
             {CERTIFICATE_TYPES.map((t) => (
@@ -372,7 +396,7 @@ export default function ResearchCertificates() {
           </select>
 
           {/* Search Box */}
-          <div style={{ position: 'relative', width: 'min(300px, 100%)' }}>
+          <div style={{ position: 'relative', flex: '1 1 300px', minWidth: 0, maxWidth: 300 }}>
             <i className="fas fa-search" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontSize: '0.8rem' }} />
             <input
               type="text"
@@ -592,6 +616,20 @@ export default function ResearchCertificates() {
                               Decline
                             </button>
                           )}
+
+                          {/* Delete Action — pending/declined requests only */}
+                          {canDelete(cert) && (
+                            <button
+                              type="button"
+                              className="btn btn--sm btn--ghost"
+                              onClick={() => setDeleteModalCert(cert)}
+                              style={{ color: 'var(--color-danger)', fontSize: '0.75rem' }}
+                              title={isAdmin ? 'Delete request' : 'Withdraw request'}
+                            >
+                              <i className="fas fa-trash-alt" />
+                              Delete
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -674,6 +712,46 @@ export default function ResearchCertificates() {
                 placeholder="e.g. RMEO Office, Admin Building, Main Campus"
               />
             </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* ── Delete Dialog ── */}
+      <Modal
+        open={!!deleteModalCert}
+        onClose={() => setDeleteModalCert(null)}
+        title="Delete Certificate Request"
+        size="sm"
+        footer={(
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
+            <button
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => setDeleteModalCert(null)}
+              disabled={actionLoading}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn--danger"
+              onClick={handleDeleteConfirm}
+              disabled={actionLoading}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              {actionLoading ? <i className="fas fa-circle-notch fa-spin" /> : <i className="fas fa-trash-alt" />}
+              Delete Request
+            </button>
+          </div>
+        )}
+      >
+        {deleteModalCert && (
+          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)', lineHeight: 1.5 }}>
+            Delete certificate request <strong>{deleteModalCert.certificate_id}</strong> for
+            <div style={{ fontWeight: 700, margin: '6px 0', color: 'var(--color-primary)' }}>
+              &ldquo;{deleteModalCert.subject_title || deleteModalCert.publication_title}&rdquo;?
+            </div>
+            It will be removed from the list, and a new request can be submitted for this record.
           </div>
         )}
       </Modal>

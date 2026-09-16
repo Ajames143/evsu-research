@@ -7,6 +7,7 @@ import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
 import Pagination from '../components/ui/Pagination.jsx';
 import ProposalComboBox from '../components/ui/ProposalComboBox.jsx';
+import { FEATURES } from '../config/features.js';
 
 const emptyIndicatorForm = { proposal_id: '', name: '', unit: '', baseline_value: '', target_value: '', target_date: '' };
 const emptyMilestoneForm = { proposal_id: '', title: '', due_date: '' };
@@ -31,7 +32,7 @@ export default function Outcomes() {
   const [milestonePage, setMilestonePage] = useState(1);
 
   const { data: indicatorData, loading: loadingIndicators, error: indicatorError, refetch: refetchIndicators } =
-    useFetch('/outcomes/indicators', { page: indicatorPage, per_page: 20 });
+    useFetch(FEATURES.outcomeIndicators ? '/outcomes/indicators' : null, { page: indicatorPage, per_page: 20 });
   const { data: milestoneData, loading: loadingMilestones, error: milestoneError, refetch: refetchMilestones } =
     useFetch('/outcomes/milestones', { page: milestonePage, per_page: 20 });
   // ProposalComboBox fetches server-side with search — no row cap.
@@ -170,16 +171,22 @@ export default function Outcomes() {
       <div className="content__header">
         <div>
           <h1 className="content__title">Outcomes &amp; Milestones</h1>
-          <p className="content__subtitle">Track measurable indicators (target vs. actual) and dated milestones per proposal.</p>
+          <p className="content__subtitle">
+            {FEATURES.outcomeIndicators
+              ? 'Track measurable indicators (target vs. actual) and dated milestones per proposal.'
+              : 'Track dated milestones per proposal.'}
+          </p>
         </div>
         {canWrite && (
           <div className="content__actions" style={{ display: 'flex', gap: 'var(--space-2)' }}>
             <button className="btn btn--ghost" onClick={() => setShowMilestoneForm(s => !s)}>
               <i className={`fas ${showMilestoneForm ? 'fa-times' : 'fa-plus'}`} /> Milestone
             </button>
+            {FEATURES.outcomeIndicators && (
             <button className="btn btn--primary" onClick={() => setShowIndicatorForm(s => !s)}>
               <i className={`fas ${showIndicatorForm ? 'fa-times' : 'fa-plus'}`} /> Indicator
             </button>
+            )}
           </div>
         )}
       </div>
@@ -277,6 +284,7 @@ export default function Outcomes() {
 
       {!loading && !error && (
         <>
+          {FEATURES.outcomeIndicators && (<>
           <h3 style={{ marginBottom: 'var(--space-3)', color: 'var(--text-primary)' }}>Indicators</h3>
           <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 'var(--space-6)' }}>
             {indicators.length === 0 ? (
@@ -421,6 +429,7 @@ export default function Outcomes() {
             )}
           </div>
           <Pagination meta={indicatorMeta} onPageChange={setIndicatorPage} />
+          </>)}
 
           <h3 style={{ marginBottom: 'var(--space-3)', color: 'var(--text-primary)' }}>Milestones</h3>
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>

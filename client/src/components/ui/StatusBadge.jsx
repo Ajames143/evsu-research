@@ -22,6 +22,10 @@ const STATUS_MAP = {
   // Faculty research clearance (076) — a verdict for one clearance period.
   cleared:           { label: 'Cleared',           color: 'var(--color-success)', bg: 'var(--color-success-light)' },
   not_cleared:       { label: 'Not Cleared',       color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },
+  // Evidence verification of faculty-reported outputs (079).
+  for_verification:  { label: 'For Verification',  color: 'var(--color-info)',    bg: 'var(--color-info-light)' },
+  verified:          { label: 'Verified',          color: 'var(--color-success)', bg: 'var(--color-success-light)' },
+  returned:          { label: 'Returned',          color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },
 };
 
 /**

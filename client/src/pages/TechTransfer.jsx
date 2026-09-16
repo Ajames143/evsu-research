@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { techTransferApi } from '../api/techTransferApi';
+import VerificationBadge from '../components/ui/VerificationBadge.jsx';
 import { proposalsApi } from '../api/proposalsApi';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
@@ -268,6 +269,7 @@ export default function TechTransfer() {
                   <th>Mode</th>
                   <th>Agreement</th>
                   <th>Status</th>
+                  <th>Verification</th>
                   {canWrite && <th style={{ width: 80 }}>Actions</th>}
                 </tr>
               </thead>
@@ -320,6 +322,7 @@ export default function TechTransfer() {
                       )}
                     </td>
                     <td><StatusBadge status={rec.status} /></td>
+                    <td><VerificationBadge record={rec} /></td>
                     {canWrite && (
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

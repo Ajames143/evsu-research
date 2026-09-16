@@ -1,6 +1,7 @@
 const monitoring = require('../repositories/monitoringRepository');
 const { parsePagination, buildMeta } = require('../core/pagination');
-const { SUBMISSION_TYPES } = require('../constants/workflow');
+const { toWhere } = require('../core/filters');
+const { proposalConditions, ACTIVE_STAGES, STALE_DAYS } = require('../domain/proposalFilters');
 
 /**
  * Monitoring & Evaluation — the admin's single view over both submission
@@ -18,65 +19,15 @@ const { SUBMISSION_TYPES } = require('../constants/workflow');
  * keep the workflow honest.
  */
 
-// Stages a submission can be filtered to. 'draft' is included because an
-// abandoned draft is itself a monitoring signal.
-const STAGES = [
-  'draft', 'submitted', 'research_hearing', 'in_house_review',
-  'revision', 'approved', 'ongoing', 'completed', 'rejected',
-];
-
-// Stages where the submission is waiting on the office: sitting here past
-// STALE_DAYS is what the view flags. Terminal and proponent-held stages are
-// excluded — a completed record is not "stalled", and a revision belongs to
-// the proponent to move, not the office.
-const ACTIVE_STAGES = ['submitted', 'research_hearing', 'in_house_review'];
-const STALE_DAYS = 30;
-
 /**
- * Builds the shared WHERE clause for both the list and the summary, so a
- * filtered list and its totals can never disagree about what they cover.
+ * Filters come from domain/proposalFilters — the same spec as the Research list
+ * and Reports — so the list and its summary tiles can never disagree about what
+ * they cover, and neither can disagree with the other pages. That spec also
+ * owns the "stale" rule (ACTIVE_STAGES past STALE_DAYS) shared with the rows.
  */
-function buildFilters(query) {
-  const conditions = ['rp.deleted_at IS NULL'];
-  const params = [];
-
-  if (SUBMISSION_TYPES.includes(query.type)) {
-    conditions.push('rp.submission_type = ?');
-    params.push(query.type);
-  }
-  if (STAGES.includes(query.stage)) {
-    conditions.push('rp.stage = ?');
-    params.push(query.stage);
-  }
-
-  const cycleYear = parseInt(query.cycle_year, 10);
-  if (cycleYear) { conditions.push('rp.cycle_year = ?'); params.push(cycleYear); }
-
-  const quarter = parseInt(query.quarter, 10);
-  if (quarter >= 1 && quarter <= 4) { conditions.push('rp.quarter = ?'); params.push(quarter); }
-
-  if (query.campus) {
-    conditions.push('COALESCE(rp.presenter_campus, f.campus) = ?');
-    params.push(query.campus);
-  }
-
-  // Searching the reference code is the point of having one — an admin holding
-  // a printed packet types the code, not the title.
-  if (query.search && query.search.trim()) {
-    conditions.push(`(rp.reference_code LIKE ? OR rp.title LIKE ?
-                      OR CONCAT(f.first_name, ' ', f.last_name) LIKE ?)`);
-    const like = `%${query.search.trim()}%`;
-    params.push(like, like, like);
-  }
-
-  if (query.stale === 'true') {
-    conditions.push(`rp.stage IN (${ACTIVE_STAGES.map(() => '?').join(',')})`);
-    params.push(...ACTIVE_STAGES);
-    conditions.push('DATEDIFF(NOW(), COALESCE(rp.stage_changed_at, rp.submitted_at, rp.created_at)) > ?');
-    params.push(STALE_DAYS);
-  }
-
-  return { where: `WHERE ${conditions.join(' AND ')}`, params };
+function buildFilters(user, query) {
+  const { conditions, params } = proposalConditions(user, query);
+  return { where: toWhere(conditions), params };
 }
 
 // SUM() over zero rows is NULL where COUNT() is 0 — normalise both so the page
@@ -85,9 +36,9 @@ const num = (v) => Number(v || 0);
 
 const MonitoringService = {
   /** One row per submission, across both tracks. */
-  async list(query) {
+  async list(user, query) {
     const pagination = parsePagination(query, { defaultPerPage: 25, maxPerPage: 100 });
-    const { where, params } = buildFilters(query);
+    const { where, params } = buildFilters(user, query);
 
     const total = await monitoring.count(where, params);
     const rows  = await monitoring.findPage(where, params, pagination);
@@ -112,8 +63,8 @@ const MonitoringService = {
    * so the tiles describe what the admin is actually looking at rather than the
    * system as a whole.
    */
-  async summary(query) {
-    const { where, params } = buildFilters(query);
+  async summary(user, query) {
+    const { where, params } = buildFilters(user, query);
 
     const totals  = await monitoring.totals(where, params, STALE_DAYS);
     const byStage = await monitoring.countsByStage(where, params);
@@ -135,10 +86,6 @@ const MonitoringService = {
       stale_days:  STALE_DAYS,
     };
   },
-
-  STAGES,
-  ACTIVE_STAGES,
-  STALE_DAYS,
 };
 
 module.exports = MonitoringService;

@@ -4,9 +4,31 @@ const { toId } = require('../core/ids');
 
 const proposalId = (req) => toId(req.params.id);
 
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
 const ProposalController = {
   list: handle(async (req, res) => {
     res.json(await ProposalService.list(req.user, req.query));
+  }),
+
+  analytics: handle(async (req, res) => {
+    res.json(await ProposalService.analytics(req.user, req.query));
+  }),
+
+  filterOptions: handle(async (req, res) => {
+    res.json(await ProposalService.filterOptions(req.user));
+  }),
+
+  export: handle(async (req, res) => {
+    const result = await ProposalService.export(req.user, req.query);
+    res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+    if (result.format === 'csv') {
+      res.type('text/csv; charset=utf-8').send(result.body);
+      return;
+    }
+    res.setHeader('Content-Type', XLSX_MIME);
+    await result.workbook.xlsx.write(res);
+    res.end();
   }),
 
   listPresenters: handle(async (req, res) => {

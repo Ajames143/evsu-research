@@ -1,4 +1,5 @@
 const techTransfers = require('../repositories/techTransferRepository');
+const verificationService = require('./verificationService');
 const { resolveOwnerInstructorId, assertMayModify } = require('./recordOwnership');
 const { assertOwnsProposal } = require('./proposalAccess');
 const { parsePagination, buildMeta } = require('../core/pagination');
@@ -86,6 +87,7 @@ const TechTransferService = {
     if (patch.isEmpty) throw new BadRequestError('Nothing to update.');
 
     await techTransfers.patch(id, patch);
+    await verificationService.afterEdit('tech_transfer', id, user);
     return { oldValues: { stage: row.stage } };
   },
 

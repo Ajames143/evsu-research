@@ -1,5 +1,5 @@
 const reports = require('../repositories/reportRepository');
-const { buildProposalsWorkbook } = require('../infrastructure/reportWorkbook');
+const { proposalConditions } = require('../domain/proposalFilters');
 
 /** Matches the dashboard's "needs attention" threshold. */
 const STALLED_THRESHOLD_DAYS = 14;
@@ -7,32 +7,26 @@ const STALLED_THRESHOLD_DAYS = 14;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
- * The year / department / stage filter every report view shares.
+ * The proposal filters every report view shares — domain/proposalFilters, the
+ * same spec the Research list and Monitoring use, so a campus or college
+ * filter selects the same rows on all three pages.
  *
- * Four handlers rebuilt this by hand; one definition means a filter added here
- * reaches all of them, and none of them can disagree about what a filter means.
+ * `where` is the bare condition list (the report queries write their own
+ * WHERE); `extra` is the same list as a suffix onto a LEFT JOIN's ON clause.
  */
-function buildFilters(query) {
-  const conds  = ['rp.deleted_at IS NULL'];
-  const params = [];
-
-  if (query.year)       { conds.push('YEAR(rp.created_at) = ?'); params.push(query.year); }
-  if (query.department) { conds.push('d.name = ?');              params.push(query.department); }
-  if (query.stage)      { conds.push('rp.stage = ?');            params.push(query.stage); }
-  if (query.campus)     { conds.push('i.campus = ?');            params.push(query.campus); }
-
+function buildFilters(user, query) {
+  const { conditions, params } = proposalConditions(user, query);
   return {
-    conds,
+    conds: conditions,
     params,
-    where: conds.join(' AND '),
-    /** The same conditions as a suffix onto an existing ON/WHERE clause. */
-    extra: `AND ${conds.join(' AND ')}`,
+    where: conditions.join(' AND '),
+    extra: `AND ${conditions.join(' AND ')}`,
   };
 }
 
 const ReportService = {
-  async stats(query) {
-    const { where, params } = buildFilters(query);
+  async stats(user, query) {
+    const { where, params } = buildFilters(user, query);
 
     const proposals   = await reports.proposalStats(where, params);
     const review      = await reports.reviewStats(where, params);
@@ -51,8 +45,8 @@ const ReportService = {
     };
   },
 
-  byDepartment(query) {
-    const { extra, params } = buildFilters(query);
+  byDepartment(user, query) {
+    const { extra, params } = buildFilters(user, query);
     return reports.byDepartment(extra, params);
   },
 
@@ -79,8 +73,8 @@ const ReportService = {
     return reports.byYear();
   },
 
-  async turnaround(query) {
-    const { conds, params } = buildFilters(query);
+  async turnaround(user, query) {
+    const { conds, params } = buildFilters(user, query);
 
     const durations = await reports.durations(conds.join(' AND '), params);
 
@@ -106,17 +100,6 @@ const ReportService = {
     };
   },
 
-  /** The filtered report as a workbook, ready to stream. */
-  async exportWorkbook(query) {
-    const { where, extra, params } = buildFilters(query);
-
-    const summary      = await reports.exportSummary(where, params);
-    const byDepartment = await reports.byDepartment(extra, params);
-    const proposals    = await reports.exportProposals(where, params);
-
-    return buildProposalsWorkbook({ summary, byDepartment, proposals });
-  },
-
   async reviewerLoad() {
     const rows = await reports.reviewerLoad();
 
@@ -133,20 +116,20 @@ const ReportService = {
   },
 
   /** Proposals & completions grouped by EVSU campus. */
-  byCampus(query) {
-    const { extra, params } = buildFilters(query);
+  byCampus(user, query) {
+    const { extra, params } = buildFilters(user, query);
     return reports.byCampus(extra, params);
   },
 
   /** Proposals & completions grouped by faculty academic rank. */
-  byRank(query) {
-    const { extra, params } = buildFilters(query);
+  byRank(user, query) {
+    const { extra, params } = buildFilters(user, query);
     return reports.byRank(extra, params);
   },
 
   /** Proposals & completions grouped by school/college (departments.college). */
-  byCollege(query) {
-    const { extra, params } = buildFilters(query);
+  byCollege(user, query) {
+    const { extra, params } = buildFilters(user, query);
     return reports.byCollege(extra, params);
   },
 

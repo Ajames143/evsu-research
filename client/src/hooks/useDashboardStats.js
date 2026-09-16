@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useFetch } from './useFetch.js';
 import { useToast } from '../components/ui/Toast.jsx';
+import { dashboardApi } from '../api/dashboardApi.js';
+import { saveBlobResponse, todayStamp } from '../utils/download.js';
 import { STAGE_COLORS, STAGE_LABELS } from '../utils/constants.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -8,7 +10,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /**
  * useDashboardStats
  * Encapsulates all data-fetching, chart config, trend computation,
- * and CSV export for the Dashboard page.
+ * and Excel export for the Dashboard page.
  */
 export function useDashboardStats() {
   const toast = useToast();
@@ -107,43 +109,17 @@ export function useDashboardStats() {
     },
   };
 
-  /* ── CSV export ───────────────────────────────────────────────── */
+  /* ── Excel export ─────────────────────────────────────────────── */
 
   /**
-   * Neutralise spreadsheet formula injection for CSV cells.
-   * Mirrors server/infrastructure/reportWorkbook.js → safeCell().
-   * Excel/LibreOffice treat any cell starting with =, +, -, @, Tab or CR as a
-   * formula; prefixing an apostrophe forces the value to plain text.
+   * The recent proposals as a styled .xlsx built by the server, so columns are
+   * sized to their text — a CSV cannot carry column widths.
    */
-  const safeCell = (value) => {
-    if (typeof value !== 'string') return value ?? '';
-    return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  };
-
-  /** Wrap a sanitised value in CSV double-quotes, escaping internal quotes. */
-  const csvQuote = (value) => `"${safeCell(String(value ?? '')).replace(/"/g, '""')}"`;
-
-  const handleExport = () => {
+  const handleExport = async () => {
     setExporting(true);
     try {
-      const rows = [
-        ['Title', 'Instructor', 'Department', 'Stage', 'Submitted'],
-        ...recent_proposals.map((p) => [
-          csvQuote(p.title || ''),
-          csvQuote([p.first_name, p.last_name].filter(Boolean).join(' ')),
-          csvQuote(p.department || ''),
-          safeCell(STAGE_LABELS[p.stage] || p.stage || ''),
-          p.submitted_at ? new Date(p.submitted_at).toLocaleDateString() : 'N/A',
-        ]),
-      ];
-      const csv  = rows.map((r) => r.join(',')).join('\n');
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url  = URL.createObjectURL(blob);
-      const a    = document.createElement('a');
-      a.href     = url;
-      a.download = `evsu-research-report-${new Date().toISOString().slice(0, 10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
+      const res = await dashboardApi.exportBlob();
+      saveBlobResponse(res, `evsu-recent-proposals-${todayStamp()}.xlsx`);
       toast.success('Report exported successfully.');
     } catch {
       toast.error('Failed to export report.');
