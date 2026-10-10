@@ -1,3 +1,5 @@
+// Sentry MUST be initialised before any other require so its auto-instrumentation works.
+require('./utils/sentry');
 require('dotenv').config();
 const http   = require('http');
 const express = require('express');
@@ -11,6 +13,8 @@ const { apiLimiter }    = require('./middleware/rateLimiter');
 const { sanitizeInput } = require('./middleware/sanitize');
 const { requestLogger } = require('./utils/logger');
 const { logger }        = require('./utils/logger');
+const { cacheHeaders }  = require('./middleware/cacheHeaders');
+const { registerShutdown } = require('./utils/shutdown');
 const socketAuth        = require('./middleware/socketAuth');
 const { registerHandlers } = require('./services/socketHandlers');
 
@@ -67,6 +71,7 @@ app.use(cookieParser());
 
 // ── Global Middleware ─────────────────────────────────────────────────────────
 app.use(requestLogger);       // Structured request logging
+app.use(cacheHeaders);        // Cache-Control headers on every response
 app.use(sanitizeInput);       // XSS sanitization on all inputs
 app.use('/api', apiLimiter);  // Rate limit all API routes
 
@@ -183,3 +188,8 @@ httpServer.listen(PORT, () => {
   logger.info(`🚀 EVSU Research API → http://localhost:${PORT}`);
   logger.info(`🔌 Socket.IO ready on ws://localhost:${PORT}`);
 });
+
+// ── Graceful shutdown (SIGTERM / SIGINT / uncaughtException) ──────────────────
+// Pass the DB pool so it is drained cleanly before exit.
+const db = require('./config/db');
+registerShutdown(httpServer, db);

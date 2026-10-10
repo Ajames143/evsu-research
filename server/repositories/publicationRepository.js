@@ -22,11 +22,12 @@ class PublicationRepository extends BaseRepository {
 
   findPage(where, params, { perPage, offset }) {
     return this.rows(
-      `SELECT p.*, i.first_name, i.last_name, d.name AS department,
+      `SELECT p.*, i.first_name, i.last_name, d.name AS department, rp.title AS proposal_title,
               ${CO_AUTHOR_SELECT}
        FROM publications p
        JOIN faculty i ON p.instructor_id = i.id
        JOIN departments d ON i.department_id = d.id
+       LEFT JOIN research_proposals rp ON rp.id = p.proposal_id
        ${where}
        ORDER BY p.publication_year DESC, p.created_at DESC
        LIMIT ? OFFSET ?`,
@@ -55,17 +56,17 @@ class PublicationRepository extends BaseRepository {
   }
 
   async create({ instructorId, coAuthors, title, publicationType, typeFields, indexTypes, status,
-                 publicationStatus = 'published', utilization, publicationYear, publicationDate, url }) {
+                 publicationStatus = 'published', utilization, publicationYear, publicationDate, url, proposalId = null }) {
     const result = await this.run(
       `INSERT INTO publications
          (instructor_id, co_authors, title, publication_type, journal_name, volume_no, issue_no,
-          publisher, isbn, index_type, status, publication_status, utilization, publication_year, publication_date, url,
+          publisher, isbn, index_type, status, publication_status, utilization, publication_year, publication_date, url, proposal_id,
           created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
       [instructorId, coAuthors, title, publicationType,
        typeFields.journal_name, typeFields.volume_no, typeFields.issue_no,
        typeFields.publisher, typeFields.isbn,
-       indexTypes, status, publicationStatus, utilization, publicationYear, publicationDate, url]
+       indexTypes, status, publicationStatus, utilization, publicationYear, publicationDate, url, proposalId]
     );
     return result.insertId;
   }

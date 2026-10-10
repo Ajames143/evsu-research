@@ -45,12 +45,22 @@ function getPresets() {
   const yearStart = `${y}-01-01`;
   const yearEnd = `${y}-12-31`;
 
+  // Mid-Year (January – June)
+  const midyearStart = `${y}-01-01`;
+  const midyearEnd = `${y}-06-30`;
+
+  // 2nd Half (July – December)
+  const secondHalfStart = `${y}-07-01`;
+  const secondHalfEnd = `${y}-12-31`;
+
   return [
     { label: 'Today', from: today, to: today },
     { label: 'Last 7 days', from: last7, to: today },
     { label: 'Last 30 days', from: last30, to: today },
     { label: 'This month', from: monthStart, to: monthEnd },
     { label: 'This quarter', from: quarterStart, to: quarterEnd },
+    { label: 'January – June (Mid-Year)', from: midyearStart, to: midyearEnd },
+    { label: 'July – December (2nd Half)', from: secondHalfStart, to: secondHalfEnd },
     { label: 'This year', from: yearStart, to: yearEnd },
   ];
 }
@@ -133,7 +143,6 @@ export default function DateRangeFilter({
     >
       {/* Label Badge */}
       <div className="date-range-filter__label" title={`Filter by ${label} date`}>
-        <i className="fas fa-calendar-days" />
         <span>{label}</span>
         {isSet && <span className="date-range-filter__dot" title="Active date filter" />}
       </div>

@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import { facultyApi } from '../../api/facultyApi';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { ACADEMIC_RANKS } from '../../utils/constants.js';
+import { formatDate } from '../../utils/helpers.js';
 import { useOrgUnits } from '../../hooks/useOrgUnits.js';
+import LoadError from '../../components/ui/LoadError.jsx';
 
 /* Rows per page — the roster only pages once it outgrows the chosen size.
    Capped at 100 because that is the server's own per_page ceiling. */
@@ -115,7 +117,7 @@ function FacultyWorks({ facultyId }) {
                 </div>
               </td>
               <td style={{ fontSize: '0.75rem', color: '#6B7280', whiteSpace: 'nowrap' }}>
-                {p.created_at ? new Date(p.created_at).toLocaleDateString() : '—'}
+                {formatDate(p.created_at)}
               </td>
             </tr>
           ))}
@@ -139,7 +141,13 @@ function FacultyRow({ faculty }) {
     <>
       {/* Clicking the row opens the works dropdown; the name still links
           through to the full profile. */}
-      <tr onClick={() => setOpen(o => !o)} style={{ cursor: 'pointer' }}>
+      <tr
+        onClick={() => setOpen(o => !o)}
+        onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); setOpen(o => !o); } }}
+        tabIndex={0}
+        aria-expanded={open}
+        style={{ cursor: 'pointer' }}
+      >
         <td style={{ width: 34, textAlign: 'center', color: '#9CA3AF' }}>
           <i className={`fas fa-chevron-${open ? 'down' : 'right'}`} style={{ fontSize: '0.7rem' }} />
         </td>
@@ -276,7 +284,7 @@ export default function FacultyList() {
         </div>
       </div>
 
-      {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
+      {error && <LoadError message={error} style={{ marginBottom: 20 }} />}
 
       {/* ── Search + filters ── */}
       <div style={{ display: 'flex', gap: 12, marginBottom: 16, alignItems: 'center', flexWrap: 'wrap' }}>

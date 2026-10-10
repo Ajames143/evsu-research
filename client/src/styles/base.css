@@ -121,3 +121,16 @@ input, select, textarea, button {
     scroll-behavior: auto !important;
   }
 }
+
+/* One clear keyboard focus ring for every interactive element. :focus-visible
+   keeps it off mouse clicks; :where() keeps specificity at zero so component
+   styles can still restyle it. */
+:where(a, button, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* The brand-coloured sidebar needs a light ring to be seen. */
+.sidebar :where(a, button):focus-visible {
+  outline-color: #fff;
+}

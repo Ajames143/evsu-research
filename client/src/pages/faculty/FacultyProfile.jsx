@@ -11,6 +11,7 @@ import { FacultyProfileSkeleton } from '../../components/ui/Skeleton.jsx';
 import ResearchPortfolio from '../../components/faculty/ResearchPortfolio.jsx';
 import CertificateViewModal from '../../components/certificates/CertificateViewModal.jsx';
 import { parseIndexTypes } from '../../utils/constants.js';
+import LoadError from '../../components/ui/LoadError.jsx';
 
 /* ── Academic Impact Metric Card ── */
 function ImpactStatCard({ icon, value, label, subtext, color = 'var(--color-primary)', bg = 'var(--color-primary-light)' }) {
@@ -162,7 +163,7 @@ export default function FacultyProfile() {
   const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
-  const { data, loading, error } = useFetch(`/faculty/${id}`);
+  const { data, loading, error, refetch } = useFetch(`/faculty/${id}`);
   const { data: certData } = useFetch(id ? `/certificates?faculty_id=${id}` : null);
   const certificates = certData?.data || [];
 
@@ -194,9 +195,9 @@ export default function FacultyProfile() {
   };
 
   if (loading) return <FacultyProfileSkeleton />;
-  if (error) return <div className="alert alert--danger">{error}</div>;
+  if (error) return <LoadError message={error} onRetry={refetch} />;
 
-  const { faculty: instr, proposals = [], publications = [], completePapers = [], conferences = [] } = data || {};
+  const { faculty: instr, proposals = [], publications = [], completePapers = [], conferences = [], coAuthoredProposals = [] } = data || {};
   if (!instr) return null;
 
   const fullName = `${instr.first_name || ''} ${instr.middle_name ? instr.middle_name + ' ' : ''}${instr.last_name || ''}`.trim();
@@ -205,8 +206,9 @@ export default function FacultyProfile() {
   const isUserLinked = !!instr.user_id;
 
   // Output stats
-  const proposalsCount = proposals.filter((p) => p.submission_type !== 'complete_paper').length;
-  const papersCount = proposals.filter((p) => p.submission_type === 'complete_paper').length || completePapers.length;
+  const isCompleted = (p) => p.stage === 'completed' || p.status === 'completed' || Number(p.progress_percent) >= 100;
+  const proposalsCount = proposals.filter((p) => p.submission_type !== 'complete_paper' && !isCompleted(p)).length;
+  const papersCount = proposals.filter((p) => p.submission_type === 'complete_paper' || isCompleted(p)).length || completePapers.length;
   const scopusCount = publications.filter((p) => parseIndexTypes(p.index_type).includes('scopus')).length;
   const specializations = instr.specialization
     ? instr.specialization.split(',').map((s) => s.trim()).filter(Boolean)
@@ -586,6 +588,14 @@ export default function FacultyProfile() {
           bg="rgba(22, 163, 74, 0.10)"
         />
         <ImpactStatCard
+          icon="fa-user-group"
+          value={coAuthoredProposals.length}
+          label="Co-Authored"
+          subtext="Collaborative Works"
+          color="#0891B2"
+          bg="rgba(8, 145, 178, 0.10)"
+        />
+        <ImpactStatCard
           icon="fa-book-bookmark"
           value={publications.length}
           label="Publications"
@@ -832,10 +842,12 @@ export default function FacultyProfile() {
 
           {/* Comprehensive Research Portfolio Component */}
           <ResearchPortfolio
+            facultyId={instr.id}
             proposals={proposals}
             publications={publications}
             conferences={conferences}
             certificates={certificates}
+            coAuthoredProposals={coAuthoredProposals}
             onViewCertificate={(cert) => setViewCert(cert)}
           />
         </div>

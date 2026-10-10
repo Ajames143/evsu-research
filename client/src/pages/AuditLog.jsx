@@ -3,6 +3,7 @@ import { useFetch } from '../hooks/useFetch.js';
 import Pagination from '../components/ui/Pagination.jsx';
 import { SkeletonTable } from '../components/ui/Skeleton.jsx';
 import { timeAgo, rowNumber } from '../utils/helpers.js';
+import LoadError from '../components/ui/LoadError.jsx';
 
 /**
  * Audit log viewer (admin only).
@@ -65,7 +66,7 @@ export default function AuditLog() {
   if (from)   params.set('from', from);
   if (to)     params.set('to', to);
 
-  const { data, loading, error } = useFetch(`/audit?${params.toString()}`);
+  const { data, loading, error, refetch } = useFetch(`/audit?${params.toString()}`);
   const rows    = data?.data || [];
   const meta    = data?.meta;
   const filters = data?.filters || { entities: [], actions: [] };
@@ -124,7 +125,7 @@ export default function AuditLog() {
       </div>
 
       {loading && <SkeletonTable rows={8} />}
-      {error && <div className="alert alert--danger">{error}</div>}
+      {error && <LoadError message={error} onRetry={refetch} />}
 
       {!loading && !error && (
         rows.length === 0 ? (

@@ -59,8 +59,8 @@ class MonitoringRepository extends BaseRepository {
   totals(where, params, staleDays) {
     return this.row(
       `SELECT COUNT(*) AS total,
-              SUM(rp.submission_type = 'proposal')       AS proposals,
-              SUM(rp.submission_type = 'complete_paper') AS complete_papers,
+              SUM(rp.submission_type = 'proposal' AND rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100) AS proposals,
+              SUM(rp.submission_type = 'complete_paper' OR ((rp.submission_type = 'proposal' OR rp.submission_type IS NULL) AND (rp.stage = 'completed' OR rp.status = 'completed' OR rp.progress_percent >= 100))) AS complete_papers,
               SUM(rp.stage IN ('submitted','research_hearing','in_house_review', 'review_completed', 'deferred')) AS in_review,
               SUM(rp.stage = 'ongoing')   AS ongoing,
               SUM(rp.stage = 'completed') AS completed,

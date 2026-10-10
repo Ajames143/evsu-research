@@ -1,6 +1,8 @@
 const dashboard = require('../repositories/dashboardRepository');
 const { isScoped, scopedInstructorId, isOrgScoped, orgScopeSql } = require('../utils/scope');
 const { buildRecentProposalsWorkbook } = require('../infrastructure/reportWorkbook');
+const cache = require('../utils/cache');
+
 
 /**
  * A proposal sitting in submitted/under_review longer than this is flagged as
@@ -26,8 +28,9 @@ function proposalScope(user) {
   const scopeParams = [];
   let scopeWhere = 'WHERE rp.deleted_at IS NULL';
   if (isScoped(user)) {
-    scopeWhere += ' AND rp.instructor_id = ?';
-    scopeParams.push(scopedInstructorId(user));
+    scopeWhere += ' AND (rp.instructor_id = ? OR EXISTS (SELECT 1 FROM submission_authors sa WHERE sa.proposal_id = rp.id AND sa.instructor_id = ?))';
+    const instId = scopedInstructorId(user);
+    scopeParams.push(instId, instId);
   }
   if (isOrgScoped(user)) {
     const org = orgScopeSql(user, 'rp.instructor_id');
@@ -56,6 +59,9 @@ const DashboardService = {
    * than everything (see utils/scope.js).
    */
   async stats(user, query) {
+    const year     = resolveYear(query.year);
+    const cacheKey = `dashboard:stats:${user.id}:${year}`;
+    return cache.getOrSet(cacheKey, 60, async () => {
     const ownRecordsOnly = isScoped(user);
     const { scopeWhere, scopeParams } = proposalScope(user);
 
@@ -67,8 +73,9 @@ const DashboardService = {
     const monthParams = [year];
     let monthScope = '';
     if (ownRecordsOnly) {
-      monthScope = 'AND rp.instructor_id = ?';
-      monthParams.push(scopedInstructorId(user));
+      monthScope = 'AND (rp.instructor_id = ? OR EXISTS (SELECT 1 FROM submission_authors sa WHERE sa.proposal_id = rp.id AND sa.instructor_id = ?))';
+      const instId = scopedInstructorId(user);
+      monthParams.push(instId, instId);
     }
     if (isOrgScoped(user)) {
       const org = orgScopeSql(user, 'rp.instructor_id');
@@ -115,6 +122,7 @@ const DashboardService = {
       monthly_trend,
       year,
     };
+    }); // end cache.getOrSet for stats
   },
 
   /**
@@ -126,13 +134,16 @@ const DashboardService = {
    * oversight roles.
    */
   async analytics(user, query) {
-    const year = resolveYear(query.year);
+    const year  = resolveYear(query.year);
+    // Cache key encodes user, year and the mid-year filter params that affect output.
+    const cacheKey = `dashboard:analytics:${user.id}:${year}:${query.quarter||''}:${query.date_from||''}:${query.date_to||''}:${query.track||''}`;
+    return cache.getOrSet(cacheKey, 60, async () => {
     const scope = scopeFor(user);
 
     const [
       funnel, turnaround, budget, participation, outputs,
       deptRows, budgetCatRows, pubIndexRows, topRows, reviewerRows,
-      stalledRows, milestoneRows, ethicsRows,
+      stalledRows, milestoneRows, ethicsRows, midYearRows,
     ] = await Promise.all([
       dashboard.funnel(scope),
       dashboard.turnaround(scope),
@@ -148,6 +159,13 @@ const DashboardService = {
       dashboard.stalledProposals(STALLED_THRESHOLD_DAYS, scope),
       dashboard.overdueMilestones(scope),
       dashboard.pendingEthics(scope),
+      dashboard.facultyPublicationsMidYear({
+        year,
+        dateFrom: query.date_from,
+        dateTo: query.date_to,
+        quarter: query.quarter,
+        track: query.track,
+      }, scope),
     ]);
 
     const decided   = num(funnel.approved) + num(funnel.rejected);
@@ -262,8 +280,82 @@ const DashboardService = {
           days_waiting: r.days_waiting === null ? null : num(r.days_waiting),
         })),
       },
+      midyear_faculty_publications: (() => {
+        const facultyMap = new Map();
+        for (const row of midYearRows) {
+          let fac = facultyMap.get(row.instructor_id);
+          if (!fac) {
+            fac = {
+              instructor_id: row.instructor_id,
+              first_name: row.first_name,
+              last_name: row.last_name,
+              name: [row.first_name, row.last_name].filter(Boolean).join(' '),
+              photo: row.photo,
+              academic_rank: row.academic_rank,
+              campus: row.campus,
+              college: row.college,
+              department: row.department,
+              department_code: row.department_code,
+              publication_count: 0,
+              verified_count: 0,
+              pending_count: 0,
+              publications: [],
+            };
+            facultyMap.set(row.instructor_id, fac);
+          }
+          fac.publication_count += 1;
+          if (row.verification_status === 'verified') {
+            fac.verified_count += 1;
+          } else {
+            fac.pending_count += 1;
+          }
+          fac.publications.push({
+            id: row.publication_id,
+            title: row.title,
+            publication_type: row.publication_type,
+            journal_name: row.journal_name,
+            volume_no: row.volume_no,
+            issue_no: row.issue_no,
+            publisher: row.publisher,
+            index_type: row.index_type,
+            status: row.status,
+            publication_status: row.publication_status,
+            verification_status: row.verification_status,
+            publication_year: row.publication_year,
+            publication_date: row.publication_date,
+            effective_date: row.effective_date,
+            publication_month: row.publication_month,
+            url: row.url,
+          });
+        }
+        const facultyList = [...facultyMap.values()].sort((a, b) => b.publication_count - a.publication_count);
+        const dateFrom = query.date_from || null;
+        const dateTo = query.date_to || null;
+        const periodLabel = dateFrom && dateTo
+          ? `${dateFrom} to ${dateTo}`
+          : (query.quarter && query.quarter !== 'all' && query.quarter !== 'midyear'
+              ? `Quarter ${query.quarter} ${year}`
+              : `January – June ${year}`);
+
+        return {
+          year,
+          period_label: periodLabel,
+          date_from: dateFrom,
+          date_to: dateTo,
+          quarter: query.quarter || 'all',
+          track: query.track || 'publication',
+          total_publications: midYearRows.length,
+          total_faculty: facultyList.length,
+          verified_count: midYearRows.filter(r => r.verification_status === 'verified').length,
+          pending_count: midYearRows.filter(r => r.verification_status !== 'verified').length,
+          faculty: facultyList,
+          faculty_publishers: facultyList,
+        };
+      })(),
     };
+    }); // end cache.getOrSet for analytics
   },
+
 
   STALLED_THRESHOLD_DAYS,
 };

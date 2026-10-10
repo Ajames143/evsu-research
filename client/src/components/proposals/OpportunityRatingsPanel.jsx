@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useFetch } from '../../hooks/useFetch.js';
 import { proposalsApi } from '../../api/proposalsApi';
+import LoadError from '../ui/LoadError.jsx';
 
 /**
  * Research Opportunities — each pathway rated High / Medium / Low
@@ -11,9 +12,10 @@ const BADGE = { high: 'badge--success', medium: 'badge--warning', low: 'badge--i
 const label = (r) => (r ? r[0].toUpperCase() + r.slice(1) : '');
 
 export default function OpportunityRatingsPanel({ proposalId, onError }) {
-  const { data, refetch } = useFetch(`/proposals/${proposalId}/opportunities`);
+  const { data, error, refetch } = useFetch(`/proposals/${proposalId}/opportunities`);
   const [saving, setSaving] = useState('');
 
+  if (error) return <LoadError compact message={error} onRetry={refetch} />;
   if (!data) return null;
   const { can_rate: canRate, can_suggest: canSuggest, ratings } = data;
 

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { facultyApi } from '../../api/facultyApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
+import PasswordRequirements, { passwordProblem } from '../../components/ui/PasswordRequirements.jsx';
 import { ACADEMIC_RANKS } from '../../utils/constants.js';
 
 export default function FacultyCreate() {
@@ -23,6 +24,8 @@ export default function FacultyCreate() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const pwProblem = passwordProblem(form.password);
+    if (pwProblem) { setError(pwProblem); return; }
     setError(''); setSaving(true);
     try {
       await facultyApi.create(form);
@@ -65,7 +68,7 @@ export default function FacultyCreate() {
             <div className="card" style={{ padding: 'var(--space-6)' }}>
               <h3 className="card__title" style={{ marginBottom: 'var(--space-5)' }}>Account Credentials</h3>
               <div className="form-row">
-                <div className="form-group"><label className="form-label">Password *</label><input type="password" className="form-input" value={form.password} onChange={upd('password')} required minLength={8} placeholder="Min. 8 characters" /></div>
+                <div className="form-group"><label className="form-label">Password *</label><input type="password" className="form-input" value={form.password} onChange={upd('password')} required minLength={8} placeholder="Create a password" autoComplete="new-password" /><PasswordRequirements password={form.password} /></div>
               </div>
             </div>
           </div>

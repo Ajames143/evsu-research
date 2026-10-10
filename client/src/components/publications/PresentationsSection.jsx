@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams, Link } from 'react-router-dom';
 import { disseminationApi } from '../../api/disseminationApi';
+import { proposalsApi } from '../../api/proposalsApi';
 import Modal from '../ui/Modal.jsx';
 import VerificationBadge from '../ui/VerificationBadge.jsx';
 import ConfirmDialog from '../ui/ConfirmDialog.jsx';
@@ -36,6 +38,7 @@ const DOC_TYPE_ICONS = {
 
 const emptyForm = {
   title: '',
+  proposal_id: '',
   presentation_type: 'regional',
   conference_status: 'presented',
   venue_or_outlet: '',
@@ -141,6 +144,7 @@ export default function PresentationsSection({ user }) {
   const isManager = ['admin', 'coordinator'].includes(user?.role);
 
   const [records, setRecords] = useState([]);
+  const [proposals, setProposals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -166,6 +170,13 @@ export default function PresentationsSection({ user }) {
 
   useEffect(() => { fetchRecords(); }, [fetchRecords]);
 
+  useEffect(() => {
+    if (!canWrite) return;
+    proposalsApi.list({ per_page: 200 })
+      .then(r => setProposals(r.data.data || []))
+      .catch(() => setProposals([]));
+  }, [canWrite]);
+
   const upd = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
   const stageFile = (k, file) => setFiles(f => ({ ...f, [k]: file }));
 
@@ -190,10 +201,35 @@ export default function PresentationsSection({ user }) {
     setModalOpen(true);
   };
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('new') === '1' || searchParams.get('create') === '1') {
+      const propId = searchParams.get('proposal_id');
+      const propTitle = searchParams.get('title');
+      setEditing(null);
+      setForm({
+        ...emptyForm,
+        ...(propId ? { proposal_id: propId } : {}),
+        ...(propTitle ? { title: propTitle } : {}),
+      });
+      setFiles(emptyFiles());
+      setDocMode('separate');
+      setFormError('');
+      setModalOpen(true);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('new');
+      nextParams.delete('create');
+      nextParams.delete('proposal_id');
+      nextParams.delete('title');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
   const openEdit = (rec) => {
     setEditing(rec);
     setForm({
       title: rec.title || '',
+      proposal_id: rec.proposal_id ?? '',
       presentation_type: rec.presentation_type || 'regional',
       conference_status: rec.conference_status || 'presented',
       venue_or_outlet: rec.venue_or_outlet || '',
@@ -209,6 +245,21 @@ export default function PresentationsSection({ user }) {
     setFormError('');
     setModalOpen(true);
   };
+
+  // Auto-open the edit modal when arriving with ?edit=<id> (e.g. from Research Update)
+  useEffect(() => {
+    const editId = searchParams.get('edit');
+    if (!editId || records.length === 0) return;
+    const rec = records.find(r => String(r.id) === editId);
+    if (!rec) return;
+    openEdit(rec);
+    const next = new URLSearchParams(searchParams);
+    next.delete('edit');
+    setSearchParams(next, { replace: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records, searchParams.toString()]);
+
+  const fromUpdate = searchParams.get('from') === 'update';
 
   /** The documents already on file for the record being edited, by slot. */
   const existingDocs = Object.fromEntries(
@@ -236,7 +287,12 @@ export default function PresentationsSection({ user }) {
 
     setSaving(true);
     try {
-      const payload = { ...form, title: form.title.trim(), type: 'conference_presentation' };
+      const payload = {
+        ...form,
+        proposal_id: form.proposal_id ? Number(form.proposal_id) : null,
+        title: form.title.trim(),
+        type: 'conference_presentation',
+      };
 
       let recordId;
       if (editing) {
@@ -287,6 +343,30 @@ export default function PresentationsSection({ user }) {
 
   return (
     <>
+      {/* Research Update context banner */}
+      {fromUpdate && (
+        <div style={{
+          marginBottom: 16, padding: '10px 16px', borderRadius: 8,
+          background: 'linear-gradient(90deg, #fffbeb, #fef3c7)',
+          border: '1px solid #fcd34d',
+          display: 'flex', alignItems: 'center', gap: 12,
+          fontSize: '0.82rem', color: '#92400e',
+        }}>
+          <i className="fas fa-rotate-left" style={{ color: '#d97706' }} />
+          <span style={{ flex: 1 }}>
+            <strong>Research Update — </strong>
+            Edit this record, then go back and mark it as <strong>Updated</strong>.
+          </span>
+          <Link
+            to="/my-update"
+            className="btn btn--sm btn--ghost"
+            style={{ color: '#b45309', border: '1px solid #f59e0b', whiteSpace: 'nowrap' }}
+          >
+            <i className="fas fa-arrow-left" /> Back to Research Update
+          </Link>
+        </div>
+      )}
+
       {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
 
       {canWrite && (
@@ -351,6 +431,12 @@ export default function PresentationsSection({ user }) {
                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
                           {rec.first_name} {rec.last_name}
                         </div>
+                        {rec.proposal_title && (
+                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-primary)', marginTop: 3, display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <i className="fas fa-link" style={{ fontSize: '0.65rem' }} />
+                            <span style={{ fontWeight: 500 }}>{rec.proposal_title}</span>
+                          </div>
+                        )}
                         {rec.description && (
                           <div style={{
                             fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 3,
@@ -446,6 +532,17 @@ export default function PresentationsSection({ user }) {
           <div className="form-group">
             <label className="form-label">Title of the Paper *</label>
             <input className="form-input" value={form.title} onChange={upd('title')} required />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Originating Research / Complete Paper</label>
+            <select className="form-select" value={form.proposal_id} onChange={upd('proposal_id')}>
+              <option value="">— None (Independent Presentation) —</option>
+              {proposals.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+            </select>
+            <p className="form-hint" style={{ marginTop: 4, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              Optional: Links this presentation to your complete paper / research lifecycle.
+            </p>
           </div>
 
           <div className="form-row">

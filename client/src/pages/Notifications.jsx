@@ -4,6 +4,7 @@ import { useFetch } from '../hooks/useFetch.js';
 import { notificationsApi } from '../api/notificationsApi';
 import { formatDate } from '../utils/helpers.js';
 import { NotificationsSkeleton } from '../components/ui/Skeleton.jsx';
+import LoadError from '../components/ui/LoadError.jsx';
 
 const ICON_STYLE = {
   'fa-check-circle':         { bg: 'var(--color-success-light)',  color: 'var(--color-success)'  },
@@ -79,7 +80,7 @@ export default function Notifications() {
       </div>
 
       {loading && <NotificationsSkeleton />}
-      {error   && <div className="alert alert--danger">{error}</div>}
+      {error   && <LoadError message={error} onRetry={refetch} />}
 
       {!loading && !error && (
         notifications.length === 0

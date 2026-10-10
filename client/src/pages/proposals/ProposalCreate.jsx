@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { proposalsApi } from '../../api/proposalsApi';
 import { useFetch } from '../../hooks/useFetch.js';
@@ -11,9 +11,13 @@ import { formatDay, deadlineStatus, DEADLINE_TONE_COLOR } from '../../utils/call
 import { SUBMISSION_TYPES, QUARTERS, FUNDING_SOURCE_LABELS } from '../../utils/constants.js';
 import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
+import { useUnsavedChangesWarning } from '../../hooks/useUnsavedChangesWarning.js';
+import { useConfirm } from '../../components/ui/ConfirmDialog.jsx';
 import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
 import SdgAgendaSections, { SdgAgendaPicker } from '../../components/proposals/SdgAgendaSections.jsx';
 import { SDG_AGENDAS, selectSdgAgenda, agendasFromOptions } from '../../utils/sdgCatalog.js';
+import { useDuplicateCheck } from '../../hooks/useDuplicateCheck.js';
+import DuplicateWarning from '../../components/proposals/DuplicateWarning.jsx';
 
 // Default instruction lists — used as fallback until the DB value loads.
 const DEFAULT_INSTRUCTIONS_PROPOSAL = [
@@ -119,7 +123,30 @@ export default function ProposalCreate() {
   const [endorsementFile, setEndorsementFile] = useState(null);
   const [error, setError] = useState('');
   const [missing, setMissing] = useState([]);
+  // The "not ready" list sits above a long form; bring it into view when it
+  // appears, since the user is down at the Submit button.
+  const missingRef = useRef(null);
+  useEffect(() => {
+    if (missing.length) missingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [missing]);
   const [saving, setSaving] = useState(false);
+
+  // Duplicate / similar-title detection (submit-only block; draft save stays open)
+  const { duplicates: dupMatches, checking: dupChecking } = useDuplicateCheck(form.title);
+  const [dupDismissed, setDupDismissed] = useState(false);
+  // Reset dismissal whenever the user changes the title
+  useEffect(() => { setDupDismissed(false); }, [form.title]);
+  // Only block the final "Submit" action — not the draft save
+  const dupBlocksSubmit = dupMatches.length > 0 && !dupDismissed;
+
+  // Set by any edit inside the form; guards reloads and Cancel against lost work.
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChangesWarning(dirty && !saving);
+  const confirm = useConfirm();
+  const leaveForm = async (to) => {
+    if (dirty && !(await confirm({ title: 'Discard your changes?', message: 'You have unsaved changes on this form. Leaving now will lose them.', confirmText: 'Discard Changes', cancelText: 'Keep Editing', icon: 'fa-triangle-exclamation' }))) return;
+    navigate(to);
+  };
 
   // SDG drill-down + agenda fields, all multi-select and all backed by the
   // admin-editable form_options catalogue rather than hard-coded arrays.
@@ -324,6 +351,12 @@ export default function ProposalCreate() {
 
   const handleSubmit = async (e, action = 'draft') => {
     e.preventDefault();
+    // Block submitting (not draft saving) when duplicates are found and not dismissed
+    if (action === 'submit' && dupBlocksSubmit) {
+      setError('Please review the potential duplicate submissions above before submitting.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     // Saving a draft stays open — only handing it in is capped.
     if (action === 'submit' && quotaBlocked) {
       setError(`${quotaNotice} Save this as a draft and submit it in the next cycle year instead.`);
@@ -538,7 +571,7 @@ export default function ProposalCreate() {
       )}
 
       {missing.length > 0 && (
-        <div className="alert alert--warning" style={{ marginBottom: 'var(--space-4)' }}>
+        <div className="alert alert--warning" style={{ marginBottom: 'var(--space-4)' }} ref={missingRef} role="alert">
           <strong>Not ready to submit yet:</strong>
           <ul style={{ margin: 'var(--space-2) 0 0', paddingLeft: 'var(--space-5)' }}>
             {missing.map(m => <li key={m}>{MISSING_LABELS[m] || m}</li>)}
@@ -546,7 +579,7 @@ export default function ProposalCreate() {
         </div>
       )}
 
-      <form onSubmit={e => handleSubmit(e, 'submit')}>
+      <form onSubmit={e => handleSubmit(e, 'submit')} onChangeCapture={() => setDirty(true)}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
           <div className="card" style={{ padding: 'var(--space-6)' }}>
             {/* The call this entry is filed against. Chosen on the Call page
@@ -587,7 +620,25 @@ export default function ProposalCreate() {
 
             <div className="form-group">
               <label className="form-label">Research Title <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-              <input className="form-input" style={inputStyle} value={form.title} onChange={upd('title')} required placeholder="Enter the full title of your research" />
+              <input
+                className="form-input"
+                style={{
+                  ...inputStyle,
+                  ...(dupBlocksSubmit
+                    ? { borderColor: '#f59e0b', boxShadow: '0 0 0 3px rgba(245,158,11,0.15)' }
+                    : {}),
+                }}
+                value={form.title}
+                onChange={upd('title')}
+                required
+                placeholder="Enter the full title of your research"
+              />
+              <DuplicateWarning
+                duplicates={dupMatches}
+                checking={dupChecking}
+                dismissed={dupDismissed}
+                onDismiss={() => setDupDismissed(true)}
+              />
             </div>
 
           </div>
@@ -1238,7 +1289,7 @@ export default function ProposalCreate() {
           <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
             {/* The form only renders once it is bound to a running call, so
                   there is no closed-window case left to guard against here. */}
-            <button type="button" className="btn btn--ghost btn--lg" onClick={() => navigate('/research')} style={{ flex: '1 1 160px', justifyContent: 'center' }}>
+            <button type="button" className="btn btn--ghost btn--lg" onClick={() => leaveForm('/research')} style={{ flex: '1 1 160px', justifyContent: 'center' }}>
               <i className="fas fa-times" /> Cancel
             </button>
             <button type="button" className="btn btn--ghost btn--lg" disabled={saving} style={{ flex: '1 1 160px', justifyContent: 'center' }} onClick={e => handleSubmit(e, 'draft')}>
@@ -1249,11 +1300,16 @@ export default function ProposalCreate() {
             <button
               type="submit"
               className="btn btn--primary btn--lg"
-              disabled={saving || quotaBlocked}
-              title={quotaBlocked ? quotaNotice : undefined}
+              disabled={saving || quotaBlocked || dupBlocksSubmit}
+              title={
+                dupBlocksSubmit ? 'Review the potential duplicate warnings before submitting'
+                : quotaBlocked ? quotaNotice
+                : undefined
+              }
               style={{ flex: '1 1 160px', justifyContent: 'center' }}
             >
               {saving ? <><i className="fas fa-spinner fa-spin" /> Submitting…</>
+                : dupBlocksSubmit ? <><i className="fas fa-triangle-exclamation" /> Duplicate Warning</>
                 : quotaBlocked ? <><i className="fas fa-lock" /> Requirement Met</>
                 : <><i className="fas fa-paper-plane" /> Submit Proposal</>}
             </button>

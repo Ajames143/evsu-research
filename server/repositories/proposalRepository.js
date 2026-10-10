@@ -90,6 +90,51 @@ class ProposalRepository extends BaseRepository {
     );
   }
 
+  /**
+   * Returns proposals whose titles are similar to the given query.
+   * Searches globally (across all instructors) so staff can see if the same
+   * title was already submitted by someone else too.
+   * Uses a word-overlap heuristic: returns rows where any significant word in
+   * `titleQuery` appears in the stored title, then the caller can rank/filter.
+   *
+   * @param {string}  titleQuery   - the title being typed
+   * @param {number}  instructorId - the submitting instructor (to flag own-vs-other)
+   * @param {number}  [excludeId]  - proposal id to exclude (when editing an existing one)
+   * @param {number}  [limit=5]    - max results
+   */
+  findSimilarTitles(titleQuery, instructorId, excludeId = null, limit = 5) {
+    // Strip common stop words, keep tokens of 4+ chars for matching
+    const words = titleQuery
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length >= 4 && !['with','that','this','from','into','have','been','were','will','they','their','when','which','your','more','than','about','over','some','such','then','also','very','each','most'].includes(w));
+
+    if (!words.length) return Promise.resolve([]);
+
+    // Build a LIKE clause for each significant word
+    const likeClauses = words.map(() => `LOWER(rp.title) LIKE ?`).join(' OR ');
+    const likeParams  = words.map(w => `%${w}%`);
+    const excludeClause = excludeId ? 'AND rp.id != ?' : '';
+
+    return this.rows(
+      `SELECT rp.id, rp.title, rp.submission_type, rp.status, rp.stage,
+              rp.cycle_year, rp.quarter,
+              (rp.instructor_id = ?) AS is_own,
+              CONCAT(f.first_name, ' ', f.last_name) AS author_name
+         FROM research_proposals rp
+         JOIN faculty f ON f.id = rp.instructor_id
+        WHERE rp.deleted_at IS NULL
+          AND (${likeClauses})
+          ${excludeClause}
+        ORDER BY
+          (rp.instructor_id = ?) DESC,
+          rp.created_at DESC
+        LIMIT ?`,
+      [instructorId, ...likeParams, ...(excludeId ? [excludeId] : []), instructorId, limit]
+    );
+  }
+
   // ── List ──────────────────────────────────────────────────────────────────
   //
   // `where` comes from domain/proposalFilters, which assumes the rp / f / d
@@ -101,10 +146,30 @@ class ProposalRepository extends BaseRepository {
 
   findPage(where, params, { perPage, offset }) {
     return this.rows(
-      `SELECT rp.id, rp.title, rp.submission_type, rp.cycle_year, rp.quarter,
+      `SELECT rp.id, rp.title, rp.submission_type, rp.instructor_id, rp.cycle_year, rp.quarter,
               rp.status, rp.stage, rp.progress_percent, rp.budget,
-              rp.submitted_at, rp.created_at, rp.end_date,
+              rp.submitted_at, rp.created_at, rp.start_date, rp.end_date,
+              (SELECT GROUP_CONCAT(sa.name ORDER BY sa.sort_order SEPARATOR ', ')
+                 FROM submission_authors sa
+                WHERE sa.proposal_id = rp.id AND sa.author_role = 'co') AS co_authors,
+              (SELECT GROUP_CONCAT(sa.instructor_id)
+                 FROM submission_authors sa
+                WHERE sa.proposal_id = rp.id AND sa.author_role = 'co' AND sa.instructor_id IS NOT NULL) AS co_author_instructor_ids,
+              (SELECT pd.file_name FROM proposal_documents pd
+                WHERE pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
+                ORDER BY pd.created_at DESC LIMIT 1) AS file_name,
+              (SELECT pd.file_path FROM proposal_documents pd
+                WHERE pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
+                ORDER BY pd.created_at DESC LIMIT 1) AS file_path,
+              (SELECT pd.file_size FROM proposal_documents pd
+                WHERE pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
+                ORDER BY pd.created_at DESC LIMIT 1) AS file_size,
               rp.funding_eligible, rp.tech_transfer_potential, rp.commercialization_potential,
+              (CASE WHEN rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100 AND (rp.stage IN ('approved', 'ongoing') OR rp.is_ongoing_study = 1) THEN 1 ELSE 0 END) AS is_ongoing,
+              (CASE WHEN rp.tech_transfer_potential = 1 OR EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_tech_transfer,
+              (CASE WHEN EXISTS (SELECT 1 FROM research_policy_utilizations rpu WHERE rpu.proposal_id = rp.id AND rpu.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM policies pol WHERE pol.source_proposal_id = rp.id) THEN 1 ELSE 0 END) AS has_policy,
+              (CASE WHEN rp.commercialization_potential = 1 OR EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_commercialization,
+              (CASE WHEN rp.is_published_study = 1 OR EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id) THEN 1 ELSE 0 END) AS has_publication,
               COALESCE(
                 rp.urdea_agenda,
                 (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'sdg_goal' LIMIT 1),
@@ -147,8 +212,8 @@ class ProposalRepository extends BaseRepository {
   analyticsTotals(where, params) {
     return this.row(
       `SELECT COUNT(*) AS total,
-              SUM(rp.submission_type = 'proposal')       AS proposals,
-              SUM(rp.submission_type = 'complete_paper') AS complete_papers,
+              SUM(rp.submission_type = 'proposal' AND rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100) AS proposals,
+              SUM(rp.submission_type = 'complete_paper' OR ((rp.submission_type = 'proposal' OR rp.submission_type IS NULL) AND (rp.stage = 'completed' OR rp.status = 'completed' OR rp.progress_percent >= 100))) AS complete_papers,
               SUM(rp.stage IN ('submitted', 'research_hearing', 'in_house_review', 'review_completed', 'deferred')) AS in_review,
               SUM(rp.stage IN ('approved', 'ongoing', 'completed')) AS approved,
               SUM(rp.stage IN ('approved', 'ongoing', 'completed', 'rejected')) AS decided,
@@ -259,11 +324,11 @@ class ProposalRepository extends BaseRepository {
 
   countDocuments(where, params) {
     return this.value(
-      `SELECT COUNT(*) AS total
-         FROM proposal_documents pd
-         JOIN research_proposals rp ON rp.id = pd.proposal_id
+      `SELECT COUNT(DISTINCT rp.id) AS total
+         FROM research_proposals rp
          JOIN faculty f ON f.id = rp.instructor_id
          JOIN departments d ON d.id = f.department_id
+         LEFT JOIN proposal_documents pd ON pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
         ${where}`,
       params
     );
@@ -271,13 +336,18 @@ class ProposalRepository extends BaseRepository {
 
   findDocumentPage(where, params, { perPage, offset }) {
     return this.rows(
-      `SELECT pd.id AS document_id, pd.file_name, pd.file_path, pd.file_size, pd.file_type, pd.created_at AS uploaded_at,
-              rp.id AS proposal_id, rp.title, rp.submission_type, rp.stage, rp.status, rp.cycle_year, rp.quarter,
+      `SELECT COALESCE(pd.id, rp.id) AS document_id, pd.file_name, pd.file_path, pd.file_size, pd.file_type, pd.created_at AS uploaded_at,
+              rp.id AS proposal_id, rp.instructor_id, rp.title, rp.submission_type, rp.stage, rp.status, rp.cycle_year, rp.quarter,
               -- In-House Review (complete paper) fields: the study's own
               -- period and screening answers, plus the DOST Survey's
               -- proposal-level classification. NULL on the proposal track,
               -- which does not ask them.
               rp.start_date, rp.end_date, rp.is_ongoing_study, rp.is_published_study,
+              (CASE WHEN rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100 AND (rp.stage IN ('approved', 'ongoing') OR rp.is_ongoing_study = 1) THEN 1 ELSE 0 END) AS is_ongoing,
+              (CASE WHEN rp.tech_transfer_potential = 1 OR EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_tech_transfer,
+              (CASE WHEN EXISTS (SELECT 1 FROM research_policy_utilizations rpu WHERE rpu.proposal_id = rp.id AND rpu.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM policies pol WHERE pol.source_proposal_id = rp.id) THEN 1 ELSE 0 END) AS has_policy,
+              (CASE WHEN rp.commercialization_potential = 1 OR EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_commercialization,
+              (CASE WHEN rp.is_published_study = 1 OR EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id) THEN 1 ELSE 0 END) AS has_publication,
               COALESCE(
                 rp.type_of_research,
                 (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'type_of_research' LIMIT 1)
@@ -333,15 +403,26 @@ class ProposalRepository extends BaseRepository {
               d.name AS department, d.college, u.email,
               (SELECT GROUP_CONCAT(sa.name ORDER BY sa.sort_order SEPARATOR ', ')
                  FROM submission_authors sa
-                WHERE sa.proposal_id = rp.id AND sa.author_role = 'co') AS co_authors
-         FROM proposal_documents pd
-         JOIN research_proposals rp ON rp.id = pd.proposal_id
+                WHERE sa.proposal_id = rp.id AND sa.author_role = 'co') AS co_authors,
+              (SELECT GROUP_CONCAT(sa.instructor_id)
+                 FROM submission_authors sa
+                WHERE sa.proposal_id = rp.id AND sa.author_role = 'co' AND sa.instructor_id IS NOT NULL) AS co_author_instructor_ids
+         FROM research_proposals rp
          JOIN faculty f ON f.id = rp.instructor_id
          JOIN departments d ON d.id = f.department_id
          LEFT JOIN users u ON u.id = f.user_id
+         LEFT JOIN (
+           SELECT pd1.* FROM proposal_documents pd1
+            INNER JOIN (
+              SELECT proposal_id, MAX(id) AS max_id
+                FROM proposal_documents
+               WHERE doc_type IN ('proposal', 'complete_paper')
+               GROUP BY proposal_id
+            ) pd2 ON pd1.id = pd2.max_id
+         ) pd ON pd.proposal_id = rp.id
         ${where}
-        ORDER BY pd.created_at DESC
-        LIMIT ? OFFSET ?`,
+       ORDER BY rp.created_at DESC
+       LIMIT ? OFFSET ?`,
       [...params, perPage, offset]
     );
   }
@@ -382,10 +463,39 @@ class ProposalRepository extends BaseRepository {
     );
   }
 
-  findAuthorship(proposalId, instructorId) {
+  findAuthorship(proposalId, instructorId, email = null) {
+    if (email) {
+      return this.row(
+        `SELECT id FROM submission_authors
+          WHERE proposal_id = ?
+            AND (instructor_id = ? OR (email IS NOT NULL AND LOWER(email) = LOWER(?)))`,
+        [proposalId, instructorId, email]
+      );
+    }
     return this.row(
       'SELECT id FROM submission_authors WHERE proposal_id = ? AND instructor_id = ?',
       [proposalId, instructorId]
+    );
+  }
+
+  /** All active user accounts for this proposal: lead author + tagged co-authors. */
+  findAuthorUserIds(proposalId, conn) {
+    return this.rows(
+      `SELECT DISTINCT f.user_id, f.id AS instructor_id, CONCAT(f.first_name, ' ', f.last_name) AS name, u.email
+         FROM (
+           SELECT rp.instructor_id
+             FROM research_proposals rp
+            WHERE rp.id = ?
+           UNION
+           SELECT sa.instructor_id
+             FROM submission_authors sa
+            WHERE sa.proposal_id = ? AND sa.instructor_id IS NOT NULL
+         ) authors
+         JOIN faculty f ON f.id = authors.instructor_id
+         JOIN users u ON u.id = f.user_id
+        WHERE u.deleted_at IS NULL AND u.is_active = 1`,
+      [proposalId, proposalId],
+      conn
     );
   }
 
@@ -508,6 +618,36 @@ class ProposalRepository extends BaseRepository {
       `SELECT CONCAT(i.first_name,' ',i.last_name) AS name, u.email
          FROM faculty i LEFT JOIN users u ON u.id = i.user_id WHERE i.id = ?`,
       [instructorId],
+      conn
+    );
+  }
+
+  findFacultyByName(name, conn) {
+    const trimmed = (name || '').trim();
+    if (!trimmed) return null;
+    return this.row(
+      `SELECT i.id, CONCAT(i.first_name, ' ', i.last_name) AS full_name, u.email
+         FROM faculty i
+         LEFT JOIN users u ON u.id = i.user_id
+        WHERE TRIM(CONCAT(i.first_name, ' ', i.last_name)) = ?
+           OR TRIM(CONCAT(i.last_name, ', ', i.first_name)) = ?
+           OR TRIM(CONCAT(i.last_name, ' ', i.first_name)) = ?
+        LIMIT 1`,
+      [trimmed, trimmed, trimmed],
+      conn
+    );
+  }
+
+  findFacultyByEmail(email, conn) {
+    const trimmed = (email || '').trim().toLowerCase();
+    if (!trimmed) return null;
+    return this.row(
+      `SELECT i.id, CONCAT(i.first_name, ' ', i.last_name) AS full_name, u.email
+         FROM faculty i
+         JOIN users u ON u.id = i.user_id
+        WHERE LOWER(u.email) = ?
+        LIMIT 1`,
+      [trimmed],
       conn
     );
   }
@@ -702,8 +842,9 @@ class ProposalRepository extends BaseRepository {
       `UPDATE research_proposals SET status=?, stage=?, stage_changed_at=NOW(),
        approved_at=CASE WHEN ? IS NOT NULL THEN ? ELSE approved_at END,
        completed_at=CASE WHEN ? IS NOT NULL THEN ? ELSE completed_at END,
+       is_ongoing_study=CASE WHEN ? = 'completed' THEN 0 ELSE is_ongoing_study END,
        updated_at=NOW() WHERE id=? AND deleted_at IS NULL`,
-      [status, stage, approvedAt, approvedAt, completedAt, completedAt, proposalId],
+      [status, stage, approvedAt, approvedAt, completedAt, completedAt, stage, proposalId],
       conn
     );
   }

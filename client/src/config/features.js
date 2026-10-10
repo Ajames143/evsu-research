@@ -14,9 +14,11 @@ export const FEATURES = {
   chat: false,
   /** Baseline/target indicator readings on Outcomes. Milestones stay. */
   outcomeIndicators: false,
-  /** Ethics protocol tracking. */
+  /** Compliance section: Outcomes, Ethics protocol tracking, Budget. */
+  compliance: false,
+  /** Ethics protocol tracking (shown inside Compliance when compliance:true). */
   ethics: false,
-  /** Budget allocation and expenditure claims. */
+  /** Budget allocation and expenditure claims (shown inside Compliance when compliance:true). */
   budget: false,
 };
 

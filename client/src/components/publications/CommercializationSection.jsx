@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { commercializationApi } from '../../api/commercializationApi';
 import VerificationBadge from '../ui/VerificationBadge.jsx';
 import { proposalsApi } from '../../api/proposalsApi';
@@ -89,6 +90,28 @@ export default function CommercializationSection({ user }) {
     setModalOpen(true);
   };
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('new') === '1' || searchParams.get('create') === '1') {
+      const propId = searchParams.get('proposal_id');
+      const propTitle = searchParams.get('title');
+      setEditing(null);
+      setForm({
+        ...emptyForm,
+        ...(propId ? { proposal_id: propId } : {}),
+        ...(propTitle ? { product_name: propTitle } : {}),
+      });
+      setFormError('');
+      setModalOpen(true);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('new');
+      nextParams.delete('create');
+      nextParams.delete('proposal_id');
+      nextParams.delete('title');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
   const openEdit = (rec) => {
     setEditing(rec);
     setForm({
@@ -100,6 +123,22 @@ export default function CommercializationSection({ user }) {
     setFormError('');
     setModalOpen(true);
   };
+
+  // Auto-open the edit modal when arriving with ?edit=<id> (e.g. from Research Update)
+  useEffect(() => {
+    const editId = searchParams.get('edit');
+    if (!editId || records.length === 0) return;
+    const rec = records.find(r => String(r.id) === editId);
+    if (!rec) return;
+    openEdit(rec);
+    const next = new URLSearchParams(searchParams);
+    next.delete('edit');
+    setSearchParams(next, { replace: true });
+  // openEdit is stable (plain function); records/searchParams are the real deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records, searchParams.toString()]);
+
+  const fromUpdate = searchParams.get('from') === 'update';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -135,6 +174,32 @@ export default function CommercializationSection({ user }) {
 
   return (
     <>
+      {/* Research Update context banner */}
+      {fromUpdate && (
+        <div style={{
+          marginBottom: 16,
+          padding: '10px 16px',
+          borderRadius: 8,
+          background: 'linear-gradient(90deg, #fffbeb, #fef3c7)',
+          border: '1px solid #fcd34d',
+          display: 'flex', alignItems: 'center', gap: 12,
+          fontSize: '0.82rem', color: '#92400e',
+        }}>
+          <i className="fas fa-rotate-left" style={{ color: '#d97706' }} />
+          <span style={{ flex: 1 }}>
+            <strong>Research Update — </strong>
+            Edit this record, then go back and mark it as <strong>Updated</strong>.
+          </span>
+          <Link
+            to="/my-update"
+            className="btn btn--sm btn--ghost"
+            style={{ color: '#b45309', border: '1px solid #f59e0b', whiteSpace: 'nowrap' }}
+          >
+            <i className="fas fa-arrow-left" /> Back to Research Update
+          </Link>
+        </div>
+      )}
+
       {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
 
       {canWrite && (

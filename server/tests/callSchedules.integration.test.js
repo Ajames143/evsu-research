@@ -109,6 +109,7 @@ describe('Call Schedules API', () => {
 
     it('inserts when the window has no schedule yet', async () => {
       db.query
+        .mockResolvedValueOnce([[]])                       // siblings lookup
         .mockResolvedValueOnce([[]])                       // existing lookup
         .mockResolvedValueOnce([[{ today: '2026-01-01' }]]) // CURDATE()
         .mockResolvedValueOnce([{ insertId: 7 }])          // insert
@@ -117,12 +118,13 @@ describe('Call Schedules API', () => {
       const res = await request(app).put('/api/call-schedules').send(validBody);
 
       expect(res.status).toBe(200);
-      expect(db.query.mock.calls[2][0]).toContain('INSERT INTO call_schedules');
+      expect(db.query.mock.calls[3][0]).toContain('INSERT INTO call_schedules');
       expect(res.body.data.id).toBe(7);
     });
 
     it('updates the existing row for the same window', async () => {
       db.query
+        .mockResolvedValueOnce([[]])                       // siblings lookup
         .mockResolvedValueOnce([[{ id: 7, host: 'Old host' }]])
         .mockResolvedValueOnce([[{ today: '2026-01-01' }]])
         .mockResolvedValueOnce([{ affectedRows: 1 }])
@@ -131,7 +133,7 @@ describe('Call Schedules API', () => {
       const res = await request(app).put('/api/call-schedules').send(validBody);
 
       expect(res.status).toBe(200);
-      expect(db.query.mock.calls[2][0]).toContain('UPDATE call_schedules');
+      expect(db.query.mock.calls[3][0]).toContain('UPDATE call_schedules');
     });
 
     it('audits a first publish as a create and a later save as an update', async () => {
@@ -147,10 +149,12 @@ describe('Call Schedules API', () => {
       probeApp.use('/api/call-schedules', callSchedulesRouter);
 
       db.query
+        .mockResolvedValueOnce([[]])                       // siblings lookup
         .mockResolvedValueOnce([[]])
         .mockResolvedValueOnce([[{ today: '2026-01-01' }]])
         .mockResolvedValueOnce([{ insertId: 9 }])
         .mockResolvedValueOnce([[{ id: 9 }]])
+        .mockResolvedValueOnce([[]])                       // siblings lookup
         .mockResolvedValueOnce([[{ id: 9 }]])
         .mockResolvedValueOnce([[{ today: '2026-01-01' }]])
         .mockResolvedValueOnce([{ affectedRows: 1 }])
@@ -165,6 +169,7 @@ describe('Call Schedules API', () => {
     describe('host campuses and institutions', () => {
       it('composes the display line from the two lists, campuses first', async () => {
         db.query
+          .mockResolvedValueOnce([[]])                       // siblings lookup
           .mockResolvedValueOnce([[]])
           .mockResolvedValueOnce([[{ today: '2026-01-01' }]])
           .mockResolvedValueOnce([{ insertId: 5 }])
@@ -172,7 +177,7 @@ describe('Call Schedules API', () => {
 
         await request(app).put('/api/call-schedules').send(validBody);
 
-        const params = db.query.mock.calls[2][1];
+        const params = db.query.mock.calls[3][1];
         expect(params).toContain('Tanauan Campus, School of Technology, School of Education');
         expect(params).toContain(JSON.stringify(['Tanauan Campus']));
         expect(params).toContain(JSON.stringify(['School of Technology', 'School of Education']));
@@ -180,6 +185,7 @@ describe('Call Schedules API', () => {
 
       it('drops blank entries the editor leaves behind', async () => {
         db.query
+          .mockResolvedValueOnce([[]])                       // siblings lookup
           .mockResolvedValueOnce([[]])
           .mockResolvedValueOnce([[{ today: '2026-01-01' }]])
           .mockResolvedValueOnce([{ insertId: 5 }])
@@ -191,7 +197,7 @@ describe('Call Schedules API', () => {
           host_institutions: [],
         });
 
-        const params = db.query.mock.calls[2][1];
+        const params = db.query.mock.calls[3][1];
         expect(params).toContain(JSON.stringify(['Ormoc Campus']));
         expect(params).toContain('Ormoc Campus');   // the composed line
       });
@@ -228,6 +234,7 @@ describe('Call Schedules API', () => {
 
     it('rejects a schedule whose dates have already passed', async () => {
       db.query
+        .mockResolvedValueOnce([[]])                        // siblings lookup
         .mockResolvedValueOnce([[]])                        // no existing row
         .mockResolvedValueOnce([[{ today: '2026-10-01' }]]); // CURDATE()
 
@@ -235,11 +242,12 @@ describe('Call Schedules API', () => {
 
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/already passed/);
-      expect(db.query).toHaveBeenCalledTimes(2);   // nothing was written
+      expect(db.query).toHaveBeenCalledTimes(3);   // nothing was written
     });
 
     it('still saves an old window whose dates are unchanged', async () => {
       db.query
+        .mockResolvedValueOnce([[]])                       // siblings lookup
         .mockResolvedValueOnce([[{ id: 7, ...validBody }]])
         .mockResolvedValueOnce([[{ today: '2026-10-01' }]])
         .mockResolvedValueOnce([{ affectedRows: 1 }])
@@ -249,7 +257,7 @@ describe('Call Schedules API', () => {
         .send({ ...validBody, notes: 'Venue moved to the AVR.' });
 
       expect(res.status).toBe(200);
-      expect(db.query.mock.calls[2][0]).toContain('UPDATE call_schedules');
+      expect(db.query.mock.calls[3][0]).toContain('UPDATE call_schedules');
     });
 
     it.each([

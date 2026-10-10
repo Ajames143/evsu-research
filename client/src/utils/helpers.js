@@ -63,6 +63,15 @@ export function formatDate(dateStr) {
 }
 
 /**
+ * A stored code as readable text: 'under_review' → 'Under Review'. Use a
+ * label map when one exists; this is the fallback so a code never shows raw.
+ */
+export function humanize(code) {
+  if (!code) return '—';
+  return String(code).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/**
  * Truncate a string to a max length with ellipsis.
  */
 export function truncate(str, maxLen = 60) {

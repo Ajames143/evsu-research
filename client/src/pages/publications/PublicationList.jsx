@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { facultyApi } from '../../api/facultyApi';
 import { publicationsApi } from '../../api/publicationsApi';
+import { proposalsApi } from '../../api/proposalsApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
@@ -10,9 +12,12 @@ import RequestCertificateModal from '../../components/certificates/RequestCertif
 import { PUBLICATION_TYPES, PUBLICATION_STATUSES, PUBLICATION_UTILIZATIONS, PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
 import { rowNumber } from '../../utils/helpers.js';
 import VerificationBadge from '../../components/ui/VerificationBadge.jsx';
+import LoadError from '../../components/ui/LoadError.jsx';
+import EmptyState from '../../components/ui/EmptyState.jsx';
 
 const emptyForm = {
   title: '',
+  proposal_id: '',
   publication_type: 'journal_article',
   // Journal Article only
   journal_name: '',
@@ -153,97 +158,308 @@ function IndexBadge({ indexType }) {
 
 function TypeBadge({ type }) {
   const label = PUBLICATION_TYPES[type] || PUBLICATION_TYPES.journal_article;
+  const styles = {
+    journal_article: {
+      bg: 'rgba(37, 99, 235, 0.1)',
+      color: '#1d4ed8',
+      border: '1px solid rgba(37, 99, 235, 0.25)',
+      icon: 'fa-book-open',
+    },
+    book_chapter: {
+      bg: 'rgba(126, 34, 206, 0.1)',
+      color: '#7e22ce',
+      border: '1px solid rgba(126, 34, 206, 0.25)',
+      icon: 'fa-bookmark',
+    },
+    book: {
+      bg: 'rgba(13, 148, 136, 0.1)',
+      color: '#0f766e',
+      border: '1px solid rgba(13, 148, 136, 0.25)',
+      icon: 'fa-book',
+    },
+  }[type] || {
+    bg: 'var(--border-color-subtle)',
+    color: 'var(--text-secondary)',
+    border: '1px solid var(--border-color)',
+    icon: 'fa-file-lines',
+  };
+
   return (
     <span style={{
-      background: 'var(--border-color-subtle)', color: 'var(--text-secondary)',
-      padding: '3px 10px', borderRadius: 'var(--radius-full)',
-      fontSize: 'var(--text-xs)', fontWeight: 600, whiteSpace: 'nowrap',
-    }}>{label}</span>
-  );
-}
-
-/* ── Table columns ──
- * A journal article, a chapter and a book are described by different
- * bibliographic fields, so the table shows the columns of whichever type is
- * filtered for rather than one set of columns that is half empty on every
- * row. With no type filter the union is shown, with Publication Type naming
- * which row is which.
- *
- * Long values clip to one line and carry the full text in `title`.
- */
-const CELL_CLIP = 40;
-
-function CellText({ value, max = CELL_CLIP }) {
-  if (value === null || value === undefined || String(value).trim() === '') {
-    return <span style={{ color: 'var(--text-muted)' }}>—</span>;
-  }
-  const text = String(value);
-  return (
-    <span title={text} style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-      {text.length > max ? `${text.slice(0, max).trimEnd()}…` : text}
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: 4,
+      background: styles.bg,
+      color: styles.color,
+      border: styles.border,
+      padding: '2px 8px',
+      borderRadius: 'var(--radius-full)',
+      fontSize: '0.7rem',
+      fontWeight: 600,
+      whiteSpace: 'nowrap',
+    }}>
+      <i className={`fas ${styles.icon}`} style={{ fontSize: '0.62rem' }} />
+      {label}
     </span>
   );
 }
 
-const COLUMNS = {
-  type:         { label: 'Publication Type', minWidth: 140, render: p => <TypeBadge type={p.publication_type} /> },
-  title:        { label: 'Title', minWidth: 260, render: p => (
-                    <span title={p.title} style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{p.title}</span>
-                  ) },
-  journal_name: { label: 'Journal Name', minWidth: 190, render: p => <CellText value={p.journal_name} /> },
-  volume_no:    { label: 'Volume No.', minWidth: 100, render: p => <CellText value={p.volume_no} max={12} /> },
-  issue_no:     { label: 'Issue No.', minWidth: 100, render: p => <CellText value={p.issue_no} max={12} /> },
-  publisher:    { label: 'Publisher', minWidth: 190, render: p => <CellText value={p.publisher} /> },
-  isbn:         { label: 'ISBN', minWidth: 140, render: p => <CellText value={p.isbn} max={20} /> },
-  // The two co-author lists stay apart: one is linked to faculty records, the
-  // other is typed text naming an outside author and their school.
-  co_faculty:   { label: 'Co-Author(s) — Faculty', minWidth: 190, render: p => <CellText value={p.co_author_names} max={60} /> },
-  co_external:  { label: 'Other Co-Author(s) from another School', minWidth: 230, render: p => <CellText value={p.co_authors} max={60} /> },
-  indexing:     { label: 'Indexing', minWidth: 150, render: p => <IndexBadge indexType={p.index_type} /> },
-  // The exact date once there is one; rows filed before the date was asked
-  // for still show their year.
-  date:         { label: 'Date Published', minWidth: 130, nowrap: true,
-                  render: p => (p.publication_date ? fmtDate(p.publication_date) : (p.publication_year || '—')) },
-  status:       { label: 'Status', minWidth: 130, render: p => (
-                    <span className="badge badge--sm" style={{
-                      background: (p.publication_status || 'published') === 'published' ? 'var(--color-success-light)' : 'var(--color-warning-light)',
-                      color: (p.publication_status || 'published') === 'published' ? 'var(--color-success)' : 'var(--color-warning)',
-                    }}>{PUBLICATION_STATUSES[p.publication_status || 'published']}</span>
-                  ) },
-  // Only published papers count; what varies after that is what became of it.
-  utilization:  { label: 'Utilization', minWidth: 140, render: p => <StatusBadge status={p.utilization || 'none'} /> },
-  verification: { label: 'Verification', minWidth: 150, render: p => <VerificationBadge record={p} /> },
-  url:          { label: 'URL', minWidth: 150, render: p => (p.url ? (
-                    <a href={p.url} target="_blank" rel="noopener noreferrer" title={p.url}
-                       style={{ color: '#0891B2', fontSize: '0.8125rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                      <i className="fas fa-link" style={{ fontSize: '0.7rem' }} /> Open
-                    </a>
-                  ) : <span style={{ color: 'var(--text-muted)' }}>—</span>) },
-  file:         { label: 'PDF File', minWidth: 170, render: p => (p.file_path ? (
-                    <a href={`/${p.file_path}`} target="_blank" rel="noopener noreferrer" title={p.file_name || 'PDF'}
-                       style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--color-primary)', fontSize: '0.8125rem', fontWeight: 600 }}>
-                      <i className="fas fa-file-pdf" />
-                      <span style={{ maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {p.file_name || 'PDF'}
-                      </span>
-                    </a>
-                  ) : <span style={{ color: 'var(--text-muted)' }}>—</span>) },
-};
+/** Full-detail modal for comprehensive bibliographic view on demand. */
+function ViewPublicationModal({ open, onClose, publication, onEdit, onRequestCert, canEdit, canRequestCert }) {
+  if (!open || !publication) return null;
+  const p = publication;
+  const leadAuthor = displayName(p);
+  const facultyCo = p.co_author_names ? p.co_author_names.split(',').map(s => s.trim()).filter(Boolean) : [];
+  const externalCo = parseExternalCoAuthors(p.co_authors);
+  const fileUrl = p.file_path ? (p.file_path.startsWith('/') ? p.file_path : `/${p.file_path}`) : null;
 
-const COMMON_TAIL = ['co_faculty', 'co_external', 'indexing', 'status', 'date', 'utilization', 'verification', 'url', 'file'];
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Publication Details"
+      size="lg"
+      footer={(
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+          <div>
+            {canEdit && (
+              <button
+                type="button"
+                className="btn btn--secondary btn--sm"
+                onClick={() => { onClose(); onEdit(p); }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <i className="fas fa-pencil" /> Edit Record
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {canRequestCert && (
+              <button
+                type="button"
+                className="btn btn--primary btn--sm"
+                onClick={() => { onClose(); onRequestCert(p); }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <i className="fas fa-certificate" /> Request Certificate
+              </button>
+            )}
+            <button type="button" className="btn btn--ghost btn--sm" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        {/* Title & Badges */}
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+            <TypeBadge type={p.publication_type} />
+            <IndexBadge indexType={p.index_type} />
+            <VerificationBadge record={p} />
+            {(p.publication_status || 'published') === 'published' ? (
+              <span className="badge badge--sm" style={{ background: 'var(--color-success-light)', color: 'var(--color-success)' }}>
+                Published
+              </span>
+            ) : (
+              <span className="badge badge--sm" style={{ background: 'var(--color-warning-light)', color: 'var(--color-warning)' }}>
+                {PUBLICATION_STATUSES[p.publication_status] || p.publication_status}
+              </span>
+            )}
+          </div>
+          <h2 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.4, margin: 0 }}>
+            {p.title}
+          </h2>
+          {p.proposal_title && (
+            <div style={{ marginTop: 8, fontSize: '0.8125rem', color: 'var(--color-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <i className="fas fa-link" />
+              <span>Originated from research: <strong>{p.proposal_title}</strong></span>
+            </div>
+          )}
+        </div>
 
-const TYPE_COLUMNS = {
-  journal_article: ['type', 'title', 'journal_name', 'volume_no', 'issue_no', ...COMMON_TAIL],
-  book_chapter:    ['title', 'publisher', ...COMMON_TAIL],
-  book:            ['title', 'publisher', 'isbn', ...COMMON_TAIL],
-};
+        {/* Bibliographic Info Grid */}
+        <div style={{
+          background: 'var(--bg-card-hover, #f9fafb)',
+          border: '1px solid var(--border-color-subtle, #e5e7eb)',
+          borderRadius: 8,
+          padding: 16,
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gap: 16,
+        }}>
+          {p.publication_type === 'journal_article' ? (
+            <>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Journal Name</div>
+                <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: 2 }}>{p.journal_name || '—'}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Volume & Issue</div>
+                <div style={{ fontSize: '0.875rem', color: 'var(--text-primary)', marginTop: 2 }}>
+                  {[p.volume_no ? `Vol. ${p.volume_no}` : null, p.issue_no ? `Issue ${p.issue_no}` : null].filter(Boolean).join(', ') || '—'}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Publisher</div>
+                <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: 2 }}>{p.publisher || '—'}</div>
+              </div>
+              {p.isbn && (
+                <div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>ISBN</div>
+                  <div style={{ fontSize: '0.875rem', color: 'var(--text-primary)', marginTop: 2 }}>{p.isbn}</div>
+                </div>
+              )}
+            </>
+          )}
 
-/** No type filter: every bibliographic column, with the type named. */
-const ALL_TYPE_COLUMNS = [
-  'type', 'title', 'journal_name', 'volume_no', 'issue_no', 'publisher', 'isbn', ...COMMON_TAIL,
-];
+          <div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Date Published</div>
+            <div style={{ fontSize: '0.875rem', color: 'var(--text-primary)', marginTop: 2 }}>
+              {p.publication_date ? fmtDate(p.publication_date) : (p.publication_year || '—')}
+            </div>
+          </div>
 
-const columnsFor = (typeFilter) => TYPE_COLUMNS[typeFilter] || ALL_TYPE_COLUMNS;
+          <div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Post-Research Utilization</div>
+            <div style={{ fontSize: '0.875rem', marginTop: 2 }}>
+              <StatusBadge status={p.utilization || 'none'} />
+            </div>
+          </div>
+        </div>
+
+        {/* Authors Roster */}
+        <div>
+          <h3 style={{ fontSize: '0.875rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 10, letterSpacing: '0.05em' }}>
+            Authors & Contributors
+          </h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {/* Lead author */}
+            <div style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              padding: '10px 14px', borderRadius: 8, background: '#fff',
+              border: '1px solid var(--border-color)',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{
+                  width: 32, height: 32, borderRadius: '50%',
+                  background: 'rgba(37,99,235,0.1)', color: 'var(--color-primary)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontWeight: 700, fontSize: '0.8rem',
+                }}>
+                  {leadAuthor[0] || 'A'}
+                </div>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.875rem', color: 'var(--text-primary)' }}>{leadAuthor}</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{p.department ? `${p.department}, EVSU` : 'Eastern Visayas State University'}</div>
+                </div>
+              </div>
+              <span className="badge badge--sm" style={{ background: 'rgba(37,99,235,0.1)', color: 'var(--color-primary)', fontWeight: 600 }}>
+                Lead Author
+              </span>
+            </div>
+
+            {/* Faculty Co-Authors */}
+            {facultyCo.map((name, i) => (
+              <div key={`fac-${i}`} style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                padding: '8px 14px', borderRadius: 8, background: '#fff',
+                border: '1px solid var(--border-color)',
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{
+                    width: 28, height: 28, borderRadius: '50%',
+                    background: 'rgba(14,165,233,0.1)', color: '#0284c7',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontWeight: 600, fontSize: '0.75rem',
+                  }}>
+                    {name[0] || 'C'}
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 500, fontSize: '0.84rem', color: 'var(--text-primary)' }}>{name}</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Faculty Co-Author (EVSU)</div>
+                  </div>
+                </div>
+                <span style={{ fontSize: '0.7rem', color: '#0284c7', fontWeight: 600 }}>
+                  Linked Faculty
+                </span>
+              </div>
+            ))}
+
+            {/* External Co-Authors */}
+            {externalCo.map((ext, i) => (
+              <div key={`ext-${i}`} style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                padding: '8px 14px', borderRadius: 8, background: '#fff',
+                border: '1px solid var(--border-color)',
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{
+                    width: 28, height: 28, borderRadius: '50%',
+                    background: 'rgba(107,114,128,0.1)', color: '#4b5563',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontWeight: 600, fontSize: '0.75rem',
+                  }}>
+                    {ext.name[0] || 'E'}
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 500, fontSize: '0.84rem', color: 'var(--text-primary)' }}>{ext.name}</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{ext.school || 'External Institution'}</div>
+                  </div>
+                </div>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                  External Co-Author
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Links & Documents */}
+        <div>
+          <h3 style={{ fontSize: '0.875rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 10, letterSpacing: '0.05em' }}>
+            Files & External Links
+          </h3>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            {fileUrl ? (
+              <a
+                href={fileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn--secondary btn--sm"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textDecoration: 'none' }}
+              >
+                <i className="fas fa-file-pdf" style={{ color: '#dc2626' }} />
+                <span>View Full Paper ({p.file_name || 'PDF'}{p.file_size ? ` · ${fmtBytes(p.file_size)}` : ''})</span>
+              </a>
+            ) : (
+              <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                No PDF document attached
+              </span>
+            )}
+
+            {p.url && (
+              <a
+                href={p.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn--ghost btn--sm"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textDecoration: 'none' }}
+              >
+                <i className="fas fa-external-link-alt" style={{ color: '#0284c7' }} />
+                <span>Open External Link / DOI</span>
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
 
 /**
  * Co-authors who hold a faculty account are picked from the roster instead of
@@ -496,15 +712,9 @@ export default function PublicationList() {
   const [typeFilter, setTypeFilter] = useState('');
   const [page, setPage] = useState(1);
 
-  // The table's columns follow the type being filtered for: an article shows
-  // journal/volume/issue, a chapter and a book show the publisher (and the
-  // book its ISBN). See COLUMNS above.
-  const columns = columnsFor(typeFilter);
-  const columnCount = 1 + columns.length + (isReviewer ? 1 : 0) + (canCreate || isReviewer ? 1 : 0);
-  const tableMinWidth = 90
-    + columns.reduce((w, k) => w + (COLUMNS[k].minWidth || 140), 0)
-    + (isReviewer ? 140 : 0)
-    + ((canCreate || isReviewer) ? 110 : 0);
+  const [viewingPub, setViewingPub] = useState(null);
+  const columnCount = 8;
+  const tableMinWidth = 1050;
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -526,6 +736,14 @@ export default function PublicationList() {
   const [confirm, setConfirm] = useState(null);
   const [actionError, setActionError] = useState('');
   const [certModalPub, setCertModalPub] = useState(null);
+  const [proposals, setProposals] = useState([]);
+
+  useEffect(() => {
+    if (!canCreate && !isReviewer) return;
+    proposalsApi.list({ per_page: 200 })
+      .then(r => setProposals(r.data?.data || []))
+      .catch(() => setProposals([]));
+  }, [canCreate, isReviewer]);
 
   const [debSearch, setDebSearch] = useState('');
   useEffect(() => {
@@ -574,10 +792,33 @@ export default function PublicationList() {
     setModalOpen(true);
   };
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('new') === '1' || searchParams.get('create') === '1') {
+      const propId = searchParams.get('proposal_id');
+      const propTitle = searchParams.get('title');
+      resetForm();
+      setModalMode('create');
+      setForm(prev => ({
+        ...emptyForm,
+        ...(propId ? { proposal_id: Number(propId) } : {}),
+        ...(propTitle ? { title: propTitle } : {}),
+      }));
+      setModalOpen(true);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('new');
+      nextParams.delete('create');
+      nextParams.delete('proposal_id');
+      nextParams.delete('title');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
   const openEditModal = (p) => {
     setSelectedPub(p);
     setForm({
       title: p.title || '',
+      proposal_id: p.proposal_id ?? '',
       publication_type: p.publication_type || 'journal_article',
       journal_name: p.journal_name || '',
       volume_no: p.volume_no || '',
@@ -601,6 +842,22 @@ export default function PublicationList() {
     setModalMode('edit');
     setModalOpen(true);
   };
+
+  // Auto-open the edit modal when arriving with ?edit=<id> (e.g. from Research Update)
+  useEffect(() => {
+    const editId = searchParams.get('edit');
+    if (!editId || pubs.length === 0) return;
+    const pub = pubs.find(p => String(p.id) === editId);
+    if (!pub) return;
+    openEditModal(pub);
+    const next = new URLSearchParams(searchParams);
+    next.delete('edit');
+    setSearchParams(next, { replace: true });
+  // openEditModal is stable; pubs/searchParams are the real deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pubs, searchParams.toString()]);
+
+  const fromUpdate = searchParams.get('from') === 'update';
 
   const closeModal = () => {
     setModalOpen(false);
@@ -651,6 +908,7 @@ export default function PublicationList() {
 
       const payload = {
         title: form.title.trim(),
+        proposal_id: form.proposal_id ? Number(form.proposal_id) : null,
         publication_type: form.publication_type,
         index_type: form.index_types,
         publication_date: form.publication_date,
@@ -678,6 +936,14 @@ export default function PublicationList() {
       } else if (selectedPub) {
         await publicationsApi.update(selectedPub.id, payload);
         setFormSuccess('Publication updated successfully.');
+      }
+
+      if (form.proposal_id && pubId) {
+        try {
+          await proposalsApi.linkPublication(form.proposal_id, pubId);
+        } catch {
+          // Non-blocking if already linked
+        }
       }
 
       try {
@@ -732,7 +998,31 @@ export default function PublicationList() {
         )}
       </div>
 
-      {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
+      {error && <LoadError message={error} onRetry={fetchPublications} style={{ marginBottom: 20 }} />}
+
+      {/* Research Update context banner */}
+      {fromUpdate && (
+        <div style={{
+          marginBottom: 16, padding: '10px 16px', borderRadius: 8,
+          background: 'linear-gradient(90deg, #fffbeb, #fef3c7)',
+          border: '1px solid #fcd34d',
+          display: 'flex', alignItems: 'center', gap: 12,
+          fontSize: '0.82rem', color: '#92400e',
+        }}>
+          <i className="fas fa-rotate-left" style={{ color: '#d97706' }} />
+          <span style={{ flex: 1 }}>
+            <strong>Research Update — </strong>
+            Edit this record, then go back and mark it as <strong>Updated</strong>.
+          </span>
+          <Link
+            to="/my-update"
+            className="btn btn--sm btn--ghost"
+            style={{ color: '#b45309', border: '1px solid #f59e0b', whiteSpace: 'nowrap' }}
+          >
+            <i className="fas fa-arrow-left" /> Back to Research Update
+          </Link>
+        </div>
+      )}
 
           {/* Search + Filter */}
           <div className="cluster" style={{ gap: 12, marginBottom: 20 }}>
@@ -808,13 +1098,13 @@ export default function PublicationList() {
                 <thead>
                   <tr>
                     <th className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>#</th>
-                    {columns.map(key => (
-                      <th key={key} style={{ paddingLeft: 16, paddingRight: 16, minWidth: COLUMNS[key].minWidth }}>
-                        {COLUMNS[key].label}
-                      </th>
-                    ))}
-                    {isReviewer && <th style={{ paddingLeft: 16, paddingRight: 16 }}>Faculty</th>}
-                    {(canCreate || isReviewer) && <th style={{ paddingLeft: 16, paddingRight: 16 }}>Actions</th>}
+                    <th style={{ paddingLeft: 16, paddingRight: 16, minWidth: 280 }}>Publication</th>
+                    <th style={{ paddingLeft: 16, paddingRight: 16, minWidth: 180 }}>Venue / Publisher</th>
+                    <th style={{ paddingLeft: 16, paddingRight: 16, minWidth: 170 }}>Author(s)</th>
+                    <th style={{ paddingLeft: 16, paddingRight: 16, minWidth: 130 }}>Indexing</th>
+                    <th style={{ paddingLeft: 16, paddingRight: 16, minWidth: 110 }}>Date Published</th>
+                    <th style={{ paddingLeft: 16, paddingRight: 16, minWidth: 130 }}>Verification</th>
+                    <th style={{ paddingLeft: 16, paddingRight: 16, minWidth: 120 }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -826,79 +1116,240 @@ export default function PublicationList() {
                     </tr>
                   ) : pubs.length === 0 ? (
                     <tr>
-                      <td colSpan={columnCount} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
-                        <i className="fas fa-book" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
-                        No publications found
+                      <td colSpan={columnCount} style={{ padding: 0 }}>
+                        <EmptyState
+                          compact
+                          icon="fa-book"
+                          title="No publications yet"
+                          body={canCreate ? 'Add a publication once your research is published.' : 'No publication has been recorded yet.'}
+                          filtered={!!(search || utilization || typeFilter)}
+                          onClearFilters={() => { setSearch(''); setUtilization(''); setTypeFilter(''); setPage(1); }}
+                        />
                       </td>
                     </tr>
                   ) : pubs.map((p, i) => (
                     <tr key={p.id}>
-                      {/* Sequential display number — not the database id */}
-                      <td className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>{rowNumber(i, meta)}</td>
+                      {/* Sequential display number */}
+                      <td className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>
+                        {rowNumber(i, meta)}
+                      </td>
 
-                      {/* The filtered type's own columns, in form order */}
-                      {columns.map(key => (
-                        <td
-                          key={key}
-                          style={{
-                            paddingLeft: 16, paddingRight: 16,
-                            maxWidth: COLUMNS[key].minWidth ? COLUMNS[key].minWidth + 80 : undefined,
-                            whiteSpace: COLUMNS[key].nowrap ? 'nowrap' : undefined,
-                            color: '#6B7280', fontSize: '0.875rem',
-                          }}
-                        >
-                          {COLUMNS[key].render(p)}
-                        </td>
-                      ))}
+                      {/* 1. Publication Title & Meta */}
+                      <td style={{ paddingLeft: 16, paddingRight: 16, minWidth: 280, maxWidth: 360 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <button
+                            type="button"
+                            onClick={() => setViewingPub(p)}
+                            style={{
+                              background: 'none', border: 'none', padding: 0, textAlign: 'left',
+                              fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.875rem',
+                              lineHeight: 1.4, cursor: 'pointer',
+                            }}
+                            onMouseEnter={e => e.currentTarget.style.color = 'var(--color-primary)'}
+                            onMouseLeave={e => e.currentTarget.style.color = 'var(--text-primary)'}
+                            title="Click to view details"
+                          >
+                            {p.title}
+                          </button>
 
-                      {isReviewer && (
-                        <td style={{ color: '#6B7280', fontSize: '0.875rem' }}>
-                          {displayName(p)}
-                        </td>
-                      )}
-                      {(canCreate || isReviewer) && (
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                            {(isReviewer || p.instructor_id === user?.instructor_id) && (p.publication_status || 'published') === 'published' && (
-                              <button
-                                className="btn btn--ghost btn--icon btn--sm"
-                                title="Request Research Certificate"
-                                style={{ border: 'none', color: 'var(--color-primary)' }}
-                                onClick={() => setCertModalPub(p)}
-                              >
-                                <i className="fas fa-certificate" />
-                              </button>
-                            )}
-                            {(isReviewer || p.instructor_id === user?.instructor_id) && (
-                              <button
-                                className="btn btn--ghost btn--icon btn--sm"
-                                title="Edit"
-                                style={{ border: 'none', color: '#374151' }}
-                                onClick={() => openEditModal(p)}
-                              >
-                                <i className="fas fa-pencil" />
-                              </button>
-                            )}
-                            {(isReviewer || p.instructor_id === user?.instructor_id) && (
-                              <button
-                                onClick={() => handleDelete(p)}
-                                title="Delete"
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                            <TypeBadge type={p.publication_type} />
+
+                            {p.proposal_title && (
+                              <span
+                                title={`Originating Research: ${p.proposal_title}`}
                                 style={{
-                                  width: 28, height: 28, borderRadius: 6,
-                                  border: '1px solid #FCA5A5', background: 'transparent',
-                                  color: '#EF4444', cursor: 'pointer',
-                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                  fontSize: '0.8rem', transition: 'all 0.15s',
+                                  fontSize: '0.7rem', color: 'var(--color-primary)', fontWeight: 500,
+                                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                                  background: 'rgba(37,99,235,0.08)', padding: '2px 6px', borderRadius: 4,
+                                  maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                                 }}
-                                onMouseEnter={e => { e.currentTarget.style.background = '#FEE2E2'; }}
-                                onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
                               >
-                                <i className="fas fa-trash" />
-                              </button>
+                                <i className="fas fa-link" style={{ fontSize: '0.6rem' }} />
+                                {p.proposal_title}
+                              </span>
+                            )}
+
+                            {p.file_path && (
+                              <a
+                                href={p.file_path.startsWith('/') ? p.file_path : `/${p.file_path}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`Download PDF: ${p.file_name || 'Document'}`}
+                                style={{
+                                  display: 'inline-flex', alignItems: 'center', gap: 3,
+                                  fontSize: '0.68rem', fontWeight: 600, color: '#dc2626',
+                                  background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)',
+                                  padding: '1px 6px', borderRadius: 4, textDecoration: 'none',
+                                }}
+                                onClick={e => e.stopPropagation()}
+                              >
+                                <i className="fas fa-file-pdf" style={{ fontSize: '0.62rem' }} /> PDF
+                              </a>
+                            )}
+
+                            {p.url && (
+                              <a
+                                href={p.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`Open URL / DOI: ${p.url}`}
+                                style={{
+                                  display: 'inline-flex', alignItems: 'center', gap: 3,
+                                  fontSize: '0.68rem', fontWeight: 600, color: '#0284c7',
+                                  background: 'rgba(14,165,233,0.08)', border: '1px solid rgba(14,165,233,0.2)',
+                                  padding: '1px 6px', borderRadius: 4, textDecoration: 'none',
+                                }}
+                                onClick={e => e.stopPropagation()}
+                              >
+                                <i className="fas fa-external-link-alt" style={{ fontSize: '0.6rem' }} /> DOI / Link
+                              </a>
                             )}
                           </div>
-                        </td>
-                      )}
+                        </div>
+                      </td>
+
+                      {/* 2. Venue / Publisher */}
+                      <td style={{ paddingLeft: 16, paddingRight: 16, minWidth: 180, maxWidth: 240, fontSize: '0.84rem' }}>
+                        {p.publication_type === 'journal_article' ? (
+                          p.journal_name ? (
+                            <div>
+                              <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
+                                {p.journal_name}
+                              </div>
+                              {(p.volume_no || p.issue_no) && (
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                                  {[p.volume_no ? `Vol. ${p.volume_no}` : null, p.issue_no ? `Issue ${p.issue_no}` : null].filter(Boolean).join(', ')}
+                                </div>
+                              )}
+                            </div>
+                          ) : <span style={{ color: 'var(--text-muted)' }}>—</span>
+                        ) : (
+                          p.publisher ? (
+                            <div>
+                              <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
+                                {p.publisher}
+                              </div>
+                              {p.isbn && (
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                                  ISBN: {p.isbn}
+                                </div>
+                              )}
+                            </div>
+                          ) : <span style={{ color: 'var(--text-muted)' }}>—</span>
+                        )}
+                      </td>
+
+                      {/* 3. Author(s) */}
+                      <td style={{ paddingLeft: 16, paddingRight: 16, minWidth: 170, maxWidth: 220 }}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.84rem', fontWeight: 500, color: 'var(--text-primary)' }}>
+                            <i className="fas fa-user-circle" style={{ fontSize: '0.8rem', color: 'var(--color-primary)', opacity: 0.8 }} />
+                            <span>{displayName(p)}</span>
+                          </div>
+                          {(() => {
+                            const facultyCo = p.co_author_names ? p.co_author_names.split(',').map(s => s.trim()).filter(Boolean) : [];
+                            const externalCo = parseExternalCoAuthors(p.co_authors).map(a => a.name);
+                            const allCo = [...facultyCo, ...externalCo];
+                            if (allCo.length === 0) {
+                              return (
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontStyle: 'italic', marginTop: 2 }}>
+                                  Sole Author
+                                </div>
+                              );
+                            }
+                            return (
+                              <div
+                                title={`Co-Authors:\n${allCo.join('\n')}`}
+                                style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 4 }}
+                              >
+                                <span style={{ color: 'var(--text-muted)' }}>with</span>
+                                <span style={{ fontWeight: 500 }}>
+                                  {allCo.length <= 2 ? allCo.join(', ') : `${allCo[0]} +${allCo.length - 1} more`}
+                                </span>
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      </td>
+
+                      {/* 4. Indexing */}
+                      <td style={{ paddingLeft: 16, paddingRight: 16, minWidth: 130 }}>
+                        <IndexBadge indexType={p.index_type} />
+                      </td>
+
+                      {/* 5. Date Published */}
+                      <td style={{ paddingLeft: 16, paddingRight: 16, minWidth: 110, whiteSpace: 'nowrap', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                        {p.publication_date ? fmtDate(p.publication_date) : (p.publication_year || '—')}
+                      </td>
+
+                      {/* 6. Verification */}
+                      <td style={{ paddingLeft: 16, paddingRight: 16, minWidth: 130 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <VerificationBadge record={p} />
+                          {p.publication_status && p.publication_status !== 'published' && (
+                            <span className="badge badge--sm" style={{
+                              background: 'var(--color-warning-light)', color: 'var(--color-warning)', width: 'fit-content'
+                            }}>
+                              {PUBLICATION_STATUSES[p.publication_status] || p.publication_status}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* 7. Actions */}
+                      <td style={{ paddingLeft: 16, paddingRight: 16, minWidth: 120 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <button
+                            className="btn btn--ghost btn--icon btn--sm"
+                            title="View Details"
+                            style={{ border: 'none', color: 'var(--text-secondary)' }}
+                            onClick={() => setViewingPub(p)}
+                          >
+                            <i className="fas fa-eye" />
+                          </button>
+
+                          {(isReviewer || p.instructor_id === user?.instructor_id) && (p.publication_status || 'published') === 'published' && (
+                            <button
+                              className="btn btn--ghost btn--icon btn--sm"
+                              title="Request Research Certificate"
+                              style={{ border: 'none', color: 'var(--color-primary)' }}
+                              onClick={() => setCertModalPub(p)}
+                            >
+                              <i className="fas fa-certificate" />
+                            </button>
+                          )}
+
+                          {(isReviewer || p.instructor_id === user?.instructor_id) && (
+                            <button
+                              className="btn btn--ghost btn--icon btn--sm"
+                              title="Edit"
+                              style={{ border: 'none', color: '#374151' }}
+                              onClick={() => openEditModal(p)}
+                            >
+                              <i className="fas fa-pencil" />
+                            </button>
+                          )}
+
+                          {(isReviewer || p.instructor_id === user?.instructor_id) && (
+                            <button
+                              onClick={() => handleDelete(p)}
+                              title="Delete"
+                              style={{
+                                width: 28, height: 28, borderRadius: 6,
+                                border: '1px solid #FCA5A5', background: 'transparent',
+                                color: '#EF4444', cursor: 'pointer',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                fontSize: '0.8rem', transition: 'all 0.15s',
+                              }}
+                              onMouseEnter={e => { e.currentTarget.style.background = '#FEE2E2'; }}
+                              onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
+                            >
+                              <i className="fas fa-trash" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -912,7 +1363,7 @@ export default function PublicationList() {
                   Showing {((meta.page - 1) * meta.per_page) + 1}–{Math.min(meta.page * meta.per_page, meta.total)} of {meta.total}
                 </span>
                 <div style={{ display: 'flex', gap: 4 }}>
-                  <button className="btn btn--ghost btn--sm" disabled={meta.page <= 1} onClick={() => setPage(p => p - 1)}>
+                  <button className="btn btn--ghost btn--sm" disabled={meta.page <= 1} onClick={() => setPage(p => p - 1)} aria-label="Previous page" title="Previous page">
                     <i className="fas fa-chevron-left" />
                   </button>
                   {Array.from({ length: meta.last_page }, (_, i) => i + 1)
@@ -923,7 +1374,7 @@ export default function PublicationList() {
                         ? <span key={`e${i}`} style={{ padding: '4px 6px', color: '#9CA3AF' }}>…</span>
                         : <button key={n} className={`btn btn--sm ${n === meta.page ? 'btn--primary' : 'btn--ghost'}`} onClick={() => setPage(n)}>{n}</button>
                     )}
-                  <button className="btn btn--ghost btn--sm" disabled={meta.page >= meta.last_page} onClick={() => setPage(p => p + 1)}>
+                  <button className="btn btn--ghost btn--sm" disabled={meta.page >= meta.last_page} onClick={() => setPage(p => p + 1)} aria-label="Next page" title="Next page">
                     <i className="fas fa-chevron-right" />
                   </button>
                 </div>
@@ -949,6 +1400,32 @@ export default function PublicationList() {
             <form id="pub-form" onSubmit={handleSubmitForm}>
               <FlashMessage type="danger" message={formError} onClose={() => setFormError('')} />
               <FlashMessage type="success" message={formSuccess} onClose={() => setFormSuccess('')} />
+
+              <div className="form-group">
+                <label className="form-label">Originating Research / Complete Paper</label>
+                <div style={{ position: 'relative' }}>
+                  <select
+                    className="form-input"
+                    value={form.proposal_id}
+                    onChange={handleFormChange('proposal_id')}
+                    style={{ appearance: 'none', paddingRight: 32 }}
+                  >
+                    <option value="">— None (Independent Publication) —</option>
+                    {proposals.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.title} ({p.stage === 'completed' || p.progress_percent >= 100 ? 'Complete Paper' : (p.reference_code || `ID: ${p.id}`)})
+                      </option>
+                    ))}
+                  </select>
+                  <i className="fas fa-chevron-down" style={{
+                    position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
+                    color: '#9CA3AF', fontSize: '0.7rem', pointerEvents: 'none',
+                  }} />
+                </div>
+                <div style={{ color: '#9CA3AF', fontSize: '0.75rem', marginTop: 4 }}>
+                  Link this publication to a research project or complete paper to track it in its lifecycle.
+                </div>
+              </div>
 
               <div className="form-group">
                 <label className="form-label">Publication Type *</label>
@@ -1212,6 +1689,17 @@ export default function PublicationList() {
             open={!!certModalPub}
             onClose={() => setCertModalPub(null)}
             publication={certModalPub}
+          />
+
+          {/* View Publication Details Modal */}
+          <ViewPublicationModal
+            open={!!viewingPub}
+            onClose={() => setViewingPub(null)}
+            publication={viewingPub}
+            onEdit={openEditModal}
+            onRequestCert={(p) => setCertModalPub(p)}
+            canEdit={isReviewer || viewingPub?.instructor_id === user?.instructor_id}
+            canRequestCert={(isReviewer || viewingPub?.instructor_id === user?.instructor_id) && (viewingPub?.publication_status || 'published') === 'published'}
           />
 
           {/* Action error */}

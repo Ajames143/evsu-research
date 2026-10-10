@@ -8,6 +8,8 @@ import FlashMessage from '../components/ui/FlashMessage.jsx';
 import Pagination from '../components/ui/Pagination.jsx';
 import { SkeletonTable } from '../components/ui/Skeleton.jsx';
 import { formatDate, rowNumber } from '../utils/helpers.js';
+import { useConfirm } from '../components/ui/ConfirmDialog.jsx';
+import LoadError from '../components/ui/LoadError.jsx';
 
 /**
  * Update Cycles — ORME's side of the Faculty Update Cycle.
@@ -19,23 +21,24 @@ import { formatDate, rowNumber } from '../utils/helpers.js';
 const STATUS_FILTERS = [
   { key: '',            label: 'All' },
   { key: 'updated',     label: 'Updated' },
-  { key: 'not_updated', label: 'Not yet updated' },
-  { key: 'overdue',     label: 'Update overdue' },
+  { key: 'not_updated', label: 'Pending (on time)' },
+  { key: 'overdue',     label: 'Overdue' },
 ];
 
 const STATUS_BADGES = {
   updated:     { cls: 'badge--success', label: 'Updated' },
-  not_updated: { cls: 'badge--info',    label: 'Not yet updated' },
-  overdue:     { cls: 'badge--danger',  label: 'Update overdue' },
+  not_updated: { cls: 'badge--info',    label: 'Pending' },
+  overdue:     { cls: 'badge--danger',  label: 'Overdue' },
 };
 
 const EMPTY_FORM = { period_id: '', name: '', opens_on: '', due_on: '' };
 
 export default function UpdateCycles() {
+  const confirm = useConfirm();
   const { user } = useAuth();
   const isHead = user?.role === 'admin';
 
-  const { data: cycleData, loading: cyclesLoading, refetch: refetchCycles } = useFetch('/update-cycles');
+  const { data: cycleData, loading: cyclesLoading, error: cyclesError, refetch: refetchCycles } = useFetch('/update-cycles');
   const cycles = cycleData?.data || [];
   const { data: periodData } = useFetch(isHead ? '/reporting-periods' : null);
   const periods = periodData?.data || [];
@@ -90,7 +93,7 @@ export default function UpdateCycles() {
   };
 
   const closeCycle = async () => {
-    if (!selected || !window.confirm(`Close "${selected.name}"? Faculty will no longer be able to submit.`)) return;
+    if (!selected || !(await confirm({ title: `Close ${selected.name}?`, message: 'Faculty will no longer be able to submit their updates for this cycle.', confirmText: 'Close Cycle', icon: 'fa-lock' }))) return;
     try {
       await updateCyclesApi.close(selected.id);
       setFlash({ type: 'success', msg: 'Update cycle closed.' });
@@ -125,8 +128,9 @@ export default function UpdateCycles() {
 
       {flash && <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />}
       {cyclesLoading && <SkeletonTable />}
+      {cyclesError && <LoadError message={cyclesError} onRetry={refetchCycles} />}
 
-      {!cyclesLoading && cycles.length === 0 && (
+      {!cyclesLoading && !cyclesError && cycles.length === 0 && (
         <div className="card">
           <div className="empty-state">
             <i className="fas fa-calendar-plus empty-state__icon" />

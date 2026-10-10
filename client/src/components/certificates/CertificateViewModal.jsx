@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../ui/Modal.jsx';
+import { useToast } from '../ui/Toast.jsx';
 import DocxPreview from './DocxPreview.jsx';
 import { base64ToBytes, downloadBytes, printDocxPreview } from './docxFile.js';
 import { certificateTypeOf } from './certificateTypes.js';
@@ -8,6 +9,7 @@ import { formatDate } from '../../utils/helpers.js';
 import { parseIndexTypes, PUBLICATION_INDEX_TYPES } from '../../utils/constants.js';
 
 export default function CertificateViewModal({ open, onClose, certificate }) {
+  const toast = useToast();
   const certRef = useRef(null);
   const docxRef = useRef(null);
   const [downloading, setDownloading] = useState(false);
@@ -79,7 +81,7 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
     // document's page, so it comes out as the office's form.
     if (usingDocxTemplate) {
       if (!printDocxPreview(docxRef.current, `Research Certificate - ${certificate.certificate_id}`)) {
-        alert('Please allow popups to print the certificate.');
+        toast.warning('Your browser blocked the print window. Allow pop-ups for this site, then try again.', 7000);
       }
       return;
     }
@@ -89,7 +91,7 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
 
     const printWindow = window.open('', '_blank', 'width=1100,height=800');
     if (!printWindow) {
-      alert('Please allow popups to print the certificate.');
+      toast.warning('Your browser blocked the print window. Allow pop-ups for this site, then try again.', 7000);
       return;
     }
 
@@ -170,7 +172,7 @@ export default function CertificateViewModal({ open, onClose, certificate }) {
       await html2pdf().set(opt).from(element).save();
     } catch (err) {
       console.error('PDF export failed:', err);
-      alert('Could not generate PDF. Please use the Print button to print or save as PDF.');
+      toast.error('Could not generate the PDF. Use Print instead, and choose "Save as PDF" as the printer.');
     } finally {
       setDownloading(false);
     }

@@ -10,7 +10,10 @@ const ACTIVE_RECORDS = `
   SELECT 'proposal' AS record_type, rp.id AS record_id, rp.title,
          rp.stage AS state, rp.submission_type AS subtype, rp.updated_at
     FROM research_proposals rp
-   WHERE rp.deleted_at IS NULL AND rp.instructor_id = ?
+   WHERE rp.deleted_at IS NULL
+     AND (rp.instructor_id = ? OR EXISTS (
+           SELECT 1 FROM submission_authors sa
+            WHERE sa.proposal_id = rp.id AND sa.instructor_id = ?))
      AND (rp.stage IN ('approved', 'ongoing')
           OR (rp.submission_type = 'complete_paper' AND rp.stage = 'completed'
               AND COALESCE(rp.is_published_study, 0) = 0
@@ -89,14 +92,14 @@ class UpdateCycleRepository extends BaseRepository {
   findActiveRecords(facultyId) {
     return this.rows(
       `SELECT * FROM (${ACTIVE_RECORDS}) r ORDER BY r.record_type, r.title`,
-      [facultyId, facultyId, facultyId]
+      [facultyId, facultyId, facultyId, facultyId]
     );
   }
 
   findActiveRecord(facultyId, type, id) {
     return this.row(
       'SELECT * FROM (' + ACTIVE_RECORDS + ') r WHERE r.record_type = ? AND r.record_id = ?',
-      [facultyId, facultyId, facultyId, type, id]
+      [facultyId, facultyId, facultyId, facultyId, type, id]
     );
   }
 

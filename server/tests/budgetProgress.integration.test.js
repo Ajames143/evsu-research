@@ -81,7 +81,7 @@ describe('Budget and Progress filtered reads', () => {
 
       const [sql, params] = dataCalls()[0];
       expect(sql).toContain('rp.instructor_id = ?');
-      expect(params).toEqual([50, 7]);
+      expect(params).toEqual([50, 50, 7]);
     });
   });
 
@@ -164,7 +164,7 @@ describe('Budget and Progress filtered reads', () => {
 
       const [sql, params] = dataCalls()[0];
       expect(sql).toContain('rp.instructor_id = ?');
-      expect(params).toEqual([50, 9]);
+      expect(params).toEqual([50, 50, 9]);
     });
   });
 });

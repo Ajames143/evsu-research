@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import api              from '../api/axios.js';
 import { progressApi } from '../api/progressApi';
 import { formatDate }    from '../utils/helpers.js';
@@ -7,8 +8,10 @@ import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
 import { useAuth }       from '../contexts/AuthContext.jsx';
 import ProposalComboBox  from '../components/ui/ProposalComboBox.jsx';
 import FilterBar         from '../components/ui/FilterBar.jsx';
+import MilestoneSuggestionPicker from '../components/proposals/MilestoneSuggestionPicker.jsx';
 import { useFilters }    from '../hooks/useFilters.js';
 import { useFetch }      from '../hooks/useFetch.js';
+import LoadError from '../components/ui/LoadError.jsx';
 
 /**
  * Query keys this page filters on — server/domain/progressFilters.js. Each
@@ -99,7 +102,14 @@ function ProjectRow({ project, index }) {
         <td className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>{index}</td>
 
         <td style={{ paddingLeft: 16, paddingRight: 16, maxWidth: 320 }}>
-          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{project.title}</div>
+          <Link
+            to={`/research/${project.id}`}
+            style={{ fontWeight: 600, color: 'var(--text-primary)', textDecoration: 'none' }}
+            onMouseEnter={e => e.currentTarget.style.color = 'var(--color-primary)'}
+            onMouseLeave={e => e.currentTarget.style.color = 'var(--text-primary)'}
+          >
+            {project.title}
+          </Link>
           {researcher && (
             <div style={{ marginTop: 2, fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
               <i className="fas fa-user" /> {researcher}
@@ -179,7 +189,9 @@ function ProjectRow({ project, index }) {
 /* ── main page ────────────────────────────────────────────────────────── */
 export default function Progress() {
   const { user } = useAuth();
-  const canWrite = ['admin', 'coordinator', 'faculty'].includes(user?.role);
+  const isFaculty = user?.role === 'faculty';
+  const isManager = ['admin', 'coordinator', 'staff'].includes(user?.role);
+  const canWrite = isFaculty;
 
   const [flash,    setFlash]    = useState(null);
   const [showForm, setShowForm] = useState(false);
@@ -330,6 +342,19 @@ export default function Progress() {
             </button>
           </div>
         )}
+        {isManager && (
+          <div className="content__actions">
+            <Link
+              to="/update-cycles"
+              className="btn btn--outline"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}
+              title="Launch or monitor faculty update cycles to request updates from all active research teams"
+            >
+              <i className="fas fa-bullhorn" />
+              <span>Request / Manage Updates</span>
+            </Link>
+          </div>
+        )}
       </div>
 
       {flash && <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />}
@@ -370,20 +395,16 @@ export default function Progress() {
               />
             </div>
 
+            <div className="form-group" style={{ marginBottom: 'var(--space-4)' }}>
+              <MilestoneSuggestionPicker
+                value={form.milestone}
+                onChange={milestone => setF(f => ({ ...f, milestone }))}
+                placeholder="e.g. Data collection completed, Phase 1 field testing"
+                required
+              />
+            </div>
+
             <div className="form-row">
-              <div className="form-group">
-                <label className="form-label" htmlFor="progress-milestone">
-                  Milestone <span className="required">*</span>
-                </label>
-                <input
-                  id="progress-milestone"
-                  className="form-input"
-                  value={form.milestone}
-                  onChange={upd('milestone')}
-                  required
-                  placeholder="e.g. Data collection completed"
-                />
-              </div>
               <div className="form-group">
                 <label className="form-label" htmlFor="progress-pct">
                   Completion (%) <span className="required">*</span>
@@ -450,7 +471,7 @@ export default function Progress() {
 
       {/* ── Loading / error ─────────────────────────────────────────────── */}
       {loading && <ProgressSkeleton />}
-      {error   && <div className="alert alert--danger">{error}</div>}
+      {error   && <LoadError message={error} onRetry={fetchAllProgress} />}
 
       {/* ── Content ─────────────────────────────────────────────────────── */}
       {!loading && !error && (

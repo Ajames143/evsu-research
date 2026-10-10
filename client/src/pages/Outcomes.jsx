@@ -8,11 +8,14 @@ import { ProgressSkeleton } from '../components/ui/Skeleton.jsx';
 import Pagination from '../components/ui/Pagination.jsx';
 import ProposalComboBox from '../components/ui/ProposalComboBox.jsx';
 import { FEATURES } from '../config/features.js';
+import { useConfirm } from '../components/ui/ConfirmDialog.jsx';
+import LoadError from '../components/ui/LoadError.jsx';
 
 const emptyIndicatorForm = { proposal_id: '', name: '', unit: '', baseline_value: '', target_value: '', target_date: '' };
 const emptyMilestoneForm = { proposal_id: '', title: '', due_date: '' };
 
 export default function Outcomes() {
+  const confirm = useConfirm();
   const { user } = useAuth();
   const isReviewer = ['admin', 'coordinator'].includes(user?.role);
   // Faculty own their indicators and milestones; managers act on any. Staff and
@@ -107,7 +110,7 @@ export default function Outcomes() {
   };
 
   const handleDeleteIndicator = async (ind) => {
-    if (!window.confirm(`Delete indicator "${ind.name}"? This cannot be undone.`)) return;
+    if (!(await confirm({ title: 'Delete indicator?', message: `"${ind.name}" will be permanently deleted. This cannot be undone.`, confirmText: 'Delete', danger: true }))) return;
     try {
       await outcomesApi.removeIndicator(ind.id);
       setFlash({ type: 'success', msg: 'Indicator deleted.' });
@@ -137,7 +140,7 @@ export default function Outcomes() {
   };
 
   const handleDeleteMilestone = async (m) => {
-    if (!window.confirm(`Delete milestone "${m.title}"? This cannot be undone.`)) return;
+    if (!(await confirm({ title: 'Delete milestone?', message: `"${m.title}" will be permanently deleted. This cannot be undone.`, confirmText: 'Delete', danger: true }))) return;
     try {
       await outcomesApi.removeMilestone(m.id);
       setFlash({ type: 'success', msg: 'Milestone deleted.' });
@@ -280,7 +283,7 @@ export default function Outcomes() {
       )}
 
       {loading && <ProgressSkeleton />}
-      {error && <div className="alert alert--danger">{error}</div>}
+      {error && <LoadError message={error} onRetry={() => { if (indicatorError) refetchIndicators(); if (milestoneError) refetchMilestones(); }} />}
 
       {!loading && !error && (
         <>

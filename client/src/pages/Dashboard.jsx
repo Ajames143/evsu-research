@@ -9,7 +9,6 @@ import {
 } from 'chart.js';
 import { Doughnut, Bar } from 'react-chartjs-2';
 import { useAuth } from '../contexts/AuthContext.jsx';
-import NewSubmissionButton from '../components/proposals/NewSubmissionButton.jsx';
 import { useDashboardStats } from '../hooks/useDashboardStats.js';
 import { useDashboardAnalytics } from '../hooks/useDashboardAnalytics.js';
 import AnalyticsSection from '../components/dashboard/AnalyticsSection.jsx';
@@ -19,6 +18,7 @@ import StatusBadge from '../components/ui/StatusBadge.jsx';
 import { DashboardSkeleton } from '../components/ui/Skeleton.jsx';
 import { researchRequirementsApi } from '../api/researchRequirementsApi';
 import { clearanceApi } from '../api/clearanceApi';
+import LoadError from '../components/ui/LoadError.jsx';
 
 ChartJS.register(
   ArcElement, Tooltip, Legend,
@@ -349,7 +349,7 @@ export default function Dashboard() {
   useEffect(() => { document.title = 'Dashboard | EVSU RMEIMS'; }, []);
 
   if (loading) return <DashboardSkeleton />;
-  if (error) return <div className="alert alert--danger" style={{ margin: 'var(--space-8)' }}>{error}</div>;
+  if (error) return <LoadError message={error} style={{ margin: 'var(--space-8)' }} />;
 
   const userName = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || 'System';
 
@@ -382,7 +382,6 @@ export default function Dashboard() {
               ? <><i className="fas fa-spinner fa-spin" /> Exporting…</>
               : <><i className="fas fa-file-excel" /> Export Excel</>}
           </button>
-          <NewSubmissionButton label="New Proposal" />
         </div>
       </div>
 

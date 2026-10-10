@@ -223,6 +223,103 @@ const NotificationService = {
       logger.error('Failed to notify faculty of certificate rejection', { recipients, certId, error: err.message });
     }
   },
+
+  /**
+   * Notify admins/coordinators and co-authors when a progress milestone is logged.
+   */
+  async notifyAdminProgressUpdate(proposalId, { milestone, percentage, remarks, authorName, proposalTitle, authorUserId }) {
+    try {
+      const title = proposalTitle || 'research';
+      const truncTitle = title.length > 55 ? title.substring(0, 55) + '…' : title;
+      const who = authorName || 'Research author';
+
+      // 1. Notify Monitors (Admin, Coordinator, Director)
+      const monitors = await userRepository.findActiveIdsByRoles(MONITOR_ROLES);
+      const monitorUserIds = monitors.map(m => m.id).filter(id => id !== authorUserId);
+
+      await this.notifyBulk(monitorUserIds, {
+        title:    `Progress Updated: ${percentage}%`,
+        message:  `${who} logged milestone "${milestone}" (${percentage}%) on "${truncTitle}".`,
+        icon:     'fa-chart-line',
+        link:     `/research/${proposalId}`,
+        category: 'proposal_updates',
+      });
+      this.emitToMonitors('progress:updated', { proposalId, percentage, milestone });
+
+      // 2. Notify other authors on the research team
+      const authorRows = await proposalRepository.findAuthorUserIds(proposalId);
+      const teammateUserIds = authorRows.map(a => a.user_id).filter(id => id !== authorUserId && !monitorUserIds.includes(id));
+      if (teammateUserIds.length > 0) {
+        await this.notifyBulk(teammateUserIds, {
+          title:    `Research Progress Updated (${percentage}%)`,
+          message:  `${who} logged a progress update on "${truncTitle}": ${milestone} (${percentage}%).`,
+          icon:     'fa-chart-line',
+          link:     `/research/${proposalId}`,
+          category: 'proposal_updates',
+        });
+      }
+    } catch (err) {
+      logger.error('Failed to notify progress update', { proposalId, error: err.message });
+    }
+  },
+
+  /**
+   * Notify admins/coordinators and co-authors when proposal details are modified.
+   */
+  async notifyAdminProposalUpdate(proposalId, { editorName, proposalTitle, editorUserId }) {
+    try {
+      const title = proposalTitle || 'research';
+      const truncTitle = title.length > 55 ? title.substring(0, 55) + '…' : title;
+      const who = editorName || 'An author';
+
+      const monitors = await userRepository.findActiveIdsByRoles(MONITOR_ROLES);
+      const monitorUserIds = monitors.map(m => m.id).filter(id => id !== editorUserId);
+
+      await this.notifyBulk(monitorUserIds, {
+        title:    'Proposal Details Updated',
+        message:  `${who} updated proposal details for "${truncTitle}".`,
+        icon:     'fa-pen-to-square',
+        link:     `/research/${proposalId}`,
+        category: 'proposal_updates',
+      });
+      this.emitToMonitors('proposal:updated', { proposalId });
+
+      const authorRows = await proposalRepository.findAuthorUserIds(proposalId);
+      const teammateUserIds = authorRows.map(a => a.user_id).filter(id => id !== editorUserId && !monitorUserIds.includes(id));
+      if (teammateUserIds.length > 0) {
+        await this.notifyBulk(teammateUserIds, {
+          title:    'Proposal Details Updated',
+          message:  `${who} made updates to your collaborative study "${truncTitle}".`,
+          icon:     'fa-pen-to-square',
+          link:     `/research/${proposalId}`,
+          category: 'proposal_updates',
+        });
+      }
+    } catch (err) {
+      logger.error('Failed to notify proposal update', { proposalId, error: err.message });
+    }
+  },
+
+  /**
+   * Notify research authors that an admin is requesting a progress update.
+   */
+  async notifyAuthorsProgressUpdateRequest(proposalId, { senderName, proposalTitle, customMessage, authorUserIds }) {
+    try {
+      const title = proposalTitle || 'research';
+      const truncTitle = title.length > 55 ? title.substring(0, 55) + '…' : title;
+      const msg = customMessage || 'Kindly update the research progress and milestones for this study.';
+
+      await this.notifyBulk(authorUserIds, {
+        title:    'Progress Update Requested',
+        message:  `${senderName || 'Admin'}: "${msg}" (${truncTitle})`,
+        icon:     'fa-clock',
+        link:     `/research/${proposalId}`,
+        category: 'progress_reminders',
+      });
+    } catch (err) {
+      logger.error('Failed to notify authors of progress update request', { proposalId, error: err.message });
+    }
+  },
 };
 
 module.exports = NotificationService;

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { policiesApi } from '../api/policiesApi';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
@@ -8,6 +9,7 @@ import FlashMessage from '../components/ui/FlashMessage.jsx';
 import Pagination from '../components/ui/Pagination.jsx';
 import { formatDate } from '../utils/helpers.js';
 import { POLICY_TYPES, POLICY_STATUS_LABELS, POLICY_STATUS_COLORS } from '../utils/constants.js';
+import EmptyState from '../components/ui/EmptyState.jsx';
 
 const emptyForm = {
   title: '', policy_number: '', doc_type: 'policy', description: '',
@@ -88,6 +90,26 @@ export default function Policies() {
     setFormError('');
     setModalOpen(true);
   };
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('new') === '1' || searchParams.get('create') === '1') {
+      const propTitle = searchParams.get('title');
+      openCreate();
+      if (propTitle) {
+        setForm(prev => ({
+          ...prev,
+          title: `Policy Recommendation: ${propTitle}`,
+          description: `Derived from complete research: "${propTitle}".`,
+        }));
+      }
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('new');
+      nextParams.delete('create');
+      nextParams.delete('title');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const openEdit = (p) => {
     setMode('edit');
@@ -211,15 +233,15 @@ export default function Policies() {
         </div>
       ) : policies.length === 0 ? (
         <div className="card">
-          <div className="empty-state">
-            <i className="fas fa-gavel empty-state__icon" />
-            <h3 className="empty-state__title">No policies found</h3>
-            <p className="empty-state__body">
-              {isManager
-                ? 'Issue the first policy so faculty can see what governs their submissions.'
-                : 'Nothing has been issued yet, or nothing matches your filters.'}
-            </p>
-          </div>
+          <EmptyState
+            icon="fa-gavel"
+            title="No policies yet"
+            body={isManager
+              ? 'Issue the first policy so faculty can see what governs their submissions.'
+              : 'No policy has been issued yet.'}
+            filtered={!!(search || typeFilter || statusFilter)}
+            onClearFilters={() => { setSearch(''); setTypeFilter(''); setStatusFilter(''); }}
+          />
         </div>
       ) : (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>

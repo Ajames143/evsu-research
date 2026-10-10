@@ -12,9 +12,11 @@ export default function FlashMessage({
   type = 'info',
   message,
   onClose,
-  autoDismiss = 5000,
+  autoDismiss,
   inline = false,
 }) {
+  // Success/info fade on their own; errors and warnings wait to be dismissed.
+  if (autoDismiss === undefined) autoDismiss = type === 'danger' || type === 'warning' ? 0 : 5000;
   const [visible, setVisible] = useState(!!message);
   const cfg = TYPE_MAP[type] || TYPE_MAP.info;
 

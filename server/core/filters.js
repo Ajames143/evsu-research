@@ -119,7 +119,7 @@ const builders = {
   int(key, field, query) {
     const raw = query[key];
     if (isAbsent(raw)) return null;
-    const values = toList(raw);
+    const values = toList(raw).filter(v => v !== 'all' && v !== '');
     if (!values.length) return null;
     assertListSize(key, values);
     const nums = values.map(v => (/^-?\d+$/.test(v) ? Number(v) : NaN));
@@ -193,6 +193,12 @@ const builders = {
     if (isAbsent(raw) || String(raw) === 'false') return null;
     if (String(raw) !== 'true') throw new BadRequestError(`${key} must be true or false.`);
     return { sql: field.sql, params: field.params || [] };
+  },
+
+  custom(key, field, query) {
+    const raw = query[key];
+    if (isAbsent(raw)) return null;
+    return field.build ? field.build(raw, query) : null;
   },
 };
 

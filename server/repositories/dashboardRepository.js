@@ -310,6 +310,87 @@ class DashboardRepository extends BaseRepository {
       LIMIT 5
     `, s.params);
   }
+
+  /**
+   * Faculty members who have publications published from January to June (Mid-Year)
+   * or a custom date range / quarter.
+   */
+  facultyPublicationsMidYear(filterOrYear, scope = UNSCOPED) {
+    const s = scope('p.instructor_id');
+    const opts = typeof filterOrYear === 'object' && filterOrYear !== null
+      ? filterOrYear
+      : { year: filterOrYear };
+
+    const { year, dateFrom, dateTo, quarter } = opts;
+    const conditions = ["p.deleted_at IS NULL", "p.status = 'completed'", s.sql];
+    const params = [];
+
+    if (dateFrom) {
+      conditions.push('COALESCE(p.publication_date, p.created_at) >= ?');
+      params.push(dateFrom);
+    }
+    if (dateTo) {
+      conditions.push('COALESCE(p.publication_date, p.created_at) <= ?');
+      params.push(dateTo);
+    }
+
+    if (quarter && quarter !== 'all') {
+      if (quarter === 'midyear') {
+        conditions.push('MONTH(COALESCE(p.publication_date, p.created_at)) BETWEEN 1 AND 6');
+      } else if (quarter === '1') {
+        conditions.push('MONTH(COALESCE(p.publication_date, p.created_at)) BETWEEN 1 AND 3');
+      } else if (quarter === '2') {
+        conditions.push('MONTH(COALESCE(p.publication_date, p.created_at)) BETWEEN 4 AND 6');
+      } else if (quarter === '3') {
+        conditions.push('MONTH(COALESCE(p.publication_date, p.created_at)) BETWEEN 7 AND 9');
+      } else if (quarter === '4') {
+        conditions.push('MONTH(COALESCE(p.publication_date, p.created_at)) BETWEEN 10 AND 12');
+      }
+    } else if (!dateFrom && !dateTo) {
+      // Default: January to June (Mid-Year)
+      conditions.push('MONTH(COALESCE(p.publication_date, p.created_at)) BETWEEN 1 AND 6');
+    }
+
+    if (year && year !== 'all') {
+      conditions.push('(p.publication_year = ? OR YEAR(COALESCE(p.publication_date, p.created_at)) = ?)');
+      params.push(Number(year), Number(year));
+    }
+
+    return this.rows(`
+      SELECT
+        p.id AS publication_id,
+        p.title,
+        p.publication_type,
+        p.journal_name,
+        p.volume_no,
+        p.issue_no,
+        p.publisher,
+        p.index_type,
+        p.status,
+        p.publication_status,
+        p.verification_status,
+        p.publication_year,
+        p.publication_date,
+        p.url,
+        COALESCE(p.publication_date, p.created_at) AS effective_date,
+        MONTH(COALESCE(p.publication_date, p.created_at)) AS publication_month,
+        f.id AS instructor_id,
+        f.first_name,
+        f.last_name,
+        f.photo,
+        f.campus,
+        f.academic_rank,
+        d.id AS department_id,
+        d.name AS department,
+        d.code AS department_code,
+        d.college
+      FROM publications p
+      JOIN faculty f ON f.id = p.instructor_id
+      LEFT JOIN departments d ON d.id = f.department_id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY COALESCE(p.publication_date, p.created_at) DESC, f.last_name ASC, f.first_name ASC
+    `, [...params, ...s.params]);
+  }
 }
 
 module.exports = new DashboardRepository();

@@ -1,4 +1,5 @@
 import { getInitials } from '../../utils/helpers.js';
+import { ROLE_LABELS } from '../../utils/constants.js';
 import { useSocket } from '../../contexts/SocketContext.jsx';
 
 /**
@@ -54,7 +55,7 @@ export default function NewChatModal({ users, search, onSearchChange, onSelect, 
               )}
               <div className="chat-modal__user-info">
                 <div className="chat-modal__user-name">{u.first_name} {u.last_name}</div>
-                <div className="chat-modal__user-role">{u.role}</div>
+                <div className="chat-modal__user-role">{ROLE_LABELS[u.role] || u.role}</div>
               </div>
               {isOnline(u.id) && <span className="chat-modal__online">● Online</span>}
             </button>

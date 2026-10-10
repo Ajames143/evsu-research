@@ -14,12 +14,13 @@ import {
   IP_TYPE_LABELS,
 } from '../../components/certificates/certificateTypes.js';
 import { useToast } from '../../components/ui/Toast.jsx';
-import { formatDate } from '../../utils/helpers.js';
+import { formatDate, humanize } from '../../utils/helpers.js';
 import { parseIndexTypes, PUBLICATION_INDEX_TYPES } from '../../utils/constants.js';
 import CertificateViewModal from '../../components/certificates/CertificateViewModal.jsx';
 import CertificateSettingsModal from '../../components/certificates/CertificateSettingsModal.jsx';
 import RequestCertificateModal from '../../components/certificates/RequestCertificateModal.jsx';
 import Modal from '../../components/ui/Modal.jsx';
+import LoadError from '../../components/ui/LoadError.jsx';
 
 const STATUS_TABS = [
   { key: 'all', label: 'All Requests' },
@@ -113,7 +114,7 @@ export default function ResearchCertificates() {
     return params.toString();
   }, [page, activeTab, typeFilter, search]);
 
-  const { data: certResponse, loading, refetch } = useFetch(`/certificates?${queryParam}`);
+  const { data: certResponse, loading, error: certError, refetch } = useFetch(`/certificates?${queryParam}`);
   const certificates = certResponse?.data || [];
   const meta = certResponse?.meta || {};
 
@@ -425,6 +426,8 @@ export default function ResearchCertificates() {
             <div className="spinner spinner--md" style={{ margin: '0 auto var(--space-3)' }} />
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>Loading certificates...</div>
           </div>
+        ) : certError ? (
+          <LoadError message={certError} onRetry={refetch} />
         ) : certificates.length === 0 ? (
           <div
             style={{
@@ -558,7 +561,7 @@ export default function ResearchCertificates() {
                             )}
                           </div>
                         ) : (
-                          <span className="badge badge--info">{cert.status}</span>
+                          <span className="badge badge--info">{humanize(cert.status)}</span>
                         )}
                       </td>
 

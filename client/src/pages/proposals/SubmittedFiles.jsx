@@ -6,6 +6,7 @@ import { timeAgo, rowNumber, formatDate } from '../../utils/helpers.js';
 import { QUARTERS, FUNDING_SOURCE_LABELS } from '../../utils/constants.js';
 import DateRangeFilter from '../../components/ui/DateRangeFilter.jsx';
 import { proposalsApi } from '../../api/proposalsApi';
+import LoadError from '../../components/ui/LoadError.jsx';
 
 const currentYear = new Date().getFullYear();
 const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => currentYear - i);
@@ -82,10 +83,11 @@ function FileField({ name, path, size }) {
         <>
           <a
             href={`/${path}`}
+            download={name}
             target="_blank"
             rel="noreferrer"
             style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-primary)', textDecoration: 'none' }}
-            title={name}
+            title={`Download ${name}`}
           >
             <i className="fas fa-file-pdf" style={{ color: 'var(--color-danger)' }} />
             <span style={{ fontSize: '0.8125rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 170 }}>
@@ -567,7 +569,7 @@ export default function SubmittedFiles({ type: typeProp }) {
         />
       </div>
 
-      {error && <div className="alert alert--danger" style={{ marginBottom: 'var(--space-4)' }}>{error}</div>}
+      {error && <LoadError message={error} onRetry={fetchDocs} style={{ marginBottom: 'var(--space-4)' }} />}
 
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-scroll">
@@ -694,10 +696,10 @@ export default function SubmittedFiles({ type: typeProp }) {
               Showing {((pagMeta.page - 1) * pagMeta.per_page) + 1}–{Math.min(pagMeta.page * pagMeta.per_page, pagMeta.total)} of {pagMeta.total}
             </span>
             <div style={{ display: 'flex', gap: 4 }}>
-              <button className="btn btn--ghost btn--sm" disabled={pagMeta.page <= 1} onClick={() => setPage(p => p - 1)}>
+              <button className="btn btn--ghost btn--sm" disabled={pagMeta.page <= 1} onClick={() => setPage(p => p - 1)} aria-label="Previous page" title="Previous page">
                 <i className="fas fa-chevron-left" />
               </button>
-              <button className="btn btn--ghost btn--sm" disabled={pagMeta.page >= pagMeta.last_page} onClick={() => setPage(p => p + 1)}>
+              <button className="btn btn--ghost btn--sm" disabled={pagMeta.page >= pagMeta.last_page} onClick={() => setPage(p => p + 1)} aria-label="Next page" title="Next page">
                 <i className="fas fa-chevron-right" />
               </button>
             </div>

@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
+import { useAuth } from '../../contexts/AuthContext.jsx';
 import { authorsApi } from '../../api/authorsApi';
 import { useToast } from './Toast.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import { getInitials, avatarColor, rowNumber } from '../../utils/helpers.js';
+import { useFetch } from '../../hooks/useFetch.js';
 
 /**
  * AuthorPanel
@@ -15,13 +17,19 @@ import { getInitials, avatarColor, rowNumber } from '../../utils/helpers.js';
  *   readOnly    – bool, hides add/remove/reorder controls
  */
 export default function AuthorPanel({ proposalId, readOnly = false }) {
+  const { user } = useAuth();
   const toast = useToast();
   const [list,    setList]    = useState([]);
   const [loading, setLoading] = useState(true);
   const [adding,  setAdding]  = useState(false);
   const [busyId,  setBusyId]  = useState(null);
-  const [form,    setForm]    = useState({ name: '', email: '', affiliation: '' });
+  const [form,    setForm]    = useState({ name: '', email: '', affiliation: '', instructor_id: null });
+  const [mode,    setMode]    = useState('internal');
+  const [selectedFacultyId, setSelectedFacultyId] = useState('');
   const [removeTarget, setRemoveTarget] = useState(null);
+
+  const { data: facultyData } = useFetch('/faculty?per_page=300');
+  const facultyList = facultyData?.data || [];
 
   const fetchList = () => {
     if (!proposalId) { setLoading(false); return; }
@@ -33,14 +41,34 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
 
   useEffect(fetchList, [proposalId]);
 
+  const handleFacultySelect = (e) => {
+    const fid = e.target.value;
+    setSelectedFacultyId(fid);
+    if (!fid) {
+      setForm({ name: '', email: '', affiliation: '', instructor_id: null });
+      return;
+    }
+    const f = facultyList.find(item => String(item.id) === String(fid));
+    if (f) {
+      const fullName = [f.first_name, f.last_name].filter(Boolean).join(' ');
+      setForm({
+        name: fullName,
+        email: f.email || '',
+        affiliation: f.department ? `${f.department}, EVSU` : 'Eastern Visayas State University',
+        instructor_id: f.id,
+      });
+    }
+  };
+
   const handleAdd = async (e) => {
     e.preventDefault();
     if (!form.name.trim()) { toast.error('Name is required.'); return; }
     setAdding(true);
     try {
       await authorsApi.add(proposalId, form);
-      toast.success('Author added.');
-      setForm({ name: '', email: '', affiliation: '' });
+      toast.success(form.instructor_id ? `${form.name} tagged as co-author (linked to account).` : 'Author added.');
+      setForm({ name: '', email: '', affiliation: '', instructor_id: null });
+      setSelectedFacultyId('');
       fetchList();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to add author.');
@@ -105,12 +133,22 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
             const bg = avatarColor(a.name);
             const initials = getInitials(a.name.split(' ')[0], a.name.split(' ')[1]);
             const isLead = a.author_role === 'lead';
+            const myName = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.name || '';
+            const isSelf = Boolean(
+              (user?.instructor_id && a.instructor_id && Number(a.instructor_id) === Number(user.instructor_id)) ||
+              (user?.email && a.email && a.email.trim().toLowerCase() === user.email.trim().toLowerCase()) ||
+              (myName && a.name && a.name.trim().toLowerCase() === myName.trim().toLowerCase())
+            );
+
             return (
               <div key={a.id} style={{
                 display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
                 padding: 'var(--space-3) var(--space-4)',
-                background: 'var(--bg-card-hover)', borderRadius: 'var(--radius-md)',
-                border: isLead ? '1px solid var(--color-primary)' : '1px solid transparent',
+                background: isSelf ? 'rgba(14, 165, 233, 0.05)' : 'var(--bg-card-hover)',
+                borderRadius: 'var(--radius-md)',
+                border: isSelf
+                  ? '1px solid rgba(14, 165, 233, 0.4)'
+                  : isLead ? '1px solid var(--color-primary)' : '1px solid transparent',
               }}>
                 {!readOnly && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -147,6 +185,15 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {a.name}
+                    {isSelf && (
+                      <span style={{
+                        marginLeft: 6, fontSize: '0.65rem', fontWeight: 700,
+                        background: 'rgba(14, 165, 233, 0.18)', color: '#0284c7',
+                        padding: '1px 6px', borderRadius: 8,
+                      }}>
+                        You
+                      </span>
+                    )}
                     <span style={{
                       marginLeft: 6, fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase',
                       color: isLead ? 'var(--color-primary)' : 'var(--text-muted)',
@@ -155,7 +202,22 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
                     }}>
                       {isLead ? 'Lead' : 'Co-author'}
                     </span>
-                    {a.is_external === 1 && <span style={{ marginLeft: 6, fontSize: '0.65rem', fontWeight: 600, color: 'var(--color-accent)', background: 'var(--color-accent-light)', padding: '1px 6px', borderRadius: 8 }}>External</span>}
+                    {a.is_external === 1 ? (
+                      <span style={{ marginLeft: 6, fontSize: '0.65rem', fontWeight: 600, color: 'var(--color-accent)', background: 'var(--color-accent-light)', padding: '1px 6px', borderRadius: 8 }}>
+                        External
+                      </span>
+                    ) : (
+                      !isLead && (
+                        <span style={{
+                          marginLeft: 6, fontSize: '0.65rem', fontWeight: 600,
+                          color: '#0284c7', background: 'rgba(14, 165, 233, 0.12)',
+                          padding: '1px 6px', borderRadius: 8,
+                        }} title="Linked to faculty account — automatically appears in their profile and portfolio">
+                          <i className="fas fa-link" style={{ fontSize: '0.6rem', marginRight: 3 }} />
+                          Profile Linked
+                        </span>
+                      )
+                    )}
                   </div>
                   <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
                     {a.email || '—'}{a.affiliation ? ` · ${a.affiliation}` : ''}
@@ -195,23 +257,96 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
 
       {/* Add form */}
       {!readOnly && (
-        <form onSubmit={handleAdd} className="cluster" style={{ alignItems: 'flex-end' }}>
-          <div className="form-group cluster__grow" style={{ margin: 0, flexBasis: '14rem' }}>
-            <label className="form-label">Full Name *</label>
-            <input className="form-input" value={form.name} onChange={upd('name')} placeholder="Dr. Juan Dela Cruz" required />
+        <div style={{
+          padding: 'var(--space-4)',
+          background: 'var(--bg-card-hover)',
+          borderRadius: 'var(--radius-lg)',
+          border: '1px solid var(--border-color)',
+        }}>
+          {/* Mode Switcher */}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 'var(--space-3)' }}>
+            <button
+              type="button"
+              className={`btn btn--sm ${mode === 'internal' ? 'btn--primary' : 'btn--ghost'}`}
+              onClick={() => {
+                setMode('internal');
+                setForm({ name: '', email: '', affiliation: '', instructor_id: null });
+                setSelectedFacultyId('');
+              }}
+              style={{ fontSize: '0.78rem', padding: '4px 12px' }}
+            >
+              <i className="fas fa-user-tag" /> Tag EVSU Faculty (Auto-sync)
+            </button>
+            <button
+              type="button"
+              className={`btn btn--sm ${mode === 'external' ? 'btn--outline' : 'btn--ghost'}`}
+              onClick={() => {
+                setMode('external');
+                setForm({ name: '', email: '', affiliation: '', instructor_id: null });
+                setSelectedFacultyId('');
+              }}
+              style={{ fontSize: '0.78rem', padding: '4px 12px' }}
+            >
+              <i className="fas fa-globe" /> External Co-Author
+            </button>
           </div>
-          <div className="form-group cluster__grow" style={{ margin: 0, flexBasis: '13rem' }}>
-            <label className="form-label">Email (optional)</label>
-            <input className="form-input" type="email" value={form.email} onChange={upd('email')} placeholder="email@example.com" />
+
+          <form onSubmit={handleAdd}>
+            {mode === 'internal' ? (
+              <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: '16rem' }}>
+                  <label className="form-label" style={{ fontSize: '0.78rem', marginBottom: 4 }}>
+                    Select Faculty Member to Tag as Co-Author *
+                  </label>
+                  <select
+                    className="form-input"
+                    value={selectedFacultyId}
+                    onChange={handleFacultySelect}
+                    required
+                  >
+                    <option value="">— Select Faculty Member —</option>
+                    {facultyList.map(f => (
+                      <option key={f.id} value={f.id}>
+                        {f.last_name}, {f.first_name} {f.department ? `(${f.department})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="submit"
+                  className="btn btn--primary btn--sm"
+                  disabled={adding || !selectedFacultyId}
+                  style={{ whiteSpace: 'nowrap', height: 38 }}
+                >
+                  {adding ? <i className="fas fa-spinner fa-spin" /> : <><i className="fas fa-user-plus" /> Tag as Co-Author</>}
+                </button>
+              </div>
+            ) : (
+              <div className="cluster" style={{ alignItems: 'flex-end' }}>
+                <div className="form-group cluster__grow" style={{ margin: 0, flexBasis: '14rem' }}>
+                  <label className="form-label">Full Name *</label>
+                  <input className="form-input" value={form.name} onChange={upd('name')} placeholder="Dr. Juan Dela Cruz" required />
+                </div>
+                <div className="form-group cluster__grow" style={{ margin: 0, flexBasis: '13rem' }}>
+                  <label className="form-label">Email (optional)</label>
+                  <input className="form-input" type="email" value={form.email} onChange={upd('email')} placeholder="email@example.com" />
+                </div>
+                <div className="form-group cluster__grow" style={{ margin: 0, flexBasis: '13rem' }}>
+                  <label className="form-label">Affiliation (optional)</label>
+                  <input className="form-input" value={form.affiliation} onChange={upd('affiliation')} placeholder="e.g. Visayas State University" />
+                </div>
+                <button type="submit" className="btn btn--outline btn--sm" disabled={adding} style={{ marginBottom: 0, whiteSpace: 'nowrap' }}>
+                  {adding ? <i className="fas fa-spinner fa-spin" /> : <><i className="fas fa-plus" /> Add</>}
+                </button>
+              </div>
+            )}
+          </form>
+
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 'var(--space-2)' }}>
+            <i className="fas fa-circle-check" style={{ color: 'var(--color-success)', marginRight: 5 }} />
+            Tagged faculty co-authors will automatically see this study in their research portfolio and profile — no duplicate upload required.
           </div>
-          <div className="form-group cluster__grow" style={{ margin: 0, flexBasis: '13rem' }}>
-            <label className="form-label">Affiliation (optional)</label>
-            <input className="form-input" value={form.affiliation} onChange={upd('affiliation')} placeholder="e.g. EVSU Main Campus" />
-          </div>
-          <button type="submit" className="btn btn--outline btn--sm" disabled={adding} style={{ marginBottom: 0, whiteSpace: 'nowrap' }}>
-            {adding ? <i className="fas fa-spinner fa-spin" /> : <><i className="fas fa-plus" /> Add</>}
-          </button>
-        </form>
+        </div>
       )}
 
       <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 'var(--space-3)' }}>

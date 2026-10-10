@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Link }       from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useFetch }   from '../hooks/useFetch.js';
 import { useAuth }    from '../contexts/AuthContext.jsx';
 import { reviewsApi } from '../api/reviewsApi';
@@ -12,8 +12,9 @@ import AssignPanelModal from '../components/reviews/AssignPanelModal.jsx';
 import PanelSummary     from '../components/reviews/PanelSummary.jsx';
 import RubricScoreSheet from '../components/reviews/RubricScoreSheet.jsx';
 import { SUBMISSION_TYPES, STAGE_LABELS, ASSIGNMENT_STATUS, stageLabel } from '../utils/constants.js';
-import { rowNumber } from '../utils/helpers.js';
+import { rowNumber, formatDate } from '../utils/helpers.js';
 import { FEATURES } from '../config/features.js';
+import LoadError from '../components/ui/LoadError.jsx';
 
 const FILTERS = [
   { key: 'all',          label: 'All Pending' },
@@ -25,24 +26,44 @@ const DECISION_COLORS = { approve: 'btn--success', revise: 'btn--warning', defer
 
 export default function Reviews() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const view = searchParams.get('view') || 'submissions';
   const isChair = user?.role === 'admin' || user?.role === 'coordinator';
 
   // Anyone may hold assignments — a director or a mentor is not a chair.
   const [tab, setTab] = useState(isChair || !FEATURES.evaluatorScoring ? 'panel' : 'mine');
   const [flash, setFlash] = useState(null);
 
+  const viewHeaders = {
+    submissions: {
+      title: 'Hearing & In-House Submissions',
+      subtitle: 'Proposals and complete papers submitted for research hearing and in-house review.',
+    },
+    assign: {
+      title: 'Assign Reviewers',
+      subtitle: 'Seat evaluators and review panels for research hearings and in-house reviews.',
+    },
+    results: {
+      title: 'Hearing & Review Results',
+      subtitle: 'Official outcomes, decisions, and completed review results.',
+    },
+  };
+
+  const header = viewHeaders[view] || {
+    title: 'Reviews',
+    subtitle: isChair
+      ? (FEATURES.evaluatorScoring
+        ? 'Seat panels, follow the scoring, and record the panel decision.'
+        : 'Record the official outcome of research hearings and in-house reviews held outside the system.')
+      : 'Submissions assigned to you for review.',
+  };
+
   return (
     <div className="content animate-in">
       <div className="content__header">
         <div>
-          <h1 className="content__title">Reviews</h1>
-          <p className="content__subtitle">
-            {isChair
-              ? (FEATURES.evaluatorScoring
-                ? 'Seat panels, follow the scoring, and record the panel decision.'
-                : 'Record the official outcome of research hearings and in-house reviews held outside the system.')
-              : 'Submissions assigned to you for review.'}
-          </p>
+          <h1 className="content__title">{header.title}</h1>
+          <p className="content__subtitle">{header.subtitle}</p>
         </div>
       </div>
 
@@ -60,7 +81,7 @@ export default function Reviews() {
       )}
 
       {tab === 'panel' && isChair
-        ? <PanelManagement onFlash={setFlash} />
+        ? <PanelManagement onFlash={setFlash} view={view} />
         : <MyAssignments onFlash={setFlash} />}
     </div>
   );
@@ -119,7 +140,7 @@ function MyAssignments({ onFlash }) {
   };
 
   if (loading) return <ReviewsSkeleton />;
-  if (error)   return <div className="alert alert--danger">{error}</div>;
+  if (error)   return <LoadError message={error} onRetry={refetch} />;
 
   if (assignments.length === 0) {
     return (
@@ -168,7 +189,7 @@ function MyAssignments({ onFlash }) {
                       {SUBMISSION_TYPES[a.submission_type]} · {stageLabel(a.stage, a.submission_type)}
                     </td>
                     <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
-                      {a.due_date ? new Date(a.due_date).toLocaleDateString() : '—'}
+                      {formatDate(a.due_date)}
                       {a.overdue && (
                         <span style={{ display: 'block', fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--color-danger)' }}>
                           <i className="fas fa-triangle-exclamation" /> {a.days_past_due} day(s) overdue
@@ -260,7 +281,7 @@ function MyAssignments({ onFlash }) {
 
 /* ─────────────────── Panel Management ─────────────────── */
 
-function PanelManagement({ onFlash }) {
+function PanelManagement({ onFlash, view }) {
   const [filter, setFilter] = useState('all');
   const [page, setPage]     = useState(1);
   const { data, loading, error, refetch } = useFetch('/reviews', { filter, page });
@@ -291,8 +312,8 @@ function PanelManagement({ onFlash }) {
   }, []);
 
   useEffect(() => {
-    if (decisionFor && FEATURES.evaluatorScoring) loadPanel(decisionFor.id);
-  }, [decisionFor, loadPanel]);
+    if (decisionFor && (FEATURES.evaluatorScoring || view === 'assign')) loadPanel(decisionFor.id);
+  }, [decisionFor, loadPanel, view]);
 
   const handleMarkReviewing = async (id) => {
     try {
@@ -337,7 +358,7 @@ function PanelManagement({ onFlash }) {
   };
 
   if (loading) return <ReviewsSkeleton />;
-  if (error)   return <div className="alert alert--danger">{error}</div>;
+  if (error)   return <LoadError message={error} onRetry={refetch} />;
 
   return (
     <>
@@ -378,7 +399,7 @@ function PanelManagement({ onFlash }) {
                   <th>Proponent</th>
                   <th>Submitted</th>
                   <th>Stage</th>
-                  {FEATURES.evaluatorScoring && <th>Panel</th>}
+                  {(FEATURES.evaluatorScoring || view === 'assign') && <th>Panel</th>}
                   <th style={{ paddingRight: 24, textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
@@ -404,10 +425,10 @@ function PanelManagement({ onFlash }) {
                         <span style={{ display: 'block', fontSize: 'var(--text-xs)' }}>{p.department}</span>
                       </td>
                       <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
-                        {p.submitted_at ? new Date(p.submitted_at).toLocaleDateString() : '—'}
+                        {formatDate(p.submitted_at)}
                       </td>
                       <td><StatusBadge kind="stage" status={p.stage} submissionType={p.submission_type} /></td>
-                      {FEATURES.evaluatorScoring && <td style={{ whiteSpace: 'nowrap' }}>
+                      {(FEATURES.evaluatorScoring || view === 'assign') && <td style={{ whiteSpace: 'nowrap' }}>
                         {inReview ? (
                           <span style={{
                             fontSize: 'var(--text-xs)', fontWeight: 600,
@@ -433,13 +454,13 @@ function PanelManagement({ onFlash }) {
                               <i className="fas fa-play" /> Start Review
                             </button>
                           )}
-                          {inReview && FEATURES.evaluatorScoring && (
-                            <button className="btn btn--ghost btn--sm" onClick={() => setAssignFor(p)}>
+                          {inReview && (FEATURES.evaluatorScoring || view === 'assign') && (
+                            <button className={`btn ${view === 'assign' ? 'btn--primary' : 'btn--ghost'} btn--sm`} onClick={() => setAssignFor(p)}>
                               <i className="fas fa-user-plus" /> Assign Panel
                             </button>
                           )}
-                          <button className="btn btn--primary btn--sm" onClick={() => openDecision(p)}>
-                            <i className="fas fa-gavel" /> Decide
+                          <button className={`btn ${view === 'results' ? 'btn--primary' : (view === 'assign' ? 'btn--ghost' : 'btn--primary')} btn--sm`} onClick={() => openDecision(p)}>
+                            <i className="fas fa-gavel" /> {view === 'results' ? 'Record Outcome' : 'Decide'}
                           </button>
                         </div>
                       </td>

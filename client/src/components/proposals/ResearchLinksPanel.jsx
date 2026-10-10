@@ -5,6 +5,7 @@ import { proposalsApi } from '../../api/proposalsApi';
 import StatusBadge from '../ui/StatusBadge.jsx';
 import FlashMessage from '../ui/FlashMessage.jsx';
 import { formatDate } from '../../utils/helpers.js';
+import LoadError from '../ui/LoadError.jsx';
 
 /**
  * Linked Research — one project across its records (migration 081): the
@@ -13,12 +14,13 @@ import { formatDate } from '../../utils/helpers.js';
  * these links to spot completed work that was never reviewed or published.
  */
 export default function ResearchLinksPanel({ proposalId }) {
-  const { data, loading, refetch } = useFetch(`/proposals/${proposalId}/links`);
+  const { data, loading, error, refetch } = useFetch(`/proposals/${proposalId}/links`);
   const [parentChoice, setParentChoice] = useState('');
   const [pubChoice, setPubChoice] = useState('');
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(null);
 
+  if (error) return <LoadError compact message={error} onRetry={refetch} />;
   if (loading || !data) return null;
 
   const run = async (call, success) => {

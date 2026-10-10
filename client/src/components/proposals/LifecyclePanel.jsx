@@ -1,5 +1,6 @@
 import { useFetch } from '../../hooks/useFetch.js';
 import { formatDate } from '../../utils/helpers.js';
+import LoadError from '../ui/LoadError.jsx';
 
 /**
  * Research Lifecycle Profile — where the whole project (the proposal and its
@@ -17,7 +18,8 @@ const STATE_STYLE = {
 const RATING_LABEL = { high: 'High', medium: 'Medium', low: 'Low' };
 
 export default function LifecyclePanel({ proposalId }) {
-  const { data, loading } = useFetch(`/proposals/${proposalId}/lifecycle`);
+  const { data, loading, error, refetch } = useFetch(`/proposals/${proposalId}/lifecycle`);
+  if (error) return <LoadError compact message={error} onRetry={refetch} />;
   if (loading || !data) return null;
 
   const rated = data.opportunities.filter(o => o.rating);

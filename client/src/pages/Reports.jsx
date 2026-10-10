@@ -1,11 +1,16 @@
-import { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   STAGE_LABELS, TECH_TRANSFER_STAGES, COMMERCIALIZATION_STAGES,
   FUNDING_SOURCE_LABELS,
+  PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes,
 } from '../utils/constants.js';
+import { getInitials, avatarColor } from '../utils/helpers.js';
 import { useOrgUnits } from '../hooks/useOrgUnits.js';
 import { useFilters } from '../hooks/useFilters.js';
 import FilterBar from '../components/ui/FilterBar.jsx';
+import ResearchTrackDropdown, { TRACK_OPTIONS } from '../components/ui/ResearchTrackDropdown.jsx';
+import QuarterYearFilter from '../components/ui/QuarterYearFilter.jsx';
+import DateRangeFilter from '../components/ui/DateRangeFilter.jsx';
 import {
   Chart as ChartJS,
   ArcElement, Tooltip, Legend,
@@ -313,6 +318,326 @@ function EmptyChart({ h = 240, text }) {
   );
 }
 
+function MidYearPublishersCard({
+  pubStats,
+  loading,
+  track,
+  dateFrom,
+  dateTo,
+}) {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [expandedId, setExpandedId] = useState(null);
+
+  // Server already filtered the list by track/quarter/dateFrom/dateTo.
+  // We only apply local search + status tab here.
+  const rawList = pubStats?.midYearPublishers || [];
+
+  const filtered = useMemo(() => {
+    return rawList.map(f => {
+      const pubs = f.publications || [];
+
+      const vCount = pubs.filter(p => p.verification_status === 'verified').length;
+      const pCount = pubs.filter(p => p.verification_status !== 'verified').length;
+
+      if (statusFilter === 'verified' && vCount === 0) return null;
+      if (statusFilter === 'for_verification' && pCount === 0) return null;
+
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        const matchName = f.name?.toLowerCase().includes(q);
+        const matchDept = f.department?.toLowerCase().includes(q) || f.campus?.toLowerCase().includes(q);
+        const matchPaper = pubs.some(p =>
+          p.title?.toLowerCase().includes(q) ||
+          p.journal_name?.toLowerCase().includes(q) ||
+          p.publisher?.toLowerCase().includes(q)
+        );
+        if (!matchName && !matchDept && !matchPaper) return null;
+      }
+
+      return {
+        ...f,
+        publications: pubs,
+        publication_count: pubs.length,
+        verified_count: vCount,
+        pending_count: pCount,
+      };
+    }).filter(Boolean);
+  }, [rawList, statusFilter, search]);
+
+  const summaryTotalPubs = useMemo(() => {
+    return filtered.reduce((acc, f) => acc + f.publication_count, 0);
+  }, [filtered]);
+
+  const summaryVerified = useMemo(() => {
+    return filtered.reduce((acc, f) => acc + f.verified_count, 0);
+  }, [filtered]);
+
+  const summaryPending = useMemo(() => {
+    return filtered.reduce((acc, f) => acc + f.pending_count, 0);
+  }, [filtered]);
+
+  const toggleExpand = (id) => {
+    setExpandedId(prev => (prev === id ? null : id));
+  };
+
+  const periodLabel = dateFrom && dateTo ? `${dateFrom} to ${dateTo}` : null;
+
+  return (
+    <ChartCard
+      title="Faculty Publication Output"
+      subtitle={periodLabel ? `Publications from ${periodLabel}` : 'All publications — use date filters above to narrow the range'}
+      style={{ marginBottom: 16 }}
+    >
+      {/* Local controls: search + status tabs only. Track/Quarter/Date are in the top FilterBar. */}
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 'var(--space-3)',
+        flexWrap: 'wrap',
+        marginBottom: 16,
+        paddingBottom: 14,
+        borderBottom: '1px solid var(--border-color-subtle)',
+      }}>
+        {/* Search */}
+        <div style={{ position: 'relative', minWidth: 200, flex: 1, maxWidth: 320 }}>
+          <i className="fas fa-search" style={{
+            position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)',
+            color: 'var(--text-muted)', fontSize: '0.75rem',
+          }} />
+          <input
+            type="text"
+            placeholder="Search faculty or paper..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            style={{
+              padding: '6px 24px 6px 28px', fontSize: '0.8rem',
+              border: '1px solid var(--border-color)', borderRadius: 6,
+              background: 'var(--bg-body)', width: '100%',
+            }}
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              style={{
+                position: 'absolute', right: 7, top: '50%', transform: 'translateY(-50%)',
+                background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)',
+              }}
+            >
+              <i className="fas fa-times" style={{ fontSize: '0.7rem' }} />
+            </button>
+          )}
+        </div>
+
+        {/* Status Filter Tabs */}
+        <div style={{ display: 'flex', gap: 4, marginLeft: 'auto' }}>
+          {[
+            { id: 'all', label: `All (${filtered.length})` },
+            { id: 'verified', label: `Verified (${summaryVerified})` },
+            { id: 'for_verification', label: `Pending (${summaryPending})` },
+          ].map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStatusFilter(tab.id)}
+              style={{
+                padding: '4px 10px', fontSize: '0.72rem', fontWeight: 600, borderRadius: 20,
+                border: statusFilter === tab.id ? '1px solid var(--color-primary)' : '1px solid var(--border-color)',
+                background: statusFilter === tab.id ? 'var(--color-primary)' : 'transparent',
+                color: statusFilter === tab.id ? '#fff' : 'var(--text-secondary)',
+                cursor: 'pointer',
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+
+
+      {/* Table */}
+      {loading ? (
+        <SpinnerBox h={180} />
+      ) : filtered.length === 0 ? (
+        <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8125rem' }}>
+          No faculty publications recorded{periodLabel ? ` for ${periodLabel}` : ''}.
+        </div>
+      ) : (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8125rem' }}>
+            <thead>
+              <tr>
+                <th style={{ padding: '9px 12px', textAlign: 'left', fontSize: '0.6875rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)', width: 36 }}>#</th>
+                <th style={{ padding: '9px 12px', textAlign: 'left', fontSize: '0.6875rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' }}>Faculty Member</th>
+                <th style={{ padding: '9px 12px', textAlign: 'left', fontSize: '0.6875rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' }}>Department &amp; Campus</th>
+                <th style={{ padding: '9px 12px', textAlign: 'center', fontSize: '0.6875rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)', width: 100 }}>Output</th>
+                <th style={{ padding: '9px 12px', textAlign: 'center', fontSize: '0.6875rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)', width: 120 }}>Status</th>
+                <th style={{ padding: '9px 12px', textAlign: 'center', fontSize: '0.6875rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)', width: 80 }}>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((f, i) => {
+                const isExpanded = expandedId === f.instructor_id;
+                return (
+                  <React.Fragment key={f.instructor_id}>
+                    {/* Faculty row */}
+                    <tr
+                      style={{
+                        background: isExpanded ? 'var(--color-primary-light)' : i % 2 === 0 ? 'transparent' : 'var(--bg-body)',
+                        transition: 'background 0.15s',
+                        cursor: 'pointer',
+                      }}
+                      onClick={() => toggleExpand(f.instructor_id)}
+                    >
+                      <td style={{ padding: '10px 12px', color: 'var(--text-muted)', fontWeight: 700, borderBottom: '1px solid var(--border-color-subtle)', verticalAlign: 'middle' }}>
+                        {i + 1}
+                      </td>
+                      <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-color-subtle)', verticalAlign: 'middle' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {f.photo ? (
+                            <img src={`/uploads/photos/${f.photo}`} alt={f.name}
+                              style={{ width: 32, height: 32, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                          ) : (
+                            <div style={{
+                              width: 32, height: 32, borderRadius: '50%', flexShrink: 0,
+                              background: avatarColor(f.name), color: '#fff',
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                              fontSize: '0.7rem', fontWeight: 700,
+                            }}>
+                              {getInitials(f.first_name, f.last_name)}
+                            </div>
+                          )}
+                          <div>
+                            <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{f.name}</div>
+                            {f.academic_rank && <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 400 }}>{f.academic_rank}</div>}
+                          </div>
+                        </div>
+                      </td>
+                      <td style={{ padding: '10px 12px', color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color-subtle)', verticalAlign: 'middle' }}>
+                        <div>{f.department || '—'}</div>
+                        {f.campus && <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{f.campus}</div>}
+                      </td>
+                      <td style={{ padding: '10px 12px', textAlign: 'center', borderBottom: '1px solid var(--border-color-subtle)', verticalAlign: 'middle' }}>
+                        <span style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 5,
+                          fontWeight: 700, color: 'var(--color-primary)', fontSize: '0.875rem',
+                          background: 'var(--color-primary-light)', padding: '2px 8px', borderRadius: 6,
+                        }}>
+                          <i className="fas fa-file-alt" style={{ fontSize: '0.75rem' }} /> {f.publication_count}
+                        </span>
+                      </td>
+                      <td style={{ padding: '10px 12px', textAlign: 'center', borderBottom: '1px solid var(--border-color-subtle)', verticalAlign: 'middle' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'center' }}>
+                          {f.verified_count > 0 && (
+                            <span style={{ fontSize: '0.7rem', color: 'var(--color-success)', fontWeight: 600 }}>
+                              <i className="fas fa-check" /> {f.verified_count} verified
+                            </span>
+                          )}
+                          {f.pending_count > 0 && (
+                            <span style={{ fontSize: '0.7rem', color: 'var(--color-warning)', fontWeight: 600 }}>
+                              <i className="fas fa-clock" /> {f.pending_count} pending
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td style={{ padding: '10px 12px', textAlign: 'center', borderBottom: '1px solid var(--border-color-subtle)', verticalAlign: 'middle' }}>
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          style={{ fontSize: '0.72rem', padding: '3px 8px', gap: 4 }}
+                          onClick={(e) => { e.stopPropagation(); toggleExpand(f.instructor_id); }}
+                        >
+                          {isExpanded ? 'Hide' : 'View'} <i className={`fas fa-chevron-${isExpanded ? 'up' : 'down'}`} style={{ fontSize: '0.65rem' }} />
+                        </button>
+                      </td>
+                    </tr>
+
+                    {/* Expanded publications sub-table */}
+                    {isExpanded && (
+                      <tr>
+                        <td colSpan={6} style={{ padding: '0 0 4px 0', background: 'var(--bg-body)', borderBottom: '2px solid var(--color-primary)' }}>
+                          <div style={{ padding: '12px 16px 14px 52px' }}>
+                            <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>
+                              <i className="fas fa-books" style={{ marginRight: 5 }} />
+                              Publications{periodLabel ? ` · ${periodLabel}` : ''} — {f.publication_count} {f.publication_count === 1 ? 'record' : 'records'}
+                            </div>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                              <thead>
+                                <tr>
+                                  <th style={{ padding: '6px 10px', textAlign: 'left', fontSize: '0.65rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' }}>Title</th>
+                                  <th style={{ padding: '6px 10px', textAlign: 'left', fontSize: '0.65rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)', width: 160 }}>Journal / Publisher</th>
+                                  <th style={{ padding: '6px 10px', textAlign: 'center', fontSize: '0.65rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)', width: 110 }}>Date</th>
+                                  <th style={{ padding: '6px 10px', textAlign: 'center', fontSize: '0.65rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)', width: 110 }}>Index</th>
+                                  <th style={{ padding: '6px 10px', textAlign: 'center', fontSize: '0.65rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)', width: 110 }}>Status</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {f.publications.map((p, pi) => {
+                                  const types = parseIndexTypes(p.index_type);
+                                  const isVerified = p.verification_status === 'verified';
+                                  return (
+                                    <tr key={p.id} style={{ background: pi % 2 === 0 ? 'transparent' : 'var(--bg-card)' }}>
+                                      <td style={{ padding: '8px 10px', color: 'var(--text-primary)', fontWeight: 500, borderBottom: '1px solid var(--border-color-subtle)', verticalAlign: 'top' }}>
+                                        {p.url ? (
+                                          <a href={p.url} target="_blank" rel="noreferrer" style={{ color: 'var(--color-primary)', textDecoration: 'none', fontWeight: 600 }}>
+                                            {p.title} <i className="fas fa-external-link-alt" style={{ fontSize: '0.6rem' }} />
+                                          </a>
+                                        ) : p.title}
+                                      </td>
+                                      <td style={{ padding: '8px 10px', color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color-subtle)', verticalAlign: 'top', fontSize: '0.75rem' }}>
+                                        {p.journal_name || '—'}
+                                        {p.publisher && <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>{p.publisher}</div>}
+                                      </td>
+                                      <td style={{ padding: '8px 10px', textAlign: 'center', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color-subtle)', verticalAlign: 'top', fontSize: '0.75rem' }}>
+                                        {p.publication_date
+                                          ? new Date(p.publication_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+                                          : p.publication_year || '—'}
+                                      </td>
+                                      <td style={{ padding: '8px 10px', textAlign: 'center', borderBottom: '1px solid var(--border-color-subtle)', verticalAlign: 'top' }}>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
+                                          {types.length > 0 ? types.map(t => {
+                                            const c = PUBLICATION_INDEX_COLORS[t] || PUBLICATION_INDEX_COLORS.non_indexed;
+                                            return (
+                                              <span key={t} style={{ fontSize: '0.65rem', padding: '1px 5px', borderRadius: 4, background: c.bg, color: c.color, fontWeight: 600 }}>
+                                                {PUBLICATION_INDEX_TYPES[t] || t}
+                                              </span>
+                                            );
+                                          }) : <span style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>—</span>}
+                                        </div>
+                                      </td>
+                                      <td style={{ padding: '8px 10px', textAlign: 'center', borderBottom: '1px solid var(--border-color-subtle)', verticalAlign: 'top' }}>
+                                        <span style={{
+                                          fontSize: '0.68rem', fontWeight: 600, padding: '2px 7px', borderRadius: 999,
+                                          background: isVerified ? 'var(--color-success-light)' : 'var(--color-warning-light)',
+                                          color: isVerified ? 'var(--color-success)' : 'var(--color-warning)',
+                                          whiteSpace: 'nowrap',
+                                        }}>
+                                          <i className={`fas ${isVerified ? 'fa-check' : 'fa-hourglass-half'}`} style={{ marginRight: 3 }} />
+                                          {isVerified ? 'Verified' : 'Pending'}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </ChartCard>
+  );
+}
+
 /* ─────────────────── main component ─────────────────── */
 const RANK_ORDER = [
   'Professor II', 'Professor I',
@@ -321,7 +646,17 @@ const RANK_ORDER = [
   'Instructor III', 'Instructor II', 'Instructor I',
 ];
 
-const REPORT_FILTER_FIELDS = { section: 'value', year: 'value', department: 'value', campus: 'value', stage: 'value' };
+const REPORT_FILTER_FIELDS = {
+  section: 'value',
+  track: 'value',
+  quarter: 'value',
+  date_from: 'text',
+  date_to: 'text',
+  year: 'value',
+  department: 'value',
+  campus: 'value',
+  stage: 'value',
+};
 
 const REPORT_STAGES = [
   'draft', 'submitted', 'research_hearing', 'in_house_review', 'review_completed',
@@ -340,13 +675,64 @@ const REPORT_SECTIONS = [
 ];
 
 export default function Reports() {
+  const currentYear = new Date().getFullYear();
   // Campuses and schools are admin-managed data (System Configuration).
   const { campusNames } = useOrgUnits();
   /* ── filters (kept in the URL, like the other list pages) ── */
   const filters = useFilters(REPORT_FILTER_FIELDS);
-  const { section, year, department, stage, campus } = filters.values;
+  const {
+    section,
+    year,
+    department,
+    stage,
+    campus,
+    track: rawTrack,
+    quarter: rawQuarter,
+    date_from: rawDateFrom,
+    date_to: rawDateTo,
+  } = filters.values;
+
+  const track = rawTrack || 'all';
+  const quarter = rawQuarter || 'all';
+  const dateFrom = rawDateFrom || '';
+  const dateTo = rawDateTo || '';
+
   // Which report section to show; unset stacks every section.
   const showSection = id => !section || section === id;
+
+  const handleQuarterChange = (q) => {
+    const yr = year && year !== 'all' ? year : currentYear;
+    if (q === 'all') {
+      // Let the server use its own default (Jan–Jun); clear explicit dates.
+      filters.setMany({ quarter: q, date_from: '', date_to: '' });
+      return;
+    }
+    let from, to;
+    if (q === '1') { from = `${yr}-01-01`; to = `${yr}-03-31`; }
+    else if (q === '2') { from = `${yr}-04-01`; to = `${yr}-06-30`; }
+    else if (q === '3') { from = `${yr}-07-01`; to = `${yr}-09-30`; }
+    else if (q === '4') { from = `${yr}-10-01`; to = `${yr}-12-31`; }
+    else { from = `${yr}-01-01`; to = `${yr}-06-30`; }
+    filters.setMany({ quarter: q, date_from: from, date_to: to });
+  };
+
+  const handleYearChange = (y) => {
+    const yr = y && y !== 'all' ? y : currentYear;
+    const q = quarter || 'all';
+    if (q === 'all') {
+      // Let the server use its own default (Jan–Jun); clear explicit dates.
+      filters.setMany({ year: y, date_from: '', date_to: '' });
+      return;
+    }
+    let from, to;
+    if (q === '1') { from = `${yr}-01-01`; to = `${yr}-03-31`; }
+    else if (q === '2') { from = `${yr}-04-01`; to = `${yr}-06-30`; }
+    else if (q === '3') { from = `${yr}-07-01`; to = `${yr}-09-30`; }
+    else if (q === '4') { from = `${yr}-10-01`; to = `${yr}-12-31`; }
+    else { from = `${yr}-01-01`; to = `${yr}-06-30`; }
+    filters.setMany({ year: y, date_from: from, date_to: to });
+  };
+
 
   /* ── data ── */
   const [stats, setStats]           = useState(null);
@@ -368,10 +754,14 @@ export default function Reports() {
   const fetchAll = useCallback(() => {
     setLoading(true); setError('');
     const q = new URLSearchParams();
-    if (year)       q.set('year', year);
-    if (department) q.set('department', department);
-    if (stage)      q.set('stage', stage);
-    if (campus)     q.set('campus', campus);
+    if (year && year !== 'all')             q.set('year', year);
+    if (department && department !== 'all') q.set('department', department);
+    if (stage && stage !== 'all')           q.set('stage', stage);
+    if (campus && campus !== 'all')         q.set('campus', campus);
+    if (track && track !== 'all')           q.set('track', track);
+    if (quarter && quarter !== 'all')       q.set('quarter', quarter);
+    if (dateFrom)                           q.set('date_from', dateFrom);
+    if (dateTo)                             q.set('date_to', dateTo);
     const p = Object.fromEntries(q);
 
     Promise.all([
@@ -383,7 +773,7 @@ export default function Reports() {
       reportsApi.byCampus(p),
       reportsApi.byRank(p),
       reportsApi.byCollege(p),
-      reportsApi.publicationStats(year ? { year } : {}),
+      reportsApi.publicationStats(p),
       reportsApi.outcomesMonitoring(),
       reportsApi.byFundingSource(),
     ]).then(([s, d, t, b, ta, camp, rank, col, pub, outc, fund]) => {
@@ -400,7 +790,7 @@ export default function Reports() {
       setFundingSourceRows(fund.data);
     }).catch(e => setError(e.response?.data?.error || 'Failed to load reports.'))
       .finally(() => setLoading(false));
-  }, [year, department, stage, campus]);
+  }, [year, department, stage, campus, track, quarter, dateFrom, dateTo]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
   useEffect(() => { document.title = 'Reports & Analytics | EVSU RMEIMS'; }, []);
@@ -410,11 +800,50 @@ export default function Reports() {
   const departments = stats?.departments || [];
 
   const filterFields = [
+    // ── Primary row (always visible) ────────────────────────────────────────
     { key: 'section', type: 'select', label: 'Section', allLabel: 'All Sections', options: REPORT_SECTIONS.map(s => ({ value: s.id, label: s.label })) },
-    { key: 'year', type: 'select', label: 'Academic Year', allLabel: 'All Years', options: years.map(y => ({ value: String(y) })) },
+    {
+      key: 'track',
+      type: 'custom',
+      label: 'Pathway',
+      render: () => (
+        <ResearchTrackDropdown
+          value={track}
+          onChange={val => filters.set('track', val)}
+        />
+      ),
+    },
+    {
+      key: 'quarter_year',
+      type: 'custom',
+      label: 'Quarter / Year',
+      render: () => (
+        <QuarterYearFilter
+          year={year}
+          onYearChange={handleYearChange}
+          quarter={quarter}
+          onQuarterChange={handleQuarterChange}
+        />
+      ),
+    },
+    {
+      key: 'date_range',
+      type: 'custom',
+      label: 'Date Range',
+      render: () => (
+        <DateRangeFilter
+          from={dateFrom}
+          to={dateTo}
+          onFromChange={val => filters.set('date_from', val)}
+          onToChange={val => filters.set('date_to', val)}
+          label="Date"
+        />
+      ),
+    },
+    // ── Secondary row (behind "More filters") ───────────────────────────────
     { key: 'department', type: 'select', label: 'Department', allLabel: 'All Departments', options: departments.map(d => ({ value: d })) },
-    { key: 'campus', type: 'select', label: 'Campus', allLabel: 'All Campuses', options: campusNames.map(c => ({ value: c })) },
-    { key: 'stage', type: 'select', label: 'Stage', allLabel: 'All Stages', options: REPORT_STAGES.map(s => ({ value: s, label: STAGE_LABELS[s] || s })) },
+    { key: 'campus',     type: 'select', label: 'Campus',     allLabel: 'All Campuses',     options: campusNames.map(c => ({ value: c })) },
+    { key: 'stage',      type: 'select', label: 'Stage',      allLabel: 'All Stages',       options: REPORT_STAGES.map(s => ({ value: s, label: STAGE_LABELS[s] || s })) },
   ];
 
   /* ── export handlers ── */
@@ -692,7 +1121,7 @@ export default function Reports() {
 
       {/* ── Filters ── */}
       <div data-html2canvas-ignore="true">
-        <FilterBar fields={filterFields} filters={filters} />
+        <FilterBar fields={filterFields} filters={filters} primaryCount={4} />
       </div>
 
       {showSection('sec-overview') && (<>
@@ -902,6 +1331,15 @@ export default function Reports() {
               : <div style={{ height: 260 }}><Line data={pubYearChart} options={LINE_OPTS} /></div>}
         </ChartCard>
       </div>
+
+      {/* Faculty Publication Output — filtered by top FilterBar (track/quarter/date) */}
+      <MidYearPublishersCard
+        pubStats={pubStats}
+        loading={loading}
+        track={track}
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+      />
 
       {/* Top publishers full-width */}
       <ChartCard

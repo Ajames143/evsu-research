@@ -31,7 +31,9 @@ router.get('/filter-options',  ProposalController.filterOptions);
 router.get('/export', exportLimiter, ProposalController.export);
 router.get('/meta/presenters', ProposalController.listPresenters);
 router.get('/documents',       ProposalController.listDocuments);
+router.get('/check-similar',   ProposalController.checkSimilar);
 router.get('/:id',             ProposalController.find);
+
 
 // Links across one research project (migration 081): complete paper -> proposal,
 // publication -> research. Owner or manager; checked per record in the service.
@@ -53,12 +55,24 @@ router.put('/:id/opportunities/:dimension', requireRole('admin', 'staff'),
 router.put('/:id/opportunities/:dimension/suggestion', requireRole('faculty'),
   auditLog('suggest_opportunity', 'proposal'), OpportunityController.suggest);
 
+/**
+ * Quick-submit: no open call required. Faculty fills in just title, authors,
+ * dates and files. The record is saved as a draft with no cycle/quarter.
+ */
+router.post('/quick',
+  requireRole('faculty'),
+  strictLimiter,
+  uploadSubmissionFiles,
+  auditLog('quick_create', 'proposal'),
+  ProposalController.quickCreate);
+
 router.post('/',
   requireRole('faculty'),
   strictLimiter,
   uploadSubmissionFiles,
   auditLog('create', 'proposal'),
   ProposalController.create);
+
 
 // Staff and Director are oversight roles: they read proposals, they do not
 // rewrite them. Without this guard they could edit any proposal at any stage,
@@ -91,6 +105,11 @@ router.delete('/:id',
   requireRole('admin', 'coordinator'),
   auditLog('delete', 'proposal'),
   ProposalController.remove);
+
+router.post('/:id/request-update',
+  requireRole('admin', 'coordinator'),
+  auditLog('request_progress_update', 'proposal'),
+  ProposalController.requestUpdate);
 
 router.use(appErrors);
 

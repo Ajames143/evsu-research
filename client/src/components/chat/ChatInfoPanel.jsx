@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { getInitials } from '../../utils/helpers.js';
+import { ROLE_LABELS } from '../../utils/constants.js';
 import { useSocket } from '../../contexts/SocketContext.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 
@@ -103,7 +104,7 @@ export default function ChatInfoPanel({ conversation, participants, onClose, onA
 
             <div className="chat-info__part-info">
               <div className="chat-info__part-name">{p.first_name} {p.last_name}</div>
-              <div className="chat-info__part-role">{p.role}</div>
+              <div className="chat-info__part-role">{ROLE_LABELS[p.role] || p.role}</div>
             </div>
 
             {isOnline(p.id) && <span className="chat-info__part-status">Online</span>}

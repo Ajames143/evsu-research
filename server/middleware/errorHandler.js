@@ -1,5 +1,6 @@
 const { logger } = require('../utils/logger');
 const { AppError } = require('../core/AppError');
+const Sentry = require('../utils/sentry');
 
 /**
  * Single exit point for every failed request.
@@ -8,7 +9,7 @@ const { AppError } = require('../core/AppError');
  * only place that turns one into a status code and a body. Operational errors
  * (`expose`) carry a message written for the caller and are returned verbatim.
  * Anything else is an unexpected failure: still masked in production, still
- * logged with full context.
+ * logged with full context — and sent to Sentry when a DSN is configured.
  */
 // eslint-disable-next-line no-unused-vars
 const errorHandler = (err, req, res, _next) => {
@@ -30,6 +31,13 @@ const errorHandler = (err, req, res, _next) => {
     return res.status(err.status).json(body);
   }
 
+  // Unexpected / programmer errors — report to Sentry before responding.
+  // Sentry is a no-op when SENTRY_DSN is not set, so this is safe everywhere.
+  Sentry.captureException(err, {
+    user: req.user ? { id: req.user.id, role: req.user.role } : undefined,
+    extra: { method: req.method, path: req.originalUrl, ip: req.ip },
+  });
+
   logger.error(err.message, context);
 
   if (err.code === 'LIMIT_FILE_SIZE') {
@@ -49,3 +57,4 @@ const errorHandler = (err, req, res, _next) => {
 };
 
 module.exports = errorHandler;
+

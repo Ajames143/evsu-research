@@ -46,7 +46,7 @@ export default function ForgotPassword() {
           <div className="alert alert--danger" style={{ marginBottom: 'var(--space-5)' }}>
             <span className="alert__icon"><i className="fas fa-exclamation-circle" /></span>
             <div className="alert__content">{error}</div>
-            <button className="alert__close" onClick={() => setError('')}><i className="fas fa-times" /></button>
+            <button type="button" className="alert__close" aria-label="Dismiss message" onClick={() => setError('')}><i className="fas fa-times" /></button>
           </div>
         )}
 

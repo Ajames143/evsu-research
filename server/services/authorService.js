@@ -36,14 +36,21 @@ const AuthorService = {
       const { cnt, maxOrder } = await authors.countAndLastOrder(proposalId, conn);
       if (cnt >= MAX_AUTHORS) throw new BadRequestError(`Maximum of ${MAX_AUTHORS} authors per proposal`);
 
+      let instId = instructor_id || null;
+      if (!instId) {
+        const matched = (email ? await authors.findFacultyByEmail(email, conn) : null)
+          || (name ? await authors.findFacultyByName(name, conn) : null);
+        if (matched) instId = matched.id;
+      }
+
       const id = await authors.insertCoAuthor({
         proposalId,
-        instructorId: instructor_id || null,
+        instructorId: instId,
         name,
         email: email || null,
         affiliation: affiliation || null,
         sortOrder: maxOrder + 1,
-        isExternal: instructor_id ? 0 : 1,
+        isExternal: instId ? 0 : 1,
       }, conn);
 
       return { id, name, email, author_role: 'co' };

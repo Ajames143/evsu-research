@@ -4,6 +4,7 @@ import { useFetch } from '../hooks/useFetch.js';
 import Pagination from '../components/ui/Pagination.jsx';
 import { SkeletonTable } from '../components/ui/Skeleton.jsx';
 import { rowNumber } from '../utils/helpers.js';
+import LoadError from '../components/ui/LoadError.jsx';
 
 /**
  * Needs Attention — ORME's Monitoring Queue.
@@ -14,7 +15,7 @@ import { rowNumber } from '../utils/helpers.js';
  * record itself, which the title links to.
  */
 const OWNERS = [
-  { key: '',        label: 'Everyone' },
+  { key: '',        label: 'All queues' },
   { key: 'orme',    label: 'ORME backlog' },
   { key: 'faculty', label: 'Faculty follow-up' },
 ];
@@ -26,7 +27,7 @@ export default function NeedsAttention() {
   const [query, setQuery]   = useState('');
   const [page, setPage]     = useState(1);
 
-  const { data, loading, error } = useFetch('/monitoring/queue', {
+  const { data, loading, error, refetch } = useFetch('/monitoring/queue', {
     reason: reason || undefined, owner: owner || undefined, search: query || undefined, page,
   });
   const { data: summary } = useFetch('/monitoring/queue/summary');
@@ -81,7 +82,7 @@ export default function NeedsAttention() {
       </form>
 
       {loading && <SkeletonTable />}
-      {error && <div className="alert alert--danger">{error}</div>}
+      {error && <LoadError message={error} onRetry={refetch} />}
 
       {!loading && !error && (rows.length === 0 ? (
         <div className="card">

@@ -131,6 +131,7 @@ const PublicationService = {
       publicationYear: pubDate ? yearOf(pubDate) : null,
       publicationDate: pubDate,
       url:             url?.trim() || null,
+      proposalId:      body.proposal_id ? Number(body.proposal_id) : null,
     });
 
     await publications.setCoAuthors(id, coAuthorIds);
@@ -200,6 +201,7 @@ const PublicationService = {
       // zero-length string that renders as a dead link.
       url:              url !== undefined ? (url?.trim() || null) : undefined,
       co_authors:       co_authors !== undefined ? coAuthorText(co_authors) : undefined,
+      proposal_id:      body.proposal_id !== undefined ? (body.proposal_id ? Number(body.proposal_id) : null) : undefined,
     };
 
     // The type-specific columns move as a set: whichever type the row ends up

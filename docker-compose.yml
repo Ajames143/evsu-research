@@ -73,5 +73,34 @@ services:
       - server
     restart: unless-stopped
 
+  # ── Daily database backup ─────────────────────────────────────────────────────
+  # Dumps the DB to a gzip file in the named `db_backups` volume every day at
+  # 02:00 server time and keeps the last 14 files. Mount the volume to the host
+  # to copy backups off-site, or replace this service with a cloud backup agent.
+  backup:
+    build: ./server
+    container_name: evsu_rmeims_backup
+    command: ["node", "scripts/backup.js"]
+    environment:
+      DB_HOST: db
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD:-root}
+      DB_NAME: ${DB_NAME:-EVSU_RMEIMS_DB}
+      BACKUP_DIR: /backups
+      BACKUP_KEEP: "14"
+    volumes:
+      - db_backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+    # To run on a schedule, replace the service with a cron sidecar or use
+    # ofelia / supercronic instead of a one-shot container.
+    profiles: ["backup"]   # run manually:  docker compose --profile backup run backup
+
 volumes:
   db_data:
+  db_backups:
+

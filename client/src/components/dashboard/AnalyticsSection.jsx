@@ -1,8 +1,25 @@
+import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { CHART_SERIES, STAGE_LABELS } from '../../utils/constants.js';
+import {
+  CHART_SERIES, STAGE_LABELS,
+  PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes,
+} from '../../utils/constants.js';
 import { getInitials, avatarColor, truncate } from '../../utils/helpers.js';
 import { Panel, EmptyNote } from '../ui/Panel.jsx';
 import { FEATURES } from '../../config/features.js';
+import ResearchTrackDropdown, { TRACK_OPTIONS } from '../ui/ResearchTrackDropdown.jsx';
+import QuarterYearFilter from '../ui/QuarterYearFilter.jsx';
+import DateRangeFilter from '../ui/DateRangeFilter.jsx';
+
+function formatPubDate(dateStr) {
+  if (!dateStr) return '—';
+  try {
+    const d = new Date(dateStr);
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  } catch {
+    return String(dateStr);
+  }
+}
 
 /**
  * Peso amounts for analytics. Unlike helpers.formatBudget this renders a real
@@ -331,12 +348,556 @@ function ReviewActivityPanel({ rows }) {
   );
 }
 
+function MidYearPublicationsPanel({ data, year }) {
+  const currentYear = year || new Date().getFullYear();
+  const [track, setTrack] = useState('publication');
+  const [selectedYear, setSelectedYear] = useState(String(currentYear));
+  const [selectedQuarter, setSelectedQuarter] = useState('all');
+  const [dateFrom, setDateFrom] = useState(`${currentYear}-01-01`);
+  const [dateTo, setDateTo] = useState(`${currentYear}-06-30`);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [expandedFacultyId, setExpandedFacultyId] = useState(null);
+
+  const {
+    period_label = `January – June ${selectedYear}`,
+    faculty = [],
+  } = data || {};
+
+  const handleQuarterChange = (q) => {
+    setSelectedQuarter(q);
+    const y = selectedYear && selectedYear !== 'all' ? selectedYear : currentYear;
+    if (q === '1') {
+      setDateFrom(`${y}-01-01`);
+      setDateTo(`${y}-03-31`);
+    } else if (q === '2') {
+      setDateFrom(`${y}-04-01`);
+      setDateTo(`${y}-06-30`);
+    } else if (q === '3') {
+      setDateFrom(`${y}-07-01`);
+      setDateTo(`${y}-09-30`);
+    } else if (q === '4') {
+      setDateFrom(`${y}-10-01`);
+      setDateTo(`${y}-12-31`);
+    } else if (q === 'all') {
+      setDateFrom(`${y}-01-01`);
+      setDateTo(`${y}-06-30`);
+    }
+  };
+
+  const handleYearChange = (y) => {
+    setSelectedYear(y);
+    const yr = y && y !== 'all' ? y : currentYear;
+    if (dateFrom) setDateFrom(`${yr}-${dateFrom.slice(5)}`);
+    if (dateTo) setDateTo(`${yr}-${dateTo.slice(5)}`);
+  };
+
+  const handleFromChange = (val) => {
+    setDateFrom(val);
+  };
+
+  const handleToChange = (val) => {
+    setDateTo(val);
+  };
+
+  // Filter faculty and their publications according to selected track, dates, search, and status
+  const filteredFaculty = useMemo(() => {
+    if (track !== 'publication' && track !== 'all') {
+      return [];
+    }
+
+    return faculty.map(f => {
+      const matchingPubs = (f.publications || []).filter(p => {
+        const pDate = p.publication_date || p.effective_date;
+        if (dateFrom && pDate) {
+          const dStr = typeof pDate === 'string' ? pDate.slice(0, 10) : new Date(pDate).toISOString().slice(0, 10);
+          if (dStr < dateFrom) return false;
+        }
+        if (dateTo && pDate) {
+          const dStr = typeof pDate === 'string' ? pDate.slice(0, 10) : new Date(pDate).toISOString().slice(0, 10);
+          if (dStr > dateTo) return false;
+        }
+        return true;
+      });
+
+      if (matchingPubs.length === 0) return null;
+
+      const vCount = matchingPubs.filter(p => p.verification_status === 'verified').length;
+      const pCount = matchingPubs.filter(p => p.verification_status !== 'verified').length;
+
+      if (statusFilter === 'verified' && vCount === 0) return null;
+      if (statusFilter === 'for_verification' && pCount === 0) return null;
+
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        const matchesName = f.name?.toLowerCase().includes(q);
+        const matchesDept = f.department?.toLowerCase().includes(q) || f.department_code?.toLowerCase().includes(q);
+        const matchesCampus = f.campus?.toLowerCase().includes(q);
+        const matchesTitle = matchingPubs.some(p =>
+          p.title?.toLowerCase().includes(q) ||
+          p.journal_name?.toLowerCase().includes(q) ||
+          p.publisher?.toLowerCase().includes(q)
+        );
+        if (!matchesName && !matchesDept && !matchesCampus && !matchesTitle) return null;
+      }
+
+      return {
+        ...f,
+        publications: matchingPubs,
+        publication_count: matchingPubs.length,
+        verified_count: vCount,
+        pending_count: pCount,
+      };
+    }).filter(Boolean);
+  }, [faculty, track, dateFrom, dateTo, statusFilter, search]);
+
+  const summaryTotalPubs = useMemo(() => {
+    return filteredFaculty.reduce((acc, f) => acc + f.publication_count, 0);
+  }, [filteredFaculty]);
+
+  const summaryVerified = useMemo(() => {
+    return filteredFaculty.reduce((acc, f) => acc + f.verified_count, 0);
+  }, [filteredFaculty]);
+
+  const summaryPending = useMemo(() => {
+    return filteredFaculty.reduce((acc, f) => acc + f.pending_count, 0);
+  }, [filteredFaculty]);
+
+  const toggleExpand = (id) => {
+    setExpandedFacultyId(prev => (prev === id ? null : id));
+  };
+
+  const selectedTrackObj = TRACK_OPTIONS.find(t => t.key === track) || TRACK_OPTIONS[0];
+
+  return (
+    <Panel
+      title={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span>Faculty Research Output</span>
+          <span style={{ fontSize: '0.8125rem', fontWeight: 500, color: 'var(--text-muted)' }}>
+            ({track === 'publication' ? 'Publications' : selectedTrackObj.label} · {dateFrom && dateTo ? `${dateFrom} to ${dateTo}` : (period_label || 'January – June')})
+          </span>
+        </div>
+      }
+      hint="Filter by output pathway, quarter/year, and date range to view faculty publications and research productivity."
+      action={(
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span
+            style={{
+              background: 'var(--color-primary-light)',
+              color: 'var(--color-primary)',
+              fontWeight: 700,
+              fontSize: '0.75rem',
+              padding: '3px 10px',
+              borderRadius: 999,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+            }}
+          >
+            <i className="fas fa-users" />
+            {filteredFaculty.length} Faculty
+          </span>
+          <span
+            style={{
+              background: 'var(--color-success-light)',
+              color: 'var(--color-success)',
+              fontWeight: 700,
+              fontSize: '0.75rem',
+              padding: '3px 10px',
+              borderRadius: 999,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+            }}
+          >
+            <i className="fas fa-book" />
+            {summaryTotalPubs} {summaryTotalPubs === 1 ? 'Publication' : 'Publications'}
+          </span>
+          <Link to="/reports" className="btn btn--ghost btn--sm" style={{ fontSize: '0.75rem', gap: 4 }}>
+            Full Report <i className="fas fa-arrow-right" style={{ fontSize: '0.7rem' }} />
+          </Link>
+        </div>
+      )}
+    >
+      {/* Existing Filtering cluster: Output Pathway (Publication) + Quarter/Year + Date Range */}
+      <div className="cluster" style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 'var(--space-3)',
+        flexWrap: 'wrap',
+        marginBottom: 'var(--space-4)',
+        paddingBottom: 'var(--space-3)',
+        borderBottom: '1px solid var(--border-color-subtle)',
+      }}>
+        <ResearchTrackDropdown
+          value={track}
+          onChange={setTrack}
+        />
+
+        <QuarterYearFilter
+          year={selectedYear}
+          onYearChange={handleYearChange}
+          quarter={selectedQuarter}
+          onQuarterChange={handleQuarterChange}
+        />
+
+        <DateRangeFilter
+          from={dateFrom}
+          to={dateTo}
+          onFromChange={handleFromChange}
+          onToChange={handleToChange}
+          label="Date"
+        />
+
+        {/* Search */}
+        <div style={{ position: 'relative', minWidth: 200, flex: 1, maxWidth: 300 }}>
+          <i
+            className="fas fa-search"
+            style={{
+              position: 'absolute',
+              left: 10,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: 'var(--text-muted)',
+              fontSize: '0.8rem',
+            }}
+          />
+          <input
+            type="text"
+            className="input input--sm"
+            placeholder="Search faculty, department, paper…"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            style={{ paddingLeft: 28, width: '100%', fontSize: '0.8rem' }}
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              style={{
+                position: 'absolute',
+                right: 8,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                background: 'none',
+                border: 'none',
+                cursor: 'pointer',
+                color: 'var(--text-muted)',
+                fontSize: '0.75rem',
+              }}
+            >
+              <i className="fas fa-times" />
+            </button>
+          )}
+        </div>
+
+        {/* Status Filter Pills */}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginLeft: 'auto' }}>
+          {[
+            { id: 'all', label: `All (${filteredFaculty.length})` },
+            { id: 'verified', label: `Verified (${summaryVerified})` },
+            { id: 'for_verification', label: `Pending (${summaryPending})` },
+          ].map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStatusFilter(tab.id)}
+              className={`btn btn--sm ${statusFilter === tab.id ? 'btn--primary' : 'btn--ghost'}`}
+              style={{
+                fontSize: '0.72rem',
+                padding: '3px 9px',
+                borderRadius: 20,
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Content: List of Faculty or Empty Note */}
+      {filteredFaculty.length === 0 ? (
+        <EmptyNote icon="fa-book-open">
+          {track !== 'publication' && track !== 'all'
+            ? `Currently viewing translation pathway: "${selectedTrackObj.label}". Switch dropdown back to "Published" to see faculty publications from January to June.`
+            : `No faculty publications recorded for ${dateFrom && dateTo ? `${dateFrom} to ${dateTo}` : (period_label || 'January – June')}. Publications published within this period will appear here.`}
+        </EmptyNote>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {filteredFaculty.map((f, idx) => {
+            const isExpanded = expandedFacultyId === f.instructor_id;
+            return (
+              <div
+                key={f.instructor_id}
+                style={{
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-card)',
+                  overflow: 'hidden',
+                  transition: 'box-shadow 0.2s',
+                }}
+              >
+                {/* Faculty Card Header */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    padding: '12px 16px',
+                    background: isExpanded ? 'var(--bg-card-hover, rgba(0,0,0,0.02))' : 'transparent',
+                    cursor: 'pointer',
+                  }}
+                  onClick={() => toggleExpand(f.instructor_id)}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <span style={{ fontSize: '0.8125rem', fontWeight: 700, color: 'var(--text-muted)', width: 20 }}>
+                      {idx + 1}
+                    </span>
+                    {f.photo ? (
+                      <img
+                        src={`/uploads/photos/${f.photo}`}
+                        alt={f.name}
+                        className="table__user-avatar"
+                        style={{ width: 38, height: 38, borderRadius: '50%', objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <div
+                        className="table__user-avatar"
+                        style={{
+                          width: 38,
+                          height: 38,
+                          borderRadius: '50%',
+                          background: avatarColor(f.name),
+                          color: '#fff',
+                          fontWeight: 700,
+                          fontSize: '0.75rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        {getInitials(f.first_name, f.last_name)}
+                      </div>
+                    )}
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.875rem', color: 'var(--text-primary)' }}>
+                        {f.name}
+                        {f.academic_rank && (
+                          <span style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--text-muted)', marginLeft: 8 }}>
+                            ({f.academic_rank})
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                        <span>{f.department || 'No department'}</span>
+                        {f.campus && <span> · <i className="fas fa-map-marker-alt" style={{ fontSize: '0.7rem' }} /> {f.campus}</span>}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        background: 'var(--color-primary-light)',
+                        color: 'var(--color-primary)',
+                        padding: '4px 10px',
+                        borderRadius: 6,
+                        fontWeight: 700,
+                        fontSize: '0.8125rem',
+                      }}
+                    >
+                      <i className="fas fa-file-lines" />
+                      {f.publication_count} {f.publication_count === 1 ? 'Publication' : 'Publications'}
+                    </span>
+
+                    {f.verified_count > 0 && (
+                      <span
+                        title={`${f.verified_count} Verified`}
+                        style={{
+                          fontSize: '0.75rem',
+                          color: 'var(--color-success)',
+                          fontWeight: 600,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        <i className="fas fa-check-circle" /> {f.verified_count}
+                      </span>
+                    )}
+
+                    {f.pending_count > 0 && (
+                      <span
+                        title={`${f.pending_count} Pending Verification`}
+                        style={{
+                          fontSize: '0.75rem',
+                          color: 'var(--color-warning)',
+                          fontWeight: 600,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        <i className="fas fa-clock" /> {f.pending_count}
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm btn--icon"
+                      style={{ color: 'var(--text-muted)' }}
+                      title={isExpanded ? 'Collapse' : 'Expand publications'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleExpand(f.instructor_id);
+                      }}
+                    >
+                      <i className={`fas fa-chevron-${isExpanded ? 'up' : 'down'}`} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Expanded Publications List */}
+                {isExpanded && (
+                  <div style={{
+                    padding: '12px 16px 16px',
+                    borderTop: '1px solid var(--border-color-subtle)',
+                    background: 'var(--bg-body, rgba(0,0,0,0.01))',
+                  }}>
+                    <div style={{
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      color: 'var(--text-muted)',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.05em',
+                      marginBottom: 8,
+                    }}>
+                      Publications Published in January – June:
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {f.publications.map((p) => {
+                        const types = parseIndexTypes(p.index_type);
+                        const isVerified = p.verification_status === 'verified';
+                        return (
+                          <div
+                            key={p.id}
+                            style={{
+                              padding: '10px 12px',
+                              borderRadius: 6,
+                              border: '1px solid var(--border-color-subtle)',
+                              background: 'var(--bg-card)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 6,
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+                              <div style={{ fontWeight: 600, fontSize: '0.8125rem', color: 'var(--text-primary)', flex: 1 }}>
+                                {p.title}
+                              </div>
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  fontSize: '0.7rem',
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                  fontWeight: 600,
+                                  background: isVerified ? 'var(--color-success-light)' : 'var(--color-warning-light)',
+                                  color: isVerified ? 'var(--color-success)' : 'var(--color-warning)',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                <i className={`fas ${isVerified ? 'fa-check-circle' : 'fa-hourglass-half'}`} />
+                                {isVerified ? 'Verified' : 'For Verification'}
+                              </span>
+                            </div>
+
+                            <div style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              flexWrap: 'wrap',
+                              gap: 8,
+                              fontSize: '0.75rem',
+                              color: 'var(--text-muted)',
+                            }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                {p.journal_name && <span><i className="fas fa-book-open" style={{ marginRight: 4 }} /> {p.journal_name}</span>}
+                                {p.publisher && <span>· {p.publisher}</span>}
+                                <span>
+                                  · <i className="fas fa-calendar" style={{ marginRight: 4 }} />
+                                  {p.publication_date ? formatPubDate(p.publication_date) : `Published ${p.publication_year}`}
+                                </span>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                {types.map(t => {
+                                  const c = PUBLICATION_INDEX_COLORS[t] || PUBLICATION_INDEX_COLORS.non_indexed;
+                                  return (
+                                    <span
+                                      key={t}
+                                      style={{
+                                        fontSize: '0.6875rem',
+                                        padding: '1px 6px',
+                                        borderRadius: 4,
+                                        background: c.bg,
+                                        color: c.color,
+                                        fontWeight: 600,
+                                      }}
+                                    >
+                                      {PUBLICATION_INDEX_TYPES[t] || t}
+                                    </span>
+                                  );
+                                })}
+                                {p.url && (
+                                  <a
+                                    href={p.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    style={{
+                                      color: 'var(--color-primary)',
+                                      fontSize: '0.75rem',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: 4,
+                                      marginLeft: 4,
+                                    }}
+                                  >
+                                    <i className="fas fa-external-link-alt" /> Link
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 /* ── Section ───────────────────────────────────────────────────────────── */
 
 export default function AnalyticsSection({ analytics }) {
   const {
     loading, error, kpis, funnelSteps, deptBars, budgetBars,
     top_researchers, reviewer_activity, attention, attentionCount,
+    midyear_faculty_publications,
   } = analytics;
 
   if (loading) {
@@ -403,6 +964,14 @@ export default function AnalyticsSection({ analytics }) {
       </div>
 
       <MetricsStrip kpis={kpis} />
+
+      {/* Mid-Year Publications (January – June) */}
+      <div className="analytics__row" style={{ marginTop: 'var(--space-4)' }}>
+        <MidYearPublicationsPanel
+          data={midyear_faculty_publications}
+          year={kpis.year || new Date().getFullYear()}
+        />
+      </div>
 
       {/* Panels are paired by natural height — two compact summaries, then two
           lists — so neither row leaves a tall column of dead space. */}

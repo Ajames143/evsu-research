@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams, Link } from 'react-router-dom';
 import { techTransferApi } from '../api/techTransferApi';
 import VerificationBadge from '../components/ui/VerificationBadge.jsx';
 import { proposalsApi } from '../api/proposalsApi';
@@ -9,6 +10,7 @@ import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import Pagination from '../components/ui/Pagination.jsx';
 import { formatDate } from '../utils/helpers.js';
+import EmptyState from '../components/ui/EmptyState.jsx';
 import {
   TECH_TRANSFER_STAGES, TECH_TRANSFER_STAGE_ORDER, IP_TYPES, IP_STATUSES, TRANSFER_MODES,
   PARTNER_TYPES, TECH_TRANSFER_STATUS, TECH_TRANSFER_STATUS_COLORS,
@@ -139,6 +141,28 @@ export default function TechTransfer() {
     setModalOpen(true);
   };
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('new') === '1' || searchParams.get('create') === '1') {
+      const propId = searchParams.get('proposal_id');
+      const propTitle = searchParams.get('title');
+      setEditing(null);
+      setForm({
+        ...emptyForm,
+        ...(propId ? { proposal_id: propId } : {}),
+        ...(propTitle ? { title: propTitle } : {}),
+      });
+      setFormError('');
+      setModalOpen(true);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('new');
+      nextParams.delete('create');
+      nextParams.delete('proposal_id');
+      nextParams.delete('title');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
   const openEdit = (rec) => {
     setEditing(rec);
     setForm({
@@ -153,6 +177,21 @@ export default function TechTransfer() {
     setFormError('');
     setModalOpen(true);
   };
+
+  // Auto-open the edit modal when arriving with ?edit=<id> (e.g. from Research Update)
+  useEffect(() => {
+    const editId = searchParams.get('edit');
+    if (!editId || records.length === 0) return;
+    const rec = records.find(r => String(r.id) === editId);
+    if (!rec) return;
+    openEdit(rec);
+    const next = new URLSearchParams(searchParams);
+    next.delete('edit');
+    setSearchParams(next, { replace: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records, searchParams.toString()]);
+
+  const fromUpdate = searchParams.get('from') === 'update';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -213,6 +252,30 @@ export default function TechTransfer() {
 
       <FlashMessage type="danger" message={error} onClose={() => setError('')} />
 
+      {/* Research Update context banner */}
+      {fromUpdate && (
+        <div style={{
+          marginBottom: 16, padding: '10px 16px', borderRadius: 8,
+          background: 'linear-gradient(90deg, #fffbeb, #fef3c7)',
+          border: '1px solid #fcd34d',
+          display: 'flex', alignItems: 'center', gap: 12,
+          fontSize: '0.82rem', color: '#92400e',
+        }}>
+          <i className="fas fa-rotate-left" style={{ color: '#d97706' }} />
+          <span style={{ flex: 1 }}>
+            <strong>Research Update — </strong>
+            Edit this record, then go back and mark it as <strong>Updated</strong>.
+          </span>
+          <Link
+            to="/my-update"
+            className="btn btn--sm btn--ghost"
+            style={{ color: '#b45309', border: '1px solid #f59e0b', whiteSpace: 'nowrap' }}
+          >
+            <i className="fas fa-arrow-left" /> Back to Research Update
+          </Link>
+        </div>
+      )}
+
       {/* ── Filters ── */}
       <div className="card" style={{ marginBottom: 'var(--space-4)' }}>
         <div className="form-row" style={{ marginBottom: 0 }}>
@@ -245,15 +308,15 @@ export default function TechTransfer() {
         </div>
       ) : records.length === 0 ? (
         <div className="card">
-          <div className="empty-state">
-            <i className="fas fa-lightbulb empty-state__icon" />
-            <h3 className="empty-state__title">No technology transfer cases</h3>
-            <p className="empty-state__body">
-              {canWrite
-                ? 'Start at For Assessment — the IP status and the partner can be filled in as the case moves.'
-                : 'Nothing has been disclosed yet, or nothing matches your filters.'}
-            </p>
-          </div>
+          <EmptyState
+            icon="fa-lightbulb"
+            title="No technology transfer cases"
+            body={canWrite
+              ? 'Start at For Assessment — the IP status and the partner can be filled in as the case moves.'
+              : 'Nothing has been disclosed yet.'}
+            filtered={!!(search || stageFilter || statusFilter)}
+            onClearFilters={() => { setSearch(''); setStageFilter(''); setStatusFilter(''); }}
+          />
         </div>
       ) : (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>

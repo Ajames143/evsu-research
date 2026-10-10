@@ -1,4 +1,4 @@
-name: CI Pipeline
+name: CI/CD Pipeline
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
     branches: [ main ]
 
 jobs:
+  # ── Tests ────────────────────────────────────────────────────────────────────
   test-server:
     runs-on: ubuntu-latest
     defaults:
@@ -39,3 +40,80 @@ jobs:
       - run: npm ci
       - run: npm run test:coverage
       - run: npm run build
+
+  # ── Docker build & push ───────────────────────────────────────────────────────
+  # Runs only on pushes to main (not PRs) so images are only built for merged code.
+  # Requires these GitHub repository secrets to be set:
+  #   DOCKER_USERNAME  – Docker Hub username (or registry username)
+  #   DOCKER_PASSWORD  – Docker Hub access token (Settings → Security → Access Tokens)
+  #
+  # To skip Docker Hub and push to a self-hosted registry, change the
+  # docker/login-action credentials and image tags accordingly.
+  docker:
+    needs: [test-server, test-client]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Build and push server image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./server
+          push: true
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/evsu-rmeims-server:latest
+            ${{ secrets.DOCKER_USERNAME }}/evsu-rmeims-server:${{ github.sha }}
+          cache-from: type=gha
+          cache-to:   type=gha,mode=max
+
+      - name: Build and push client image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./client
+          push: true
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/evsu-rmeims-client:latest
+            ${{ secrets.DOCKER_USERNAME }}/evsu-rmeims-client:${{ github.sha }}
+          cache-from: type=gha
+          cache-to:   type=gha,mode=max
+
+  # ── Deploy ───────────────────────────────────────────────────────────────────
+  # SSH into the production server and pull + restart the updated containers.
+  # Requires these additional GitHub repository secrets:
+  #   DEPLOY_HOST      – SSH hostname or IP of the production server
+  #   DEPLOY_USER      – SSH username
+  #   DEPLOY_KEY       – SSH private key (paste contents of ~/.ssh/id_rsa)
+  #   DEPLOY_PATH      – Absolute path to the project root on the server
+  #                      (the folder that contains docker-compose.yml)
+  #
+  # Remove or comment out this job if you deploy through a different mechanism
+  # (e.g. Render, Railway, Fly.io).
+  deploy:
+    needs: docker
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host:        ${{ secrets.DEPLOY_HOST }}
+          username:    ${{ secrets.DEPLOY_USER }}
+          key:         ${{ secrets.DEPLOY_KEY }}
+          script: |
+            set -e
+            cd ${{ secrets.DEPLOY_PATH }}
+            docker compose pull
+            docker compose up -d --remove-orphans
+            docker image prune -f
+            echo "✅ Deployed $(date -u)"

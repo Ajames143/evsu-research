@@ -9,6 +9,8 @@ import FlashMessage from '../components/ui/FlashMessage.jsx';
 import Pagination from '../components/ui/Pagination.jsx';
 import { SkeletonTable } from '../components/ui/Skeleton.jsx';
 import { formatDate, rowNumber } from '../utils/helpers.js';
+import LoadError from '../components/ui/LoadError.jsx';
+import EmptyState from '../components/ui/EmptyState.jsx';
 
 /**
  * Evidence verification — ORME's queue of faculty-reported outputs.
@@ -18,26 +20,54 @@ import { formatDate, rowNumber } from '../utils/helpers.js';
  * a verifier who is an author of the record.
  */
 const FILTERS = [
+  { key: 'all',              label: 'All' },
   { key: 'for_verification', label: 'For Verification' },
   { key: 'returned',         label: 'Returned' },
   { key: 'verified',         label: 'Verified' },
-  { key: 'all',              label: 'All' },
 ];
 
+/** Per-tab empty state copy */
+const EMPTY_STATE = {
+  for_verification: { title: 'All caught up!', body: 'Nothing is waiting for verification right now.' },
+  returned:         { title: 'No returned records', body: 'No records have been sent back to faculty yet.' },
+  verified:         { title: 'No verified records yet', body: 'Verified records will appear here once ORME approves them.' },
+  all:              { title: 'No records found', body: 'Try adjusting the type filter or search term.' },
+};
+
 const TYPES = [
-  { key: '',                  label: 'All record types' },
-  { key: 'publication',       label: 'Publications' },
-  { key: 'dissemination',     label: 'Presentations & dissemination' },
-  { key: 'tech_transfer',     label: 'Technology transfer' },
-  { key: 'commercialization', label: 'Commercialization' },
+  { key: '',                   label: 'All record types' },
+  { key: 'publication',        label: 'Publications' },
+  { key: 'dissemination',      label: 'Presentations & dissemination' },
+  { key: 'tech_transfer',      label: 'Technology transfer' },
+  { key: 'commercialization',  label: 'Commercialization' },
   { key: 'policy_utilization', label: 'Policy utilization' },
 ];
 
 const TYPE_LABELS = Object.fromEntries(TYPES.filter(t => t.key).map(t => [t.key, t.label]));
 
+/** How long ago a date was, shown as "3 days ago" etc. */
+function timeAgo(dateStr) {
+  if (!dateStr) return '—';
+  const diff = Math.floor((Date.now() - new Date(dateStr)) / 1000);
+  if (diff < 60)           return 'Just now';
+  if (diff < 3600)         return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400)        return `${Math.floor(diff / 3600)}h ago`;
+  if (diff < 86400 * 7)   return `${Math.floor(diff / 86400)}d ago`;
+  return formatDate(dateStr);
+}
+
+/** Highlight records waiting more than 3 days */
+function waitingUrgency(dateStr) {
+  if (!dateStr) return null;
+  const days = (Date.now() - new Date(dateStr)) / 86400000;
+  if (days > 7)  return { color: '#dc2626', title: 'Waiting more than 7 days' };
+  if (days > 3)  return { color: '#d97706', title: 'Waiting more than 3 days' };
+  return null;
+}
+
 export default function Verification() {
   const { user } = useAuth();
-  const [status, setStatus] = useState('for_verification');
+  const [status, setStatus] = useState('all');
   const [type, setType]     = useState('');
   const [search, setSearch] = useState('');
   const [query, setQuery]   = useState('');
@@ -81,6 +111,9 @@ export default function Verification() {
   // The API refuses these too; hiding the buttons just avoids a pointless 403.
   const isOwn = (row) => user?.instructor_id && row.instructor_id === user.instructor_id;
 
+  const emptyState = EMPTY_STATE[status] ?? EMPTY_STATE.all;
+  const showWaitingCol = status === 'for_verification' || status === 'all';
+
   return (
     <div className="content animate-in">
       <div className="content__header">
@@ -94,6 +127,7 @@ export default function Verification() {
 
       {flash && <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />}
 
+      {/* Status filter chips with live counts */}
       <div className="filter-chips" style={{ marginBottom: 'var(--space-4)' }}>
         {FILTERS.map(f => (
           <button
@@ -107,6 +141,7 @@ export default function Verification() {
         ))}
       </div>
 
+      {/* Type + Search filters */}
       <form
         className="cluster"
         style={{ gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}
@@ -122,79 +157,121 @@ export default function Verification() {
       </form>
 
       {loading && <SkeletonTable />}
-      {error && <div className="alert alert--danger">{error}</div>}
+      {error && <LoadError message={error} onRetry={refetch} />}
 
       {!loading && !error && (rows.length === 0 ? (
         <div className="card">
-          <div className="empty-state">
-            <i className="fas fa-circle-check empty-state__icon empty-state__icon--success" />
-            <h3 className="empty-state__title">Nothing here</h3>
-            <p className="empty-state__body">No records match this filter.</p>
-          </div>
+          <EmptyState
+            icon={status === 'for_verification' ? 'fa-circle-check' : 'fa-inbox'}
+            title={emptyState.title}
+            body={emptyState.body}
+            filtered={!!(type || query)}
+            onClearFilters={() => { setType(''); setSearch(''); setQuery(''); }}
+          />
         </div>
       ) : (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <div className="table-scroll">
-            <table className="table" style={{ minWidth: 900 }}>
+            <table className="table" style={{ minWidth: 960 }}>
               <thead>
                 <tr>
                   <th className="table__rownum" style={{ paddingLeft: 24 }}>#</th>
                   <th>Record</th>
                   <th>Type</th>
                   <th>Faculty</th>
-                  <th>Date</th>
+                  <th title="Date of publication / event">Published</th>
+                  {showWaitingCol && (
+                    <th title="How long this record has been waiting for verification">Waiting</th>
+                  )}
                   <th>Status</th>
                   <th style={{ paddingRight: 24, textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r, i) => (
-                  <tr key={`${r.record_type}-${r.id}`}>
-                    <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i, meta)}</td>
-                    <td style={{ fontWeight: 600, maxWidth: 320 }}>
-                      <Link to={r.link} style={{ color: 'var(--text-primary)' }}>{r.title}</Link>
-                      {r.verification_remarks && (
-                        <span className="form-hint" style={{ display: 'block' }}>Remarks: {r.verification_remarks}</span>
-                      )}
-                    </td>
-                    <td style={{ fontSize: 'var(--text-sm)' }}>{TYPE_LABELS[r.record_type]}</td>
-                    <td style={{ fontSize: 'var(--text-sm)' }}>
-                      {r.first_name} {r.last_name}
-                      <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{r.department}</span>
-                    </td>
-                    <td style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
-                      {r.record_date ? formatDate(r.record_date) : '—'}
-                    </td>
-                    <td>
-                      <StatusBadge status={r.verification_status} />
-                      {r.verified_at && (
-                        <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                          {formatDate(r.verified_at)}{r.verified_by_name ? ` · ${r.verified_by_name}` : ''}
-                        </span>
-                      )}
-                    </td>
-                    <td style={{ paddingRight: 24 }}>
-                      <div className="table__actions" style={{ justifyContent: 'flex-end' }}>
-                        {isOwn(r) ? (
-                          <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Your own record</span>
-                        ) : (
-                          <>
-                            {r.verification_status !== 'returned' && (
-                              <button className="btn btn--ghost btn--sm" onClick={() => open(r, 'return')}>
-                                <i className="fas fa-rotate-left" /> Return
-                              </button>
-                            )}
-                            {r.verification_status !== 'verified' && (
-                              <button className="btn btn--success btn--sm" onClick={() => open(r, 'verify')}>
-                                <i className="fas fa-check" /> Verify
-                              </button>
-                            )}
-                          </>
+                {rows.map((r, i) => {
+                  const urgency = showWaitingCol ? waitingUrgency(r.updated_at) : null;
+                  return (
+                    <tr key={`${r.record_type}-${r.id}`}>
+                      <td className="table__rownum" style={{ paddingLeft: 24 }}>{rowNumber(i, meta)}</td>
+
+                      {/* Title + previous return remarks */}
+                      <td style={{ fontWeight: 600, maxWidth: 320 }}>
+                        <Link to={r.link} style={{ color: 'var(--text-primary)' }}>{r.title}</Link>
+                        {r.verification_remarks && (
+                          <span className="form-hint" style={{ display: 'block' }}>
+                            <i className="fas fa-comment-dots" style={{ marginRight: 4, color: '#d97706' }} />
+                            {r.verification_remarks}
+                          </span>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+
+                      <td style={{ fontSize: 'var(--text-sm)' }}>{TYPE_LABELS[r.record_type]}</td>
+
+                      {/* Faculty name + department */}
+                      <td style={{ fontSize: 'var(--text-sm)' }}>
+                        {r.first_name} {r.last_name}
+                        <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                          {r.department}
+                        </span>
+                      </td>
+
+                      {/* Published date (original record date) */}
+                      <td style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
+                        {r.record_date ? formatDate(r.record_date) : '—'}
+                      </td>
+
+                      {/* Waiting since (only on queue-relevant tabs) */}
+                      {showWaitingCol && (
+                        <td style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
+                          <span
+                            style={{ color: urgency?.color ?? 'var(--text-secondary)', fontWeight: urgency ? 600 : 400 }}
+                            title={urgency?.title ?? `Submitted ${formatDate(r.updated_at)}`}
+                          >
+                            {timeAgo(r.updated_at)}
+                          </span>
+                        </td>
+                      )}
+
+                      {/* Verification status + who verified */}
+                      <td>
+                        <StatusBadge status={r.verification_status} />
+                        {r.verified_at && (
+                          <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                            {formatDate(r.verified_at)}{r.verified_by_name ? ` · ${r.verified_by_name}` : ''}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Actions — hidden for own records */}
+                      <td style={{ paddingRight: 24 }}>
+                        <div className="table__actions" style={{ justifyContent: 'flex-end' }}>
+                          {isOwn(r) ? (
+                            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                              <i className="fas fa-user" style={{ marginRight: 4 }} />Your record
+                            </span>
+                          ) : (
+                            <>
+                              {/* Return — only meaningful when not already returned or verified */}
+                              {r.verification_status === 'for_verification' && (
+                                <button className="btn btn--ghost btn--sm" onClick={() => open(r, 'return')}
+                                        title="Send back to faculty with a correction note">
+                                  <i className="fas fa-rotate-left" /> Return
+                                </button>
+                              )}
+                              {/* Verify — hidden once already verified */}
+                              {r.verification_status !== 'verified' && (
+                                <button className="btn btn--success btn--sm" onClick={() => open(r, 'verify')}
+                                        title="Confirm this record is supported by evidence">
+                                  <i className="fas fa-check" /> Verify
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -203,6 +280,7 @@ export default function Verification() {
 
       <Pagination meta={meta} onPageChange={setPage} />
 
+      {/* Decision modal — verify or return */}
       <Modal
         open={!!target}
         onClose={() => setTarget(null)}
@@ -214,21 +292,46 @@ export default function Verification() {
             onClick={submit}
             disabled={saving || (target?.action === 'return' && !remarks.trim())}
           >
-            {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : (target?.action === 'return' ? 'Return' : 'Verify')}
+            {saving
+              ? <><i className="fas fa-spinner fa-spin" /> Saving…</>
+              : target?.action === 'return'
+                ? <><i className="fas fa-rotate-left" /> Return to faculty</>
+                : <><i className="fas fa-check" /> Verify</>}
           </button>
         </>}
       >
         {target && (
           <>
-            <p style={{ marginBottom: 'var(--space-4)' }}>
-              <strong>{target.row.title}</strong><br />
-              <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-                {TYPE_LABELS[target.row.record_type]} · {target.row.first_name} {target.row.last_name}
-              </span>
-            </p>
+            {/* Record summary */}
+            <div style={{
+              marginBottom: 'var(--space-4)', padding: 'var(--space-3) var(--space-4)',
+              background: 'var(--surface-2)', borderRadius: 'var(--radius-md)',
+            }}>
+              <div style={{ fontWeight: 600, marginBottom: 2 }}>{target.row.title}</div>
+              <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
+                {TYPE_LABELS[target.row.record_type]}
+                {' · '}
+                {target.row.first_name} {target.row.last_name}
+              </div>
+            </div>
+
+            {/* Context callout depending on action */}
+            {target.action === 'verify' && (
+              <div className="alert alert--info" style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)' }}>
+                <i className="fas fa-circle-info" style={{ marginRight: 6 }} />
+                Once verified, this record counts in reports, compliance, clearance, and certificates.
+              </div>
+            )}
+            {target.action === 'return' && (
+              <div className="alert alert--warning" style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)' }}>
+                <i className="fas fa-triangle-exclamation" style={{ marginRight: 6 }} />
+                The faculty member will be notified and must correct the record before it can be verified.
+              </div>
+            )}
+
             <div className="form-group">
               <label className="form-label">
-                Remarks {target.action === 'return' && <span className="required">*</span>}
+                Remarks{target.action === 'return' && <span className="required"> *</span>}
               </label>
               <textarea
                 className="form-input form-textarea" rows={4} maxLength={500}
@@ -238,11 +341,14 @@ export default function Verification() {
                   ? 'What should the faculty member correct or attach?'
                   : 'Optional note on the evidence checked'}
               />
-              <span className="form-hint">
-                {target.action === 'return'
-                  ? 'The faculty member is notified with these remarks.'
-                  : 'Once verified, the record counts in reports, compliance, clearance and certificates.'}
-              </span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
+                <span className="form-hint">
+                  {target.action === 'return' && !remarks.trim()
+                    ? 'Remarks are required when returning a record.'
+                    : ''}
+                </span>
+                <span className="form-hint">{500 - remarks.length} characters remaining</span>
+              </div>
             </div>
           </>
         )}

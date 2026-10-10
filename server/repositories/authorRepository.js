@@ -98,6 +98,35 @@ class AuthorRepository extends BaseRepository {
   remove(authorId) {
     return this.run('DELETE FROM submission_authors WHERE id = ?', [authorId]);
   }
+  findFacultyByEmail(email, conn) {
+    const trimmed = (email || '').trim().toLowerCase();
+    if (!trimmed) return null;
+    return this.row(
+      `SELECT i.id, CONCAT(i.first_name, ' ', i.last_name) AS full_name, u.email
+         FROM faculty i
+         JOIN users u ON u.id = i.user_id
+        WHERE LOWER(u.email) = ?
+        LIMIT 1`,
+      [trimmed],
+      conn
+    );
+  }
+
+  findFacultyByName(name, conn) {
+    const trimmed = (name || '').trim();
+    if (!trimmed) return null;
+    return this.row(
+      `SELECT i.id, CONCAT(i.first_name, ' ', i.last_name) AS full_name, u.email
+         FROM faculty i
+         LEFT JOIN users u ON u.id = i.user_id
+        WHERE TRIM(CONCAT(i.first_name, ' ', i.last_name)) = ?
+           OR TRIM(CONCAT(i.last_name, ', ', i.first_name)) = ?
+           OR TRIM(CONCAT(i.last_name, ' ', i.first_name)) = ?
+        LIMIT 1`,
+      [trimmed, trimmed, trimmed],
+      conn
+    );
+  }
 }
 
 module.exports = new AuthorRepository();

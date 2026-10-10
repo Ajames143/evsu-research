@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useFetch } from '../../hooks/useFetch.js';
 import api from '../../api/axios.js';
 import { useToast } from '../ui/Toast.jsx';
+import LoadError from '../ui/LoadError.jsx';
 
 /**
  * Monitoring Rules — the day thresholds the Needs Attention queue flags
@@ -37,7 +38,7 @@ export default function MonitoringThresholdsEditor() {
         How long a record may wait before it appears on Needs Attention.
       </p>
       {loading && <div className="spinner spinner--md" />}
-      {error && <div className="alert alert--danger">{error}</div>}
+      {error && <LoadError message={error} onRetry={refetch} />}
       {!loading && !error && (
         <form onSubmit={save}>
           {rows.map(r => (

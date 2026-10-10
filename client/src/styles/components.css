@@ -4308,3 +4308,33 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
   padding-left: 8px !important;
   padding-right: 8px !important;
 }
+
+/* ── Load error with retry (components/ui/LoadError.jsx) ── */
+.load-error { align-items: center; flex-wrap: wrap; }
+.load-error__icon { font-size: 1.25rem; flex-shrink: 0; }
+.load-error__body { display: flex; flex-direction: column; gap: 2px; flex: 1 1 220px; min-width: 0; }
+.load-error__title { font-weight: 600; }
+.load-error__message { opacity: 0.9; }
+.load-error__retry { flex-shrink: 0; background: var(--bg-card); }
+.load-error--compact { padding: var(--space-3) var(--space-4); margin-bottom: var(--space-3); }
+
+/* ── Password requirement checklist + Caps Lock hint (components/ui/PasswordRequirements.jsx) ── */
+.password-rules {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 2px var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.password-rules__item { display: flex; align-items: center; gap: 6px; }
+.password-rules__item .fa-circle { font-size: 0.45rem; opacity: 0.6; width: 0.8rem; text-align: center; }
+.password-rules__item--ok { color: var(--color-success); }
+.caps-lock-hint {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-xs);
+  color: var(--color-warning);
+  font-weight: 600;
+}

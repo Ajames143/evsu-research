@@ -1,5 +1,6 @@
 const { SUBMISSION_TYPES, STAGE_STATUS } = require('../constants/workflow');
 const { buildFilters } = require('../core/filters');
+const { BadRequestError } = require('../core/AppError');
 const { isScoped, scopedInstructorId, isOrgScoped, orgScopeSql } = require('../utils/scope');
 
 /**
@@ -66,7 +67,15 @@ const PROPOSAL_FILTERS = {
   stage:           { type: 'enum', column: 'rp.stage', values: STAGES },
   // "pending_review" is the dashboard's name for work waiting to be picked up.
   status:          { type: 'enum', column: 'rp.status', values: STATUSES, aliases: { pending_review: 'submitted' } },
-  submission_type: { type: 'enum', column: 'rp.submission_type', values: SUBMISSION_TYPES },
+  submission_type: {
+    type: 'enum',
+    values: SUBMISSION_TYPES,
+    matchRepeat: 2,
+    match: ph => `(
+      (rp.submission_type IN (${ph}) AND NOT (rp.submission_type = 'proposal' AND (rp.stage = 'completed' OR rp.status = 'completed' OR rp.progress_percent >= 100)))
+      OR ('complete_paper' IN (${ph}) AND (rp.submission_type = 'proposal' OR rp.submission_type IS NULL) AND (rp.stage = 'completed' OR rp.status = 'completed' OR rp.progress_percent >= 100))
+    )`,
+  },
   cycle_year:      { type: 'int', column: 'rp.cycle_year', min: 2000, max: 2100 },
   quarter:         { type: 'int', column: 'rp.quarter', min: 1, max: 4 },
   // Calendar year the record was created — the Reports page's year.
@@ -120,6 +129,23 @@ const PROPOSAL_FILTERS = {
           AND DATEDIFF(NOW(), COALESCE(rp.stage_changed_at, rp.submitted_at, rp.created_at)) > ?`,
     params: [...ACTIVE_STAGES, STALE_DAYS],
   },
+  track: {
+    type: 'custom',
+    build(raw) {
+      const val = String(raw).trim();
+      if (!val || val === 'all') return null;
+      const TRACK_MAP = {
+        ongoing: '(rp.stage IN ("approved", "ongoing") OR rp.is_ongoing_study = 1)',
+        tech_transfer: '(rp.tech_transfer_potential = 1 OR EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL))',
+        policy: '(EXISTS (SELECT 1 FROM research_policy_utilizations rpu WHERE rpu.proposal_id = rp.id AND rpu.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM policies pol WHERE pol.source_proposal_id = rp.id))',
+        commercialization: '(rp.commercialization_potential = 1 OR EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL))',
+        publication: '(rp.is_published_study = 1 OR EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id))',
+      };
+      const sql = TRACK_MAP[val];
+      if (!sql) throw new BadRequestError(`Invalid track: ${val}. Must be one of all, ${Object.keys(TRACK_MAP).join(', ')}.`);
+      return { sql, params: [] };
+    },
+  },
 };
 
 /**
@@ -136,8 +162,11 @@ function recordConditions(user, spec, query, { base = [], omit } = {}) {
   const conditions = [...base];
   const params = [];
   if (isScoped(user)) {
-    conditions.push('rp.instructor_id = ?');
-    params.push(scopedInstructorId(user));
+    // A linked co-author sees the proposal too — that avoids duplicate uploads
+    // when a lead author tags them as a co-author.
+    conditions.push('(rp.instructor_id = ? OR EXISTS (SELECT 1 FROM submission_authors sa WHERE sa.proposal_id = rp.id AND sa.instructor_id = ?))');
+    const instId = scopedInstructorId(user);
+    params.push(instId, instId);
   }
   // A coordinator or executive limited to a campus or college (migration 085).
   if (isOrgScoped(user)) {

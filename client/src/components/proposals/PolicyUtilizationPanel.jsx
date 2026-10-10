@@ -5,6 +5,8 @@ import StatusBadge from '../ui/StatusBadge.jsx';
 import FlashMessage from '../ui/FlashMessage.jsx';
 import Modal from '../ui/Modal.jsx';
 import { formatDate } from '../../utils/helpers.js';
+import { useConfirm } from '../ui/ConfirmDialog.jsx';
+import LoadError from '../ui/LoadError.jsx';
 
 /**
  * Policy Utilization — how this research is becoming policy (migration 091):
@@ -15,13 +17,15 @@ import { formatDate } from '../../utils/helpers.js';
 const EMPTY = { title: '', stage: 'potential', stakeholder: '', stage_date: '', policy_id: '', description: '' };
 
 export default function PolicyUtilizationPanel({ proposalId }) {
-  const { data, loading, refetch } = useFetch(`/proposals/${proposalId}/policy-utilizations`);
+  const confirm = useConfirm();
+  const { data, loading, error: loadError, refetch } = useFetch(`/proposals/${proposalId}/policy-utilizations`);
   const [editing, setEditing] = useState(null); // null closed, {} new, row to edit
   const [form, setForm] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [flash, setFlash] = useState(null);
 
+  if (loadError) return <LoadError compact message={loadError} onRetry={refetch} />;
   if (loading || !data) return null;
   if (!data.records.length && !data.can_write) return null;
 
@@ -51,7 +55,7 @@ export default function PolicyUtilizationPanel({ proposalId }) {
   };
 
   const remove = async (row) => {
-    if (!window.confirm(`Remove "${row.title}"?`)) return;
+    if (!(await confirm({ title: 'Remove policy utilization?', message: `"${row.title}" will be removed from this research.`, confirmText: 'Remove', danger: true }))) return;
     try {
       await proposalsApi.removePolicyUtilization(row.id);
       refetch();

@@ -199,6 +199,9 @@ function FieldControl({ field, filters }) {
         </select>
       );
 
+    case 'custom':
+      return typeof field.render === 'function' ? field.render({ values, set, toggle, filters }) : null;
+
     default:
       return null;
   }
@@ -210,6 +213,13 @@ function activeChips(fields, filters) {
   const chips = [];
   for (const f of fields) {
     if (f.hideChip) continue;
+    if (f.type === 'custom') {
+      if (typeof f.getChip === 'function') {
+        const c = f.getChip({ values, set, filters });
+        if (c) chips.push(c);
+      }
+      continue;
+    }
     if (f.type === 'multi') {
       for (const v of values[f.key] || []) {
         chips.push({ id: `${f.key}:${v}`, text: `${f.label}: ${optionLabel(f, v)}`, remove: () => toggle(f.key, v) });

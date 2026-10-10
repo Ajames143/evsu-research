@@ -11,6 +11,7 @@ const addValidator = [
   body('name').trim().notEmpty().withMessage('Name is required').isLength({ max: 150 }),
   body('email').optional({ checkFalsy: true }).isEmail().normalizeEmail(),
   body('affiliation').optional().trim().isLength({ max: 150 }),
+  body('instructor_id').optional({ checkFalsy: true }).isInt().toInt(),
 ];
 
 router.get('/proposal/:proposalId', AuthorController.listForProposal);

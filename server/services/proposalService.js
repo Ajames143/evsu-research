@@ -381,12 +381,27 @@ const ProposalService = {
 
     const pagination = parsePagination(query);
 
-    const conditions = ['pd.doc_type = ?', 'rp.deleted_at IS NULL'];
-    const params = [docType];
+    const conditions = ['rp.deleted_at IS NULL'];
+    const params = [];
+
+    if (docType === 'proposal') {
+      conditions.push('(pd.doc_type = ? OR (pd.doc_type IS NULL AND (rp.submission_type = "proposal" OR rp.submission_type IS NULL)))');
+      conditions.push("rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100");
+      params.push('proposal');
+    } else if (docType === 'complete_paper') {
+      conditions.push("(pd.doc_type = 'complete_paper' OR (pd.doc_type = 'proposal' AND (rp.stage = 'completed' OR rp.status = 'completed' OR rp.progress_percent >= 100)) OR (pd.doc_type IS NULL AND (rp.submission_type = 'complete_paper' OR rp.stage = 'completed' OR rp.status = 'completed' OR rp.progress_percent >= 100)))");
+    }
 
     if (isScoped(user)) {
-      conditions.push('rp.instructor_id = ?');
-      params.push(scopedInstructorId(user));
+      const instId = scopedInstructorId(user);
+      const userEmail = user?.email?.trim().toLowerCase();
+      if (userEmail) {
+        conditions.push('(rp.instructor_id = ? OR EXISTS (SELECT 1 FROM submission_authors sa WHERE sa.proposal_id = rp.id AND (sa.instructor_id = ? OR LOWER(sa.email) = ?)))');
+        params.push(instId, instId, userEmail);
+      } else {
+        conditions.push('(rp.instructor_id = ? OR EXISTS (SELECT 1 FROM submission_authors sa WHERE sa.proposal_id = rp.id AND sa.instructor_id = ?))');
+        params.push(instId, instId);
+      }
     }
     if (query.search) {
       conditions.push('(rp.title LIKE ? OR CONCAT(f.first_name," ",f.last_name) LIKE ? OR pd.file_name LIKE ?)');
@@ -396,17 +411,64 @@ const ProposalService = {
     if (query.department) { conditions.push('d.name = ?');    params.push(query.department); }
     // School — the college a department rolls up to, one level above department.
     if (query.college)    { conditions.push('d.college = ?'); params.push(query.college); }
-    // The call cycle the file was filed against. The track is already fixed by
-    // `type` above, since a submission's documents carry its own doc_type.
-    if (query.cycle_year) { conditions.push('rp.cycle_year = ?'); params.push(query.cycle_year); }
-    if (query.quarter)    { conditions.push('rp.quarter = ?');    params.push(query.quarter); }
+    // Cycle Year and Quarter filters
+    const filterYear = query.cycle_year || query.year;
+    if (filterYear && filterYear !== 'all') {
+      conditions.push('(rp.cycle_year = ? OR (rp.cycle_year IS NULL AND YEAR(rp.created_at) = ?))');
+      params.push(filterYear, filterYear);
+    }
+    if (query.quarter && query.quarter !== 'all') {
+      conditions.push('rp.quarter = ?');
+      params.push(query.quarter);
+    }
 
-    // Upload date range, both bounds inclusive — the date this page's
-    // Submitted column shows, which for a file is when it was uploaded.
+    // Date range filter — matches on upload/submission date (pd.created_at) or study period (rp.start_date)
     const dateFrom = dateBound(query.date_from, 'date_from');
     const dateTo   = dateBound(query.date_to, 'date_to');
-    if (dateFrom) { conditions.push('pd.created_at >= ?'); params.push(dateFrom); }
-    if (dateTo)   { conditions.push('pd.created_at < DATE_ADD(?, INTERVAL 1 DAY)'); params.push(dateTo); }
+    if (dateFrom && dateTo) {
+      conditions.push('((pd.created_at >= ? AND pd.created_at < DATE_ADD(?, INTERVAL 1 DAY)) OR (rp.start_date IS NOT NULL AND rp.start_date >= ? AND rp.start_date <= ?))');
+      params.push(dateFrom, dateTo, dateFrom, dateTo);
+    } else if (dateFrom) {
+      conditions.push('(pd.created_at >= ? OR (rp.start_date IS NOT NULL AND rp.start_date >= ?))');
+      params.push(dateFrom, dateFrom);
+    } else if (dateTo) {
+      conditions.push('(pd.created_at < DATE_ADD(?, INTERVAL 1 DAY) OR (rp.start_date IS NOT NULL AND rp.start_date <= ?))');
+      params.push(dateTo, dateTo);
+    }
+
+    // Research track/pathway filter (Ongoing, Tech Transferred, Policies, Commercialized, Published)
+    if (query.track && query.track !== 'all') {
+      const trackVal = String(query.track).trim();
+      const TRACK_MAP = {
+        ongoing: '((rp.stage IN ("approved", "ongoing") OR rp.is_ongoing_study = 1) AND rp.stage <> "completed" AND rp.status <> "completed" AND COALESCE(rp.progress_percent, 0) < 100)',
+        tech_transfer: '(rp.tech_transfer_potential = 1 OR EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL))',
+        policy: '(EXISTS (SELECT 1 FROM research_policy_utilizations rpu WHERE rpu.proposal_id = rp.id AND rpu.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM policies pol WHERE pol.source_proposal_id = rp.id))',
+        commercialization: '(rp.commercialization_potential = 1 OR EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL))',
+        publication: '(rp.is_published_study = 1 OR EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id))',
+      };
+      if (TRACK_MAP[trackVal]) {
+        conditions.push(TRACK_MAP[trackVal]);
+      }
+    }
+
+    // Workflow status bucket filter
+    if (query.status && query.status !== 'all') {
+      const statusVal = String(query.status).trim();
+      const STATUS_BUCKET_MAP = {
+        draft: 'rp.stage = "draft"',
+        submitted: 'rp.stage = "submitted"',
+        under_review: 'rp.stage IN ("research_hearing", "in_house_review", "review_completed", "deferred", "revision")',
+        ongoing: 'rp.stage IN ("approved", "ongoing", "suspended")',
+        completed: 'rp.stage = "completed"',
+        rejected: 'rp.stage IN ("rejected", "terminated")',
+      };
+      if (STATUS_BUCKET_MAP[statusVal]) {
+        conditions.push(STATUS_BUCKET_MAP[statusVal]);
+      } else {
+        conditions.push('(rp.stage = ? OR rp.status = ?)');
+        params.push(statusVal, statusVal);
+      }
+    }
 
     const where = `WHERE ${conditions.join(' AND ')}`;
 
@@ -443,7 +505,7 @@ const ProposalService = {
     // Faculty may only view their own proposals, or ones they are a listed
     // author on.
     if (user.role === 'faculty' && proposal.instructor_id !== user.instructor_id) {
-      const authorship = await proposals.findAuthorship(proposalId, user.instructor_id);
+      const authorship = await proposals.findAuthorship(proposalId, user.instructor_id, user.email);
       if (!authorship) throw new ForbiddenError('Access denied.');
     }
 
@@ -487,7 +549,122 @@ const ProposalService = {
   },
 
   /**
+   * Returns proposals with titles that share significant words with `title`.
+   * Used by the submission forms to warn before save/submit.
+   *
+   * @param {string} title        - the title being typed
+   * @param {object} user         - the authenticated user
+   * @param {number} [excludeId]  - proposal id to exclude (e.g. when editing)
+   */
+  async checkSimilar(title, user, excludeId) {
+    const { instructor_id: instructorId } = user;
+    if (!instructorId) throw new ForbiddenError('Instructor profile required.');
+    const trimmed = (title || '').trim();
+    if (trimmed.length < 5) return { duplicates: [] };
+    const rows = await proposals.findSimilarTitles(trimmed, instructorId, excludeId || null);
+    return { duplicates: rows };
+  },
+
+  /**
+   * Simplified proposal submission — no open call required.
+   *
+   * Accepts: title, start_date, end_date, co_authors (JSON array of
+   * { name, instructor_id? } objects), and multipart files under
+   * the `documents` field.
+   *
+   * The record is saved as a draft; the faculty member can open it later
+   * in the full editor to fill in cycle/quarter/budget and formally submit.
+   */
+
+  async quickCreate(body, files, user) {
+    const { instructor_id: instructorId } = user;
+    if (!instructorId) throw new ForbiddenError('Instructor profile required.');
+
+    const documentFiles = files?.documents || [];
+
+    try {
+      const title = sanitize(body.title);
+      if (!title) throw new BadRequestError('Title is required.');
+
+      const submissionType = SUBMISSION_TYPES.includes(body.submission_type)
+        ? body.submission_type
+        : 'proposal';
+
+      assertFilesMatchType(documentFiles);
+
+      const result = await withTransaction(async (conn) => {
+        const proposalId = await proposals.create({
+          instructorId,
+          submissionType,
+          cycleYear:   null,
+          quarter:     null,
+          presenterName: null, presenterCampus: null, presenterCollege: null, proponents: null,
+          title,
+          budget: 0,
+          fundingSource: null,
+          startDate: body.start_date || null,
+          endDate:   body.end_date   || null,
+          researchCluster: null, priorityAgenda: null, socioeconomicObjective: null,
+          typeOfResearch: null, urdeaAgenda: null, urdeaTarget: null, urdeaIndicator: null,
+          isOngoingStudy: null, isPublishedStudy: null,
+        }, conn);
+
+        // Lead author = the submitting faculty member
+        const owner = await proposals.findOwnerIdentity(instructorId, conn);
+        await proposals.insertAuthor(proposalId, {
+          instructor_id: instructorId,
+          name:          owner?.name || '',
+          email:         owner?.email || null,
+          author_role:   'lead',
+          affiliation:   null,
+          sort_order:    0,
+          is_external:   false,
+        }, conn);
+
+        // Co-authors: parse from JSON string or array
+        let coAuthors = [];
+        try {
+          coAuthors = typeof body.co_authors === 'string'
+            ? JSON.parse(body.co_authors)
+            : (Array.isArray(body.co_authors) ? body.co_authors : []);
+        } catch (_) { /* ignore malformed JSON */ }
+
+        for (let i = 0; i < coAuthors.length; i++) {
+          const ca = coAuthors[i];
+          if (!ca?.name?.trim()) continue;
+          await proposals.insertAuthor(proposalId, {
+            instructor_id: ca.instructor_id || null,
+            name:          sanitize(ca.name).trim(),
+            email:         ca.email || null,
+            author_role:   'co',
+            affiliation:   ca.affiliation ? sanitize(ca.affiliation).trim() : null,
+            sort_order:    i + 1,
+            is_external:   !ca.instructor_id,
+          }, conn);
+        }
+
+        // Attach uploaded files as proposal documents
+        for (const file of documentFiles) {
+          await proposals.insertDocument(proposalId, { docType: submissionType, file }, conn);
+        }
+
+        return { proposalId, title, submissionType };
+      });
+
+      return {
+        id:      result.proposalId,
+        message: 'Draft saved.',
+        audit:   { title: result.title, status: 'draft', submission_type: result.submissionType },
+      };
+    } catch (err) {
+      discardUploads(documentFiles);
+      throw err;
+    }
+  },
+
+  /**
    * Create a submission, optionally handing it in straight away.
+
    *
    * The record is always inserted as a draft and the submit gate decides
    * whether to advance it, so a failed submit rolls back without persisting a
@@ -557,7 +734,48 @@ const ProposalService = {
         }, conn);
 
         const owner = await proposals.findOwnerIdentity(instructorId, conn);
-        const authors = normalizeAuthors(body.authors, {
+        let rawAuthors = body.authors;
+        let parsedAuthors = [];
+        try {
+          parsedAuthors = typeof rawAuthors === 'string' ? JSON.parse(rawAuthors) : (Array.isArray(rawAuthors) ? rawAuthors : []);
+        } catch (_) {}
+
+        // If authors array has no co-authors, check co_authors or co_author_entries
+        const hasCoAuthors = parsedAuthors.some(a => a && (a.author_role === 'co' || (a.instructor_id && a.instructor_id !== instructorId)));
+        if (!hasCoAuthors) {
+          let coAuths = [];
+          try {
+            if (body.co_authors) {
+              coAuths = typeof body.co_authors === 'string' ? JSON.parse(body.co_authors) : body.co_authors;
+            } else if (body.co_author_entries) {
+              coAuths = typeof body.co_author_entries === 'string' ? JSON.parse(body.co_author_entries) : body.co_author_entries;
+            }
+          } catch (_) {}
+
+          if (Array.isArray(coAuths) && coAuths.length > 0) {
+            for (const ca of coAuths) {
+              if (!ca?.name?.trim()) continue;
+              let instId = ca.instructor_id || null;
+              if (!instId) {
+                const matchedFaculty = (ca.email ? await proposals.findFacultyByEmail(ca.email.trim(), conn) : null)
+                  || await proposals.findFacultyByName(ca.name.trim(), conn);
+                if (matchedFaculty && matchedFaculty.id !== instructorId) {
+                  instId = matchedFaculty.id;
+                }
+              }
+              parsedAuthors.push({
+                instructor_id: instId,
+                name: ca.name.trim(),
+                email: ca.email || null,
+                author_role: 'co',
+                affiliation: ca.affiliation || null,
+                is_external: instId ? 0 : 1,
+              });
+            }
+          }
+        }
+
+        const authors = normalizeAuthors(parsedAuthors, {
           instructor_id: instructorId,
           name: owner?.name || '',
           email: owner?.email || null,
@@ -635,7 +853,9 @@ const ProposalService = {
     await OrgScopeService.assertCovers(user, existing.instructor_id);
 
     if (user.role === 'faculty') {
-      if (existing.instructor_id !== user.instructor_id) {
+      const isLead = existing.instructor_id === user.instructor_id;
+      const authorship = isLead ? true : await proposals.findAuthorship(proposalId, user.instructor_id, user.email);
+      if (!isLead && !authorship) {
         throw new ForbiddenError('You can only edit your own proposals.');
       }
       if (!EDITABLE_STATUSES.includes(existing.status)) {
@@ -713,12 +933,60 @@ const ProposalService = {
       if (body.co_author_entries !== undefined) await setDostEntries(conn, proposalId, 'co_author', body.co_author_entries);
     });
 
+    const editorName = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.name || 'Author';
+    if (typeof NotificationService.notifyAdminProposalUpdate === 'function') {
+      NotificationService.notifyAdminProposalUpdate(proposalId, {
+        editorName,
+        proposalTitle: title.trim(),
+        editorUserId: user.id,
+      }).catch(err => {
+        logger.error('Failed to dispatch proposal update notification', { proposalId, error: err.message });
+      });
+    }
+
     return {
       title: title.trim(),
       budget: Number.isNaN(budgetNum) ? 0 : budgetNum,
       funding_source: funding_source?.trim() || null,
       start_date: start_date || null,
       end_date: end_date || null,
+    };
+  },
+
+  /**
+   * Request a progress update from the research team (lead author and co-authors).
+   * Available to admins and coordinators.
+   */
+  async requestUpdate(proposalId, body, user) {
+    const proposal = await proposals.findDetail(proposalId);
+    if (!proposal) throw new NotFoundError('Proposal not found.');
+
+    const isCompleted = proposal.stage === 'completed' ||
+      proposal.status === 'completed' ||
+      proposal.submission_type === 'complete_paper' ||
+      Number(proposal.progress_percent) >= 100;
+    if (isCompleted) {
+      throw new BadRequestError('This research is already complete. Update requests are only for active research proposals.');
+    }
+
+    const authorUsers = await proposals.findAuthorUserIds(proposalId);
+    if (!authorUsers || authorUsers.length === 0) {
+      throw new BadRequestError('No linked faculty user accounts found for this proposal.');
+    }
+
+    const senderName = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.name || 'Admin';
+    const message = body?.message?.trim() || 'Kindly update the research progress and milestones for this study.';
+
+    await NotificationService.notifyAuthorsProgressUpdateRequest(proposalId, {
+      senderName,
+      proposalTitle: proposal.title,
+      customMessage: message,
+      authorUserIds: authorUsers.map(a => a.user_id),
+    });
+
+    return {
+      message: `Update request sent to ${authorUsers.map(a => a.name).join(', ')}.`,
+      recipients: authorUsers.map(a => a.name),
     };
   },
 
@@ -741,7 +1009,7 @@ const ProposalService = {
     if (!existing) throw new NotFoundError('Proposal not found.');
 
     if (user.role === 'faculty' && existing.instructor_id !== user.instructor_id) {
-      const authorship = await proposals.findAuthorship(proposalId, user.instructor_id);
+      const authorship = await proposals.findAuthorship(proposalId, user.instructor_id, user.email);
       if (!authorship) throw new ForbiddenError('You can only tag your own proposals.');
     }
 
@@ -759,6 +1027,7 @@ const ProposalService = {
     addIfPresent('funding_eligible',              'funding_eligible',              yesNo(body.funding_eligible) ?? 0);
     addIfPresent('tech_transfer_potential',        'tech_transfer_potential',        yesNo(body.tech_transfer_potential) ?? 0);
     addIfPresent('commercialization_potential',    'commercialization_potential',    yesNo(body.commercialization_potential) ?? 0);
+    addIfPresent('is_published_study',            'is_published_study',            yesNo(body.is_published_study) ?? 0);
 
     if (setClauses.length === 1) throw new BadRequestError('No flags provided.');
 
@@ -775,7 +1044,9 @@ const ProposalService = {
     const outcome = await withTransaction(async (conn) => {
       const existing = await proposals.findForSubmit(proposalId, conn);
       if (!existing) throw new NotFoundError('Proposal not found.');
-      if (existing.instructor_id !== user.instructor_id) {
+      const isLead = existing.instructor_id === user.instructor_id;
+      const authorship = isLead ? true : await proposals.findAuthorship(proposalId, user.instructor_id, user.email);
+      if (!isLead && !authorship) {
         throw new ForbiddenError('You can only submit your own proposals.');
       }
       if (!EDITABLE_STATUSES.includes(existing.status)) {

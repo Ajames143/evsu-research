@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { authApi } from '../api/authApi';
+import PasswordRequirements, { passwordProblem, useCapsLock, CapsLockHint } from '../components/ui/PasswordRequirements.jsx';
 
 export default function Register() {
+  const caps = useCapsLock();
   const [departments, setDepts] = useState([]);
   const [form, setF] = useState({
     first_name: '',
@@ -28,6 +30,8 @@ export default function Register() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!agreed) { setError('You must agree to the Terms of Service and Privacy Policy.'); return; }
+    const pwProblem = passwordProblem(form.password);
+    if (pwProblem) { setError(pwProblem); return; }
     setError(''); setLoading(true);
     try {
       await authApi.register(form);
@@ -66,7 +70,7 @@ export default function Register() {
           <div className="alert alert--danger" style={{ marginBottom: 'var(--space-5)' }}>
             <span className="alert__icon"><i className="fas fa-exclamation-circle" /></span>
             <div className="alert__content">{error}</div>
-            <button className="alert__close" onClick={() => setError('')}><i className="fas fa-times" /></button>
+            <button type="button" className="alert__close" aria-label="Dismiss message" onClick={() => setError('')}><i className="fas fa-times" /></button>
           </div>
         )}
 
@@ -180,9 +184,10 @@ export default function Register() {
                   onChange={upd('password')}
                   required
                   minLength={8}
-                  placeholder="Min. 8 chars"
+                  placeholder="Create a password"
                   autoComplete="new-password"
                   style={{ paddingRight: '2.5rem' }}
+                  {...caps.handlers}
                 />
                 <button
                   type="button"
@@ -194,6 +199,8 @@ export default function Register() {
                   <i className={`fas ${showPw ? 'fa-eye-slash' : 'fa-eye'}`} />
                 </button>
               </div>
+              {caps.on && <CapsLockHint />}
+              <PasswordRequirements password={form.password} />
             </div>
 
             <div className="form-group">

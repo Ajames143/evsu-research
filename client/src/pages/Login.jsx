@@ -3,8 +3,10 @@ import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { authApi } from '../api/authApi';
 import TurnstileWidget, { resetTurnstile } from '../components/ui/TurnstileWidget.jsx';
+import { useCapsLock, CapsLockHint } from '../components/ui/PasswordRequirements.jsx';
 
 export default function Login() {
+  const caps = useCapsLock();
   const { login } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -68,7 +70,7 @@ export default function Login() {
           <div className="alert alert--danger" style={{ marginBottom: 'var(--space-5)' }}>
             <span className="alert__icon"><i className="fas fa-exclamation-circle" /></span>
             <div className="alert__content">{error}</div>
-            <button className="alert__close" onClick={() => setError('')}><i className="fas fa-times" /></button>
+            <button type="button" className="alert__close" aria-label="Dismiss message" onClick={() => setError('')}><i className="fas fa-times" /></button>
           </div>
         )}
 
@@ -115,6 +117,7 @@ export default function Login() {
                 placeholder="Enter your password"
                 autoComplete="current-password"
                 style={{ paddingRight: '2.75rem' }}
+                {...caps.handlers}
               />
               <button
                 type="button"
@@ -126,6 +129,7 @@ export default function Login() {
                 <i className={`fas ${showPw ? 'fa-eye-slash' : 'fa-eye'}`} />
               </button>
             </div>
+            {caps.on && <CapsLockHint />}
           </div>
 
           {captcha.enabled && (

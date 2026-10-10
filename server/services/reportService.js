@@ -156,15 +156,97 @@ const ReportService = {
   async publicationStats(user, query) {
     const year = query.year ? Number(query.year) : null;
     const scope = scopeFor(user);
-    const [byIndex, byYear, topPublishers, byRank, byCampus, byCollege] = await Promise.all([
+    const [byIndex, byYear, topPublishers, byRank, byCampus, byCollege, midYearRows] = await Promise.all([
       reports.publicationsByIndex(year, scope),
       reports.publicationsByYear(scope),
       reports.topPublishers(year, scope),
       reports.publicationsByRank(year, scope),
       reports.publicationsByCampus(year, scope),
       reports.publicationsByCollege(year, scope),
+      reports.facultyPublicationsMidYear({
+        year,
+        dateFrom: query.date_from,
+        dateTo: query.date_to,
+        quarter: query.quarter,
+        track: query.track,
+      }, scope),
     ]);
-    return { byIndex, byYear, topPublishers, byRank, byCampus, byCollege };
+
+    const midYearFacultyMap = new Map();
+    for (const row of midYearRows) {
+      let fac = midYearFacultyMap.get(row.instructor_id);
+      if (!fac) {
+        fac = {
+          instructor_id: row.instructor_id,
+          first_name: row.first_name,
+          last_name: row.last_name,
+          name: [row.first_name, row.last_name].filter(Boolean).join(' '),
+          photo: row.photo,
+          academic_rank: row.academic_rank,
+          campus: row.campus,
+          college: row.college,
+          department: row.department,
+          department_code: row.department_code,
+          publication_count: 0,
+          verified_count: 0,
+          pending_count: 0,
+          publications: [],
+        };
+        midYearFacultyMap.set(row.instructor_id, fac);
+      }
+      fac.publication_count += 1;
+      if (row.verification_status === 'verified') {
+        fac.verified_count += 1;
+      } else {
+        fac.pending_count += 1;
+      }
+      fac.publications.push({
+        id: row.publication_id,
+        title: row.title,
+        publication_type: row.publication_type,
+        journal_name: row.journal_name,
+        volume_no: row.volume_no,
+        issue_no: row.issue_no,
+        publisher: row.publisher,
+        index_type: row.index_type,
+        status: row.status,
+        publication_status: row.publication_status,
+        verification_status: row.verification_status,
+        publication_year: row.publication_year,
+        publication_date: row.publication_date,
+        effective_date: row.effective_date,
+        publication_month: row.publication_month,
+        url: row.url,
+      });
+    }
+
+    const midYearPublishers = [...midYearFacultyMap.values()].sort((a, b) => b.publication_count - a.publication_count);
+
+    return {
+      byIndex,
+      byYear,
+      topPublishers,
+      byRank,
+      byCampus,
+      byCollege,
+      midYearPublishers,
+      midYearSummary: {
+        year,
+        period_label: query.date_from && query.date_to
+          ? `${query.date_from} to ${query.date_to}`
+          : (query.quarter && query.quarter !== 'all' && query.quarter !== 'midyear'
+              ? `Quarter ${query.quarter} ${year}`
+              : `January – June ${year}`),
+        date_from: query.date_from || null,
+        date_to: query.date_to || null,
+        quarter: query.quarter || 'all',
+        track: query.track || 'publication',
+        total_publications: midYearRows.length,
+        total_faculty: midYearPublishers.length,
+        verified_count: midYearRows.filter(r => r.verification_status === 'verified').length,
+        pending_count: midYearRows.filter(r => r.verification_status !== 'verified').length,
+      },
+    };
   },
 
   /** Institution-wide research-outcome monitoring: overdue studies and what became of completed ones. */

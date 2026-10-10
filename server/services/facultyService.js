@@ -65,12 +65,13 @@ const FacultyService = {
     const profile = await faculty.findProfile(facultyId);
     if (!profile) throw new NotFoundError('Faculty member not found.');
 
-    const proposals      = await faculty.findProposals(facultyId);
-    const publications   = await faculty.findPublications(facultyId);
-    const completePapers = await faculty.findCompletePapers(facultyId);
-    const conferences    = await faculty.findConferences(facultyId);
+    const proposals            = await faculty.findProposals(facultyId);
+    const publications         = await faculty.findPublications(facultyId);
+    const completePapers       = await faculty.findCompletePapers(facultyId);
+    const conferences          = await faculty.findConferences(facultyId);
+    const coAuthoredProposals  = await faculty.findCoAuthoredProposals(facultyId);
 
-    return { faculty: profile, proposals, publications, completePapers, conferences };
+    return { faculty: profile, proposals, publications, completePapers, conferences, coAuthoredProposals };
   },
 
   /**

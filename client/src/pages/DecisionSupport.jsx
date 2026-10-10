@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useFetch } from '../hooks/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { SkeletonTable } from '../components/ui/Skeleton.jsx';
+import LoadError from '../components/ui/LoadError.jsx';
 
 /**
  * Decision Support — what the research data says management should act on.
@@ -21,7 +22,7 @@ const KPIS = [
 
 export default function DecisionSupport() {
   const { user } = useAuth();
-  const { data, loading, error } = useFetch('/reports/decision-support');
+  const { data, loading, error, refetch } = useFetch('/reports/decision-support');
   useEffect(() => { document.title = 'Decision Support | EVSU RMEIMS'; }, []);
 
   const area = [user?.scope_campus, user?.scope_college].filter(Boolean).join(' · ');
@@ -38,7 +39,7 @@ export default function DecisionSupport() {
       </div>
 
       {loading && <SkeletonTable />}
-      {error && <div className="alert alert--danger">{error}</div>}
+      {error && <LoadError message={error} onRetry={refetch} />}
 
       {data && (
         <>
@@ -136,6 +137,7 @@ export default function DecisionSupport() {
               <p className="form-hint" style={{ marginBottom: 'var(--space-3)' }}>
                 Official ORME ratings.{data.opportunities.pending_suggestions > 0 && ` ${data.opportunities.pending_suggestions} researcher suggestion(s) awaiting ORME.`}
               </p>
+              <div className="table-wrapper">
               <table className="table">
                 <thead><tr><th>Pathway</th><th style={{ textAlign: 'right' }}>High</th><th style={{ textAlign: 'right' }}>Medium</th><th style={{ textAlign: 'right' }}>Low</th></tr></thead>
                 <tbody>
@@ -149,6 +151,7 @@ export default function DecisionSupport() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
         </>

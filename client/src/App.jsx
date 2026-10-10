@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext.jsx';
 import SessionExpiredWatcher from './components/ui/SessionExpiredWatcher.jsx';
 import { SocketProvider } from './contexts/SocketContext.jsx';
 import { ToastProvider } from './components/ui/Toast.jsx';
+import { ConfirmProvider } from './components/ui/ConfirmDialog.jsx';
 import ErrorBoundary from './components/ui/ErrorBoundary.jsx';
 import AppLayout from './components/layout/AppLayout.jsx';
 import ChatWidget from './components/ui/ChatWidget.jsx';
@@ -20,6 +21,7 @@ const VerifyEmail       = lazy(() => import('./pages/VerifyEmail.jsx'));
 const Dashboard         = lazy(() => import('./pages/Dashboard.jsx'));
 const CallForProposals  = lazy(() => import('./pages/CallForProposals.jsx'));
 const ProposalList      = lazy(() => import('./pages/proposals/ProposalList.jsx'));
+const OngoingResearch   = lazy(() => import('./pages/proposals/OngoingResearch.jsx'));
 const ResearchHub       = lazy(() => import('./pages/proposals/ResearchHub.jsx'));
 const ProposalDetail    = lazy(() => import('./pages/proposals/ProposalDetail.jsx'));
 const ProposalCreate    = lazy(() => import('./pages/proposals/ProposalCreate.jsx'));
@@ -51,6 +53,7 @@ const SystemConfiguration = lazy(() => import('./pages/admin/SystemConfiguration
 const AuditLog          = lazy(() => import('./pages/AuditLog.jsx'));
 const Settings          = lazy(() => import('./pages/Settings.jsx'));
 const Forbidden         = lazy(() => import('./pages/Forbidden.jsx'));
+const NotFound          = lazy(() => import('./pages/NotFound.jsx'));
 const ChatPage          = lazy(() => import('./pages/ChatPage.jsx'));
 const Monitoring        = lazy(() => import('./pages/Monitoring.jsx'));
 const Verification      = lazy(() => import('./pages/Verification.jsx'));
@@ -97,6 +100,7 @@ export default function App() {
       <ErrorBoundary>
       <AuthProvider>
       <ToastProvider>
+      <ConfirmProvider>
         <SessionExpiredWatcher />
         <Suspense fallback={<div className="loading-screen"><div className="spinner" /></div>}>
         <Routes>
@@ -114,7 +118,8 @@ export default function App() {
           <Route element={<ProtectedApp />}>
             <Route path="dashboard"  element={<Dashboard />} />
 
-            <Route path="research"            element={<ProposalList />} />
+            <Route path="research"            element={<OngoingResearch />} />
+            <Route path="research/list"       element={<ProposalList />} />
             {/* One shell with a view dropdown covering what used to be the
                 Research sidebar sub-links; the per-view routes stay below. */}
             <Route path="research/hub"        element={<ResearchHub />} />
@@ -190,12 +195,13 @@ export default function App() {
             <Route path="settings"      element={<Settings />} />
             <Route path="chat"          element={<Feature on={FEATURES.chat}><ChatPage /></Feature>} />
             <Route path="403"           element={<Forbidden />} />
+            {/* Catch-all: a signed-in user sees a 404 inside the app shell;
+                a signed-out one is sent to login by ProtectedApp. */}
+            <Route path="*"             element={<NotFound />} />
           </Route>
-
-          {/* Catch-all */}
-          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>
+      </ConfirmProvider>
       </ToastProvider>
       </AuthProvider>
       </ErrorBoundary>

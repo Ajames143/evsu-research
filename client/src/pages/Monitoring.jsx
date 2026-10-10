@@ -379,6 +379,8 @@ export default function Monitoring() {
                 style={{ padding: '4px 10px' }}
                 disabled={meta.page <= 1}
                 onClick={() => setPage(meta.page - 1)}
+                aria-label="Previous page"
+                title="Previous page"
               >
                 <i className="fas fa-chevron-left" />
               </button>
@@ -409,6 +411,8 @@ export default function Monitoring() {
                 style={{ padding: '4px 10px' }}
                 disabled={meta.page >= meta.last_page}
                 onClick={() => setPage(meta.page + 1)}
+                aria-label="Next page"
+                title="Next page"
               >
                 <i className="fas fa-chevron-right" />
               </button>

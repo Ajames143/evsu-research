@@ -8,12 +8,19 @@ export const proposalsApi = {
   exportBlob: (params) => api.get('/proposals/export', { params, responseType: 'blob' }),
   presenters: () => api.get('/proposals/meta/presenters'),
   documents: (params) => api.get('/proposals/documents', { params }),
+  /** Check for existing proposals with similar titles. */
+  checkSimilar: (title, excludeId) => api.get('/proposals/check-similar', {
+    params: { title, ...(excludeId ? { exclude_id: excludeId } : {}) },
+  }),
   find: (id) => api.get(`/proposals/${id}`),
+  /** Quick submit — no open Call for Proposal required. Accepts FormData. */
+  quickCreate: (formData) => api.post('/proposals/quick', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
   create: (formData) => api.post('/proposals', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
   update: (id, body) => api.put(`/proposals/${id}`, body),
   submit: (id) => api.patch(`/proposals/${id}/submit`),
   updateFlags: (id, body) => api.patch(`/proposals/${id}/flags`, body),
   changeStatus: (id, action, comments) => api.patch(`/proposals/${id}/status`, { action, comments }),
+  requestUpdate: (id, body) => api.post(`/proposals/${id}/request-update`, body),
   remove: (id) => api.delete(`/proposals/${id}`),
   // Linked research (migration 081)
   links: (id) => api.get(`/proposals/${id}/links`),

@@ -11,6 +11,8 @@ import { FEATURES } from '../config/features.js';
 import FormInstructionsEditor from '../components/config/FormInstructionsEditor.jsx';
 import { useOrgUnits } from '../hooks/useOrgUnits.js';
 import PasswordInput from '../components/ui/PasswordInput.jsx';
+import PasswordRequirements, { passwordProblem } from '../components/ui/PasswordRequirements.jsx';
+import LoadError from '../components/ui/LoadError.jsx';
 
 /* ── Design-system-aware input ── */
 /**
@@ -44,37 +46,6 @@ const Input = ({ value, onChange, disabled, readOnly, type = 'text', placeholder
 );
 
 /* ── Password strength meter ── */
-function PasswordStrength({ password }) {
-  if (!password) return null;
-  const score = [
-    password.length >= 8,
-    /[A-Z]/.test(password),
-    /[a-z]/.test(password),
-    /\d/.test(password),
-    /[^A-Za-z0-9]/.test(password),
-  ].filter(Boolean).length;
-
-  const labels = ['', 'Very Weak', 'Weak', 'Fair', 'Strong', 'Very Strong'];
-  const colors = ['', '#EF4444', '#F97316', '#F59E0B', '#10B981', '#059669'];
-
-  return (
-    <div style={{ marginTop: 8 }}>
-      <div style={{ display: 'flex', gap: 4 }}>
-        {[1, 2, 3, 4, 5].map(i => (
-          <div key={i} style={{
-            height: 4, flex: 1, borderRadius: 9999,
-            background: i <= score ? colors[score] : 'var(--border-color)',
-            transition: 'background 0.2s',
-          }} />
-        ))}
-      </div>
-      <p style={{ fontSize: '0.72rem', color: colors[score] || 'var(--text-muted)', marginTop: 4, fontWeight: 500 }}>
-        {labels[score]}
-      </p>
-    </div>
-  );
-}
-
 /* ── Section card ── */
 function Section({ title, icon, iconBg, iconColor, children }) {
   return (
@@ -126,7 +97,7 @@ export default function Settings() {
   // page already binds to the /settings payload further down.
   const { user: authUser, refreshUser } = useAuth();
   const isAdmin = authUser?.role === 'admin';
-  const { data, loading, refetch } = useFetch('/settings');
+  const { data, loading, error: loadError, refetch } = useFetch('/settings');
   // Campuses are admin-managed now (System Configuration), not a constant.
   const { campusNames } = useOrgUnits();
   const toast = useToast();
@@ -254,8 +225,9 @@ export default function Settings() {
       toast.error('New passwords do not match.');
       return;
     }
-    if (pwForm.new_password.length < 8) {
-      toast.error('Password must be at least 8 characters.');
+    const pwProblem = passwordProblem(pwForm.new_password);
+    if (pwProblem) {
+      toast.error(pwProblem);
       return;
     }
     setSavingPw(true);
@@ -402,6 +374,8 @@ export default function Settings() {
                 <div style={{ padding: '32px 0', textAlign: 'center' }}>
                   <div className="spinner" style={{ margin: '0 auto' }} />
                 </div>
+              ) : loadError ? (
+                <LoadError compact message={loadError} onRetry={refetch} />
               ) : (
                 <form onSubmit={handleProfileSave}>
                   <div className="form-row" style={{ marginBottom: 'var(--space-4)' }}>
@@ -540,19 +514,19 @@ export default function Settings() {
             <Section title="Change Password" icon="fa-lock" iconBg="rgba(234,88,12,0.1)" iconColor="#EA580C">
               <form onSubmit={handlePasswordSave}>
                 <div className="form-group">
-                  <label className="form-label">Old Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                  <PasswordInput value={pwForm.current_password} onChange={updPw('current_password')} placeholder="Enter current password" />
+                  <label className="form-label" htmlFor="settings-current-password">Current Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                  <PasswordInput id="settings-current-password" value={pwForm.current_password} onChange={updPw('current_password')} placeholder="Enter current password" autoComplete="current-password" />
                 </div>
 
                 <div className="form-row">
                   <div className="form-group">
-                    <label className="form-label">New Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                    <PasswordInput value={pwForm.new_password} onChange={updPw('new_password')} placeholder="Min. 8 characters" />
-                    <PasswordStrength password={pwForm.new_password} />
+                    <label className="form-label" htmlFor="settings-new-password">New Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                    <PasswordInput id="settings-new-password" value={pwForm.new_password} onChange={updPw('new_password')} placeholder="Create a new password" autoComplete="new-password" />
+                    <PasswordRequirements password={pwForm.new_password} />
                   </div>
                   <div className="form-group">
-                    <label className="form-label">Confirm New Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                    <PasswordInput value={pwForm.new_password_confirm} onChange={updPw('new_password_confirm')} placeholder="Repeat new password" />
+                    <label className="form-label" htmlFor="settings-confirm-password">Confirm New Password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                    <PasswordInput id="settings-confirm-password" value={pwForm.new_password_confirm} onChange={updPw('new_password_confirm')} placeholder="Repeat new password" autoComplete="new-password" />
                     {pwForm.new_password_confirm && pwForm.new_password !== pwForm.new_password_confirm && (
                       <p style={{ fontSize: '0.72rem', color: 'var(--color-danger)', marginTop: 4 }}>
                         <i className="fas fa-times-circle" /> Passwords don't match

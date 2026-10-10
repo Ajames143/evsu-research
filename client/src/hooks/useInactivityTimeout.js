@@ -13,6 +13,23 @@ const CHECK_INTERVAL_MS = 15 * 1000;
 /** Throttle event recording to once every 5 seconds */
 const RECORD_THROTTLE_MS = 5 * 1000;
 
+/** How long before the automatic sign-out the user is warned (IdleWarning). */
+export const IDLE_WARNING_MS = 2 * 60 * 1000;
+export const IDLE_WARNING_EVENT = 'rmeims:idle-warning';
+
+/** Marks the user active now, in every tab — used by the warning dialog. */
+export function recordActivityNow() {
+  try { localStorage.setItem(INACTIVITY_STORAGE_KEY, String(Date.now())); } catch { /* storage blocked */ }
+}
+
+/** When this session will be signed out for inactivity, or null if unknown. */
+export function inactivityLogoutAt(timeoutMs = DEFAULT_INACTIVITY_TIMEOUT_MS) {
+  try {
+    const stored = parseInt(localStorage.getItem(INACTIVITY_STORAGE_KEY), 10);
+    return stored ? stored + timeoutMs : null;
+  } catch { return null; }
+}
+
 const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'scroll', 'touchstart', 'mousemove'];
 
 /**
@@ -89,8 +106,11 @@ export function useInactivityTimeout(user, setUser, timeoutMs = DEFAULT_INACTIVI
       try {
         const stored = localStorage.getItem(INACTIVITY_STORAGE_KEY);
         const lastActive = stored ? parseInt(stored, 10) : Date.now();
-        if (Date.now() - lastActive >= timeoutMs) {
+        const idle = Date.now() - lastActive;
+        if (idle >= timeoutMs) {
           performLogout();
+        } else if (idle >= timeoutMs - IDLE_WARNING_MS) {
+          window.dispatchEvent(new CustomEvent(IDLE_WARNING_EVENT, { detail: { logoutAt: lastActive + timeoutMs } }));
         }
       } catch {
         // Ignore storage errors

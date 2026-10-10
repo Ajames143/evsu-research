@@ -197,4 +197,36 @@ describe('PROPOSAL_FILTERS', () => {
     expect(conditions[1]).toContain('rp.presenter_college');
     expect(conditions[1]).toContain('d.college');
   });
+
+  describe('track filter', () => {
+    it('returns no condition when track is all or empty', () => {
+      expect(buildFilters(PROPOSAL_FILTERS, { track: 'all' }).conditions).toEqual([]);
+      expect(buildFilters(PROPOSAL_FILTERS, { track: '' }).conditions).toEqual([]);
+    });
+
+    it('builds conditions for tech_transfer, ongoing, policy, commercialization, publication', () => {
+      const tt = buildFilters(PROPOSAL_FILTERS, { track: 'tech_transfer' });
+      expect(tt.conditions[0]).toContain('tech_transfers');
+      expect(tt.conditions[0]).toContain('tech_transfer_potential');
+
+      const ongoing = buildFilters(PROPOSAL_FILTERS, { track: 'ongoing' });
+      expect(ongoing.conditions[0]).toContain('rp.stage IN');
+      expect(ongoing.conditions[0]).toContain('rp.is_ongoing_study');
+
+      const policy = buildFilters(PROPOSAL_FILTERS, { track: 'policy' });
+      expect(policy.conditions[0]).toContain('research_policy_utilizations');
+      expect(policy.conditions[0]).toContain('policies');
+
+      const comm = buildFilters(PROPOSAL_FILTERS, { track: 'commercialization' });
+      expect(comm.conditions[0]).toContain('commercialization_records');
+
+      const pub = buildFilters(PROPOSAL_FILTERS, { track: 'publication' });
+      expect(pub.conditions[0]).toContain('publications');
+    });
+
+    it('rejects an invalid track with a 400', () => {
+      expect(() => buildFilters(PROPOSAL_FILTERS, { track: 'invalid_track' })).toThrow(/Invalid track: invalid_track/);
+    });
+  });
 });
+

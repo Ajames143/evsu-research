@@ -39,6 +39,18 @@ const ProposalController = {
     res.json(await ProposalService.listDocuments(req.user, req.query));
   }),
 
+  checkSimilar: handle(async (req, res) => {
+    const { title, exclude_id } = req.query;
+    res.json(await ProposalService.checkSimilar(title, req.user, exclude_id ? Number(exclude_id) : undefined));
+  }),
+
+  quickCreate: handle(async (req, res) => {
+    const { id, message, audit } = await ProposalService.quickCreate(req.body, req.files, req.user);
+    res.locals.auditEntityId  = id;
+    res.locals.auditNewValues = audit;
+    res.status(201).json({ message, id });
+  }),
+
   find: handle(async (req, res) => {
     res.json(await ProposalService.find(proposalId(req), req.user));
   }),
@@ -79,6 +91,10 @@ const ProposalController = {
   remove: handle(async (req, res) => {
     await ProposalService.remove(proposalId(req), req.user);
     res.json({ message: 'Proposal deleted.' });
+  }),
+
+  requestUpdate: handle(async (req, res) => {
+    res.json(await ProposalService.requestUpdate(proposalId(req), req.body, req.user));
   }),
 };
 

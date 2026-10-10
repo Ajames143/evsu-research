@@ -81,45 +81,113 @@ class FacultyRepository extends BaseRepository {
     return this.rows(
       `SELECT rp.id, rp.title, rp.submission_type, rp.status, rp.stage,
               rp.progress_percent, rp.cycle_year, rp.quarter, rp.created_at,
+              rp.instructor_id,
+              (CASE WHEN rp.instructor_id = ? THEN 'lead' ELSE 'co' END) AS author_role,
+              CONCAT(lead_f.first_name, ' ', lead_f.last_name) AS lead_author_name,
+              (SELECT GROUP_CONCAT(sa.name ORDER BY sa.sort_order SEPARATOR ', ')
+                 FROM submission_authors sa
+                WHERE sa.proposal_id = rp.id AND sa.author_role = 'co') AS co_authors,
+              (SELECT pd.file_name FROM proposal_documents pd
+                WHERE pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
+                ORDER BY pd.created_at DESC LIMIT 1) AS file_name,
+              (SELECT pd.file_path FROM proposal_documents pd
+                WHERE pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
+                ORDER BY pd.created_at DESC LIMIT 1) AS file_path,
               DATE_FORMAT(cs.activity_start, '%Y-%m-%d') AS review_start,
               DATE_FORMAT(cs.activity_end,   '%Y-%m-%d') AS review_end,
               DATE_FORMAT(cs.deadline_date,  '%Y-%m-%d') AS review_deadline,
               cs.host AS review_host
        FROM research_proposals rp
+       LEFT JOIN faculty lead_f ON lead_f.id = rp.instructor_id
        LEFT JOIN call_schedules cs
               ON cs.cycle_year      = rp.cycle_year
              AND cs.quarter         = rp.quarter
              AND cs.submission_type = rp.submission_type
              AND cs.is_published    = 1
-       WHERE rp.instructor_id = ? AND rp.deleted_at IS NULL
+       WHERE (rp.instructor_id = ? OR EXISTS (
+         SELECT 1 FROM submission_authors sa
+          WHERE sa.proposal_id = rp.id AND sa.instructor_id = ?
+       )) AND rp.deleted_at IS NULL
        ORDER BY rp.created_at DESC`,
-      [facultyId]
+      [facultyId, facultyId, facultyId]
     );
   }
 
   findPublications(facultyId) {
     return this.rows(
-      `SELECT id, title, publication_type, journal_name, volume_no, issue_no,
-              publisher, isbn, index_type, status, publication_status, publication_year, url, created_at
-       FROM publications
-       WHERE instructor_id = ? AND deleted_at IS NULL
-       ORDER BY publication_year DESC, created_at DESC`,
-      [facultyId]
+      `SELECT p.id, p.title, p.publication_type, p.journal_name, p.volume_no, p.issue_no,
+              p.publisher, p.isbn, p.index_type, p.status, p.publication_status, p.publication_year, p.url, p.created_at,
+              p.instructor_id,
+              (CASE WHEN p.instructor_id = ? THEN 'lead' ELSE 'co' END) AS author_role
+       FROM publications p
+       WHERE (p.instructor_id = ? OR EXISTS (
+         SELECT 1 FROM publication_co_authors pca WHERE pca.publication_id = p.id AND pca.faculty_id = ?
+       )) AND p.deleted_at IS NULL
+       ORDER BY p.publication_year DESC, p.created_at DESC`,
+      [facultyId, facultyId, facultyId]
     );
   }
 
   findCompletePapers(facultyId) {
     return this.rows(
       `SELECT rp.id, rp.title, rp.status, rp.cycle_year, rp.quarter,
+              rp.start_date, rp.end_date, rp.stage, rp.submission_type,
+              rp.instructor_id,
+              (CASE WHEN rp.instructor_id = ? THEN 'lead' ELSE 'co' END) AS author_role,
+              CONCAT(lead_f.first_name, ' ', lead_f.last_name) AS lead_author_name,
               (SELECT GROUP_CONCAT(sa.name ORDER BY sa.sort_order SEPARATOR ', ')
                  FROM submission_authors sa
-                WHERE sa.proposal_id = rp.id AND sa.author_role = 'co') AS co_authors
+                WHERE sa.proposal_id = rp.id AND sa.author_role = 'co') AS co_authors,
+              (SELECT pd.file_name FROM proposal_documents pd
+                WHERE pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
+                ORDER BY pd.created_at DESC LIMIT 1) AS file_name,
+              (SELECT pd.file_path FROM proposal_documents pd
+                WHERE pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
+                ORDER BY pd.created_at DESC LIMIT 1) AS file_path
        FROM research_proposals rp
-       WHERE rp.instructor_id = ? AND rp.deleted_at IS NULL AND rp.submission_type = 'complete_paper'
+       LEFT JOIN faculty lead_f ON lead_f.id = rp.instructor_id
+       WHERE (rp.instructor_id = ? OR EXISTS (
+         SELECT 1 FROM submission_authors sa
+          WHERE sa.proposal_id = rp.id AND sa.instructor_id = ?
+       )) AND rp.deleted_at IS NULL AND (rp.submission_type = 'complete_paper' OR ((rp.submission_type = 'proposal' OR rp.submission_type IS NULL) AND (rp.stage = 'completed' OR rp.status = 'completed' OR rp.progress_percent >= 100)))
        ORDER BY rp.cycle_year DESC, rp.quarter DESC, rp.created_at DESC`,
-      [facultyId]
+      [facultyId, facultyId, facultyId]
     );
   }
+
+  /**
+   * Proposals and complete papers where this faculty member is a named co-author
+   * (i.e. appears in submission_authors with author_role='co' and a linked
+   * instructor_id). These surface on their own account record under
+   * "Co-Authored Research".
+   */
+  findCoAuthoredProposals(facultyId) {
+    return this.rows(
+      `SELECT rp.id, rp.title, rp.submission_type, rp.stage, rp.status,
+              rp.cycle_year, rp.quarter, rp.start_date, rp.end_date,
+              rp.instructor_id,
+              COALESCE(CONCAT(lead_f.first_name, ' ', lead_f.last_name), 'Lead Author') AS lead_author_name,
+              (SELECT GROUP_CONCAT(sa2.name ORDER BY sa2.sort_order SEPARATOR ', ')
+                 FROM submission_authors sa2
+                WHERE sa2.proposal_id = rp.id AND sa2.author_role = 'co') AS co_authors,
+              (SELECT pd.file_name FROM proposal_documents pd
+                WHERE pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
+                ORDER BY pd.created_at DESC LIMIT 1) AS file_name,
+              (SELECT pd.file_path FROM proposal_documents pd
+                WHERE pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
+                ORDER BY pd.created_at DESC LIMIT 1) AS file_path,
+              (SELECT pd.file_size FROM proposal_documents pd
+                WHERE pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
+                ORDER BY pd.created_at DESC LIMIT 1) AS file_size
+        FROM submission_authors sa
+        JOIN research_proposals rp ON rp.id = sa.proposal_id AND rp.deleted_at IS NULL
+        LEFT JOIN faculty lead_f ON lead_f.id = rp.instructor_id
+        WHERE sa.instructor_id = ? AND (sa.author_role = 'co' OR rp.instructor_id <> ?)
+        ORDER BY rp.cycle_year DESC, rp.quarter DESC, rp.created_at DESC`,
+      [facultyId, facultyId]
+    );
+  }
+
 
   /**
    * External dissemination: papers this researcher presented at conferences

@@ -22,6 +22,7 @@ export default function ProposalComboBox({
   required = false,
   placeholder = '— Type to search proposals —',
   disabled = false,
+  onlyProposals = true,
 }) {
   const [query,         setQuery]         = useState('');
   const [results,       setResults]       = useState([]);
@@ -48,14 +49,23 @@ export default function ProposalComboBox({
     setLoading(true);
     try {
       const res = await api.get('/proposals', { params: { search: term, per_page: 20 } });
-      setResults(res.data?.data || []);
+      const raw = res.data?.data || [];
+      const list = onlyProposals
+        ? raw.filter(p =>
+            p.stage !== 'completed' &&
+            p.status !== 'completed' &&
+            p.submission_type !== 'complete_paper' &&
+            Number(p.progress_percent || 0) < 100
+          )
+        : raw;
+      setResults(list);
       setOpen(true);
     } catch {
       setResults([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onlyProposals]);
 
   const handleInput = (e) => {
     const v = e.target.value;

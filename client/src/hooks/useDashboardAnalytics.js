@@ -25,6 +25,13 @@ export function useDashboardAnalytics(user, year) {
       top_researchers = [],
       reviewer_activity = [],
       attention = {},
+      midyear_faculty_publications = {
+        total_publications: 0,
+        total_faculty: 0,
+        verified_count: 0,
+        pending_count: 0,
+        faculty: [],
+      },
     } = data || {};
 
     // Funnel bars are drawn relative to the widest stage, and each stage also
@@ -70,6 +77,7 @@ export function useDashboardAnalytics(user, year) {
         ethics_pending: attention.ethics_pending || [],
       },
       attentionCount,
+      midyear_faculty_publications,
     };
   }, [data]);
 

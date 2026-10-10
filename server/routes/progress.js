@@ -8,7 +8,7 @@ router.use(verifyToken);
 
 router.get('/', ProgressController.list);
 router.post('/',
-  requireRole('faculty', 'admin', 'coordinator'),
+  requireRole('faculty'),
   strictLimiter,
   ProgressController.add);
 

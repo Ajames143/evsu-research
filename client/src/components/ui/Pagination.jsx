@@ -8,7 +8,7 @@ export default function Pagination({ meta, onPageChange }) {
   let prev = null;
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-1)', marginTop: 'var(--space-6)' }}>
-      <button className="btn btn--ghost btn--sm" disabled={page === 1} onClick={() => onPageChange(page - 1)}>
+      <button className="btn btn--ghost btn--sm" disabled={page === 1} onClick={() => onPageChange(page - 1)} aria-label="Previous page" title="Previous page">
         <i className="fas fa-chevron-left" />
       </button>
 
@@ -31,7 +31,7 @@ export default function Pagination({ meta, onPageChange }) {
         return <span key={p}>{el}</span>;
       })}
 
-      <button className="btn btn--ghost btn--sm" disabled={page === last_page} onClick={() => onPageChange(page + 1)}>
+      <button className="btn btn--ghost btn--sm" disabled={page === last_page} onClick={() => onPageChange(page + 1)} aria-label="Next page" title="Next page">
         <i className="fas fa-chevron-right" />
       </button>
     </div>

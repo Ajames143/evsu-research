@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { researchRequirementsApi } from '../../api/researchRequirementsApi';
 import Modal from '../ui/Modal.jsx';
 import FlashMessage from '../ui/FlashMessage.jsx';
+import { useConfirm } from '../ui/ConfirmDialog.jsx';
 
 const THRESHOLDS = [
   { key: 'min_proposals',        label: 'Proposals' },
@@ -113,6 +114,7 @@ export function ExemptionModal({ row, defaultWindow, onClose, onSaved }) {
 
 /** The exemptions on record, newest first, with revoke. */
 export function ExemptionList({ refreshKey, onChanged }) {
+  const confirm = useConfirm();
   const [rows, setRows] = useState([]);
   const [showRevoked, setShowRevoked] = useState(false);
   const [error, setError] = useState('');
@@ -126,7 +128,7 @@ export function ExemptionList({ refreshKey, onChanged }) {
   useEffect(() => { load(); }, [load, refreshKey]);
 
   const revoke = async (e) => {
-    if (!window.confirm(`Revoke the exemption for ${e.faculty_name}? Their rank's requirement applies again.`)) return;
+    if (!(await confirm({ title: 'Revoke exemption?', message: `${e.faculty_name}'s rank requirement will apply again.`, confirmText: 'Revoke', icon: 'fa-user-slash' }))) return;
     try {
       await researchRequirementsApi.revokeExemption(e.id);
       load();

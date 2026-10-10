@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
 import { proposalsApi } from '../../api/proposalsApi';
@@ -7,12 +7,16 @@ import { useToast } from '../../components/ui/Toast.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
-import { QUARTERS } from '../../utils/constants.js';
+import { QUARTERS, STATUS_LABELS } from '../../utils/constants.js';
+import { formatDate, humanize } from '../../utils/helpers.js';
 import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
+import { useUnsavedChangesWarning } from '../../hooks/useUnsavedChangesWarning.js';
+import { useConfirm } from '../../components/ui/ConfirmDialog.jsx';
 import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
 import SdgAgendaSections, { SdgAgendaPicker } from '../../components/proposals/SdgAgendaSections.jsx';
 import { SDG_AGENDAS, selectSdgAgenda, agendasFromOptions } from '../../utils/sdgCatalog.js';
+import LoadError from '../../components/ui/LoadError.jsx';
 
 // Mirrors ProposalCreate: Cluster, Priority Agenda and Socioeconomic
 // Objective as one state object. Sustainable Development Goal is handled
@@ -42,7 +46,7 @@ export default function ProposalEdit() {
   const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { data, loading, error: fetchError } = useFetch(`/proposals/${id}`);
+  const { data, loading, error: fetchError, refetch } = useFetch(`/proposals/${id}`);
 
   const [form, setF] = useState({
     title: '',
@@ -53,7 +57,22 @@ export default function ProposalEdit() {
   const [error,   setError]   = useState('');
   const [missing, setMissing] = useState([]);
   const [saving,  setSaving]  = useState(false);
+  // The "not ready" list sits above a long form; bring it into view when it
+  // appears, since the user is down at the Save button.
+  const missingRef = useRef(null);
+  useEffect(() => {
+    if (missing.length) missingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [missing]);
   const [loaded,  setLoaded]  = useState(false);
+
+  // Set by any edit inside the form; guards reloads, Back and Cancel against lost work.
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChangesWarning(dirty && !saving);
+  const confirm = useConfirm();
+  const leaveForm = async () => {
+    if (dirty && !(await confirm({ title: 'Discard your changes?', message: 'You have unsaved changes on this form. Leaving now will lose them.', confirmText: 'Discard Changes', cancelText: 'Keep Editing', icon: 'fa-triangle-exclamation' }))) return;
+    navigate(`/research/${id}`);
+  };
 
   // Cluster, Priority Agenda and Socioeconomic Objective — backed by the
   // admin-editable form_options catalogue and saved with the rest of the form.
@@ -148,7 +167,7 @@ export default function ProposalEdit() {
   };
 
   if (loading) return <ProposalDetailSkeleton />;
-  if (fetchError) return <div className="alert alert--danger">{fetchError}</div>;
+  if (fetchError) return <LoadError message={fetchError} onRetry={refetch} />;
 
   const proposal = data?.proposal;
   if (!proposal) return null;
@@ -170,21 +189,21 @@ export default function ProposalEdit() {
             </span>
           </p>
         </div>
-        <button className="btn btn--ghost" onClick={() => navigate(`/research/${id}`)}>
+        <button className="btn btn--ghost" onClick={leaveForm}>
           <i className="fas fa-arrow-left" /> Back to Proposal
         </button>
       </div>
 
       {!canEdit && (
         <div className="alert alert--warning" style={{ marginBottom: 'var(--space-5)' }}>
-          <i className="fas fa-lock" /> This proposal is currently <strong>{proposal.status}</strong> and some fields may not be editable.
+          <i className="fas fa-lock" /> This proposal is currently <strong>{STATUS_LABELS[proposal.status] || humanize(proposal.status)}</strong> and some fields may not be editable.
         </div>
       )}
 
       <FlashMessage type="danger" message={error} onClose={() => setError('')} />
 
       {missing.length > 0 && (
-        <div className="alert alert--warning" style={{ marginBottom: 'var(--space-5)' }}>
+        <div className="alert alert--warning" style={{ marginBottom: 'var(--space-5)' }} ref={missingRef} role="alert">
           <strong>Not ready to submit yet:</strong>
           <ul style={{ margin: 'var(--space-2) 0 0', paddingLeft: 'var(--space-5)' }}>
             {missing.map(m => <li key={m}>{MISSING_LABELS[m] || m}</li>)}
@@ -192,7 +211,7 @@ export default function ProposalEdit() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} onChangeCapture={() => setDirty(true)}>
         <div className="split">
 
           {/* Left column */}
@@ -363,7 +382,7 @@ export default function ProposalEdit() {
                   }}>
                     <p style={{ margin: 0 }}>{r.comments}</p>
                     <small style={{ color: 'var(--text-muted)' }}>
-                      — {r.reviewer_first_name || 'Reviewer'} · {new Date(r.created_at).toLocaleDateString()}
+                      — {r.reviewer_first_name || 'Reviewer'} · {formatDate(r.created_at)}
                     </small>
                   </div>
                 ))}
@@ -381,7 +400,7 @@ export default function ProposalEdit() {
               <button type="submit" className={`btn ${canEdit ? 'btn--ghost' : 'btn--primary'}`} disabled={saving} style={{ justifyContent: 'center' }}>
                 {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : <><i className="fas fa-save" /> Save Changes</>}
               </button>
-              <button type="button" className="btn btn--ghost" onClick={() => navigate(`/research/${id}`)} style={{ justifyContent: 'center' }}>
+              <button type="button" className="btn btn--ghost" onClick={leaveForm} style={{ justifyContent: 'center' }}>
                 <i className="fas fa-times" /> Cancel
               </button>
             </div>

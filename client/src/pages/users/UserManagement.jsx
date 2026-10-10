@@ -11,9 +11,11 @@ import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import PasswordInput from '../../components/ui/PasswordInput.jsx';
+import PasswordRequirements, { passwordProblem } from '../../components/ui/PasswordRequirements.jsx';
 import { rowNumber } from '../../utils/helpers.js';
 import { ACADEMIC_RANKS } from '../../utils/constants.js';
 import { useOrgUnits } from '../../hooks/useOrgUnits.js';
+import LoadError from '../../components/ui/LoadError.jsx';
 
 /* ── helpers ── */
 const AVATAR_COLORS = [
@@ -372,8 +374,8 @@ export default function UserManagement() {
       }
 
       if (form.password) {
-        if (form.password.length < 8)
-          throw new Error('Password must be at least 8 characters.');
+        const pwProblem = passwordProblem(form.password);
+        if (pwProblem) throw new Error(pwProblem);
         if (form.password !== form.password_confirm)
           throw new Error('Passwords do not match.');
       }
@@ -476,7 +478,7 @@ export default function UserManagement() {
         </button>
       </div>
 
-      {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
+      {error && <LoadError message={error} onRetry={fetchUsers} style={{ marginBottom: 20 }} />}
 
       {/* ── Stat Cards ── */}
       <div className="grid-auto" style={{ '--grid-min': '13rem', gap: 16, marginBottom: 24 }}>
@@ -781,7 +783,7 @@ export default function UserManagement() {
 
               {meta.last_page > 1 && (
                 <div style={{ display: 'flex', gap: 4 }}>
-                  <button className="btn btn--ghost btn--sm" disabled={meta.page <= 1} onClick={() => setPage(p => p - 1)}>
+                  <button className="btn btn--ghost btn--sm" disabled={meta.page <= 1} onClick={() => setPage(p => p - 1)} aria-label="Previous page" title="Previous page">
                     <i className="fas fa-chevron-left" />
                   </button>
                   {Array.from({ length: meta.last_page }, (_, i) => i + 1)
@@ -792,7 +794,7 @@ export default function UserManagement() {
                         ? <span key={`e${i}`} style={{ padding: '4px 6px', color: '#9CA3AF' }}>…</span>
                         : <button key={n} className={`btn btn--sm ${n === meta.page ? 'btn--primary' : 'btn--ghost'}`} onClick={() => setPage(n)}>{n}</button>
                     )}
-                  <button className="btn btn--ghost btn--sm" disabled={meta.page >= meta.last_page} onClick={() => setPage(p => p + 1)}>
+                  <button className="btn btn--ghost btn--sm" disabled={meta.page >= meta.last_page} onClick={() => setPage(p => p + 1)} aria-label="Next page" title="Next page">
                     <i className="fas fa-chevron-right" />
                   </button>
                 </div>
@@ -971,12 +973,13 @@ export default function UserManagement() {
               <PasswordInput
                 value={form.password}
                 onChange={handleFormChange('password')}
-                placeholder={modalMode === 'edit' ? '••••••••' : 'Min. 8 characters'}
+                placeholder={modalMode === 'edit' ? '••••••••' : 'Create a password'}
                 minLength={8}
                 required={modalMode === 'create'}
                 aria-label="Password"
                 autoComplete="new-password"
               />
+              {(modalMode === 'create' || form.password) && <PasswordRequirements password={form.password} />}
             </div>
           </div>
 

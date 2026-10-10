@@ -6,6 +6,7 @@ import { useToast } from '../ui/Toast.jsx';
 import Modal from '../ui/Modal.jsx';
 import FlashMessage from '../ui/FlashMessage.jsx';
 import { rowNumber } from '../../utils/helpers.js';
+import { useConfirm } from '../ui/ConfirmDialog.jsx';
 
 /**
  * CRUD table for one organisational-unit list — campuses, schools or programs.
@@ -45,6 +46,7 @@ const LABELS = {
 const emptyForm = { name: '', code: '', sort_order: 0, address: '', campus_id: '', head_faculty_id: '', department_id: '' };
 
 export default function OrgUnitManager({ kind }) {
+  const confirm = useConfirm();
   const api = orgUnitApis[kind];
   const labels = LABELS[kind];
   const toast = useToast();
@@ -177,7 +179,7 @@ export default function OrgUnitManager({ kind }) {
   };
 
   const remove = async (unit) => {
-    if (!window.confirm(`Permanently delete "${unit.name}"? Disable it instead if it was ever used.`)) return;
+    if (!(await confirm({ title: `Delete ${unit.name}?`, message: 'This permanently removes it. If it was ever used, disable it instead.', confirmText: 'Delete', danger: true }))) return;
     try {
       await api.remove(unit.id);
       invalidateOrgUnits();

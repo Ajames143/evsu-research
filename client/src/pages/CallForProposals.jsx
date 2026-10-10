@@ -11,6 +11,7 @@ import { useToast } from '../components/ui/Toast.jsx';
 import { SUBMISSION_TYPES, QUARTERS } from '../utils/constants.js';
 import { useOrgUnits } from '../hooks/useOrgUnits.js';
 import { formatDay, formatDayRange, formatDateTime, deadlineStatus, DEADLINE_TONE_COLOR } from '../utils/callSchedule.js';
+import LoadError from '../components/ui/LoadError.jsx';
 
 const currentYear = new Date().getFullYear();
 
@@ -55,7 +56,7 @@ function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate
   // submissions this quarter" — no extra filtering needed on the client.
   // Only faculty read the rows themselves ("did I submit?"); every other role
   // uses meta.total alone, so don't pull five records to render a number.
-  const { data, loading } = useFetch(`${base}&per_page=${isFaculty ? 5 : 1}`);
+  const { data, loading, error } = useFetch(`${base}&per_page=${isFaculty ? 5 : 1}`);
   const rows = data?.data || [];
   const total = data?.meta?.total ?? null;
 
@@ -140,7 +141,7 @@ function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate
           role actually brings to this page: faculty "did I submit?", managers
           "what needs me?", everyone else "how busy was this window?". */}
       <td style={{ fontSize: 'var(--text-sm)' }}>
-        {loading ? <span style={{ color: 'var(--text-muted)' }}>…</span> : isFaculty ? (
+        {loading ? <span style={{ color: 'var(--text-muted)' }}>…</span> : error ? <span style={{ color: 'var(--color-danger)' }} title={error}><i className="fas fa-circle-exclamation" /> Couldn't load</span> : isFaculty ? (
           rows.length === 0
             ? <span style={{ color: 'var(--text-muted)' }}>No entry yet</span>
             : (
@@ -832,7 +833,7 @@ export default function CallForProposals() {
     <div className="content animate-in">
       <div className="content__header">
         <div>
-          <h1 className="content__title">Call for Proposals/Complete Papers</h1>
+          <h1 className="content__title">Call for Proposals/Papers</h1>
           <p className="content__subtitle">{SUBTITLES[role] || 'Browse open submission windows by quarter and category.'}</p>
         </div>
         <div className="content__actions" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-2)' }}>

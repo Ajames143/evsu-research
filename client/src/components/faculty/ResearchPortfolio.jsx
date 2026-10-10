@@ -6,10 +6,12 @@ import {
   PUBLICATION_INDEX_TYPES,
   parseIndexTypes,
 } from '../../utils/constants.js';
+import { humanize } from '../../utils/helpers.js';
 
 const PORTFOLIO_TABS = [
   { key: 'proposals',    label: 'R&D Proposals',     icon: 'fa-file-lines' },
   { key: 'papers',       label: 'Completed Papers',  icon: 'fa-file-circle-check' },
+  { key: 'coauthored',   label: 'Co-Authored',       icon: 'fa-user-plus' },
   { key: 'publications', label: 'Publications',      icon: 'fa-book-open' },
   { key: 'certificates', label: 'Certificates',      icon: 'fa-certificate' },
   { key: 'conference',   label: 'Conferences',        icon: 'fa-microphone-lines' },
@@ -155,26 +157,53 @@ function ScheduleCell({ row }) {
 function SubmissionTable({ rows, empty }) {
   return (
     <DataTable headers={['Title', 'Quarter / Cycle', 'In-House Review', 'Workflow Status', 'Progress']} rows={rows} empty={empty}>
-      {rows.map((p) => (
-        <tr key={p.id}>
-          <td style={{ minWidth: 240 }}>
-            <Link to={`/research/${p.id}`} style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.875rem' }}>
-              {p.title}
-            </Link>
-          </td>
-          <td style={NOWRAP}>
-            <span style={{
-              fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: 4,
-              background: 'var(--bg-hover)', color: 'var(--text-secondary)', border: '1px solid var(--border-color-subtle)',
-            }}>
-              {cycleLabel(p)}
-            </span>
-          </td>
-          <td style={{ minWidth: 160 }}><ScheduleCell row={p} /></td>
-          <td><StatusBadge status={p.status} /></td>
-          <td><ProgressBar percent={p.progress_percent} /></td>
-        </tr>
-      ))}
+      {rows.map((p) => {
+        const isCo = p.author_role === 'co';
+        return (
+          <tr key={p.id}>
+            <td style={{ minWidth: 240 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <Link to={`/research/${p.id}`} style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.875rem' }}>
+                  {p.title}
+                </Link>
+                {isCo && (
+                  <span style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '1px 6px',
+                    borderRadius: 4,
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    background: 'rgba(14, 165, 233, 0.12)',
+                    color: '#0284c7',
+                    border: '1px solid rgba(14, 165, 233, 0.25)',
+                  }}>
+                    <i className="fas fa-user-plus" style={{ fontSize: '0.6rem' }} />
+                    Co-Author
+                  </span>
+                )}
+              </div>
+              {isCo && p.lead_author_name && (
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                  Lead Author: {p.lead_author_name}
+                </div>
+              )}
+            </td>
+            <td style={NOWRAP}>
+              <span style={{
+                fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: 4,
+                background: 'var(--bg-hover)', color: 'var(--text-secondary)', border: '1px solid var(--border-color-subtle)',
+              }}>
+                {cycleLabel(p)}
+              </span>
+            </td>
+            <td style={{ minWidth: 160 }}><ScheduleCell row={p} /></td>
+            <td><StatusBadge status={p.status} /></td>
+            <td><ProgressBar percent={p.progress_percent} /></td>
+          </tr>
+        );
+      })}
     </DataTable>
   );
 }
@@ -265,7 +294,7 @@ function PublicationTable({ rows, scopus, certMap = {}, onRequestCertificate, on
                     )}
                   </div>
                 ) : (
-                  <span className="badge badge--info">{cert.status}</span>
+                  <span className="badge badge--info">{humanize(cert.status)}</span>
                 )
               ) : (
                 onRequestCertificate && (
@@ -328,7 +357,7 @@ function CertificateTable({ rows, onViewCertificate, empty = 'No research certif
                 <i className="fas fa-times-circle" /> Declined
               </span>
             ) : (
-              <span className="badge badge--info">{cert.status}</span>
+              <span className="badge badge--info">{humanize(cert.status)}</span>
             )}
           </td>
           <td>
@@ -364,7 +393,7 @@ function PresentationTable({ rows }) {
               {p.title}
             </Link>
           </td>
-          <td style={MUTED}>{p.submission_type === 'complete_paper' ? 'Complete Paper' : 'R&D Proposal'}</td>
+          <td style={MUTED}>{(p.submission_type === 'complete_paper' || p.stage === 'completed' || p.status === 'completed') ? 'Complete Paper' : 'R&D Proposal'}</td>
           <td style={NOWRAP}>
             <span style={{
               fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: 4,
@@ -426,6 +455,7 @@ export default function ResearchPortfolio({
   publications = [],
   conferences = [],
   certificates = [],
+  coAuthoredProposals = [],
   onRequestCertificate,
   onViewCertificate,
 }) {
@@ -444,8 +474,9 @@ export default function ResearchPortfolio({
   }, [certificates]);
 
   const groups = useMemo(() => {
-    const proposalRows     = proposals.filter((p) => p.submission_type !== 'complete_paper');
-    const paperRows        = proposals.filter((p) => p.submission_type === 'complete_paper');
+    const isCompleted = (p) => p.stage === 'completed' || p.status === 'completed' || Number(p.progress_percent) >= 100;
+    const proposalRows     = proposals.filter((p) => p.submission_type !== 'complete_paper' && !isCompleted(p));
+    const paperRows        = proposals.filter((p) => p.submission_type === 'complete_paper' || isCompleted(p));
     const scopusRows       = publications.filter((p) => parseIndexTypes(p.index_type).includes('scopus'));
     const nonScopusRows    = publications.filter((p) => !parseIndexTypes(p.index_type).includes('scopus'));
     const presentationRows = proposals.filter((p) => p.review_start);
@@ -455,6 +486,7 @@ export default function ResearchPortfolio({
   const counts = {
     proposals:    groups.proposalRows.length,
     papers:       groups.paperRows.length,
+    coauthored:   coAuthoredProposals.length,
     publications: publications.length,
     certificates: certificates.length,
     conference:   conferences.length,
@@ -579,6 +611,112 @@ export default function ResearchPortfolio({
           empty={searchQuery ? `No conference presentations matching "${searchQuery}".` : 'No external conference presentations recorded yet.'}
         />
       )}
+
+      {tab === 'coauthored' && (
+        <div>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 'var(--space-3)',
+            padding: 'var(--space-3) var(--space-4)',
+            marginBottom: 'var(--space-4)',
+            background: 'rgba(8, 145, 178, 0.08)',
+            border: '1px solid rgba(8, 145, 178, 0.2)',
+            borderRadius: 'var(--radius-md)',
+            fontSize: '0.8125rem',
+            color: 'var(--text-secondary)',
+          }}>
+            <i className="fas fa-circle-info" style={{ color: '#0891B2', fontSize: '1.1rem', flexShrink: 0 }} />
+            <span>
+              <strong>Collaborative Research:</strong> You are tagged as a co-author on these studies. No duplicate upload is required — all details, review stages, and documents automatically sync from the lead author.
+            </span>
+          </div>
+
+          <DataTable
+            headers={['Title', 'Lead Author', 'Start Date', 'End Date', 'Stage', 'Document']}
+            rows={filterBySearch(coAuthoredProposals)}
+            empty={searchQuery ? `No co-authored records matching "${searchQuery}".` : 'No co-authored research records yet.'}
+          >
+            {filterBySearch(coAuthoredProposals).map((row) => (
+              <tr key={row.id}>
+                <td style={{ minWidth: 240, maxWidth: 320 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Link
+                      to={`/research/${row.id}`}
+                      style={{ fontWeight: 600, color: 'var(--color-primary)', fontSize: '0.875rem', wordBreak: 'break-word', display: 'block', lineHeight: 1.4 }}
+                      title={row.title}
+                    >
+                      {row.title}
+                    </Link>
+                    <span style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      padding: '1px 6px',
+                      borderRadius: 4,
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      background: 'rgba(14, 165, 233, 0.12)',
+                      color: '#0284c7',
+                      border: '1px solid rgba(14, 165, 233, 0.25)',
+                    }}>
+                      <i className="fas fa-user-plus" style={{ fontSize: '0.6rem' }} />
+                      Co-Author
+                    </span>
+                  </div>
+                  <span style={NOWRAP}>
+                    {(row.submission_type === 'complete_paper' || row.stage === 'completed' || row.status === 'completed') ? 'Complete Paper' : 'R&D Proposal'}
+                    {row.cycle_year ? ` · ${cycleLabel(row)}` : ''}
+                  </span>
+                </td>
+                <td style={{ minWidth: 150, fontSize: '0.8125rem' }}>
+                  <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{row.lead_author_name || '—'}</div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Lead Author</div>
+                </td>
+                <td style={{ minWidth: 110, ...NOWRAP }}>
+                  {row.start_date ? fmtDate(row.start_date) : <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                </td>
+                <td style={{ minWidth: 110, ...NOWRAP }}>
+                  {row.end_date ? fmtDate(row.end_date) : <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                </td>
+                <td>
+                  <StatusBadge kind="stage" status={row.stage} submissionType={row.submission_type} />
+                </td>
+                <td style={{ minWidth: 140 }}>
+                  {row.file_name && row.file_path ? (
+                    <a
+                      href={`/${row.file_path.replace(/^\/+/, '')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        fontSize: '0.78rem',
+                        color: 'var(--color-primary)',
+                        textDecoration: 'none',
+                        fontWeight: 600,
+                        maxWidth: 160,
+                      }}
+                      title={row.file_name}
+                    >
+                      <i className="fas fa-file-arrow-down" style={{ fontSize: '0.85rem' }} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {row.file_name}
+                      </span>
+                    </a>
+                  ) : (
+                    <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontStyle: 'italic' }}>
+                      —
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </DataTable>
+        </div>
+      )}
     </div>
   );
 }
+

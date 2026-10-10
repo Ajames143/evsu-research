@@ -6,6 +6,7 @@ import { Line } from 'react-chartjs-2';
 import { Panel, EmptyNote } from './Panel.jsx';
 import { SkeletonChart } from './Skeleton.jsx';
 import { CHART_SERIES } from '../../utils/constants.js';
+import LoadError from './LoadError.jsx';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip);
 
@@ -182,7 +183,7 @@ export default function AnalyticsPanel({
   kpisOnly = false,
 }) {
   if (error) {
-    return <div className="alert alert--danger" role="alert">{error}</div>;
+    return <LoadError message={error} />;
   }
 
   if (loading && !data) {

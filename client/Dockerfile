@@ -14,8 +14,8 @@ RUN npm run build
 # Production stage using Nginx
 FROM nginx:alpine
 
-# Copy custom nginx configuration if needed (optional)
-# COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Custom config: gzip, asset caching, SPA fallback
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 # Copy built assets from builder stage
 COPY --from=builder /app/dist /usr/share/nginx/html

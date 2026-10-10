@@ -1,35 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { authApi } from '../api/authApi';
-
-function PasswordStrength({ password }) {
-  if (!password) return null;
-  const score = [
-    password.length >= 8,
-    /[A-Z]/.test(password),
-    /[a-z]/.test(password),
-    /\d/.test(password),
-    /[^A-Za-z0-9]/.test(password),
-  ].filter(Boolean).length;
-  const labels = ['', 'Very Weak', 'Weak', 'Fair', 'Strong', 'Very Strong'];
-  const colors = ['', '#EF4444', '#F97316', '#F59E0B', '#10B981', '#059669'];
-  return (
-    <div style={{ marginTop: 8 }}>
-      <div style={{ display: 'flex', gap: 4 }}>
-        {[1, 2, 3, 4, 5].map(i => (
-          <div key={i} style={{
-            height: 4, flex: 1, borderRadius: 9999,
-            background: i <= score ? colors[score] : 'var(--border-color)',
-            transition: 'background 0.2s',
-          }} />
-        ))}
-      </div>
-      <p style={{ fontSize: '0.72rem', color: colors[score] || 'var(--text-muted)', marginTop: 4, fontWeight: 500 }}>
-        {labels[score]}
-      </p>
-    </div>
-  );
-}
+import PasswordRequirements, { passwordProblem } from '../components/ui/PasswordRequirements.jsx';
 
 export default function ResetPassword() {
   const [params] = useSearchParams();
@@ -51,6 +23,8 @@ export default function ResetPassword() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    const pwProblem = passwordProblem(password);
+    if (pwProblem) { setError(pwProblem); return; }
     if (password !== confirm) { setError('Passwords do not match.'); return; }
     setLoading(true);
     try {
@@ -111,7 +85,7 @@ export default function ResetPassword() {
                   value={password}
                   onChange={e => setPassword(e.target.value)}
                   required
-                  placeholder="Min. 8 characters"
+                  placeholder="Create a new password"
                   autoComplete="new-password"
                   style={{ paddingRight: '2.75rem' }}
                 />
@@ -125,7 +99,7 @@ export default function ResetPassword() {
                   <i className={`fas ${showPw ? 'fa-eye-slash' : 'fa-eye'}`} />
                 </button>
               </div>
-              <PasswordStrength password={password} />
+              <PasswordRequirements password={password} />
             </div>
 
             <div className="form-group">
@@ -157,9 +131,6 @@ export default function ResetPassword() {
               )}
             </div>
 
-            <div className="alert alert--info" style={{ marginBottom: 'var(--space-5)', fontSize: 'var(--text-sm)' }}>
-              <i className="fas fa-shield-alt" /> Password must be at least 8 characters with uppercase, lowercase, and a number.
-            </div>
 
             <button
               type="submit"

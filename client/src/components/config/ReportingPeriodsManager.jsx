@@ -5,6 +5,8 @@ import { useToast } from '../ui/Toast.jsx';
 import Modal from '../ui/Modal.jsx';
 import FlashMessage from '../ui/FlashMessage.jsx';
 import { formatDate, rowNumber } from '../../utils/helpers.js';
+import { useConfirm } from '../ui/ConfirmDialog.jsx';
+import LoadError from '../ui/LoadError.jsx';
 
 /**
  * Reporting periods (migration 084) — semesters, academic years and the like,
@@ -14,6 +16,7 @@ import { formatDate, rowNumber } from '../../utils/helpers.js';
 const EMPTY = { name: '', period_type: 'semester', starts_on: '', ends_on: '' };
 
 export default function ReportingPeriodsManager() {
+  const confirm = useConfirm();
   const toast = useToast();
   const { data, loading, error, refetch } = useFetch('/reporting-periods', { all: '1' });
   const periods = data?.data || [];
@@ -55,7 +58,7 @@ export default function ReportingPeriodsManager() {
   };
 
   const remove = async (row) => {
-    if (!window.confirm(`Delete "${row.name}"?`)) return;
+    if (!(await confirm({ title: `Delete ${row.name}?`, message: 'This reporting period will be removed.', confirmText: 'Delete', danger: true }))) return;
     try {
       await api.delete(`/reporting-periods/${row.id}`);
       toast.success('Reporting period deleted.');
@@ -79,7 +82,7 @@ export default function ReportingPeriodsManager() {
         </button>
       </div>
 
-      {error && <div className="alert alert--danger">{error}</div>}
+      {error && <LoadError message={error} onRetry={refetch} />}
 
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         {loading ? (

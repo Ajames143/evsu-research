@@ -6,6 +6,7 @@ import { useFetch } from '../../hooks/useFetch.js';
 import { notificationsApi } from '../../api/notificationsApi';
 import { timeAgo, getInitials } from '../../utils/helpers.js';
 import { FEATURES } from '../../config/features.js';
+import { ROLE_LABELS } from '../../utils/constants.js';
 
 const NOTIF_ICON_MAP = {
   'fa-check-circle': { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
@@ -35,6 +36,7 @@ export default function Topbar({ collapsed, onToggle }) {
   const notifRef = useRef();
   const userRef = useRef();
   const chatRef = useRef();
+  const searchRef = useRef();
 
   // Philippine Standard Time live clock
   useEffect(() => {
@@ -88,6 +90,42 @@ export default function Topbar({ collapsed, onToggle }) {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  // Escape closes whichever dropdown is open; "/" jumps to the search box
+  // (unless the user is already typing somewhere).
+  useEffect(() => {
+    const handler = (e) => {
+      if (e.key === 'Escape') {
+        setNotifOpen(false); setUserOpen(false); setChatOpen(false);
+        return;
+      }
+      const t = e.target;
+      const typing = t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+      if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, []);
+
+  // A notification in the dropdown opens the record it is about, the same as
+  // on the Notifications page, and is marked read on the way.
+  const openNotification = async (e, n) => {
+    setNotifOpen(false);
+    if (!n.link) return; // falls through to the Link's /notifications target
+    e.preventDefault();
+    if (!n.is_read) {
+      try { await notificationsApi.markRead(n.id); refetch(); } catch { /* navigate anyway */ }
+    }
+    navigate(n.link);
+  };
+
+  const submitSearch = () => {
+    const q = search.trim();
+    if (q) navigate(`/research?search=${encodeURIComponent(q)}`);
+  };
 
   // Keep the dropdown live when a notification arrives over the socket
   useEffect(() => {
@@ -155,13 +193,30 @@ export default function Topbar({ collapsed, onToggle }) {
         <div className="topbar__search">
           <i className="fas fa-search topbar__search-icon" />
           <input
-            type="text"
+            ref={searchRef}
+            type="search"
             className="topbar__search-input"
-            placeholder="Search proposals, faculty..."
+            placeholder="Search research…"
+            title="Search research (shortcut: /)"
+            aria-label="Search research"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && search.trim()) navigate(`/research?search=${encodeURIComponent(search)}`); }}
+            onKeyDown={e => {
+              if (e.key === 'Enter') submitSearch();
+              if (e.key === 'Escape') { setSearch(''); e.currentTarget.blur(); }
+            }}
           />
+          {search && (
+            <button
+              type="button"
+              className="topbar__search-clear"
+              aria-label="Clear search"
+              title="Clear search"
+              onClick={() => { setSearch(''); searchRef.current?.focus(); }}
+            >
+              <i className="fas fa-times" />
+            </button>
+          )}
         </div>
         <div className="topbar__brand">
           {/*<img src="/evsu-logo.png" alt="EVSU Seal" className="topbar__brand-logo" />
@@ -261,7 +316,7 @@ export default function Topbar({ collapsed, onToggle }) {
 
         {/* Notifications Dropdown */}
         <div className="dropdown" ref={notifRef}>
-          <button className="topbar__icon-btn" id="notificationBtn" aria-label="Notifications" title="Notifications" onClick={() => { setNotifOpen(v => !v); setUserOpen(false); setChatOpen(false); }}>
+          <button className="topbar__icon-btn" id="notificationBtn" aria-label={unread > 0 ? `Notifications (${unread} unread)` : 'Notifications'} aria-haspopup="true" aria-expanded={notifOpen} title="Notifications" onClick={() => { setNotifOpen(v => !v); setUserOpen(false); setChatOpen(false); }}>
             <i className="fas fa-bell" />
             {unread > 0 && <span className="notification-dot" id="notifBadgeDot" />}
           </button>
@@ -290,7 +345,7 @@ export default function Topbar({ collapsed, onToggle }) {
               ) : notifications.map(n => {
                 const iconStyle = NOTIF_ICON_MAP[n.icon] || { bg: 'var(--color-secondary-light)', color: 'var(--color-secondary-vivid)' };
                 return (
-                  <Link key={n.id} to="/notifications" className={`notification-item ${n.is_read ? '' : 'unread'}`} onClick={() => setNotifOpen(false)}>
+                  <Link key={n.id} to={n.link || '/notifications'} className={`notification-item ${n.is_read ? '' : 'unread'}`} onClick={(e) => openNotification(e, n)}>
                     <div className="notification-item__icon" style={{ background: iconStyle.bg, color: iconStyle.color }}>
                       <i className={`fas ${n.icon || 'fa-bell'}`} />
                     </div>
@@ -314,7 +369,7 @@ export default function Topbar({ collapsed, onToggle }) {
 
         {/* User Menu Dropdown */}
         <div className="dropdown" ref={userRef}>
-          <button className="topbar__icon-btn topbar__user-btn" id="userMenuBtn" aria-label="User menu" onClick={() => { setUserOpen(v => !v); setNotifOpen(false); setChatOpen(false); }}>
+          <button className="topbar__icon-btn topbar__user-btn" id="userMenuBtn" aria-label="User menu" aria-haspopup="true" aria-expanded={userOpen} onClick={() => { setUserOpen(v => !v); setNotifOpen(false); setChatOpen(false); }}>
             {user?.photo
               ? <img src={`/uploads/photos/${user.photo}`} alt="avatar" className="topbar__user-avatar-img" />
               : <span className="topbar__user-avatar-placeholder">{userInitials}</span>
@@ -334,6 +389,9 @@ export default function Topbar({ collapsed, onToggle }) {
               <div className="user-profile-dropdown__name">
                 {user?.first_name} {user?.last_name}
               </div>
+              {user?.role && (
+                <div className="user-profile-dropdown__role">{ROLE_LABELS[user.role] || user.role}</div>
+              )}
             </div>
 
             {/* Menu Items */}
@@ -342,10 +400,7 @@ export default function Topbar({ collapsed, onToggle }) {
                 <i className="fas fa-user" /> My Profile
               </Link>
               <Link to="/settings?tab=profile" className="user-profile-dropdown__item" onClick={() => setUserOpen(false)}>
-                <i className="fas fa-image" /> Update Photo
-              </Link>
-              <Link to="/settings?tab=profile" className="user-profile-dropdown__item" onClick={() => setUserOpen(false)}>
-                <i className="fas fa-user-cog" /> Account Settings
+                <i className="fas fa-user-cog" /> Edit Profile &amp; Photo
               </Link>
               <Link to="/settings?tab=security" className="user-profile-dropdown__item" onClick={() => setUserOpen(false)}>
                 <i className="fas fa-lock" /> Change Password

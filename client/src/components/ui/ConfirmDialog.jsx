@@ -1,3 +1,4 @@
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import Modal from './Modal.jsx';
 
 /**
@@ -70,4 +71,52 @@ export default function ConfirmDialog({
       </div>
     </Modal>
   );
+}
+
+/* ── Promise-based confirm ────────────────────────────────────────────────────
+ * The styled replacement for window.confirm():
+ *
+ *   const confirm = useConfirm();
+ *   if (!(await confirm({ title: 'Delete period?', message: '…', confirmText: 'Delete', danger: true }))) return;
+ *
+ * Resolves true on confirm, false on cancel, Escape or a backdrop click.
+ */
+const ConfirmContext = createContext(null);
+
+export function ConfirmProvider({ children }) {
+  const [options, setOptions] = useState(null);
+  const resolverRef = useRef(null);
+
+  const confirm = useCallback((opts) => new Promise((resolve) => {
+    // A second request while one is open cancels the first rather than hanging it.
+    resolverRef.current?.(false);
+    resolverRef.current = resolve;
+    setOptions(typeof opts === 'string' ? { message: opts } : opts);
+  }), []);
+
+  // ConfirmDialog calls onConfirm then onClose; the second call finds the
+  // resolver already cleared, so a confirm never resolves false afterwards.
+  const settle = useCallback((value) => {
+    resolverRef.current?.(value);
+    resolverRef.current = null;
+    setOptions(null);
+  }, []);
+
+  return (
+    <ConfirmContext.Provider value={confirm}>
+      {children}
+      <ConfirmDialog
+        {...(options || {})}
+        open={!!options}
+        onConfirm={() => settle(true)}
+        onClose={() => settle(false)}
+      />
+    </ConfirmContext.Provider>
+  );
+}
+
+export function useConfirm() {
+  const ctx = useContext(ConfirmContext);
+  if (!ctx) throw new Error('useConfirm must be used within ConfirmProvider');
+  return ctx;
 }
