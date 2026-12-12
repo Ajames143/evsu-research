@@ -1,6 +1,6 @@
 -- 024_transfer_admin_to_trecene.sql
 -- Transfers the Administrator role from the generic `admin@evsu.edu.ph` seed
--- account (user #3) to Jasten Keneth Treceñe
+-- account (user #3) to Jasten Kenneth Treceñe
 -- (jastenkenneth.trecene@evsu.edu.ph, user #46, faculty record #54).
 --
 -- The admin role is the only one granted the global permission wildcard
@@ -35,7 +35,7 @@
 --
 -- Both statements are guarded so re-running is a no-op.
 
--- 1. Grant administrator authority to Jasten Keneth Treceñe.
+-- 1. Grant administrator authority to Jasten Kenneth Treceñe.
 UPDATE users
 SET role       = 'admin',
     updated_at = NOW()

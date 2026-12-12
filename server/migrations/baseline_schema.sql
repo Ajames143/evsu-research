@@ -595,7 +595,7 @@ INSERT IGNORE INTO `presenter_names` (`id`, `name`, `created_at`) VALUES (24,'Pa
 INSERT IGNORE INTO `presenter_names` (`id`, `name`, `created_at`) VALUES (25,'Pedrera, James','2026-08-18 15:48:18');
 INSERT IGNORE INTO `presenter_names` (`id`, `name`, `created_at`) VALUES (26,'Picson, Teodora','2026-08-18 15:48:18');
 INSERT IGNORE INTO `presenter_names` (`id`, `name`, `created_at`) VALUES (27,'Tilana, Jerome','2026-08-18 15:48:18');
-INSERT IGNORE INTO `presenter_names` (`id`, `name`, `created_at`) VALUES (28,'Treceñe, Jasten Keneth','2026-08-18 15:48:18');
+INSERT IGNORE INTO `presenter_names` (`id`, `name`, `created_at`) VALUES (28,'Treceñe, Jasten Kenneth','2026-08-18 15:48:18');
 INSERT IGNORE INTO `presenter_names` (`id`, `name`, `created_at`) VALUES (29,'Villero, Meg Anne','2026-08-18 15:48:18');
 INSERT IGNORE INTO `presenter_names` (`id`, `name`, `created_at`) VALUES (30,'Abides, Ralph Jerico','2026-08-18 15:48:18');
 INSERT IGNORE INTO `presenter_names` (`id`, `name`, `created_at`) VALUES (31,'Abines, Aljon','2026-08-18 15:48:18');

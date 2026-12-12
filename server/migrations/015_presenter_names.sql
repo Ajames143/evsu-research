@@ -36,7 +36,7 @@ INSERT INTO presenter_names (name) VALUES
   ('James Pedrera'),
   ('Teodora Picson'),
   ('Jerome Tilana'),
-  ('Jasten Keneth Treceñe'),
+  ('Jasten Kenneth Treceñe'),
   ('Meg Anne Villero'),
   ('Ralph Jerico Abides'),
   ('Aljon Abines'),

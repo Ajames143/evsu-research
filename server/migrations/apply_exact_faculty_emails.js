@@ -55,7 +55,7 @@ const ROSTER = [
   ['Marilou Perez', 'marilou.perez@evsu.edu.ph'],
   ['Teodora Picson', 'teodora.picson@evsu.edu.ph'],
   ['Jerome Tilana', 'jerome.tilana@evsu.edu.ph'],
-  ['Jasten Keneth Treceñe', 'jastenkenneth.trecene@evsu.edu.ph'],
+  ['Jasten Kenneth Treceñe', 'jastenkenneth.trecene@evsu.edu.ph'],
   ['Meg Anne Villero', 'meganne.villero@evsu.edu.ph'],
   ['Ralph Jerico Abides', 'ralphjerico.abides@evsu.edu.ph'],
   ['Aljon Abines', 'aljon.abines@evsu.edu.ph'],
