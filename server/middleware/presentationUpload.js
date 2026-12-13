@@ -23,7 +23,7 @@ const storedPathFor = (filename) => `uploads/presentations/${filename}`;
 const upload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, presentationUploadsDir),
-    filename: (_req, file, cb) => cb(null, `${uuidv4()}${path.extname(file.originalname).toLowerCase()}`),
+    filename: (_req, _file, cb) => cb(null, `${uuidv4()}.pdf`),
   }),
   fileFilter: (_req, file, cb) => {
     if (file.mimetype === 'application/pdf') return cb(null, true);

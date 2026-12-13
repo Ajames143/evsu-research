@@ -119,7 +119,7 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
   );
 
   return (
-    <div>
+    <div className="author-panel">
       {/* List */}
       {loading ? (
         <div className="spinner" style={{ margin: '12px 0' }} />
@@ -141,8 +141,7 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
             );
 
             return (
-              <div key={a.id} style={{
-                display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
+              <div key={a.id} className="author-panel__item" style={{
                 padding: 'var(--space-3) var(--space-4)',
                 background: isSelf ? 'rgba(14, 165, 233, 0.05)' : 'var(--bg-card-hover)',
                 borderRadius: 'var(--radius-md)',
@@ -151,7 +150,7 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
                   : isLead ? '1px solid var(--color-primary)' : '1px solid transparent',
               }}>
                 {!readOnly && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <div className="author-panel__reorder">
                     <button type="button" className="btn btn--ghost btn--icon btn--sm" disabled={i === 0} onClick={() => move(i, -1)} title="Move up">
                       <i className="fas fa-chevron-up" />
                     </button>
@@ -182,9 +181,9 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
                     {initials}
                   </div>
                 )}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {a.name}
+                <div className="author-panel__identity">
+                  <div className="author-panel__name-line">
+                    <span className="author-panel__name">{a.name}</span>
                     {isSelf && (
                       <span style={{
                         marginLeft: 6, fontSize: '0.65rem', fontWeight: 700,
@@ -219,12 +218,12 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
                       )
                     )}
                   </div>
-                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                  <div className="author-panel__details">
                     {a.email || '—'}{a.affiliation ? ` · ${a.affiliation}` : ''}
                   </div>
                 </div>
                 {!readOnly && (
-                  <div style={{ display: 'flex', gap: 4 }}>
+                  <div className="author-panel__actions">
                     {!isLead && (
                       <button
                         type="button"
@@ -264,10 +263,10 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
           border: '1px solid var(--border-color)',
         }}>
           {/* Mode Switcher */}
-          <div style={{ display: 'flex', gap: 8, marginBottom: 'var(--space-3)' }}>
+          <div className="author-panel__mode-switch">
             <button
               type="button"
-              className={`btn btn--sm ${mode === 'internal' ? 'btn--primary' : 'btn--ghost'}`}
+              className={`btn btn--sm author-panel__mode-button ${mode === 'internal' ? 'btn--primary' : 'btn--ghost'}`}
               onClick={() => {
                 setMode('internal');
                 setForm({ name: '', email: '', affiliation: '', instructor_id: null });
@@ -279,7 +278,7 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
             </button>
             <button
               type="button"
-              className={`btn btn--sm ${mode === 'external' ? 'btn--outline' : 'btn--ghost'}`}
+              className={`btn btn--sm author-panel__mode-button ${mode === 'external' ? 'btn--outline' : 'btn--ghost'}`}
               onClick={() => {
                 setMode('external');
                 setForm({ name: '', email: '', affiliation: '', instructor_id: null });
@@ -293,8 +292,8 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
 
           <form onSubmit={handleAdd}>
             {mode === 'internal' ? (
-              <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                <div style={{ flex: 1, minWidth: '16rem' }}>
+              <div className="author-panel__add-internal">
+                <div className="author-panel__faculty-field">
                   <label className="form-label" style={{ fontSize: '0.78rem', marginBottom: 4 }}>
                     Select Faculty Member to Tag as Co-Author *
                   </label>
@@ -314,7 +313,7 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
                 </div>
                 <button
                   type="submit"
-                  className="btn btn--primary btn--sm"
+                  className="btn btn--primary btn--sm author-panel__tag-button"
                   disabled={adding || !selectedFacultyId}
                   style={{ whiteSpace: 'nowrap', height: 38 }}
                 >

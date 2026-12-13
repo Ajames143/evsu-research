@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
-import SdgAgendaSections from './SdgAgendaSections';
+import SdgAgendaSections, { SdgAgendaPicker } from './SdgAgendaSections';
 import { SDG_AGENDAS, SDG_AGENDA_VALUES } from '../../utils/sdgCatalog.js';
 
 // Drives the component the way ProposalCreate does, so the tests exercise the
@@ -20,6 +20,22 @@ function Harness({ agenda }) {
 const noPoverty = SDG_AGENDAS[0];
 
 describe('SdgAgendaSections', () => {
+  it('shows a distinct visual goal mark beside every SDG option', () => {
+    const { container } = render(
+      <SdgAgendaPicker
+        title="Sustainable Development Goal"
+        questionLabel="Sustainable Development Goal"
+        values={SDG_AGENDA_VALUES.slice(0, 3)}
+        agenda="Zero Hunger"
+        onSelect={() => {}}
+      />
+    );
+
+    expect(container.querySelectorAll('.sdg-goal-mark')).toHaveLength(3);
+    expect(container.querySelector('.sdg-wheel')).toBeInTheDocument();
+    expect(screen.getByText('2', { selector: '.sdg-goal-mark strong' })).toBeInTheDocument();
+  });
+
   it('renders nothing until an agenda in the catalogue is chosen', () => {
     const { container } = render(<Harness agenda="" />);
     expect(container).toBeEmptyDOMElement();

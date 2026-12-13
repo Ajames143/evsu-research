@@ -1,0 +1,52 @@
+.research-update-answer {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-1);
+}
+
+.research-update-answer__choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(7rem, 1fr));
+  gap: var(--space-2);
+}
+
+.research-update-answer__button {
+  --answer-selected: var(--color-secondary);
+  background: var(--bg-card);
+  border-color: var(--border-color-hover);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.research-update-answer__button--updated {
+  --answer-selected: var(--color-primary);
+}
+
+.research-update-answer__button:hover:not(:disabled):not([aria-pressed='true']) {
+  background: var(--bg-input);
+  border-color: var(--answer-selected);
+}
+
+.research-update-answer__button[aria-pressed='true'] {
+  background: var(--answer-selected);
+  border-color: var(--answer-selected);
+  color: var(--text-on-brand);
+  opacity: 1;
+}
+
+.research-update-answer__choices:has(.research-update-answer__button--updated[aria-pressed='true'])
+.research-update-answer__button[aria-pressed='false']:not(:hover, :focus-visible) {
+  background: transparent;
+  border-color: var(--border-color);
+  color: var(--text-muted);
+}
+
+.research-update-answer__button:focus-visible {
+  outline: 2px solid var(--answer-selected);
+  outline-offset: 2px;
+}
+
+.research-update-answer__hint {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}

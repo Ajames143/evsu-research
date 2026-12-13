@@ -149,13 +149,12 @@ export default function Categories() {
                   </td>
                   <td style={{ paddingRight: 24 }}>
                     <div style={{ display: 'flex', gap: 4 }}>
-                      <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(cat)}>
+                      <button className="btn btn--warning btn--icon btn--sm" title="Edit" onClick={() => openEdit(cat)}>
                         <i className="fas fa-pen" />
                       </button>
                       <button
-                        className="btn btn--ghost btn--icon btn--sm"
+                        className="btn btn--secondary btn--icon btn--sm"
                         title={cat.is_active ? 'Disable' : 'Enable'}
-                        style={{ color: cat.is_active ? 'var(--color-danger)' : 'var(--color-success)' }}
                         onClick={() => toggleActive(cat)}
                       >
                         <i className={`fas ${cat.is_active ? 'fa-ban' : 'fa-check'}`} />

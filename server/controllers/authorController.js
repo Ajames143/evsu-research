@@ -17,7 +17,7 @@ function assertValid(req) {
 
 const AuthorController = {
   listForProposal: envelope('Failed to fetch authors')(async (req, res) => {
-    const rows = await AuthorService.listForProposal(proposalId(req));
+    const rows = await AuthorService.listForProposal(proposalId(req), req.user);
     return sendSuccess(res, { authors: rows });
   }),
 

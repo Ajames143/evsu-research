@@ -280,21 +280,19 @@ export default function OrgUnitManager({ kind }) {
                     </td>
                     <td style={{ paddingRight: 24 }}>
                       <div style={{ display: 'flex', gap: 4 }}>
-                        <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(unit)}>
+                        <button className="btn btn--warning btn--icon btn--sm" title="Edit" onClick={() => openEdit(unit)}>
                           <i className="fas fa-pen" />
                         </button>
                         <button
-                          className="btn btn--ghost btn--icon btn--sm"
+                          className="btn btn--secondary btn--icon btn--sm"
                           title={unit.is_active ? 'Disable' : 'Enable'}
-                          style={{ color: unit.is_active ? 'var(--color-danger)' : 'var(--color-success)' }}
                           onClick={() => toggleActive(unit)}
                         >
                           <i className={`fas ${unit.is_active ? 'fa-ban' : 'fa-check'}`} />
                         </button>
                         <button
-                          className="btn btn--ghost btn--icon btn--sm"
+                          className="btn btn--danger btn--icon btn--sm"
                           title="Delete permanently"
-                          style={{ color: 'var(--color-danger)' }}
                           onClick={() => remove(unit)}
                         >
                           <i className="fas fa-trash" />

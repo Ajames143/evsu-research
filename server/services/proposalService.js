@@ -7,6 +7,7 @@ const NotificationService = require('./notificationService');
 const EmailService = require('./emailService');
 const ResearchRequirementService = require('./researchRequirementService');
 const OrgUnitService = require('./orgUnitService');
+const { MAX_AUTHORS } = require('./authorService');
 const {
   setSdgs, applyFormOptions, setDostEntries,
 } = require('./proposalClassificationService');
@@ -15,14 +16,16 @@ const { validateMagicBytes } = require('../middleware/upload');
 const { removeFile } = require('../infrastructure/fileStore');
 const reportRepository = require('../repositories/reportRepository');
 const { parsePagination, buildMeta } = require('../core/pagination');
+const { toId } = require('../core/ids');
 const { toWhere, exportFilterLabels } = require('../core/filters');
 const { parseTrendGroup, num, round1, percent, toBuckets } = require('../core/analytics');
 const { proposalConditions } = require('../domain/proposalFilters');
 const { buildProposalsWorkbook, buildProposalsCsv } = require('../infrastructure/reportWorkbook');
 const { AppError, BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { presenterProfile, resolveSchoolName, fullName } = require('../domain/presenter');
-const { isScoped, scopedInstructorId } = require('../utils/scope');
+const { isScoped, scopedInstructorId, isOrgScoped, orgScopeSql } = require('../utils/scope');
 const OrgScopeService = require('./orgScopeService');
+const { assertMayReadProposal } = require('./proposalAccess');
 const { findInactiveWindow } = require('../utils/callWindow');
 const { ensureReferenceCode } = require('../utils/referenceCode');
 const { logger } = require('../utils/logger');
@@ -31,10 +34,46 @@ const { implementationStatus } = require('../domain/implementationStatus');
 const { reviewSettings, currentRound } = require('../utils/reviewPanel');
 const {
   MAX_TITLE_LENGTH, EDITABLE_STATUSES, DECISION_ACTIONS,
-  sanitize, yesNo, normalizeAuthors,
+  sanitize, yesNo, normalizeAuthors, parseList,
 } = require('../domain/proposal');
 
 const DOCUMENT_TYPES = ['proposal', 'complete_paper'];
+const FUTURE_PLAN_PATHWAYS = new Set([
+  'publication', 'policy_utilization', 'conference_presentation', 'technology_transfer',
+  'commercialization', 'external_funding', 'community_extension', 'further_research',
+]);
+const MAX_FUTURE_PLANS_LENGTH = 2000;
+
+function parseFuturePlanPathways(value) {
+  if (value === undefined) return undefined;
+  let parsed = value;
+  if (typeof value === 'string') {
+    try { parsed = JSON.parse(value || '[]'); } catch {
+      throw new BadRequestError('Ways Forward must be a valid list.');
+    }
+  }
+  if (!Array.isArray(parsed) || parsed.some(item => !FUTURE_PLAN_PATHWAYS.has(item))) {
+    throw new BadRequestError('One or more Ways Forward selections are invalid.');
+  }
+  return JSON.stringify([...new Set(parsed)]);
+}
+
+function cleanFuturePlans(value) {
+  if (value === undefined) return undefined;
+  const cleaned = sanitize(value)?.trim() || null;
+  if (cleaned && cleaned.length > MAX_FUTURE_PLANS_LENGTH) {
+    throw new BadRequestError(`Future plan details must be ${MAX_FUTURE_PLANS_LENGTH} characters or less.`);
+  }
+  return cleaned;
+}
+
+function cleanEventField(value, label) {
+  if (value == null) return null;
+  if (typeof value !== 'string') throw new BadRequestError(`${label} must be text.`);
+  const cleaned = sanitize(value.trim());
+  if (cleaned.length > 500) throw new BadRequestError(`${label} must be 500 characters or less.`);
+  return cleaned || null;
+}
 
 /**
  * A `YYYY-MM-DD` bound from a date-range filter, or null when absent.
@@ -98,6 +137,77 @@ function assertFilesMatchType(files) {
   }
 }
 
+const MAX_PROPOSAL_AUTHORS = 25;
+
+/**
+ * Canonicalize account-backed authors and remove duplicates before insert.
+ * Client-supplied names/emails never define an internal identity: the faculty
+ * id is resolved back to the active account and its current profile values.
+ */
+async function canonicalizeAuthors(authors, conn) {
+  if (authors.length > MAX_PROPOSAL_AUTHORS) {
+    throw new BadRequestError(`A proposal may have at most ${MAX_PROPOSAL_AUTHORS} authors.`);
+  }
+
+  const seen = new Set();
+  const result = [];
+  for (const author of authors) {
+    let canonical = { ...author };
+    let key;
+
+    if (author.instructor_id) {
+      const faculty = await proposals.findActiveFacultyIdentity(author.instructor_id, conn);
+      if (!faculty) throw new BadRequestError('One or more selected co-authors do not have an active faculty account.');
+      canonical = {
+        ...canonical,
+        instructor_id: faculty.id,
+        name: faculty.name,
+        email: faculty.email,
+        is_external: 0,
+      };
+      key = `faculty:${faculty.id}`;
+    } else {
+      canonical.name = sanitize(author.name)?.trim() || '';
+      canonical.email = sanitize(author.email)?.trim() || null;
+      canonical.affiliation = sanitize(author.affiliation)?.trim() || null;
+      canonical.is_external = 1;
+      key = canonical.email
+        ? `email:${canonical.email.toLowerCase()}`
+        : `external:${canonical.name.toLowerCase()}|${(canonical.affiliation || '').toLowerCase()}`;
+    }
+
+    if (!canonical.name || seen.has(key)) continue;
+    seen.add(key);
+    result.push(canonical);
+  }
+
+  return result.map((author, sort_order) => ({ ...author, sort_order }));
+}
+
+async function appendDraftAuthors(proposalId, instructorId, rawAuthors, conn) {
+  const requested = parseList(rawAuthors).filter(author => author && typeof author.name === 'string' && author.name.trim());
+  if (!requested.length) return;
+  const existing = await proposals.findAuthors(proposalId, conn);
+  const alreadyListed = (author) => existing.some(saved => author.instructor_id
+    ? Number(saved.instructor_id) === Number(author.instructor_id)
+    : !saved.instructor_id && saved.name?.toLowerCase() === author.name.trim().toLowerCase());
+  const additions = requested.filter(author => Number(author.instructor_id) !== Number(instructorId) && !alreadyListed(author));
+  const authors = await canonicalizeAuthors(additions.map(author => ({
+    instructor_id: author.instructor_id || null,
+    name: author.name.trim(),
+    email: typeof author.email === 'string' ? author.email.trim() : null,
+    affiliation: typeof author.affiliation === 'string' ? author.affiliation.trim() : null,
+    author_role: 'co',
+  })), conn);
+  if (authors.length && existing.length + authors.length > MAX_AUTHORS) {
+    throw new BadRequestError(`A proposal may have at most ${MAX_AUTHORS} authors.`);
+  }
+  let sortOrder = Math.max(-1, ...existing.map(author => Number(author.sort_order))) + 1;
+  for (const author of authors) {
+    await proposals.insertAuthor(proposalId, { ...author, sort_order: sortOrder++ }, conn);
+  }
+}
+
 /** A closed or unpublished call window blocks the submission. */
 async function assertWindowOpen(cycleYear, quarter, submissionType, conn) {
   const inactive = await findInactiveWindow(cycleYear, quarter, submissionType, conn);
@@ -136,49 +246,51 @@ async function assertQuotaAvailable(instructorId, proposalId, cycleYear, submiss
  * Objective, URDEA agenda and Cluster.
  *
  * Runs inside the caller's transaction so a failed submit can be rolled back
- * without persisting a half-valid record. Returns the missing requirement keys
- * (empty = ready to submit).
+ * without persisting a half-valid record.
  */
-async function findMissingForSubmission(conn, proposalId) {
+async function checkSubmissionReadiness(conn, proposalId) {
   const row = await proposals.findSubmissionReadiness(proposalId, conn);
-  if (!row) return ['record'];
+  if (!row) return { missingFields: ['record'], total: 0 };
 
-  const missing = [];
-  if (!row.first_name || !row.last_name || !row.department_id) missing.push('profile');
-  if (!row.cycle_year || !row.quarter) missing.push('quarter');
-  if (!row.title?.trim()) missing.push('title');
-
-  if (!await proposals.countLeadAuthors(proposalId, conn)) missing.push('author');
-  if (!await proposals.countDocumentsOfType(proposalId, row.submission_type, conn)) missing.push('documents');
-
-  // Both forms star the presenter and where they are from.
-  if (!row.presenter_name?.trim())    missing.push('presenter_name');
-  if (!row.presenter_campus?.trim())  missing.push('presenter_campus');
-  if (!row.presenter_college?.trim()) missing.push('presenter_college');
+  const requirements = {
+    profile: row.first_name && row.last_name && row.department_id,
+    quarter: row.cycle_year && row.quarter,
+    title: row.title?.trim(),
+    author: await proposals.countLeadAuthors(proposalId, conn),
+    documents: await proposals.countDocumentsOfType(proposalId, row.submission_type, conn),
+    presenter_name: row.presenter_name?.trim(),
+    presenter_campus: row.presenter_campus?.trim(),
+    presenter_college: row.presenter_college?.trim(),
+  };
 
   if (row.submission_type === 'proposal') {
-    if (!await proposals.countDocumentsOfType(proposalId, 'endorsement', conn)) missing.push('endorsement');
+    requirements.endorsement = await proposals.countDocumentsOfType(proposalId, 'endorsement', conn);
   }
 
   if (row.submission_type === 'complete_paper') {
-    if (!row.start_date || !row.end_date) missing.push('study_dates');
-    if (row.is_ongoing_study === null || row.is_published_study === null) missing.push('study_status');
-    if (!row.type_of_research?.trim())        missing.push('type_of_research');
-    if (!row.socioeconomic_objective?.trim()) missing.push('socioeconomic_objective');
-    if (!row.urdea_agenda?.trim())            missing.push('urdea_agenda');
-    if (!row.research_cluster?.trim())        missing.push('cluster');
+    requirements.study_dates = row.start_date && row.end_date;
+    requirements.study_status = row.is_ongoing_study !== null && row.is_published_study !== null;
+    requirements.type_of_research = row.type_of_research?.trim();
+    requirements.socioeconomic_objective = row.socioeconomic_objective?.trim();
+    requirements.urdea_agenda = row.urdea_agenda?.trim();
+    requirements.cluster = row.research_cluster?.trim();
 
     // Every DOST Survey question is starred for Presenter #1, so a row that
     // exists but was left half-answered is as incomplete as no row at all.
     const presenter = await proposals.findFirstPresenterEntry(proposalId, conn);
-    const answered = presenter
+    requirements.presenter_details = presenter
       && presenter.qualification && presenter.specialization
       && presenter.age !== null && presenter.sex?.trim()
       && presenter.time_spent_percent !== null && presenter.source_of_funding;
-    if (!answered) missing.push('presenter_details');
   }
 
-  return missing;
+  const checks = Object.keys(requirements);
+  return { missingFields: checks.filter(key => !requirements[key]), total: checks.length };
+}
+
+async function findMissingForSubmission(conn, proposalId) {
+  const { missingFields } = await checkSubmissionReadiness(conn, proposalId);
+  return missingFields;
 }
 
 /** Refuses a submit that is not ready, naming what is missing. */
@@ -219,6 +331,30 @@ async function announceSubmission(proposalId, instructorId, { status, stage }) {
   await emailManagersOfSubmission(proposalId, instructorId);
   // Live refresh signal for admin/coordinator/director monitoring dashboards.
   NotificationService.emitToMonitors('proposal_updated', { id: proposalId, status, stage });
+}
+
+/** Tell newly linked faculty that the shared proposal is now in their account. */
+async function notifyTaggedCoAuthors(proposalId, submittingUserId, proposalTitle) {
+  try {
+    const authorUsers = await proposals.findAuthorUserIds(proposalId);
+    const recipientIds = authorUsers
+      .map(author => author.user_id)
+      .filter(userId => Number(userId) !== Number(submittingUserId));
+    if (recipientIds.length === 0) return;
+
+    const title = proposalTitle?.length > 70
+      ? `${proposalTitle.slice(0, 70)}…`
+      : proposalTitle || 'Untitled proposal';
+    await NotificationService.notifyBulk(recipientIds, {
+      title: 'Added as Research Co-Author',
+      message: `You were tagged as a co-author of “${title}”. You can now view the study and log its progress.`,
+      icon: 'fa-user-group',
+      link: `/research/${proposalId}`,
+      category: 'proposal_updates',
+    });
+  } catch (err) {
+    logger.error('Failed to notify tagged proposal co-authors', { proposalId, error: err.message });
+  }
 }
 
 const ProposalService = {
@@ -403,6 +539,11 @@ const ProposalService = {
         params.push(instId, instId);
       }
     }
+    if (isOrgScoped(user)) {
+      const org = orgScopeSql(user, 'rp.instructor_id');
+      conditions.push(org.sql);
+      params.push(...org.params);
+    }
     if (query.search) {
       conditions.push('(rp.title LIKE ? OR CONCAT(f.first_name," ",f.last_name) LIKE ? OR pd.file_name LIKE ?)');
       const like = `%${query.search}%`;
@@ -441,10 +582,12 @@ const ProposalService = {
       const trackVal = String(query.track).trim();
       const TRACK_MAP = {
         ongoing: '((rp.stage IN ("approved", "ongoing") OR rp.is_ongoing_study = 1) AND rp.stage <> "completed" AND rp.status <> "completed" AND COALESCE(rp.progress_percent, 0) < 100)',
-        tech_transfer: '(rp.tech_transfer_potential = 1 OR EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL))',
+        tech_transfer: '(EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL))',
         policy: '(EXISTS (SELECT 1 FROM research_policy_utilizations rpu WHERE rpu.proposal_id = rp.id AND rpu.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM policies pol WHERE pol.source_proposal_id = rp.id))',
-        commercialization: '(rp.commercialization_potential = 1 OR EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL))',
-        publication: '(rp.is_published_study = 1 OR EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id))',
+        funding: 'rp.funding_eligible = 1',
+        commercialization: '(EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL))',
+        publication: '(EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id AND pub.deleted_at IS NULL))',
+        presentation: '(EXISTS (SELECT 1 FROM dissemination_records dr WHERE dr.proposal_id = rp.id AND dr.type = "conference_presentation" AND dr.deleted_at IS NULL))',
       };
       if (TRACK_MAP[trackVal]) {
         conditions.push(TRACK_MAP[trackVal]);
@@ -497,17 +640,10 @@ const ProposalService = {
   },
 
   /** A proposal and everything attached to it. */
-  async find(proposalId, user) {
+  async find(proposalId, user, { includeReadiness = false } = {}) {
     const proposal = await proposals.findDetail(proposalId);
     if (!proposal) throw new NotFoundError('Proposal not found.');
-    await OrgScopeService.assertCovers(user, proposal.instructor_id);
-
-    // Faculty may only view their own proposals, or ones they are a listed
-    // author on.
-    if (user.role === 'faculty' && proposal.instructor_id !== user.instructor_id) {
-      const authorship = await proposals.findAuthorship(proposalId, user.instructor_id, user.email);
-      if (!authorship) throw new ForbiddenError('Access denied.');
-    }
+    await assertMayReadProposal(user, proposal);
 
     const documents    = await proposals.findDocuments(proposalId);
     const authors      = await proposals.findAuthors(proposalId);
@@ -523,14 +659,21 @@ const ProposalService = {
     const ethicsRows   = await proposals.findEthics(proposalId);
     const dissemination = await proposals.findDissemination(proposalId);
 
-    const [policyLink, techTransferLink, commercializationLink] = await Promise.all([
+    const isPaper = proposal.submission_type === 'complete_paper';
+    const includeMissingFields = includeReadiness && EDITABLE_STATUSES.includes(proposal.status);
+    const [policyLink, techTransferLink, commercializationLink, readiness] = await Promise.all([
       policyRepository.findByProposal(proposalId),
       techTransferRepository.findLatestByProposal(proposalId),
       commercializationRepository.findLatestByProposal(proposalId),
+      isPaper || includeMissingFields ? checkSubmissionReadiness(undefined, proposalId) : undefined,
     ]);
 
     return {
       proposal: { ...proposal, implementation_status: implementationStatus(proposal) },
+      missing_fields: includeMissingFields ? readiness.missingFields : undefined,
+      submission_readiness: isPaper && readiness.total > 0
+        ? { completed: readiness.total - readiness.missingFields.length, total: readiness.total }
+        : undefined,
       documents, authors, progress_updates: progress, reviews,
       sdgs: sdgRows.map(r => r.sdg_number),
       sdg_details: sdgRows,
@@ -568,12 +711,12 @@ const ProposalService = {
   /**
    * Simplified proposal submission — no open call required.
    *
-   * Accepts: title, start_date, end_date, co_authors (JSON array of
+   * Accepts: title, submission_type, quarter, start_date, end_date, venue, host, co_authors (JSON array of
    * { name, instructor_id? } objects), and multipart files under
    * the `documents` field.
    *
    * The record is saved as a draft; the faculty member can open it later
-   * in the full editor to fill in cycle/quarter/budget and formally submit.
+   * in the full editor to complete the call and budget details and formally submit.
    */
 
   async quickCreate(body, files, user) {
@@ -585,10 +728,20 @@ const ProposalService = {
     try {
       const title = sanitize(body.title);
       if (!title) throw new BadRequestError('Title is required.');
+      const venue = cleanEventField(body.venue, 'Venue');
+      const host = cleanEventField(body.host, 'Host');
 
       const submissionType = SUBMISSION_TYPES.includes(body.submission_type)
         ? body.submission_type
         : 'proposal';
+
+      let quarter = null;
+      if (body.quarter != null && body.quarter !== '') {
+        quarter = typeof body.quarter === 'string' ? Number(body.quarter) : body.quarter;
+        if (!Number.isInteger(quarter) || quarter < 1 || quarter > 4) {
+          throw new BadRequestError('Quarter must be between 1 and 4.');
+        }
+      }
 
       assertFilesMatchType(documentFiles);
 
@@ -597,31 +750,22 @@ const ProposalService = {
           instructorId,
           submissionType,
           cycleYear:   null,
-          quarter:     null,
+          quarter,
           presenterName: null, presenterCampus: null, presenterCollege: null, proponents: null,
           title,
           budget: 0,
           fundingSource: null,
           startDate: body.start_date || null,
           endDate:   body.end_date   || null,
+          venue, host,
           researchCluster: null, priorityAgenda: null, socioeconomicObjective: null,
           typeOfResearch: null, urdeaAgenda: null, urdeaTarget: null, urdeaIndicator: null,
           isOngoingStudy: null, isPublishedStudy: null,
+          fundingEligible: 0,
+          futurePlanPathways: null, futurePlans: null,
         }, conn);
 
-        // Lead author = the submitting faculty member
         const owner = await proposals.findOwnerIdentity(instructorId, conn);
-        await proposals.insertAuthor(proposalId, {
-          instructor_id: instructorId,
-          name:          owner?.name || '',
-          email:         owner?.email || null,
-          author_role:   'lead',
-          affiliation:   null,
-          sort_order:    0,
-          is_external:   false,
-        }, conn);
-
-        // Co-authors: parse from JSON string or array
         let coAuthors = [];
         try {
           coAuthors = typeof body.co_authors === 'string'
@@ -629,19 +773,16 @@ const ProposalService = {
             : (Array.isArray(body.co_authors) ? body.co_authors : []);
         } catch (_) { /* ignore malformed JSON */ }
 
-        for (let i = 0; i < coAuthors.length; i++) {
-          const ca = coAuthors[i];
-          if (!ca?.name?.trim()) continue;
-          await proposals.insertAuthor(proposalId, {
-            instructor_id: ca.instructor_id || null,
-            name:          sanitize(ca.name).trim(),
-            email:         ca.email || null,
-            author_role:   'co',
-            affiliation:   ca.affiliation ? sanitize(ca.affiliation).trim() : null,
-            sort_order:    i + 1,
-            is_external:   !ca.instructor_id,
-          }, conn);
-        }
+        const normalizedAuthors = normalizeAuthors(coAuthors.map(ca => ({
+          ...ca,
+          author_role: 'co',
+        })), {
+          instructor_id: instructorId,
+          name: owner?.name || '',
+          email: owner?.email || null,
+        });
+        const authors = await canonicalizeAuthors(normalizedAuthors, conn);
+        for (const author of authors) await proposals.insertAuthor(proposalId, author, conn);
 
         // Attach uploaded files as proposal documents
         for (const file of documentFiles) {
@@ -651,13 +792,42 @@ const ProposalService = {
         return { proposalId, title, submissionType };
       });
 
+      await notifyTaggedCoAuthors(result.proposalId, user.id, result.title);
+
       return {
         id:      result.proposalId,
         message: 'Draft saved.',
-        audit:   { title: result.title, status: 'draft', submission_type: result.submissionType },
+        audit:   { title: result.title, status: 'draft', submission_type: result.submissionType, quarter },
       };
     } catch (err) {
       discardUploads(documentFiles);
+      throw err;
+    }
+  },
+
+  async updateDraftForm(rawId, body = {}, files, user) {
+    const documents = files?.documents || [];
+    const endorsement = files?.endorsement?.[0];
+    const uploaded = endorsement ? [...documents, endorsement] : documents;
+    try {
+      const id = toId(rawId);
+      const startDate = dateBound(body.start_date, 'Start Date');
+      const endDate = dateBound(body.end_date, 'End Date');
+      if (startDate && endDate && endDate < startDate) {
+        throw new BadRequestError('End Date must be on or after Start Date.');
+      }
+      if (endorsement && endorsement.mimetype !== 'application/pdf') throw new BadRequestError('The endorsement must be a PDF.');
+      assertFilesMatchType(uploaded);
+      const summary = body.form_mode === 'summary';
+      if (summary && endorsement) throw new BadRequestError('Upload endorsements in the R&D Proposal form.');
+      const summaryFields = ['title', 'quarter', 'start_date', 'end_date', 'venue', 'host', 'authors'];
+      const changes = summary
+        ? Object.fromEntries(summaryFields.filter(field => body[field] !== undefined).map(field => [field, body[field]]))
+        : body;
+      const audit = await this.update(id, changes, user, { documents, endorsement, summary });
+      return { id, audit: { ...audit, files_added: uploaded.length } };
+    } catch (err) {
+      discardUploads(uploaded);
       throw err;
     }
   },
@@ -693,12 +863,15 @@ const ProposalService = {
       if (body.budget !== undefined && body.budget !== '' && (Number.isNaN(budgetNum) || budgetNum < 0)) {
         throw new BadRequestError('Budget must be a non-negative number.');
       }
+      const futurePlanPathways = parseFuturePlanPathways(body.future_plan_pathways) ?? null;
+      const futurePlans = cleanFuturePlans(body.future_plans) ?? null;
+      const venue = cleanEventField(body.venue, 'Venue');
+      const host = cleanEventField(body.host, 'Host');
 
-      // The submission form only opens while a call is actually running, so an
-      // entry can't be started for a window the RMEC hasn't published or has
-      // already closed. Checked here as well as on the client because the
-      // client's copy of the calendar is only a hint.
-      await assertWindowOpen(cycleYear, quarter, submissionType);
+      // An unscheduled draft can be prepared before a call opens.
+      if (body.action !== 'draft' || cycleYear !== null || quarter !== null) {
+        await assertWindowOpen(cycleYear, quarter, submissionType);
+      }
       assertFilesMatchType(allFiles);
 
       const result = await withTransaction(async (conn) => {
@@ -716,6 +889,7 @@ const ProposalService = {
           fundingSource:  body.funding_source || null,
           startDate:      body.start_date || null,
           endDate:        body.end_date || null,
+          venue, host,
           // Agenda classifications from the In-House Review form, which asks
           // for each as a plain radio group. The Proposal track answers the
           // same three from the form_options catalogue instead, and its
@@ -731,6 +905,13 @@ const ProposalService = {
           urdeaIndicator:  sanitize(body.urdea_indicator)?.trim() || null,
           isOngoingStudy:   yesNo(body.is_ongoing_study),
           isPublishedStudy: yesNo(body.is_published_study),
+          // This is the researcher's own declaration on the complete-paper
+          // form, not evidence of an award or an institutional assessment.
+          fundingEligible: submissionType === 'complete_paper'
+            ? (yesNo(body.funding_eligible) ?? 0)
+            : 0,
+          futurePlanPathways,
+          futurePlans,
         }, conn);
 
         const owner = await proposals.findOwnerIdentity(instructorId, conn);
@@ -775,11 +956,12 @@ const ProposalService = {
           }
         }
 
-        const authors = normalizeAuthors(parsedAuthors, {
+        const normalizedAuthors = normalizeAuthors(parsedAuthors, {
           instructor_id: instructorId,
           name: owner?.name || '',
           email: owner?.email || null,
         });
+        const authors = await canonicalizeAuthors(normalizedAuthors, conn);
         for (const author of authors) await proposals.insertAuthor(proposalId, author, conn);
 
         // The multi-select classification lists win when the client sends them;
@@ -823,6 +1005,7 @@ const ProposalService = {
           status: result.status, stage: result.status,
         });
       }
+      await notifyTaggedCoAuthors(result.proposalId, user.id, result.title);
 
       return {
         id: result.proposalId,
@@ -847,7 +1030,7 @@ const ProposalService = {
    * rewrite them — the route's role guard is what keeps them out, because the
    * ownership checks here only apply to faculty.
    */
-  async update(proposalId, body, user) {
+  async update(proposalId, body, user, draftFiles) {
     const existing = await proposals.findEditable(proposalId);
     if (!existing) throw new NotFoundError('Proposal not found.');
     await OrgScopeService.assertCovers(user, existing.instructor_id);
@@ -858,9 +1041,6 @@ const ProposalService = {
       if (!isLead && !authorship) {
         throw new ForbiddenError('You can only edit your own proposals.');
       }
-      if (!EDITABLE_STATUSES.includes(existing.status)) {
-        throw new AppError(`Proposal cannot be edited while status is "${existing.status}".`, 409);
-      }
     }
 
     const {
@@ -870,7 +1050,7 @@ const ProposalService = {
     } = body;
 
     // Title is the only narrative field the forms ask for.
-    if (!title?.trim()) throw new BadRequestError('Title is required.');
+    if (typeof title !== 'string' || !title.trim()) throw new BadRequestError('Title is required.');
     if (title.length > MAX_TITLE_LENGTH) {
       throw new BadRequestError(`Title must be ${MAX_TITLE_LENGTH} characters or less.`);
     }
@@ -882,34 +1062,41 @@ const ProposalService = {
 
     // Cycle/quarter are optional here — editing them doesn't require re-submission.
     const cycleYear = body.cycle_year !== undefined ? (body.cycle_year ? parseInt(body.cycle_year, 10) : null) : undefined;
-    const quarter   = body.quarter    !== undefined ? (body.quarter    ? parseInt(body.quarter, 10)    : null) : undefined;
-    if (quarter != null && (quarter < 1 || quarter > 4)) {
+    const quarter = body.quarter !== undefined ? (body.quarter === '' || body.quarter == null ? null : Number(body.quarter)) : undefined;
+    if (quarter != null && (!Number.isInteger(quarter) || quarter < 1 || quarter > 4)) {
       throw new BadRequestError('Quarter must be between 1 and 4.');
     }
 
-    const setClauses = [
-      'title=?',
-      'budget=?', 'funding_source=?', 'start_date=?', 'end_date=?', 'updated_at=NOW()',
-    ];
-    const setParams = [
-      title.trim(),
-      Number.isNaN(budgetNum) ? 0 : budgetNum, funding_source?.trim() || null,
-      start_date || null, end_date || null,
-    ];
+    const setClauses = ['title=?'];
+    const setParams = [title.trim()];
+    const summaryAudit = draftFiles?.summary ? { title: title.trim() } : null;
+    if (!summaryAudit) {
+      setClauses.push('budget=?', 'funding_source=?', 'start_date=?', 'end_date=?');
+      setParams.push(Number.isNaN(budgetNum) ? 0 : budgetNum, funding_source?.trim() || null,
+        start_date || null, end_date || null);
+    }
+    setClauses.push('updated_at=NOW()');
 
     const addIfPresent = (field, column, value) => {
       if (body[field] === undefined) return;
       setClauses.push(`${column}=?`);
       setParams.push(value);
+      if (summaryAudit) summaryAudit[field] = value;
     };
 
+    if (summaryAudit) {
+      addIfPresent('start_date', 'start_date', start_date || null);
+      addIfPresent('end_date', 'end_date', end_date || null);
+    }
     if (cycleYear !== undefined) { setClauses.push('cycle_year=?'); setParams.push(cycleYear); }
-    if (quarter   !== undefined) { setClauses.push('quarter=?');    setParams.push(quarter); }
+    addIfPresent('quarter', 'quarter', quarter);
 
     addIfPresent('presenter_name',    'presenter_name',    presenter_name?.trim() || null);
     addIfPresent('presenter_campus',  'presenter_campus',  presenter_campus?.trim() || null);
     addIfPresent('presenter_college', 'presenter_college', presenter_college?.trim() || null);
     addIfPresent('proponents',        'proponents',        proponents?.trim() || null);
+    addIfPresent('venue',             'venue',             cleanEventField(body.venue, 'Venue'));
+    addIfPresent('host',              'host',              cleanEventField(body.host, 'Host'));
     addIfPresent('cluster',                 'research_cluster',        body.cluster?.trim() || null);
     addIfPresent('research_cluster',        'research_cluster',        body.research_cluster?.trim() || null);
     addIfPresent('type_of_research', 'type_of_research', body.type_of_research?.trim() || null);
@@ -920,8 +1107,32 @@ const ProposalService = {
     addIfPresent('socioeconomic_objective', 'socioeconomic_objective', body.socioeconomic_objective?.trim() || null);
     addIfPresent('is_ongoing_study',   'is_ongoing_study',   yesNo(body.is_ongoing_study));
     addIfPresent('is_published_study', 'is_published_study', yesNo(body.is_published_study));
+    if (draftFiles && existing.submission_type === 'complete_paper') {
+      addIfPresent('funding_eligible', 'funding_eligible', yesNo(body.funding_eligible) ?? 0);
+    }
+    addIfPresent('future_plan_pathways', 'future_plan_pathways', parseFuturePlanPathways(body.future_plan_pathways));
+    addIfPresent('future_plans', 'future_plans', cleanFuturePlans(body.future_plans));
 
     await withTransaction(async (conn) => {
+      if (draftFiles) {
+        const draft = await proposals.findDraftForUpdate(proposalId, conn);
+        if (!draft) throw new NotFoundError('Proposal not found.');
+        if (!EDITABLE_STATUSES.includes(draft.status)) throw new AppError('Only drafts and revisions can be edited from the submission form.', 409);
+        if (draftFiles.documents.length) {
+          const count = await proposals.countDocumentsOfType(proposalId, draft.submission_type, conn);
+          if (count + draftFiles.documents.length > 5) throw new BadRequestError('A draft can have up to 5 research files.');
+        }
+        for (const file of draftFiles.documents) {
+          await proposals.insertDocument(proposalId, { docType: draft.submission_type, file }, conn);
+        }
+        if (draftFiles.endorsement) {
+          if (draft.submission_type !== 'proposal') throw new BadRequestError('Endorsements apply to R&D proposals.');
+          await proposals.insertDocument(proposalId, { docType: 'endorsement', file: draftFiles.endorsement }, conn);
+        }
+        if (draft.instructor_id === user.instructor_id) {
+          await appendDraftAuthors(proposalId, draft.instructor_id, body.authors, conn);
+        }
+      }
       await proposals.update(proposalId, setClauses, setParams, conn);
       // Runs after the UPDATE above so the mirrors it rewrites (see
       // syncFormOptionMirrors) aren't clobbered by the legacy
@@ -944,7 +1155,7 @@ const ProposalService = {
       });
     }
 
-    return {
+    return summaryAudit || {
       title: title.trim(),
       budget: Number.isNaN(budgetNum) ? 0 : budgetNum,
       funding_source: funding_source?.trim() || null,
@@ -960,6 +1171,7 @@ const ProposalService = {
   async requestUpdate(proposalId, body, user) {
     const proposal = await proposals.findDetail(proposalId);
     if (!proposal) throw new NotFoundError('Proposal not found.');
+    await OrgScopeService.assertCovers(user, proposal.instructor_id);
 
     const isCompleted = proposal.stage === 'completed' ||
       proposal.status === 'completed' ||
@@ -1000,17 +1212,30 @@ const ProposalService = {
    * in the body are touched, so a caller can flip a single toggle without
    * resending the others.
    *
-   * Staff is excluded at the route's role guard. Admin/coordinator/director
-   * may tag any proposal; a faculty user may only tag their own or one they
-   * are a listed author on, mirroring find()'s ownership check.
+   * Admin, coordinator, and director may tag proposals within their scope.
+   * Faculty may tag proposals they own or are listed as an author on.
    */
   async updateFlags(proposalId, body, user) {
     const existing = await proposals.findEditable(proposalId);
     if (!existing) throw new NotFoundError('Proposal not found.');
+    await OrgScopeService.assertCovers(user, existing.instructor_id);
 
     if (user.role === 'faculty' && existing.instructor_id !== user.instructor_id) {
       const authorship = await proposals.findAuthorship(proposalId, user.instructor_id, user.email);
       if (!authorship) throw new ForbiddenError('You can only tag your own proposals.');
+    }
+
+    const isCompleted = existing.stage === 'completed' ||
+      existing.status === 'completed' ||
+      Number(existing.progress_percent) >= 100;
+    const addsResearchOutput = [
+      'tech_transfer_potential',
+      'commercialization_potential',
+      'is_published_study',
+    ].some(field => body[field] !== undefined && yesNo(body[field]) === 1);
+
+    if (addsResearchOutput && !isCompleted) {
+      throw new BadRequestError('Research output can only be recorded after the proposal is accepted as completed research.');
     }
 
     const setClauses = ['updated_at=NOW()'];
@@ -1042,7 +1267,7 @@ const ProposalService = {
    */
   async submit(proposalId, user) {
     const outcome = await withTransaction(async (conn) => {
-      const existing = await proposals.findForSubmit(proposalId, conn);
+      const existing = await proposals.findDraftForUpdate(proposalId, conn);
       if (!existing) throw new NotFoundError('Proposal not found.');
       const isLead = existing.instructor_id === user.instructor_id;
       const authorship = isLead ? true : await proposals.findAuthorship(proposalId, user.instructor_id, user.email);

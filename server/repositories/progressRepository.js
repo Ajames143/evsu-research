@@ -23,10 +23,10 @@ class ProgressRepository extends BaseRepository {
 
   findPage(where, params, { perPage, offset }) {
     return this.rows(
-      `SELECT pu.*, rp.title AS proposal_title, f.first_name, f.last_name
+      `SELECT pu.*, rp.title AS proposal_title, rp.progress_percent AS proposal_progress, f.first_name, f.last_name
        ${UPDATES_FROM}
        ${where}
-       ORDER BY pu.created_at DESC
+       ORDER BY pu.created_at DESC, pu.id DESC
        LIMIT ? OFFSET ?`,
       [...params, perPage, offset]
     );

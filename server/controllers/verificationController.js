@@ -11,6 +11,10 @@ const VerificationController = {
     res.json(await VerificationService.counts());
   }),
 
+  evidence: handle(async (req, res) => {
+    res.json(await VerificationService.evidence(req.params.type, toId(req.params.id)));
+  }),
+
   decide: handle(async (req, res) => {
     const id = toId(req.params.id);
     const { oldValues, newValues } = await VerificationService.decide(req.params.type, id, req.body, req.user);

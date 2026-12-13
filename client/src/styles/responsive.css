@@ -47,6 +47,7 @@
     overflow: hidden;
     /* Sit below the fixed topbar so the brand logo is not hidden behind it */
     top: var(--topbar-height);
+    height: calc(100vh - var(--topbar-height));
     height: calc(100dvh - var(--topbar-height));
   }
 
@@ -89,7 +90,6 @@
 
   /* The topbar search competes with the brand for the same row; the
      dedicated search on each list page covers the same need. */
-  .topbar__search { display: none; }
 
   /* Toggling the rail expands it over the content rather than pushing it,
      so the main column keeps its width while the drawer is open. */
@@ -155,6 +155,7 @@
     position: fixed;
     top: var(--topbar-height);
     left: 0;
+    height: calc(100vh - var(--topbar-height));
     height: calc(100dvh - var(--topbar-height));
     width: min(var(--sidebar-width), 82vw);
     transform: translateX(-100%);
@@ -273,7 +274,7 @@
 @media (max-height: 560px) and (orientation: landscape) {
   .sidebar__brand  { min-height: 0; padding-block: var(--space-2); }
   .sidebar__footer { padding-block: var(--space-2); }
-  .chat-panel      { height: calc(100dvh - 100px); bottom: 76px; }
+  .chat-panel      { height: calc(100vh - 100px); height: calc(100dvh - 100px); bottom: 76px; }
 }
 
 /* ── Coarse pointers — fingers need bigger targets than a cursor ─ */

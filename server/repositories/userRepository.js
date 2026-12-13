@@ -9,7 +9,9 @@ class UserRepository extends BaseRepository {
   count(where, params) {
     return this.value(
       `SELECT COUNT(*) AS total FROM users u
-       LEFT JOIN faculty i ON u.id = i.user_id ${where}`,
+       LEFT JOIN faculty i ON u.id = i.user_id
+       LEFT JOIN external_reviewer_profiles erp ON u.id = erp.user_id
+       LEFT JOIN ethics_reviewer_profiles ercp ON u.id = ercp.user_id ${where}`,
       params
     );
   }
@@ -18,8 +20,11 @@ class UserRepository extends BaseRepository {
     return this.rows(
       `SELECT u.id, u.email, u.role, u.position, u.scope_campus, u.scope_college, u.is_active, u.last_login, u.created_at,
               i.id AS faculty_id,
-              i.first_name, i.last_name, i.photo, i.department_id, i.is_mentor,
-              i.academic_rank, i.campus, d.name AS department,
+              COALESCE(i.first_name, erp.first_name, ercp.first_name) AS first_name,
+              COALESCE(i.last_name, erp.last_name, ercp.last_name) AS last_name,
+              COALESCE(erp.institution, ercp.institution) AS external_institution,
+              i.photo, i.department_id, i.is_mentor,
+              COALESCE(i.academic_rank, erp.academic_rank) AS academic_rank, i.campus, d.name AS department,
               i.program_id, (SELECT pg.name FROM programs pg WHERE pg.id = i.program_id) AS program,
               -- Designation derived from schools.head_faculty_id (migration
               -- 071). A subquery, not a join: someone heading two schools
@@ -28,6 +33,8 @@ class UserRepository extends BaseRepository {
                  FROM schools s WHERE s.head_faculty_id = i.id) AS head_of_schools
        FROM users u
        LEFT JOIN faculty i ON u.id = i.user_id
+       LEFT JOIN external_reviewer_profiles erp ON u.id = erp.user_id
+       LEFT JOIN ethics_reviewer_profiles ercp ON u.id = ercp.user_id
        LEFT JOIN departments d ON i.department_id = d.id
        ${where} ORDER BY u.created_at DESC LIMIT ? OFFSET ?`,
       [...params, perPage, offset]
@@ -67,7 +74,7 @@ class UserRepository extends BaseRepository {
   }
 
   findRoleAndEmail(userId) {
-    return this.row('SELECT role, email FROM users WHERE id = ?', [userId]);
+    return this.row('SELECT role, email, is_active FROM users WHERE id = ? AND deleted_at IS NULL', [userId]);
   }
 
   async createAccount({ email, passwordHash, role, position, scopeCampus = null, scopeCollege = null }, conn) {
@@ -97,12 +104,12 @@ class UserRepository extends BaseRepository {
     return this.row('SELECT user_id FROM faculty WHERE user_id = ?', [userId]);
   }
 
-  createProfile({ userId, departmentId, programId, firstName, lastName, isMentor, academicRank, campus }) {
+  createProfile({ userId, departmentId, programId, firstName, lastName, isMentor, academicRank, campus }, conn) {
     return this.run(
       `INSERT INTO faculty(user_id, department_id, program_id, first_name, last_name, is_mentor,
                            academic_rank, campus, created_at, updated_at)
        VALUES(?,?,?,?,?,?,?,?,NOW(),NOW())`,
-      [userId, departmentId, programId ?? null, firstName, lastName, isMentor, academicRank, campus]
+      [userId, departmentId, programId ?? null, firstName, lastName, isMentor, academicRank, campus], conn
     );
   }
 
@@ -115,6 +122,44 @@ class UserRepository extends BaseRepository {
               academic_rank = ?, campus = ?, updated_at = NOW()
        WHERE user_id = ?`,
       [firstName, lastName, departmentId, ...programParam, isMentor, academicRank, campus, userId]
+    );
+  }
+
+  createExternalReviewerProfile({ userId, firstName, lastName, institution, academicRank }, conn) {
+    return this.run(
+      `INSERT INTO external_reviewer_profiles(user_id, first_name, last_name, institution, academic_rank)
+       VALUES(?,?,?,?,?)`,
+      [userId, firstName, lastName, institution || null, academicRank || null],
+      conn
+    );
+  }
+
+  createEthicsReviewerProfile({ userId, firstName, lastName, institution }, conn) {
+    return this.run(
+      `INSERT INTO ethics_reviewer_profiles(user_id, first_name, last_name, institution)
+       VALUES(?,?,?,?)`,
+      [userId, firstName, lastName, institution || null],
+      conn
+    );
+  }
+
+  updateExternalReviewerProfile({ userId, firstName, lastName, institution, academicRank }) {
+    return this.run(
+      `INSERT INTO external_reviewer_profiles(user_id, first_name, last_name, institution, academic_rank)
+       VALUES(?,?,?,?,?)
+       ON DUPLICATE KEY UPDATE first_name = VALUES(first_name), last_name = VALUES(last_name),
+                               institution = VALUES(institution), academic_rank = VALUES(academic_rank), updated_at = NOW()`,
+      [userId, firstName, lastName, institution || null, academicRank || null]
+    );
+  }
+
+  updateEthicsReviewerProfile({ userId, firstName, lastName, institution }) {
+    return this.run(
+      `INSERT INTO ethics_reviewer_profiles(user_id, first_name, last_name, institution)
+       VALUES(?,?,?,?)
+       ON DUPLICATE KEY UPDATE first_name = VALUES(first_name), last_name = VALUES(last_name),
+                               institution = VALUES(institution), updated_at = NOW()`,
+      [userId, firstName, lastName, institution || null]
     );
   }
 }

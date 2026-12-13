@@ -19,7 +19,7 @@ const ReportController = {
   }),
 
   budgetDistribution: handle(async (req, res) => {
-    res.json(await ReportService.budgetDistribution(req.user));
+    res.json(await ReportService.budgetDistribution(req.user, req.query));
   }),
 
   byYear: handle(async (req, res) => {
@@ -47,7 +47,7 @@ const ReportController = {
   }),
 
   byFundingSource: handle(async (req, res) => {
-    res.json(await ReportService.byFundingSource(req.user));
+    res.json(await ReportService.byFundingSource(req.user, req.query));
   }),
 
   publicationStats: handle(async (req, res) => {

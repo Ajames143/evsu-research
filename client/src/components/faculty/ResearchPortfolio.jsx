@@ -13,7 +13,7 @@ const PORTFOLIO_TABS = [
   { key: 'papers',       label: 'Completed Papers',  icon: 'fa-file-circle-check' },
   { key: 'coauthored',   label: 'Co-Authored',       icon: 'fa-user-plus' },
   { key: 'publications', label: 'Publications',      icon: 'fa-book-open' },
-  { key: 'certificates', label: 'Certificates',      icon: 'fa-certificate' },
+  { key: 'certificates', label: 'Certifications',    icon: 'fa-certificate' },
   { key: 'conference',   label: 'Conferences',        icon: 'fa-microphone-lines' },
 ];
 
@@ -106,7 +106,7 @@ function DataTable({ headers, rows, empty, children }) {
     return <EmptyState message={empty} />;
   }
   return (
-    <div className="table-scroll" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
+    <div className="table-scroll" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', overflowX: 'auto', overflowY: 'hidden' }}>
       <table className="table" style={{ margin: 0 }}>
         <thead style={{ background: 'var(--bg-body)' }}>
           <tr>{headers.map((h) => <th key={h} style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{h}</th>)}</tr>
@@ -154,7 +154,7 @@ function ScheduleCell({ row }) {
   );
 }
 
-function SubmissionTable({ rows, empty }) {
+function SubmissionTable({ rows, empty, researchBase }) {
   return (
     <DataTable headers={['Title', 'Quarter / Cycle', 'In-House Review', 'Workflow Status', 'Progress']} rows={rows} empty={empty}>
       {rows.map((p) => {
@@ -163,7 +163,7 @@ function SubmissionTable({ rows, empty }) {
           <tr key={p.id}>
             <td style={{ minWidth: 240 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <Link to={`/research/${p.id}`} style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.875rem' }}>
+                <Link to={`${researchBase}/${p.id}`} style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.875rem' }}>
                   {p.title}
                 </Link>
                 {isCo && (
@@ -379,7 +379,7 @@ function CertificateTable({ rows, onViewCertificate, empty = 'No research certif
   );
 }
 
-function PresentationTable({ rows }) {
+function PresentationTable({ rows, researchBase }) {
   return (
     <DataTable
       headers={['Presentation Title', 'Submission Type', 'Cycle', 'Review Schedule', 'Host Campus / Venue', 'Status']}
@@ -389,7 +389,7 @@ function PresentationTable({ rows }) {
       {rows.map((p) => (
         <tr key={p.id}>
           <td style={{ minWidth: 220 }}>
-            <Link to={`/research/${p.id}`} style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.875rem' }}>
+            <Link to={`${researchBase}/${p.id}`} style={{ color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.875rem' }}>
               {p.title}
             </Link>
           </td>
@@ -414,7 +414,7 @@ function PresentationTable({ rows }) {
   );
 }
 
-function ConferenceTable({ rows }) {
+function ConferenceTable({ rows, researchBase }) {
   return (
     <DataTable
       headers={['Presented Paper', 'Conference / External Venue', 'Presentation Date', 'Linked Institutional Project']}
@@ -437,7 +437,7 @@ function ConferenceTable({ rows }) {
           <td style={{ ...NOWRAP, fontWeight: 600 }}>{c.event_date ? fmtDate(c.event_date) : '—'}</td>
           <td style={MUTED}>
             {c.proposal_id ? (
-              <Link to={`/research/${c.proposal_id}`} style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
+              <Link to={`${researchBase}/${c.proposal_id}`} style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
                 {c.proposal_title || 'View Proposal'}
               </Link>
             ) : (
@@ -456,6 +456,7 @@ export default function ResearchPortfolio({
   conferences = [],
   certificates = [],
   coAuthoredProposals = [],
+  researchBase = '/research',
   onRequestCertificate,
   onViewCertificate,
 }) {
@@ -565,6 +566,7 @@ export default function ResearchPortfolio({
       {/* Tab Content Panes */}
       {tab === 'proposals' && (
         <SubmissionTable
+          researchBase={researchBase}
           rows={filterBySearch(groups.proposalRows)}
           empty={searchQuery ? `No proposals matching "${searchQuery}".` : 'No R&D proposals submitted yet.'}
         />
@@ -572,6 +574,7 @@ export default function ResearchPortfolio({
 
       {tab === 'papers' && (
         <SubmissionTable
+          researchBase={researchBase}
           rows={filterBySearch(groups.paperRows)}
           empty={searchQuery ? `No completed papers matching "${searchQuery}".` : 'No completed papers submitted yet.'}
         />
@@ -582,6 +585,7 @@ export default function ResearchPortfolio({
           <SubTabs value={pubTab} onChange={setPubTab} tabs={PUBLICATION_TABS} counts={pubCounts} />
           {pubTab === 'presentations' ? (
             <PresentationTable
+              researchBase={researchBase}
               rows={filterBySearch(groups.presentationRows)}
               empty={searchQuery ? `No presentations matching "${searchQuery}".` : 'No in-house review presentations scheduled yet.'}
             />
@@ -607,6 +611,7 @@ export default function ResearchPortfolio({
 
       {tab === 'conference' && (
         <ConferenceTable
+          researchBase={researchBase}
           rows={filterBySearch(conferences)}
           empty={searchQuery ? `No conference presentations matching "${searchQuery}".` : 'No external conference presentations recorded yet.'}
         />
@@ -642,7 +647,7 @@ export default function ResearchPortfolio({
                 <td style={{ minWidth: 240, maxWidth: 320 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <Link
-                      to={`/research/${row.id}`}
+                      to={`${researchBase}/${row.id}`}
                       style={{ fontWeight: 600, color: 'var(--color-primary)', fontSize: '0.875rem', wordBreak: 'break-word', display: 'block', lineHeight: 1.4 }}
                       title={row.title}
                     >

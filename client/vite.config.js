@@ -9,6 +9,9 @@ const tunnel = process.env.TUNNEL === '1';
 
 export default defineConfig({
   plugins: [react()],
+  // Transpile optional chaining/nullish coalescing and other modern syntax so
+  // older supported mobile browsers do not fail before React can render.
+  build: { target: 'es2018' },
   server: {
     port: 5173,
     ...(tunnel && {

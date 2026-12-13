@@ -1,0 +1,14 @@
+.certificate-metrics .summary-card.certificate-metric--warning {
+  background: var(--color-warning);
+  color: var(--text-primary);
+}
+
+.certificate-metrics .summary-card.certificate-metric--success {
+  background: color-mix(in srgb, var(--color-success) 85%, var(--text-primary));
+  color: var(--text-on-brand);
+}
+
+.certificate-metrics .summary-card.certificate-metric--info {
+  background: var(--color-secondary);
+  color: var(--text-on-brand);
+}

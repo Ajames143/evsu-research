@@ -19,6 +19,27 @@ import { CARD, GRID, PanelHeader, Field, LongField } from './submissionPanelUi.j
 /** "Yes"/"No" from the tinyint the radio group is stored as. */
 const yesNo = (value) => (value === null || value === undefined ? null : (Number(value) ? 'Yes' : 'No'));
 
+export function StudyPanel({ proposal }) {
+  const isPaper = proposal.submission_type === 'complete_paper';
+  return (
+    <div className="card" style={CARD}>
+      <PanelHeader title="Study" subtitle="Dates and status of the research" />
+      <div style={GRID}>
+        <Field label="Start of Study" value={formatDate(proposal.start_date)} />
+        <Field label="Completion of Study" value={formatDate(proposal.end_date)} />
+        {proposal.venue && <Field label="Venue" value={proposal.venue} />}
+        {proposal.host && <Field label="Host" value={proposal.host} />}
+        {proposal.budget > 0 && <Field label="Budget" value={formatBudget(proposal.budget)} />}
+        {isPaper && <>
+          <Field label="On-going?" value={yesNo(proposal.is_ongoing_study)} />
+          <Field label="Published?" value={yesNo(proposal.is_published_study)} />
+          {proposal.presenter_campus && <Field label="Campus" value={proposal.presenter_campus} />}
+        </>}
+      </div>
+    </div>
+  );
+}
+
 /**
  * One person's DOST Survey answers. Presenters also answer Source of Funding;
  * co-authors are not asked, so that row is simply absent for them.
@@ -46,28 +67,21 @@ function PersonCard({ entry, heading }) {
   );
 }
 
-export default function InHouseReviewPanel({ proposal, presenterEntries = [], coAuthorEntries = [] }) {
+export default function InHouseReviewPanel({ proposal, presenterEntries = [], coAuthorEntries = [], section = 'overview' }) {
   if (proposal.submission_type !== 'complete_paper') return null;
 
   const hasAgenda = proposal.urdea_agenda || proposal.urdea_target || proposal.urdea_indicator;
   const hasClassification = proposal.type_of_research || proposal.socioeconomic_objective
     || proposal.research_cluster || hasAgenda;
+  const hasSurvey = presenterEntries.length > 0 || coAuthorEntries.length > 0;
 
   return (
     <>
-      <div className="card" style={CARD}>
-        <PanelHeader icon="fa-calendar-days" title="Study" subtitle="Dates and status of the research" />
-        <div style={GRID}>
-          <Field label="Start of Study" value={formatDate(proposal.start_date)} />
-          <Field label="Completion of Study" value={formatDate(proposal.end_date)} />
-          <Field label="On-going?" value={yesNo(proposal.is_ongoing_study)} />
-          <Field label="Published?" value={yesNo(proposal.is_published_study)} />
-        </div>
-      </div>
+      {(section === 'overview' || section === 'study') && <StudyPanel proposal={proposal} />}
 
-      {hasClassification && (
+      {((section === 'overview' && hasClassification) || section === 'classification') && (
         <div className="card" style={CARD}>
-          <PanelHeader icon="fa-tags" title="Classification" subtitle="DOST Survey and URDEA agenda" />
+          <PanelHeader title="Classification" subtitle="DOST Survey and URDEA agenda" />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
             <div style={GRID}>
               <Field label="Type of Research" value={proposal.type_of_research} />
@@ -81,13 +95,13 @@ export default function InHouseReviewPanel({ proposal, presenterEntries = [], co
         </div>
       )}
 
-      {(presenterEntries.length > 0 || coAuthorEntries.length > 0) && (
+      {((section === 'overview' && hasSurvey) || section === 'dost-survey') && (
         <div className="card" style={CARD}>
           <PanelHeader
-            icon="fa-users-rectangle"
             title="DOST Survey"
             subtitle="R&D Expenditure & Human Resources (Public Higher Education Sector)"
           />
+          {!hasSurvey && <p className="form-hint">No DOST Survey answers have been recorded.</p>}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
             {presenterEntries.map((entry, i) => (
               <PersonCard key={`p-${entry.id ?? i}`} entry={entry} heading={`Presenter #${i + 1}`} />

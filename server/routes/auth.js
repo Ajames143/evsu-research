@@ -4,6 +4,7 @@ const { verifyToken } = require('../middleware/auth');
 const { authLimiter, strictLimiter } = require('../middleware/rateLimiter');
 const { verifyTurnstile } = require('../middleware/turnstile');
 const { validateBody } = require('../middleware/validate');
+const { requireCsrfHeader } = require('../middleware/csrf');
 const { appErrors } = require('../core/http/handlers');
 const AuthController = require('../controllers/authController');
 
@@ -12,6 +13,7 @@ const AuthController = require('../controllers/authController');
 router.get('/captcha-config', AuthController.captchaConfig);
 
 router.post('/login',
+  requireCsrfHeader,
   authLimiter,
   [
     body('email').isEmail().withMessage('A valid email is required.').normalizeEmail(),
@@ -43,16 +45,25 @@ router.post('/register',
     body('department_id').notEmpty().withMessage('Department is required.'),
   ],
   validateBody,
+  verifyTurnstile,
   AuthController.register);
 
 router.get('/departments', authLimiter, AuthController.departments);
 
 router.get('/verify-email', strictLimiter, AuthController.verifyEmail);
 
+router.post('/resend-verification',
+  strictLimiter,
+  [body('email').isEmail().withMessage('A valid email is required.').normalizeEmail()],
+  validateBody,
+  verifyTurnstile,
+  AuthController.resendVerification);
+
 router.post('/forgot-password',
   strictLimiter,
   [body('email').isEmail().withMessage('A valid email is required.').normalizeEmail()],
   validateBody,
+  verifyTurnstile,
   AuthController.forgotPassword);
 
 router.post('/reset-password',

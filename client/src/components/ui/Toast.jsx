@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useRef } from 'react';
+import { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
 
 const ToastContext = createContext(null);
 
@@ -7,6 +7,8 @@ let toastIdCounter = 0;
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const timersRef = useRef({});
+
+  useEffect(() => () => { Object.values(timersRef.current).forEach(clearTimeout); }, []);
 
   const removeToast = useCallback((id) => {
     setToasts(prev => prev.filter(t => t.id !== id));
@@ -19,14 +21,14 @@ export function ToastProvider({ children }) {
   const addToast = useCallback((type, message, duration = 4000) => {
     const id = ++toastIdCounter;
     setToasts(prev => [...prev, { id, type, message }]);
-    timersRef.current[id] = setTimeout(() => removeToast(id), duration);
+    if (duration > 0) timersRef.current[id] = setTimeout(() => removeToast(id), duration);
     return id;
   }, [removeToast]);
 
   const toast = {
     success: (msg, dur) => addToast('success', msg, dur),
-    error:   (msg, dur) => addToast('error',   msg, dur || 6000),
-    warning: (msg, dur) => addToast('warning', msg, dur),
+    error:   (msg, dur = 0) => addToast('error',   msg, dur),
+    warning: (msg, dur = 0) => addToast('warning', msg, dur),
     info:    (msg, dur) => addToast('info',    msg, dur),
   };
 

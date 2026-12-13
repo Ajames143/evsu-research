@@ -3,7 +3,7 @@ const { assertOwnsProposal } = require('./proposalAccess');
 const { buildPatch, raw } = require('../core/sqlPatch');
 const { BadRequestError, NotFoundError } = require('../core/AppError');
 const { cleanPastDate } = require('../domain/fieldSchema');
-const { isScoped, scopedInstructorId, isManager, isOrgScoped, orgScopeSql } = require('../utils/scope');
+const { isScoped, scopedInstructorId, isOrgScoped, orgScopeSql } = require('../utils/scope');
 const { parsePagination, buildMeta } = require('../core/pagination');
 
 const OWNERSHIP_MESSAGE = 'You can only manage outcomes for your own proposals.';
@@ -28,15 +28,6 @@ function scopeList(user, proposalId, baseWhere, proposalColumn) {
     params.push(...org.params);
   }
   return { where, params };
-}
-
-/**
- * A manager may touch any record; anyone else must own the proposal it hangs
- * off. Used by every edit path below, after the record has been located.
- */
-async function assertMayEdit(user, proposalId) {
-  if (isManager(user)) return;
-  await assertOwnsProposal(user, proposalId, OWNERSHIP_MESSAGE);
 }
 
 const OutcomeService = {
@@ -72,10 +63,10 @@ const OutcomeService = {
   async updateIndicator(indicatorId, body, user) {
     const indicator = await outcomes.findLiveIndicator(indicatorId);
     if (!indicator) throw new NotFoundError('Indicator not found.');
-    await assertMayEdit(user, indicator.proposal_id);
+    await assertOwnsProposal(user, indicator.proposal_id, OWNERSHIP_MESSAGE);
 
     const { name, unit, baseline_value, target_value, target_date } = body;
-    if (name !== undefined && !name.trim()) {
+    if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
       throw new BadRequestError('name must not be blank.');
     }
     await outcomes.patchIndicator(indicatorId, buildPatch({
@@ -90,7 +81,7 @@ const OutcomeService = {
   async deleteIndicator(indicatorId, user) {
     const indicator = await outcomes.findIndicator(indicatorId);
     if (!indicator) throw new NotFoundError('Indicator not found.');
-    await assertMayEdit(user, indicator.proposal_id);
+    await assertOwnsProposal(user, indicator.proposal_id, OWNERSHIP_MESSAGE);
     await outcomes.softDeleteIndicator(indicatorId);
   },
 
@@ -105,7 +96,7 @@ const OutcomeService = {
 
     const indicator = await outcomes.findLiveIndicator(indicatorId);
     if (!indicator) throw new NotFoundError('Indicator not found.');
-    await assertMayEdit(user, indicator.proposal_id);
+    await assertOwnsProposal(user, indicator.proposal_id, OWNERSHIP_MESSAGE);
 
     const id = await outcomes.createReading({
       indicatorId,
@@ -146,8 +137,11 @@ const OutcomeService = {
   async updateMilestone(milestoneId, { title, due_date, status }, user) {
     const milestone = await outcomes.findLiveMilestone(milestoneId);
     if (!milestone) throw new NotFoundError('Milestone not found.');
-    await assertMayEdit(user, milestone.proposal_id);
+    await assertOwnsProposal(user, milestone.proposal_id, OWNERSHIP_MESSAGE);
 
+    if (title !== undefined && (typeof title !== 'string' || !title.trim())) {
+      throw new BadRequestError('title must not be blank.');
+    }
     if (status && !MILESTONE_STATUSES.includes(status)) throw new BadRequestError('Invalid status.');
 
     await outcomes.patchMilestone(milestoneId, buildPatch({
@@ -165,7 +159,7 @@ const OutcomeService = {
   async deleteMilestone(milestoneId, user) {
     const milestone = await outcomes.findMilestone(milestoneId);
     if (!milestone) throw new NotFoundError('Milestone not found.');
-    await assertMayEdit(user, milestone.proposal_id);
+    await assertOwnsProposal(user, milestone.proposal_id, OWNERSHIP_MESSAGE);
     await outcomes.softDeleteMilestone(milestoneId);
   },
 };

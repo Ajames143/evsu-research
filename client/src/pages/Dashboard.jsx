@@ -1,3 +1,5 @@
+import SummaryCard from '../components/ui/SummaryCard.jsx';
+import ControlPanelIcon from '../components/ui/ControlPanelIcon.jsx';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -27,28 +29,7 @@ ChartJS.register(
 );
 
 /* ── Stat Card ── */
-function StatCard({ icon, iconBg, iconColor, label, value, trend, trendLabel, trendUp, to }) {
-  const inner = (
-    <div className="stat-card">
-      <div className="stat-card__icon" style={{ background: iconBg }}>
-        <i className={`fas ${icon}`} style={{ color: iconColor }} />
-      </div>
-      <div className="stat-card__info">
-        <div className="stat-card__label">{label}</div>
-        <div className="stat-card__value">{value ?? '—'}</div>
-        {trend !== undefined ? (
-          <div className={`stat-card__trend stat-card__trend--${trendUp ? 'up' : 'down'}`}>
-            <i className={`fas fa-arrow-${trendUp ? 'up' : 'down'}`} />
-            <span>{trend} {trendLabel}</span>
-          </div>
-        ) : (
-          <div className="stat-card__trend" aria-hidden="true" />
-        )}
-      </div>
-    </div>
-  );
-  return to ? <Link to={to} style={{ textDecoration: 'none' }}>{inner}</Link> : inner;
-}
+function StatCard({ icon, label, value, to }) { return <SummaryCard icon={icon} label={label} value={value} to={to} />; }
 
 /**
  * Each tile links to the page that owns the records it counts, so clicking a
@@ -176,7 +157,7 @@ function FacultyComplianceCard({ year }) {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
           gap: 'var(--space-4)',
         }}
       >
@@ -336,7 +317,6 @@ export default function Dashboard() {
   const {
     loading, error,
     stats, stage_chart, recent_proposals, displayYear,
-    proposalTrend, thisMonthData, prevMonthData,
     barData, barOptions, doughnutData, doughnutOptions,
     yearMode, setYearMode,
     exporting, handleExport,
@@ -351,10 +331,8 @@ export default function Dashboard() {
   if (loading) return <DashboardSkeleton />;
   if (error) return <LoadError message={error} style={{ margin: 'var(--space-8)' }} />;
 
-  const userName = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || 'System';
-
   return (
-    <div style={{ padding: 'var(--space-8)' }}>
+    <div className="research-control-panel">
 
       {/* A coordinator sees nothing until the ORME Head assigns an area (migration 085). */}
       {user?.role === 'coordinator' && !user?.scope_campus && !user?.scope_college && (
@@ -364,76 +342,53 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Page Header */}
-      <div className="content__header">
-        <div>
-          <div className="evsu-dashboard-badge">
-            <i className="fas fa-landmark" />
-            <span>AY {displayYear || new Date().getFullYear()} • Research Monitoring &amp; Evaluation</span>
-          </div>
-          <h1 className="content__title">Faculty Research Dashboard</h1>
-          <p className="content__subtitle">
-            Welcome, <strong>{userName}</strong> • {ROLE_LABELS[user?.role] || user?.role} — Eastern Visayas State University
-          </p>
-        </div>
-        <div className="content__actions">
-          <button className="btn btn--ghost" onClick={handleExport} disabled={exporting}>
-            {exporting
-              ? <><i className="fas fa-spinner fa-spin" /> Exporting…</>
-              : <><i className="fas fa-file-excel" /> Export Excel</>}
-          </button>
-        </div>
+      <div className="dashboard-heading">
+        <div><h1>Dashboard</h1><span>Control panel</span></div>
       </div>
-
-      {/* Faculty Research Requirement & Quota Tracker (Hero position) */}
-      {user?.role === 'faculty' && (
-        <FacultyComplianceCard year={displayYear || new Date().getFullYear()} />
-      )}
-
-      {/* Clearance for the open period, judged against the same thresholds. */}
-      {user?.role === 'faculty' && <FacultyClearanceCard />}
+      <p className="dashboard-context">{ROLE_LABELS[user?.role] || user?.role} overview <span aria-hidden="true">&middot;</span> Academic year {displayYear}</p>
 
       {/* Stat Cards */}
-      <div className="stat-cards animate-in">
+      <div className="dashboard-tiles dashboard-tiles--metrics">
         <StatCard
           icon="fa-users"
-          iconBg="rgba(124, 26, 34, 0.10)" iconColor="#7C1A22"
-          label="Faculty's" value={stats.total_faculty}
+          label="Faculty" value={stats.total_faculty}
+          to={user?.role === 'admin' ? '/faculty' : undefined}
         />
         <StatCard
           icon="fa-file-lines"
-          iconBg="rgba(217, 119, 6, 0.10)" iconColor="#D97706"
           label="Research Proposals" value={stats.total_proposals}
-          trend={proposalTrend.value} trendLabel="new vs last month" trendUp={proposalTrend.up}
           to="/research"
         />
         <StatCard
           icon="fa-clock-rotate-left"
-          iconBg="rgba(37, 99, 235, 0.10)" iconColor="#2563EB"
           label="Ongoing Studies" value={stats.ongoing}
-          to="/reviews"
+          to="/research?status=ongoing"
         />
 
         <StatCard
           icon="fa-circle-check"
-          iconBg="rgba(5, 150, 105, 0.10)" iconColor="#059669"
           label="Completed Papers" value={stats.completed}
-          trend={String(thisMonthData.completed)} trendLabel="this month"
-          trendUp={thisMonthData.completed >= prevMonthData.completed}
+          to="/research?status=completed"
         />
       </div>
 
+      <div className="dashboard-tools">
+        <span><ControlPanelIcon className="fas fa-circle-info" aria-hidden="true" /> Select a tile to view its records.</span>
+        <button className="btn btn--ghost btn--sm" onClick={handleExport} disabled={exporting}>
+          <ControlPanelIcon className={exporting ? 'fas fa-spinner fa-spin' : 'fas fa-file-excel'} aria-hidden="true" /> {exporting ? 'Exporting...' : 'Export Excel'}
+        </button>
+      </div>
       {/* Charts Row */}
       <div className="split" style={{ marginBottom: 'var(--space-5)' }}>
 
         {/* Bar Chart */}
         <div className="card" style={{ padding: 'var(--space-6)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-4)' }}>
+          <div className="cluster" style={{ justifyContent: 'space-between', marginBottom: 'var(--space-4)' }}>
             <h3 className="card__title">
               Proposals Over Time{' '}
               <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontSize: '0.8rem' }}>({displayYear})</span>
             </h3>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div className="cluster cluster--tight">
               {['this', 'last'].map((mode) => (
                 <button
                   key={mode}
@@ -549,12 +504,7 @@ export default function Dashboard() {
                     </td>
                     <td>
                       <div className="table__actions" style={{ justifyContent: 'center' }}>
-                        <Link to={`/research/${p.id}`} className="btn btn--ghost btn--icon btn--sm" title="View">
-                          <i className="fas fa-eye" />
-                        </Link>
-                        <Link to={`/research/${p.id}`} className="btn btn--ghost btn--icon btn--sm" title="View Details">
-                          <i className="fas fa-arrow-up-right-from-square" />
-                        </Link>
+                        <Link to={`/research/${p.id}`} className="btn btn--ghost btn--sm">View research</Link>
                       </div>
                     </td>
                   </tr>
@@ -566,6 +516,7 @@ export default function Dashboard() {
       </div>
 
       {analytics.allowed && <AnalyticsSection analytics={analytics} />}
+      <footer className="dashboard-footer">Eastern Visayas State University &middot; Research Monitoring &amp; Evaluation</footer>
 
     </div>
   );

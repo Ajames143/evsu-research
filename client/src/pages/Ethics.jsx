@@ -12,6 +12,7 @@ const STATUS_LABELS = {
   pending: 'Pending Review',
   approved: 'Approved',
   revision_required: 'Revision Required',
+  rejected: 'Not Approved',
 };
 
 const STATUS_STYLE = {
@@ -19,6 +20,7 @@ const STATUS_STYLE = {
   pending:             { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
   approved:            { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
   revision_required:   { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
+  rejected:            { bg: 'var(--color-danger-light)', color: 'var(--color-danger)' },
 };
 
 function StatusBadge({ status }) {
@@ -122,9 +124,14 @@ function FacultyEthicsView({ setFlash }) {
 
 // Admin/coordinator view — the ethics review queue
 function ReviewerEthicsView({ setFlash }) {
+  const { user } = useAuth();
+  const isManager = ['admin', 'coordinator'].includes(user?.role);
   const { data, loading, error, refetch } = useFetch('/ethics?per_page=100');
+  const { data: memberData } = useFetch(isManager ? '/ethics/members' : null);
   const rows = data?.data || [];
+  const committeeMembers = memberData?.data || [];
   const [decisionForms, setDecisionForms] = useState({}); // { [proposalId]: { status, remarks } }
+  const [assignmentForms, setAssignmentForms] = useState({});
 
   const updDecision = (proposalId, k) => (e) =>
     setDecisionForms(f => ({ ...f, [proposalId]: { ...f[proposalId], [k]: e.target.value } }));
@@ -141,6 +148,21 @@ function ReviewerEthicsView({ setFlash }) {
       refetch();
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to record decision.' });
+    }
+  };
+
+  const handleAssign = async (proposalId) => {
+    const form = assignmentForms[proposalId] || {};
+    if (!form.reviewer_ids?.length) {
+      setFlash({ type: 'danger', msg: 'Select at least one Ethics Committee reviewer.' });
+      return;
+    }
+    try {
+      await ethicsApi.assign(proposalId, { reviewer_ids: form.reviewer_ids, due_date: form.due_date || null });
+      setFlash({ type: 'success', msg: 'Ethics Committee reviewers assigned.' });
+      refetch();
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to assign Ethics Committee reviewers.' });
     }
   };
 
@@ -170,6 +192,7 @@ function ReviewerEthicsView({ setFlash }) {
               <th>Submitted</th>
               <th>Protocol No.</th>
               <th style={{ paddingRight: 24 }}>Status</th>
+              {isManager && <th>Committee Assignment</th>}
             </tr>
           </thead>
           <tbody>
@@ -185,10 +208,46 @@ function ReviewerEthicsView({ setFlash }) {
                   </td>
                   <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>{row.protocol_number || '—'}</td>
                   <td style={{ paddingRight: 24 }}><StatusBadge status={row.status} /></td>
+                  {isManager && (
+                    <td>
+                      {row.status === 'pending' && (
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <select
+                            className="form-input"
+                            multiple
+                            size={Math.min(committeeMembers.length || 1, 3)}
+                            value={assignmentForms[row.proposal_id]?.reviewer_ids || []}
+                            onChange={event => setAssignmentForms(current => ({
+                              ...current,
+                              [row.proposal_id]: {
+                                ...current[row.proposal_id],
+                                reviewer_ids: Array.from(event.target.selectedOptions, option => Number(option.value)),
+                              },
+                            }))}
+                          >
+                            {committeeMembers.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+                          </select>
+                          <input
+                            type="date"
+                            className="form-input"
+                            value={assignmentForms[row.proposal_id]?.due_date || ''}
+                            onChange={event => setAssignmentForms(current => ({
+                              ...current,
+                              [row.proposal_id]: { ...current[row.proposal_id], due_date: event.target.value },
+                            }))}
+                          />
+                          <button type="button" className="btn btn--primary btn--sm" onClick={() => handleAssign(row.proposal_id)}>
+                            <i className="fas fa-user-check" /> Assign
+                          </button>
+                        </div>
+                      )}
+                      {row.assigned_reviewers && <span className="form-hint">Assigned: {row.assigned_reviewers}</span>}
+                    </td>
+                  )}
                 </tr>
                 {row.status === 'pending' && (
                   <tr>
-                    <td colSpan={6} style={{ padding: 'var(--space-3) 24px', background: 'var(--bg-tertiary)' }}>
+                    <td colSpan={isManager ? 7 : 6} style={{ padding: 'var(--space-3) 24px', background: 'var(--bg-tertiary)' }}>
                       <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
                         <input
                           className="form-input"
@@ -229,7 +288,7 @@ function ReviewerEthicsView({ setFlash }) {
 export default function Ethics() {
   const { user } = useAuth();
   const [flash, setFlash] = useState(null);
-  const isReviewer = ['admin', 'coordinator'].includes(user?.role);
+  const isReviewer = ['admin', 'coordinator', 'ethics_reviewer'].includes(user?.role);
 
   return (
     <div className="content animate-in">

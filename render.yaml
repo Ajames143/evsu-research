@@ -1,86 +1,100 @@
-# render.yaml — Render.com "Infrastructure as Code" deployment
-#
-# Deploys the full EVSU RMEIMS stack to Render:
-#   - A managed MySQL 8 database
-#   - The Node.js API server (web service)
-#   - The React SPA (static site, served via Render's global CDN)
-#
-# Getting started:
-#   1. Create a Render account at https://render.com
-#   2. Connect your GitHub repository
-#   3. Click "New Blueprint Instance" and point it at this file
-#   4. Fill in the environment variable values marked with `generateValue: true`
-#      or that you need to supply (SMTP, Sentry DSN, etc.)
-#
-# Docs: https://render.com/docs/blueprint-spec
-
-databases:
-  - name: evsu-rmeims-db
-    plan: free           # Upgrade to starter ($7/mo) for persistent storage
-    databaseName: EVSU_RMEIMS_DB
-    user: rmeims
-
+# Production Render Blueprint: private MySQL plus one same-origin web service.
+# MySQL is a private Docker service because Render's top-level `databases`
+# resource provisions PostgreSQL, which is incompatible with mysql2.
 services:
-  # ── API Server ────────────────────────────────────────────────────────────────
-  - type: web
-    name: evsu-rmeims-server
-    runtime: node
-    plan: free           # Upgrade to starter ($7/mo) for always-on
-    rootDir: server
-    buildCommand: npm ci --only=production
-    startCommand: node index.js
-    healthCheckPath: /api/health
-    autoDeploy: true     # Re-deploy automatically on every push to main
+  - type: pserv
+    name: evsu-rmeims-mysql
+    runtime: image
+    plan: starter
+    image:
+      url: docker.io/library/mysql:8.0
+    disk:
+      name: mysql-data
+      mountPath: /var/lib/mysql
+      sizeGB: 10
+    envVars:
+      - key: MYSQL_DATABASE
+        value: EVSU_RMEIMS_DB
+      - key: MYSQL_USER
+        value: rmeims
+      - key: MYSQL_PASSWORD
+        generateValue: true
+      - key: MYSQL_ROOT_PASSWORD
+        generateValue: true
 
+  - type: web
+    name: evsu-rmeims
+    runtime: node
+    plan: starter
+    buildCommand: npm --prefix server ci --omit=dev && npm --prefix client ci && npm --prefix client run build
+    preDeployCommand: npm --prefix server run db:migrate
+    # Do not leave the migration/root password in the long-running API
+    # process environment after preDeploy has completed.
+    startCommand: env -u MIGRATION_DB_PASSWORD -u MIGRATION_DB_USER node server/index.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: application-data
+      mountPath: /var/data
+      sizeGB: 10
     envVars:
       - key: NODE_ENV
         value: production
-
-      - key: PORT
-        value: "3001"
-
+      - key: SERVE_CLIENT
+        value: "true"
+      - key: UPLOAD_PATH
+        value: /var/data/uploads
+      - key: LOG_DIR
+        value: /var/data/logs
       - key: TRUST_PROXY
         value: "1"
-
-      # Render injects the DB connection string; we parse it into parts below.
-      # Use fromDatabase.connectionString if you want the full URL, or
-      # individual property refs for the mysql2 pool config.
       - key: DB_HOST
-        fromDatabase:
-          name: evsu-rmeims-db
+        fromService:
+          type: pserv
+          name: evsu-rmeims-mysql
           property: host
-
+      - key: DB_PORT
+        fromService:
+          type: pserv
+          name: evsu-rmeims-mysql
+          property: port
       - key: DB_USER
-        fromDatabase:
-          name: evsu-rmeims-db
-          property: user
-
+        value: rmeims
       - key: DB_PASSWORD
-        fromDatabase:
-          name: evsu-rmeims-db
-          property: password
-
+        fromService:
+          type: pserv
+          name: evsu-rmeims-mysql
+          envVarKey: MYSQL_PASSWORD
       - key: DB_NAME
-        fromDatabase:
-          name: evsu-rmeims-db
-          property: database
-
+        value: EVSU_RMEIMS_DB
+      # Migrations use the MySQL root credential only during pre-deploy. The
+      # running web process remains on the least-privilege rmeims account.
+      - key: MIGRATION_DB_USER
+        value: root
+      - key: MIGRATION_DB_PASSWORD
+        fromService:
+          type: pserv
+          name: evsu-rmeims-mysql
+          envVarKey: MYSQL_ROOT_PASSWORD
+      - key: APP_DB_USER
+        value: rmeims
+      - key: APP_DB_HOST
+        value: "%"
+      - key: AUDIT_LOG_PRIVILEGE_STRICT
+        value: "true"
       - key: JWT_SECRET
-        generateValue: true  # Render auto-generates a cryptographically strong value
-
+        generateValue: true
       - key: JWT_EXPIRES_IN
         value: 8h
-
-      # The client static site URL — fill in after deploying the static site below.
+      # Provide the final https://...onrender.com or custom origin during setup.
       - key: CLIENT_URL
-        value: https://evsu-rmeims.onrender.com   # update to your static site URL
-
+        sync: false
       - key: APP_URL
-        value: https://evsu-rmeims.onrender.com   # same as CLIENT_URL
-
-      # Email (optional — leave EMAIL_ENABLED=false to skip)
+        sync: false
+      - key: ALLOWED_EMAIL_DOMAINS
+        value: evsu.edu.ph
       - key: EMAIL_ENABLED
-        value: "false"
+        value: "true"
       - key: SMTP_HOST
         value: smtp.gmail.com
       - key: SMTP_PORT
@@ -88,53 +102,18 @@ services:
       - key: SMTP_SECURE
         value: "false"
       - key: SMTP_USER
-        value: ""            # fill in
+        sync: false
       - key: SMTP_PASS
-        value: ""            # fill in (Gmail App Password)
+        sync: false
       - key: EMAIL_FROM
         value: "EVSU Research <no-reply@evsu.edu.ph>"
-
-      # Cloudflare Turnstile (optional bot protection on login)
       - key: TURNSTILE_ENABLED
-        value: "false"
-
-      # Sentry error tracking (optional — get DSN from sentry.io)
+        value: "true"
+      - key: TURNSTILE_SITE_KEY
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
       - key: SENTRY_DSN
-        value: ""            # fill in
+        sync: false
       - key: SENTRY_ENV
         value: production
-
-      # Allowed faculty registration email domains
-      - key: ALLOWED_EMAIL_DOMAINS
-        value: evsu.edu.ph
-
-  # ── React SPA (Static Site — Render CDN) ─────────────────────────────────────
-  - type: web
-    name: evsu-rmeims-client
-    runtime: static
-    plan: free
-    rootDir: client
-    buildCommand: npm ci && npm run build
-    staticPublishPath: dist
-    autoDeploy: true
-
-    # SPA routing: all 404s serve index.html so React Router handles them
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
-
-    headers:
-      # Vite content-hashed assets can be cached forever
-      - path: /assets/*
-        name: Cache-Control
-        value: public, max-age=31536000, immutable
-      # index.html must never be cached
-      - path: /index.html
-        name: Cache-Control
-        value: no-cache, no-store, must-revalidate
-
-    envVars:
-      # Point the client at the API server's Render URL
-      - key: VITE_API_URL
-        value: https://evsu-rmeims-server.onrender.com  # update to your server URL

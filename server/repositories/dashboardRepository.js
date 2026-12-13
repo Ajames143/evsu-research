@@ -191,6 +191,7 @@ class DashboardRepository extends BaseRepository {
         COALESCE((SELECT SUM(e.amount)
                     FROM proposal_expenditures e
                    WHERE e.budget_line_id = bl.id
+                     AND e.proposal_id = bl.proposal_id
                      AND e.deleted_at IS NULL
                      AND e.approval_status = 'approved'), 0) AS spent
       FROM proposal_budget_lines bl

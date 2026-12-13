@@ -11,6 +11,7 @@ import { ReviewsSkeleton } from '../components/ui/Skeleton.jsx';
 import AssignPanelModal from '../components/reviews/AssignPanelModal.jsx';
 import PanelSummary     from '../components/reviews/PanelSummary.jsx';
 import RubricScoreSheet from '../components/reviews/RubricScoreSheet.jsx';
+import ExternalReviewerWizard from '../components/reviews/ExternalReviewerWizard.jsx';
 import { SUBMISSION_TYPES, STAGE_LABELS, ASSIGNMENT_STATUS, stageLabel } from '../utils/constants.js';
 import { rowNumber, formatDate } from '../utils/helpers.js';
 import { FEATURES } from '../config/features.js';
@@ -29,10 +30,13 @@ export default function Reviews() {
   const [searchParams] = useSearchParams();
   const view = searchParams.get('view') || 'submissions';
   const isChair = user?.role === 'admin' || user?.role === 'coordinator';
+  const isAdmin = user?.role === 'admin';
 
   // Anyone may hold assignments — a director or a mentor is not a chair.
   const [tab, setTab] = useState(isChair || !FEATURES.evaluatorScoring ? 'panel' : 'mine');
   const [flash, setFlash] = useState(null);
+  const [reviewerWizardOpen, setReviewerWizardOpen] = useState(false);
+  const [panelRefreshKey, setPanelRefreshKey] = useState(0);
 
   const viewHeaders = {
     submissions: {
@@ -65,6 +69,11 @@ export default function Reviews() {
           <h1 className="content__title">{header.title}</h1>
           <p className="content__subtitle">{header.subtitle}</p>
         </div>
+        {isAdmin && view === 'assign' && (
+          <button className="btn btn--primary" onClick={() => setReviewerWizardOpen(true)}>
+            <i className="fas fa-user-plus" /> Add External Reviewer
+          </button>
+        )}
       </div>
 
       {flash && <FlashMessage type={flash.type} message={flash.msg} onClose={() => setFlash(null)} />}
@@ -81,8 +90,19 @@ export default function Reviews() {
       )}
 
       {tab === 'panel' && isChair
-        ? <PanelManagement onFlash={setFlash} view={view} />
+        ? <PanelManagement key={panelRefreshKey} onFlash={setFlash} view={view} />
         : <MyAssignments onFlash={setFlash} />}
+
+      {isAdmin && (
+        <ExternalReviewerWizard
+          open={reviewerWizardOpen}
+          onClose={() => setReviewerWizardOpen(false)}
+          onAssigned={() => {
+            setPanelRefreshKey(key => key + 1);
+            setFlash({ type: 'success', msg: 'External reviewer created and papers assigned.' });
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -187,6 +207,7 @@ function MyAssignments({ onFlash }) {
                     </td>
                     <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
                       {SUBMISSION_TYPES[a.submission_type]} · {stageLabel(a.stage, a.submission_type)}
+                      {a.cycle_year && <span style={{ display: 'block', fontSize: 'var(--text-xs)' }}>Q{a.quarter} {a.cycle_year}</span>}
                     </td>
                     <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
                       {formatDate(a.due_date)}
@@ -208,7 +229,7 @@ function MyAssignments({ onFlash }) {
                           </button>
                         )}
                         <button className="btn btn--primary btn--sm" onClick={() => openSheet(a.id)}>
-                          <i className="fas fa-pen-to-square" /> {a.status === 'submitted' ? 'View' : 'Score'}
+                          <i className="fas fa-file-pdf" /> {a.status === 'submitted' ? 'View Review & PDF' : 'Review PDF & Score'}
                         </button>
                       </div>
                     </td>
@@ -238,6 +259,27 @@ function MyAssignments({ onFlash }) {
                 ? <><br />{sheet.proposal.owner_name} · {sheet.proposal.department}</>
                 : <><br /><em>Proponent withheld — this is a blind review.</em></>}
             </p>
+
+            <div className="card" style={{ padding: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
+              <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)', marginBottom: 8 }}>Paper Files</div>
+              {sheet.documents?.length ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {sheet.documents.map(document => (
+                    <a
+                      key={document.id}
+                      className="btn btn--outline btn--sm"
+                      href={`/${String(document.file_path || '').replace(/^\/+/, '')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <i className="fas fa-file-arrow-down" /> {document.file_name || 'Open paper'}
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No paper file is attached.</span>
+              )}
+            </div>
 
             <RubricScoreSheet
               rubric={sheet.rubric}

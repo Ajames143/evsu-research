@@ -15,7 +15,7 @@ class DisseminationRepository extends BaseRepository {
       `SELECT d.*, i.first_name, i.last_name, rp.title AS proposal_title
        FROM dissemination_records d
        JOIN faculty i ON d.instructor_id = i.id
-       LEFT JOIN research_proposals rp ON rp.id = d.proposal_id
+       LEFT JOIN research_proposals rp ON rp.id = d.proposal_id AND rp.instructor_id = d.instructor_id AND rp.deleted_at IS NULL
        ${where}
        ORDER BY d.event_date DESC, d.created_at DESC
        LIMIT ? OFFSET ?`,

@@ -34,12 +34,16 @@ async function requireCurrent() {
 }
 
 /** Records joined with this cycle's answers, each with where to update it. */
-function withAnswers(records, confirmations) {
+function withAnswers(records, confirmations, submitted = false) {
   const byKey = new Map(confirmations.map(c => [`${c.record_type}:${c.record_id}`, c]));
   return records.map(r => {
-    const answer = byKey.get(`${r.record_type}:${r.record_id}`);
+    const savedAnswer = byKey.get(`${r.record_type}:${r.record_id}`);
+    const hasSavedChange = Boolean(r.has_saved_change);
+    const answer = savedAnswer?.response === 'updated' && !submitted && !hasSavedChange
+      ? undefined : savedAnswer;
     return {
       ...r,
+      has_saved_change: hasSavedChange,
       type_label: CYCLE_RECORD_TYPES[r.record_type].label,
       link: CYCLE_RECORD_TYPES[r.record_type].link(r.record_id),
       response: answer?.response || null,
@@ -154,11 +158,11 @@ const UpdateCycleService = {
     if (!cycle) return { cycle: null, last_confirmed_at: lastConfirmedAt || null };
 
     const [records, confirmations, submission] = await Promise.all([
-      cycles.findActiveRecords(facultyId),
+      cycles.findActiveRecords(facultyId, cycle.id),
       cycles.findConfirmations(cycle.id, facultyId),
       cycles.findSubmission(cycle.id, facultyId),
     ]);
-    const items = withAnswers(records, confirmations);
+    const items = withAnswers(records, confirmations, Boolean(submission));
 
     return {
       cycle,
@@ -181,8 +185,11 @@ const UpdateCycleService = {
     if (await cycles.findSubmission(cycle.id, facultyId)) {
       throw new ConflictError('You already submitted your update for this cycle.');
     }
-    const record = await cycles.findActiveRecord(facultyId, type, id);
+    const record = await cycles.findActiveRecord(facultyId, type, id, cycle.id);
     if (!record) throw new NotFoundError('That record is not one of your active research records.');
+    if (body.response === 'updated' && !record.has_saved_change) {
+      throw new ConflictError('No saved changes were found for this cycle. Save a change to the record or select "No change".');
+    }
 
     await cycles.upsertConfirmation({
       cycleId: cycle.id, facultyId, type, id,
@@ -200,7 +207,7 @@ const UpdateCycleService = {
     }
 
     const [records, confirmations] = await Promise.all([
-      cycles.findActiveRecords(facultyId),
+      cycles.findActiveRecords(facultyId, cycle.id),
       cycles.findConfirmations(cycle.id, facultyId),
     ]);
     const pending = withAnswers(records, confirmations).filter(r => !r.response).length;

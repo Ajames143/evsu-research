@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { facultyApi } from '../../api/facultyApi';
@@ -14,6 +14,7 @@ import { rowNumber } from '../../utils/helpers.js';
 import VerificationBadge from '../../components/ui/VerificationBadge.jsx';
 import LoadError from '../../components/ui/LoadError.jsx';
 import EmptyState from '../../components/ui/EmptyState.jsx';
+import { useFetch } from '../../hooks/useFetch.js';
 
 const emptyForm = {
   title: '',
@@ -286,7 +287,7 @@ function ViewPublicationModal({ open, onClose, publication, onEdit, onRequestCer
           borderRadius: 8,
           padding: 16,
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
           gap: 16,
         }}>
           {p.publication_type === 'journal_article' ? (
@@ -512,15 +513,20 @@ function CoAuthorPicker({ value, onChange, excludeId }) {
   // narrows the same list instead of being what reveals it.
   useEffect(() => {
     if (!open) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     const q = query.trim();
     setSearching(true);
     const t = setTimeout(() => {
-      facultyApi.list({ ...(q ? { search: q } : {}), per_page: 50 })
-        .then(r => setResults(r.data?.data || []))
-        .catch(() => setResults([]))
-        .finally(() => setSearching(false));
+      facultyApi.list({ ...(q ? { search: q } : {}), per_page: 50 }, signal)
+        .then(r => { if (!signal.aborted) setResults(r.data?.data || []); })
+        .catch(() => { if (!signal.aborted) setResults([]); })
+        .finally(() => { if (!signal.aborted) setSearching(false); });
     }, q ? 300 : 0);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
   }, [query, open]);
 
   const add = (f) => {
@@ -552,7 +558,7 @@ function CoAuthorPicker({ value, onChange, excludeId }) {
           value={query}
           placeholder="Select or search faculty by name, email or department…"
           style={{ paddingRight: 32 }}
-          onChange={e => { setQuery(e.target.value); setOpen(true); }}
+          onChange={e => { setQuery(e.target.value); setSearching(true); setOpen(true); }}
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 150)}
         />
@@ -703,6 +709,8 @@ function ExternalCoAuthorInput({ value, onChange }) {
 
 export default function PublicationList() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedPublicationId = searchParams.get('view');
   const isFaculty = user?.role === 'faculty';
   const isReviewer = ['admin', 'coordinator'].includes(user?.role);
   const canCreate = isFaculty;
@@ -715,10 +723,6 @@ export default function PublicationList() {
   const [viewingPub, setViewingPub] = useState(null);
   const columnCount = 8;
   const tableMinWidth = 1050;
-
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
 
   const [form, setForm] = useState(emptyForm);
   const [modalOpen, setModalOpen] = useState(false);
@@ -751,24 +755,35 @@ export default function PublicationList() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const fetchPublications = useCallback(() => {
-    setLoading(true);
-    setError('');
-    const q = new URLSearchParams({ page, per_page: 20 });
-    if (debSearch) q.set('search', debSearch);
-    if (utilization) q.set('utilization', utilization);
-    if (typeFilter) q.set('type', typeFilter);
-
-    publicationsApi.list(Object.fromEntries(q))
-      .then(r => setData(r.data))
-      .catch(e => setError(e.response?.data?.error || 'Failed to load publications.'))
-      .finally(() => setLoading(false));
-  }, [page, debSearch, utilization, typeFilter]);
-
-  useEffect(() => { fetchPublications(); }, [fetchPublications]);
+  const waitingForSearch = search !== debSearch;
+  const { data, loading: listLoading, error, refetch: fetchPublications } = useFetch(
+    waitingForSearch ? null : '/publications',
+    {
+      page, per_page: 20,
+      ...(debSearch && { search: debSearch }),
+      ...(utilization && { utilization }),
+      ...(typeFilter && { type: typeFilter }),
+      ...(requestedPublicationId && { publication_id: requestedPublicationId }),
+    },
+  );
+  const loading = waitingForSearch || listLoading;
   useEffect(() => { document.title = 'Publications | EVSU RMEIMS'; }, []);
 
   const pubs = data?.data || [];
+
+  useEffect(() => {
+    if (!requestedPublicationId || loading) return;
+    const requested = pubs.find(p => String(p.id) === String(requestedPublicationId));
+    setViewingPub(requested || null);
+  }, [requestedPublicationId, loading, pubs]);
+
+  const closePublicationView = () => {
+    setViewingPub(null);
+    if (!requestedPublicationId) return;
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('view');
+    setSearchParams(nextParams, { replace: true });
+  };
 
   // The PDF already filed against the record being edited, if any. A new
   // publication has none until it has been saved.
@@ -792,7 +807,6 @@ export default function PublicationList() {
     setModalOpen(true);
   };
 
-  const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
     if (searchParams.get('new') === '1' || searchParams.get('create') === '1') {
       const propId = searchParams.get('proposal_id');
@@ -1303,7 +1317,7 @@ export default function PublicationList() {
                           <button
                             className="btn btn--ghost btn--icon btn--sm"
                             title="View Details"
-                            style={{ border: 'none', color: 'var(--text-secondary)' }}
+                            style={{ border: 'none' }}
                             onClick={() => setViewingPub(p)}
                           >
                             <i className="fas fa-eye" />
@@ -1322,7 +1336,7 @@ export default function PublicationList() {
 
                           {(isReviewer || p.instructor_id === user?.instructor_id) && (
                             <button
-                              className="btn btn--ghost btn--icon btn--sm"
+                              className="btn btn--warning btn--icon btn--sm"
                               title="Edit"
                               style={{ border: 'none', color: '#374151' }}
                               onClick={() => openEditModal(p)}
@@ -1694,7 +1708,7 @@ export default function PublicationList() {
           {/* View Publication Details Modal */}
           <ViewPublicationModal
             open={!!viewingPub}
-            onClose={() => setViewingPub(null)}
+            onClose={closePublicationView}
             publication={viewingPub}
             onEdit={openEditModal}
             onRequestCert={(p) => setCertModalPub(p)}

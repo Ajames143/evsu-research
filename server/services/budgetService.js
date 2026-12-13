@@ -1,8 +1,10 @@
 const budget = require('../repositories/budgetRepository');
 const NotificationService = require('./notificationService');
 const { assertOwnsProposal } = require('./proposalAccess');
+const OrgScopeService = require('./orgScopeService');
 const { buildPatch } = require('../core/sqlPatch');
-const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
+const { BadRequestError, ConflictError, ForbiddenError, NotFoundError } = require('../core/AppError');
+const { toId } = require('../core/ids');
 const { isManager } = require('../utils/scope');
 const { toWhere, exportFilterLabels } = require('../core/filters');
 const { parseTrendGroup, num, percent, toBuckets } = require('../core/analytics');
@@ -19,13 +21,13 @@ const EXPENDITURE_BREAKDOWNS = ['approval_status', 'category', 'campus', 'colleg
 
 /** Live budget lines matching the query, scoped to what the user may see. */
 const lineWhere = (user, query) => {
-  const { conditions, params } = recordConditions(user, BUDGET_LINE_FILTERS, query, { base: ['bl.deleted_at IS NULL'] });
+  const { conditions, params } = recordConditions(user, BUDGET_LINE_FILTERS, query, { base: ['rp.deleted_at IS NULL', 'bl.deleted_at IS NULL'] });
   return { where: toWhere(conditions), params };
 };
 
 /** Live expenditures matching the query, scoped to what the user may see. */
 const expenditureWhere = (user, query) => {
-  const { conditions, params } = recordConditions(user, EXPENDITURE_FILTERS, query, { base: ['pe.deleted_at IS NULL'] });
+  const { conditions, params } = recordConditions(user, EXPENDITURE_FILTERS, query, { base: ['rp.deleted_at IS NULL', 'pe.deleted_at IS NULL'] });
   return { where: toWhere(conditions), params };
 };
 
@@ -38,43 +40,53 @@ const BudgetService = {
   },
 
   /** Allocation is an oversight action — the route restricts this to managers. */
-  async createLine({ proposal_id, category, allocated_amount, notes }) {
-    if (!proposal_id || !category || !category.trim() || allocated_amount === undefined) {
+  async createLine({ proposal_id, category, allocated_amount, notes }, user) {
+    if (!proposal_id || typeof category !== 'string' || !category.trim() || allocated_amount === undefined) {
       throw new BadRequestError('proposal_id, category, and allocated_amount are required.');
     }
     if (!Number.isFinite(Number(allocated_amount)) || Number(allocated_amount) <= 0) {
       throw new BadRequestError('allocated_amount must be a finite positive number.');
     }
+    const proposalId = toId(proposal_id, 'proposal_id');
+    await assertOwnsProposal(user, proposalId, OWNERSHIP_MESSAGE);
     const id = await budget.createLine({
-      proposalId: proposal_id,
+      proposalId,
       category: category.trim(),
       allocatedAmount: allocated_amount,
       notes: notes || null,
     });
+    if (!id) throw new NotFoundError('Proposal not found.');
     return { id, audit: { proposal_id, category, allocated_amount } };
   },
 
-  async updateLine(lineId, { category, allocated_amount, notes }) {
+  async updateLine(lineId, { category, allocated_amount, notes }, user) {
     const line = await budget.findLiveLine(lineId);
     if (!line) throw new NotFoundError('Budget line not found.');
+    await OrgScopeService.assertCovers(user, line.instructor_id);
 
     if (allocated_amount !== undefined) {
       if (!Number.isFinite(Number(allocated_amount)) || Number(allocated_amount) <= 0) {
         throw new BadRequestError('allocated_amount must be a finite positive number.');
       }
     }
+    if (category !== undefined && (typeof category !== 'string' || !category.trim())) {
+      throw new BadRequestError('category must not be blank.');
+    }
 
-    await budget.patchLine(lineId, buildPatch({
+    const { affectedRows } = await budget.patchLine(lineId, buildPatch({
       category: category !== undefined ? category.trim() : undefined,
       allocated_amount,
       notes,
     }));
+    if (!affectedRows) throw new NotFoundError('Budget line not found.');
   },
 
-  async deleteLine(lineId) {
-    const line = await budget.findLine(lineId);
+  async deleteLine(lineId, user) {
+    const line = await budget.findLiveLine(lineId);
     if (!line) throw new NotFoundError('Budget line not found.');
-    await budget.softDeleteLine(lineId);
+    await OrgScopeService.assertCovers(user, line.instructor_id);
+    const { affectedRows } = await budget.softDeleteLine(lineId);
+    if (!affectedRows) throw new NotFoundError('Budget line not found.');
   },
 
   // ── Expenditures ──────────────────────────────────────────────────────────
@@ -85,7 +97,7 @@ const BudgetService = {
   },
 
   async createExpenditure({ proposal_id, budget_line_id, amount, expense_date, description, reference_no }, user) {
-    if (!proposal_id || amount === undefined || !expense_date || !description || !description.trim()) {
+    if (!proposal_id || amount === undefined || !expense_date || typeof description !== 'string' || !description.trim()) {
       throw new BadRequestError('proposal_id, amount, expense_date, and description are required.');
     }
     if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
@@ -93,21 +105,28 @@ const BudgetService = {
     }
     // Required on new records only — rows predating migration 065 keep a NULL
     // rather than being backfilled with a number nobody can vouch for.
-    const referenceNo = (reference_no || '').trim();
+    const referenceNo = typeof reference_no === 'string' ? reference_no.trim() : '';
     if (!referenceNo) {
       throw new BadRequestError('reference_no is required — record the voucher, receipt, or purchase order number.');
     }
-    await assertOwnsProposal(user, proposal_id, OWNERSHIP_MESSAGE);
+    const proposalId = toId(proposal_id, 'proposal_id');
+    await assertOwnsProposal(user, proposalId, OWNERSHIP_MESSAGE);
+    const budgetLineId = budget_line_id == null || budget_line_id === ''
+      ? null : toId(budget_line_id, 'budget_line_id');
 
     const id = await budget.createExpenditure({
-      proposalId: proposal_id,
-      budgetLineId: budget_line_id || null,
+      proposalId,
+      budgetLineId,
       amount,
       expenseDate: expense_date,
       description: description.trim(),
       referenceNo,
       recordedBy: user.id,
     });
+    if (!id) {
+      await assertOwnsProposal(user, proposalId, OWNERSHIP_MESSAGE);
+      throw new BadRequestError('The budget line must be active and belong to this proposal.');
+    }
     return { id, audit: { proposal_id, amount, expense_date, reference_no: referenceNo } };
   },
 
@@ -116,10 +135,18 @@ const BudgetService = {
       throw new BadRequestError('decision must be "approved" or "rejected".');
     }
 
-    const expenditure = await budget.findExpenditureForDecision(expenditureId);
+    const expenditure = await budget.findLiveExpenditure(expenditureId);
     if (!expenditure) throw new NotFoundError('Expenditure not found.');
+    await OrgScopeService.assertCovers(user, expenditure.instructor_id);
 
-    await budget.decideExpenditure(expenditureId, { decision, approvedBy: user.id });
+    const { affectedRows } = await budget.decideExpenditure(expenditureId, { decision, approvedBy: user.id });
+    if (!affectedRows) {
+      const current = await budget.findLiveExpenditure(expenditureId);
+      if (!current) throw new NotFoundError('Expenditure not found.');
+      throw new ConflictError(`This expenditure has already been ${current.approval_status}.`, {
+        approval_status: current.approval_status,
+      });
+    }
 
     await NotificationService.notify({
       userId:   expenditure.user_id,
@@ -133,14 +160,17 @@ const BudgetService = {
 
   /** Managers may always delete; the owner only while the claim is pending. */
   async deleteExpenditure(expenditureId, user) {
-    const expenditure = await budget.findExpenditureOwnership(expenditureId);
+    const expenditure = await budget.findLiveExpenditure(expenditureId);
     if (!expenditure) throw new NotFoundError('Expenditure not found.');
 
+    await OrgScopeService.assertCovers(user, expenditure.instructor_id);
     const isOwner = expenditure.instructor_id === user.instructor_id;
-    const allowed = isManager(user) || (isOwner && expenditure.approval_status === 'pending');
+    const manager = isManager(user);
+    const allowed = manager || (isOwner && expenditure.approval_status === 'pending');
     if (!allowed) throw new ForbiddenError('You can only delete your own pending expenditures.');
 
-    await budget.softDeleteExpenditure(expenditureId);
+    const { affectedRows } = await budget.softDeleteExpenditure(expenditureId, { pendingOnly: !manager });
+    if (!affectedRows) throw new ConflictError('The expenditure changed before it could be deleted.');
   },
 
   // ── Analytics, filter options, export ────────────────────────────────────

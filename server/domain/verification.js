@@ -13,8 +13,8 @@ const VERIFICATION_STATUS = Object.freeze({
 
 const VALID_VERIFICATION_STATUSES = Object.values(VERIFICATION_STATUS);
 
-/** ORME Head (admin) and ORME Staff verify; coordinators monitor only. */
-const VERIFIER_ROLES = ['admin', 'staff'];
+/** ORME Head, ORME Staff and the M&E Officer verify faculty outputs. */
+const VERIFIER_ROLES = ['admin', 'staff', 'monitoring_viewer'];
 
 const VERIFICATION_ACTIONS = Object.freeze({
   verify: VERIFICATION_STATUS.VERIFIED,

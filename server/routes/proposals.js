@@ -31,6 +31,7 @@ router.get('/filter-options',  ProposalController.filterOptions);
 router.get('/export', exportLimiter, ProposalController.export);
 router.get('/meta/presenters', ProposalController.listPresenters);
 router.get('/documents',       ProposalController.listDocuments);
+router.get('/output-records',  ProposalController.outputRecords);
 router.get('/check-similar',   ProposalController.checkSimilar);
 router.get('/:id',             ProposalController.find);
 
@@ -56,8 +57,7 @@ router.put('/:id/opportunities/:dimension/suggestion', requireRole('faculty'),
   auditLog('suggest_opportunity', 'proposal'), OpportunityController.suggest);
 
 /**
- * Quick-submit: no open call required. Faculty fills in just title, authors,
- * dates and files. The record is saved as a draft with no cycle/quarter.
+ * Save a summary draft with an optional quarter. No open call required.
  */
 router.post('/quick',
   requireRole('faculty'),
@@ -65,6 +65,13 @@ router.post('/quick',
   uploadSubmissionFiles,
   auditLog('quick_create', 'proposal'),
   ProposalController.quickCreate);
+
+router.put('/:id/draft-form',
+  requireRole('faculty'),
+  strictLimiter,
+  uploadSubmissionFiles,
+  auditLog('update', 'proposal'),
+  ProposalController.updateDraftForm);
 
 router.post('/',
   requireRole('faculty'),

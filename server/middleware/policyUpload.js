@@ -2,6 +2,7 @@ const path   = require('path');
 const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
 const { ensureDir, removeStored } = require('../infrastructure/fileStore');
+const { extensionForMime } = require('./uploadTypes');
 
 /**
  * Upload handling for policy attachments.
@@ -22,7 +23,7 @@ const ALLOWED_POLICY_MIMES = [
 const upload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, policyUploadsDir),
-    filename: (_req, file, cb) => cb(null, `${uuidv4()}${path.extname(file.originalname).toLowerCase()}`),
+    filename: (_req, file, cb) => cb(null, `${uuidv4()}${extensionForMime(file.mimetype)}`),
   }),
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_POLICY_MIMES.includes(file.mimetype)) return cb(null, true);

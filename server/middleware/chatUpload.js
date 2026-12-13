@@ -1,7 +1,8 @@
 const path   = require('path');
 const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
-const { ensureDir } = require('../infrastructure/fileStore');
+const { ensureDir, removeFile } = require('../infrastructure/fileStore');
+const { extensionForMime } = require('./uploadTypes');
 
 /** Chat attachments: images and office documents, up to five per message. */
 const chatUploadsDir = ensureDir(
@@ -24,7 +25,7 @@ const upload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, chatUploadsDir),
     // UUID-based filename prevents filename enumeration (H-5 fix).
-    filename: (_req, file, cb) => cb(null, `${uuidv4()}${path.extname(file.originalname).toLowerCase()}`),
+    filename: (_req, file, cb) => cb(null, `${uuidv4()}${extensionForMime(file.mimetype)}`),
   }),
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_CHAT_MIMES.includes(file.mimetype)) return cb(null, true);
@@ -39,10 +40,15 @@ const uploadAttachments = upload.array('files', MAX_FILES);
 /** Where a saved attachment lives, as stored in the row. */
 const storedPathFor = (filename) => `chat/${filename}`;
 
+function discardAttachments(files = []) {
+  for (const file of files) removeFile(file.path);
+}
+
 module.exports = {
   ALLOWED_CHAT_MIMES,
   MAX_FILES,
   chatUploadsDir,
   uploadAttachments,
   storedPathFor,
+  discardAttachments,
 };

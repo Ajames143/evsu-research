@@ -13,7 +13,8 @@
 -- through mysql2 with multipleStatements:true — the driver uses ';' as the
 -- statement separator and would split a multi-statement body incorrectly.
 --
--- FULL PRIVILEGE HARDENING (run once by DBA, outside migrate.js):
+-- FULL PRIVILEGE HARDENING (automated by migrate.js when the migration
+-- connection has APP_DB_USER and AUDIT_LOG_PRIVILEGE_STRICT=true):
 -- ============================================================
 --   CREATE USER 'rmeims_app'@'127.0.0.1' IDENTIFIED BY '<strong-password>';
 --   GRANT SELECT, INSERT, UPDATE, DELETE ON EVSU_RMEIMS_DB.* TO 'rmeims_app'@'127.0.0.1';
@@ -21,9 +22,8 @@
 --   FLUSH PRIVILEGES;
 -- Then update server/.env: DB_USER=rmeims_app  DB_PASSWORD=<strong-password>
 --
--- This step is easy to forget since the triggers above already block writes
--- without it. server/config/db.js checks on every startup (non-fatal) and
--- logs a warning if the REVOKE hasn't been applied.
+-- The API startup probe also refuses to start in strict production mode if
+-- only the trigger is protecting this table.
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS audit_log (

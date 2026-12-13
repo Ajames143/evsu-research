@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useFetch } from '../hooks/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { verificationsApi } from '../api/verificationsApi';
@@ -67,8 +67,23 @@ function waitingUrgency(dateStr) {
 
 export default function Verification() {
   const { user } = useAuth();
-  const [status, setStatus] = useState('all');
-  const [type, setType]     = useState('');
+  const isOfficer = user?.role === 'monitoring_viewer';
+  const evidenceLink = row => isOfficer ? `/verification/${row.record_type}/${row.id}` : row.link;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const status = FILTERS.some(filter => filter.key === searchParams.get('status'))
+    ? searchParams.get('status') : 'for_verification';
+  const setStatus = value => setSearchParams(params => {
+    const next = new URLSearchParams(params);
+    next.set('status', value);
+    return next;
+  });
+  const type = TYPES.some(option => option.key === searchParams.get('type')) ? searchParams.get('type') : '';
+  const setType = value => setSearchParams(params => {
+    const next = new URLSearchParams(params);
+    if (value) next.set('type', value);
+    else next.delete('type');
+    return next;
+  });
   const [search, setSearch] = useState('');
   const [query, setQuery]   = useState('');
   const [page, setPage]     = useState(1);
@@ -87,9 +102,18 @@ export default function Verification() {
 
   const [target, setTarget]   = useState(null); // { row, action }
   const [remarks, setRemarks] = useState('');
+  const [reviewConfirmed, setReviewConfirmed] = useState(false);
   const [saving, setSaving]   = useState(false);
 
-  const open = (row, action) => { setTarget({ row, action }); setRemarks(''); };
+  const open = (row, action) => {
+    setTarget({ row, action });
+    setRemarks('');
+    setReviewConfirmed(false);
+  };
+  const closeDecision = () => {
+    setTarget(null);
+    setReviewConfirmed(false);
+  };
 
   const submit = async () => {
     const { row, action } = target;
@@ -100,7 +124,7 @@ export default function Verification() {
         action, remarks: remarks.trim() || undefined,
       });
       setFlash({ type: 'success', msg: res.message });
-      setTarget(null);
+      closeDecision();
       refetch();
       refetchCounts();
     } catch (err) {
@@ -179,7 +203,7 @@ export default function Verification() {
                   <th>Record</th>
                   <th>Type</th>
                   <th>Faculty</th>
-                  <th title="Date of publication / event">Published</th>
+                  <th title="Publication, event, launch, stage, or record date">Record date</th>
                   {showWaitingCol && (
                     <th title="How long this record has been waiting for verification">Waiting</th>
                   )}
@@ -196,7 +220,7 @@ export default function Verification() {
 
                       {/* Title + previous return remarks */}
                       <td style={{ fontWeight: 600, maxWidth: 320 }}>
-                        <Link to={r.link} style={{ color: 'var(--text-primary)' }}>{r.title}</Link>
+                        <Link to={evidenceLink(r)} style={{ color: 'var(--text-primary)' }}>{r.title}</Link>
                         {r.verification_remarks && (
                           <span className="form-hint" style={{ display: 'block' }}>
                             <i className="fas fa-comment-dots" style={{ marginRight: 4, color: '#d97706' }} />
@@ -253,17 +277,28 @@ export default function Verification() {
                             <>
                               {/* Return — only meaningful when not already returned or verified */}
                               {r.verification_status === 'for_verification' && (
-                                <button className="btn btn--ghost btn--sm" onClick={() => open(r, 'return')}
-                                        title="Send back to faculty with a correction note">
-                                  <i className="fas fa-rotate-left" /> Return
-                                </button>
+                                <>
+                                  <Link className="btn btn--ghost btn--sm" to={evidenceLink(r)}
+                                        title="Open the source record and review its evidence">
+                                    <i className="fas fa-eye" /> Review Evidence
+                                  </Link>
+                                  <button className="btn btn--ghost btn--sm" onClick={() => open(r, 'return')}
+                                          title="Send back to faculty with a correction note">
+                                    <i className="fas fa-rotate-left" /> Return
+                                  </button>
+                                </>
                               )}
-                              {/* Verify — hidden once already verified */}
-                              {r.verification_status !== 'verified' && (
+                              {/* Only records in the waiting queue are actionable. */}
+                              {r.verification_status === 'for_verification' && (
                                 <button className="btn btn--success btn--sm" onClick={() => open(r, 'verify')}
                                         title="Confirm this record is supported by evidence">
                                   <i className="fas fa-check" /> Verify
                                 </button>
+                              )}
+                              {r.verification_status === 'returned' && (
+                                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                                  <i className="fas fa-clock" style={{ marginRight: 4 }} />Awaiting faculty correction
+                                </span>
                               )}
                             </>
                           )}
@@ -283,14 +318,16 @@ export default function Verification() {
       {/* Decision modal — verify or return */}
       <Modal
         open={!!target}
-        onClose={() => setTarget(null)}
+        onClose={closeDecision}
         title={target?.action === 'return' ? 'Return for correction' : 'Verify record'}
         footer={<>
-          <button className="btn btn--ghost" onClick={() => setTarget(null)}>Cancel</button>
+          <button className="btn btn--ghost" onClick={closeDecision}>Cancel</button>
           <button
             className={`btn ${target?.action === 'return' ? 'btn--warning' : 'btn--success'}`}
             onClick={submit}
-            disabled={saving || (target?.action === 'return' && !remarks.trim())}
+            disabled={saving
+              || (target?.action === 'return' && !remarks.trim())
+              || (target?.action === 'verify' && !reviewConfirmed)}
           >
             {saving
               ? <><i className="fas fa-spinner fa-spin" /> Saving…</>
@@ -317,10 +354,34 @@ export default function Verification() {
 
             {/* Context callout depending on action */}
             {target.action === 'verify' && (
-              <div className="alert alert--info" style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)' }}>
-                <i className="fas fa-circle-info" style={{ marginRight: 6 }} />
-                Once verified, this record counts in reports, compliance, clearance, and certificates.
-              </div>
+              <>
+                <div className="alert alert--info" style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)' }}>
+                  <i className="fas fa-circle-info" style={{ marginRight: 6 }} />
+                  Once verified, this record counts in reports, compliance, clearance, and certificates.
+                </div>
+                <div style={{ marginBottom: 'var(--space-4)' }}>
+                  <Link
+                    to={evidenceLink(target.row)}
+                    target={isOfficer ? '_blank' : undefined}
+                    rel={isOfficer ? 'noreferrer' : undefined}
+                    className="btn btn--ghost btn--sm"
+                  >
+                    <i className="fas fa-arrow-up-right-from-square" /> {isOfficer ? 'Open supporting evidence' : 'Open source module to review evidence'}
+                  </Link>
+                </div>
+                <label style={{
+                  display: 'flex', alignItems: 'flex-start', gap: 'var(--space-2)',
+                  marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', cursor: 'pointer',
+                }}>
+                  <input
+                    type="checkbox"
+                    checked={reviewConfirmed}
+                    onChange={e => setReviewConfirmed(e.target.checked)}
+                    style={{ marginTop: 3 }}
+                  />
+                  <span>I reviewed the source record and its available supporting evidence.</span>
+                </label>
+              </>
             )}
             {target.action === 'return' && (
               <div className="alert alert--warning" style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)' }}>

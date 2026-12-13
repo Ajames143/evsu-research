@@ -15,6 +15,7 @@ jest.mock('../utils/logger', () => ({
 }));
 
 const authRouter = require('../routes/auth');
+const { protectSessionWrites } = require('../middleware/csrf');
 
 describe('Auth API Integration', () => {
   let app;
@@ -24,6 +25,7 @@ describe('Auth API Integration', () => {
     app = express();
     app.use(express.json());
     app.use(cookieParser());
+    app.use('/api', protectSessionWrites);
     app.use('/api/auth', authRouter);
   });
 
@@ -40,6 +42,7 @@ describe('Auth API Integration', () => {
 
       const res = await request(app)
         .post('/api/auth/login')
+        .set('X-CSRF-Protection', '1')
         .send({ email: 'nonexistent@evsu.edu.ph', password: 'password123' });
 
       expect(res.status).toBe(401);
@@ -66,6 +69,7 @@ describe('Auth API Integration', () => {
 
       const res = await request(app)
         .post('/api/auth/login')
+        .set('X-CSRF-Protection', '1')
         .send({ email: 'test@evsu.edu.ph', password: 'password123' });
 
       expect(res.status).toBe(200);
@@ -80,6 +84,7 @@ describe('Auth API Integration', () => {
 
       const res = await request(app)
         .post('/api/auth/login')
+        .set('X-CSRF-Protection', '1')
         .send({ email: 'test@evsu.edu.ph', password: 'wrongpassword' });
 
       expect(res.status).toBe(429);
@@ -100,6 +105,7 @@ describe('Auth API Integration', () => {
       const token = sign({ id: 1, role: 'faculty', tv: 0 });
       const res = await request(app)
         .post('/api/auth/logout')
+        .set('X-CSRF-Protection', '1')
         .set('Cookie', [`token=${token}`]);
 
       expect(res.status).toBe(200);
@@ -117,6 +123,12 @@ describe('Auth API Integration', () => {
     it('returns 401 when no token is present', async () => {
       const res = await request(app).post('/api/auth/logout');
       expect(res.status).toBe(401);
+    });
+
+    it('requires the CSRF header before looking up a cookie session', async () => {
+      const res = await request(app).post('/api/auth/logout').set('Cookie', 'token=test');
+      expect(res.status).toBe(403);
+      expect(db.query).not.toHaveBeenCalled();
     });
   });
 });

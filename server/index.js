@@ -1,6 +1,7 @@
 // Sentry MUST be initialised before any other require so its auto-instrumentation works.
 require('./utils/sentry');
 require('dotenv').config();
+require('./config/env').validateProductionEnv();
 const http   = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
@@ -14,9 +15,11 @@ const { sanitizeInput } = require('./middleware/sanitize');
 const { requestLogger } = require('./utils/logger');
 const { logger }        = require('./utils/logger');
 const { cacheHeaders }  = require('./middleware/cacheHeaders');
+const { protectSessionWrites, socketOriginAllowed } = require('./middleware/csrf');
 const { registerShutdown } = require('./utils/shutdown');
 const socketAuth        = require('./middleware/socketAuth');
 const { registerHandlers } = require('./services/socketHandlers');
+const db = require('./config/db');
 
 const app = express();
 
@@ -63,11 +66,12 @@ const corsOptions = {
   credentials: true,
 };
 app.use(cors(corsOptions));
+app.use(cookieParser());
+app.use('/api', protectSessionWrites);
 
 // ── Body Parsers ──────────────────────────────────────────────────────────────
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-app.use(cookieParser());
 
 // ── Global Middleware ─────────────────────────────────────────────────────────
 app.use(requestLogger);       // Structured request logging
@@ -81,7 +85,11 @@ app.use('/api', apiLimiter);  // Rate limit all API routes
 // deactivated user cannot keep pulling documents with an unexpired token.
 const { verifyToken } = require('./middleware/auth');
 const { authorizeFileAccess } = require('./middleware/fileAccess');
-app.use('/uploads', verifyToken, authorizeFileAccess, express.static(path.resolve(__dirname, process.env.UPLOAD_PATH || 'uploads')));
+const { setProtectedUploadHeaders } = require('./middleware/uploadTypes');
+app.use('/uploads', verifyToken, authorizeFileAccess, express.static(
+  path.resolve(__dirname, process.env.UPLOAD_PATH || 'uploads'),
+  { setHeaders: setProtectedUploadHeaders }
+));
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth',              require('./routes/auth'));
@@ -126,7 +134,14 @@ app.use('/api/schools',           require('./routes/orgUnits')('school'));
 app.use('/api/programs',          require('./routes/orgUnits')('program'));
 
 // ── Health check ──────────────────────────────────────────────────────────────
-app.get('/api/health', (req, res) => res.json({ status: 'ok', ts: new Date() }));
+app.get('/api/health', async (_req, res) => {
+  try {
+    await db.query('SELECT 1');
+    res.json({ status: 'ok', database: 'ready', ts: new Date() });
+  } catch {
+    res.status(503).json({ status: 'degraded', database: 'unavailable', ts: new Date() });
+  }
+});
 
 // ── Desktop client hosting ────────────────────────────────────────────────────
 // The packaged desktop app runs the API and the built React SPA on one origin so
@@ -156,10 +171,8 @@ const httpServer = http.createServer(app);
 
 // ── Socket.IO ────────────────────────────────────────────────────────────────
 const io = new Server(httpServer, {
-  cors: {
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
-    credentials: true,
-  },
+  cors: corsOptions,
+  allowRequest: (req, callback) => callback(null, socketOriginAllowed(req.headers, corsOptions.origin)),
   // Use polling first, then upgrade to websocket for broader compatibility
   transports: ['polling', 'websocket'],
 });
@@ -191,5 +204,4 @@ httpServer.listen(PORT, () => {
 
 // ── Graceful shutdown (SIGTERM / SIGINT / uncaughtException) ──────────────────
 // Pass the DB pool so it is drained cleanly before exit.
-const db = require('./config/db');
 registerShutdown(httpServer, db);

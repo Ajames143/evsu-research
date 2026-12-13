@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { authApi } from '../api/authApi';
 import PasswordRequirements, { passwordProblem, useCapsLock, CapsLockHint } from '../components/ui/PasswordRequirements.jsx';
+import TurnstileWidget, { resetTurnstile } from '../components/ui/TurnstileWidget.jsx';
 
 export default function Register() {
   const caps = useCapsLock();
@@ -20,9 +21,16 @@ export default function Register() {
   const [loading, setLoading] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const [showConfirmPw, setShowConfirmPw] = useState(false);
+  const [captcha, setCaptcha] = useState({ enabled: false, siteKey: null });
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [resending, setResending] = useState(false);
+  const [resendMessage, setResendMessage] = useState('');
 
   useEffect(() => {
     authApi.departments().then(r => setDepts(r.data)).catch(() => { });
+    authApi.captchaConfig()
+      .then(r => setCaptcha(r.data))
+      .catch(() => setCaptcha({ enabled: false, siteKey: null }));
   }, []);
 
   const upd = (k) => (e) => setF(f => ({ ...f, [k]: e.target.value }));
@@ -30,14 +38,16 @@ export default function Register() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!agreed) { setError('You must agree to the Terms of Service and Privacy Policy.'); return; }
+    if (captcha.enabled && !captchaToken) { setError('Please complete the human verification check.'); return; }
     const pwProblem = passwordProblem(form.password);
     if (pwProblem) { setError(pwProblem); return; }
     setError(''); setLoading(true);
     try {
-      await authApi.register(form);
+      await authApi.register({ ...form, captchaToken });
       setSuccess('Account created! Please check your email inbox and click the verification link to activate your account.');
     } catch (err) {
       setError(err.response?.data?.error || 'Registration failed. Please try again.');
+      if (captcha.enabled) { setCaptchaToken(''); resetTurnstile(); }
     } finally { setLoading(false); }
   };
 
@@ -79,6 +89,29 @@ export default function Register() {
           <div className="alert alert--success" style={{ marginBottom: 'var(--space-5)' }}>
             <span className="alert__icon"><i className="fas fa-check-circle" /></span>
             <div className="alert__content">{success}</div>
+          </div>
+        )}
+
+        {success && (
+          <div style={{ marginBottom: 'var(--space-5)', textAlign: 'center', fontSize: 'var(--text-sm)' }}>
+            {resendMessage && <p style={{ color: 'var(--color-success)', marginBottom: 'var(--space-3)' }}>{resendMessage}</p>}
+            <button
+              type="button"
+              className="btn btn--ghost"
+              disabled={resending}
+              onClick={async () => {
+                setResending(true);
+                setResendMessage('');
+                try {
+                  const response = await authApi.resendVerification(form.email, captchaToken);
+                  setResendMessage(response.data?.message || 'If the account is pending, a new link has been sent.');
+                } catch (err) {
+                  setResendMessage(err.response?.data?.error || 'Unable to resend right now. Please try again later.');
+                } finally { setResending(false); }
+              }}
+            >
+              <i className="fas fa-paper-plane" /> {resending ? 'Sending…' : 'Resend verification email'}
+            </button>
           </div>
         )}
 
@@ -193,7 +226,6 @@ export default function Register() {
                   type="button"
                   className="form-input-action"
                   onClick={() => setShowPw(s => !s)}
-                  tabIndex={-1}
                   aria-label={showPw ? 'Hide password' : 'Show password'}
                 >
                   <i className={`fas ${showPw ? 'fa-eye-slash' : 'fa-eye'}`} />
@@ -225,7 +257,6 @@ export default function Register() {
                   type="button"
                   className="form-input-action"
                   onClick={() => setShowConfirmPw(s => !s)}
-                  tabIndex={-1}
                   aria-label={showConfirmPw ? 'Hide confirm password' : 'Show confirm password'}
                 >
                   <i className={`fas ${showConfirmPw ? 'fa-eye-slash' : 'fa-eye'}`} />
@@ -245,22 +276,28 @@ export default function Register() {
             />
             <label htmlFor="reg-terms" style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', cursor: 'pointer', lineHeight: 1.5 }}>
               I agree to the{' '}
-              <a href="#" style={{ color: 'var(--color-primary)', fontWeight: 600, textDecoration: 'none' }}>
+              <Link to="/terms" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-primary)', fontWeight: 600, textDecoration: 'none' }}>
                 Terms of Service
-              </a>
+              </Link>
               {' '}and{' '}
-              <a href="#" style={{ color: 'var(--color-primary)', fontWeight: 600, textDecoration: 'none' }}>
+              <Link to="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-primary)', fontWeight: 600, textDecoration: 'none' }}>
                 Privacy Policy
-              </a>
+              </Link>
             </label>
           </div>
+
+          {captcha.enabled && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 'var(--space-5)' }}>
+              <TurnstileWidget siteKey={captcha.siteKey} onVerify={setCaptchaToken} onError={setError} />
+            </div>
+          )}
 
           {/* Submit */}
           <button
             type="submit"
             id="reg-submit"
             className="btn btn--primary btn--full btn--lg"
-            disabled={loading}
+            disabled={loading || (captcha.enabled && !captchaToken)}
           >
             {loading
               ? <><div className="spinner" style={{ width: 18, height: 18, borderWidth: 2, marginRight: 'var(--space-2)' }} /> Creating account…</>

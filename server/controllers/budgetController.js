@@ -8,20 +8,20 @@ const BudgetController = {
   }),
 
   createLine: handle(async (req, res) => {
-    const { id, audit } = await BudgetService.createLine(req.body);
+    const { id, audit } = await BudgetService.createLine(req.body, req.user);
     res.locals.auditEntityId  = id;
     res.locals.auditNewValues = audit;
     res.status(201).json({ message: 'Budget line created.', id });
   }),
 
   updateLine: handle(async (req, res) => {
-    await BudgetService.updateLine(toId(req.params.id), req.body);
+    await BudgetService.updateLine(toId(req.params.id), req.body, req.user);
     res.locals.auditNewValues = req.body;
     res.json({ message: 'Budget line updated.' });
   }),
 
   deleteLine: handle(async (req, res) => {
-    await BudgetService.deleteLine(toId(req.params.id));
+    await BudgetService.deleteLine(toId(req.params.id), req.user);
     res.json({ message: 'Budget line deleted.' });
   }),
 

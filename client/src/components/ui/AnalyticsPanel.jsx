@@ -1,3 +1,4 @@
+import SummaryCard from './SummaryCard.jsx';
 import { useMemo } from 'react';
 import {
   Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip,
@@ -208,15 +209,11 @@ export default function AnalyticsPanel({
 
   return (
     <div className={`analytics${loading ? ' analytics--refreshing' : ''}`} aria-busy={loading || undefined}>
-      <div className="card metrics-strip analytics__kpis">
+      <div className="summary-cards analytics__kpis">
         {kpis.map(k => (
-          <div key={k.key} className="metric">
-            <span className="metric__label">{k.label}</span>
-            <span className="metric__value" title={k.unit === 'peso' ? peso(k.value) : undefined}>{formatKpi(k)}</span>
-            {k.key === 'budget_sum' && budget.avg !== null && (
-              <span className="metric__caption">avg {peso(budget.avg)}</span>
-            )}
-          </div>
+          <SummaryCard key={k.key} label={k.label} value={formatKpi(k)}
+            valueTitle={k.unit === 'peso' ? peso(k.value) : undefined}
+            caption={k.key === 'budget_sum' && budget.avg !== null ? 'avg ' + peso(budget.avg) : undefined} />
         ))}
       </div>
 

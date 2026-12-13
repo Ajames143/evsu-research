@@ -8,8 +8,8 @@ const { PHOTO_DIR } = require('../middleware/photoUpload');
 const { removeFile } = require('../infrastructure/fileStore');
 const { BadRequestError, NotFoundError } = require('../core/AppError');
 const { validatePassword } = require('../utils/password');
-const OrgUnitService = require('./orgUnitService');
 const { ACADEMIC_RANKS } = require('../constants/workflow');
+const { safeExternalUrl } = require('../utils/url');
 
 /** bcrypt work factor, matching the rest of the system. */
 const BCRYPT_ROUNDS = 12;
@@ -34,7 +34,7 @@ const SettingsService = {
   },
 
   async updateProfile(userId, body) {
-    const { first_name, last_name, academic_rank, campus, bio, current_research_focus,
+    const { first_name, last_name, academic_rank, highest_degree, bio, current_research_focus,
             google_scholar_url, orcid, scopus_url, h_index, citation_count } = body;
 
     if (!first_name || !last_name) throw new BadRequestError('First and last name are required.');
@@ -59,18 +59,21 @@ const SettingsService = {
       params.push(academic_rank || null);
     }
 
-    // Campus is admin-managed data (migration 069) — reject anything that is
-    // not an active campus, so the column stays comparable with the
-    // presenter_campus values recorded on proposals.
-    if (campus !== undefined) {
-      await OrgUnitService.assertKnown('campus', campus);
-      sets.push('campus=?');
-      params.push(campus || null);
+    if (highest_degree !== undefined) {
+      if (highest_degree !== null && typeof highest_degree !== 'string') {
+        throw new BadRequestError('Highest degree must be text.');
+      }
+      const degree = highest_degree?.trim() || null;
+      if (degree && degree.length > 150) {
+        throw new BadRequestError('Highest degree must be 150 characters or less.');
+      }
+      sets.push('highest_degree=?');
+      params.push(degree);
     }
 
     if (google_scholar_url !== undefined) {
       sets.push('google_scholar_url=?');
-      params.push(google_scholar_url ? google_scholar_url.substring(0, 255) : null);
+      params.push(safeExternalUrl(google_scholar_url, 'Google Scholar URL', { maxLength: 255 }));
     }
     if (orcid !== undefined) {
       sets.push('orcid=?');
@@ -78,7 +81,7 @@ const SettingsService = {
     }
     if (scopus_url !== undefined) {
       sets.push('scopus_url=?');
-      params.push(scopus_url ? scopus_url.substring(0, 255) : null);
+      params.push(safeExternalUrl(scopus_url, 'Scopus URL', { maxLength: 255 }));
     }
 
     // Self-reported impact metrics (see migration 062) — not live-synced from

@@ -13,6 +13,7 @@ function queueSelect(type) {
            ${linkIdColumn ? `r.${linkIdColumn}` : 'NULL'} AS link_id,
            r.verification_status, r.verification_remarks, r.verified_at,
            r.updated_at, f.first_name, f.last_name, d.name AS department,
+           COALESCE(NULLIF(f.campus, ''), d.campus) AS campus,
            TRIM(CONCAT(COALESCE(vf.first_name, ''), ' ', COALESCE(vf.last_name, ''))) AS verified_by_name,
            vu.email AS verified_by_email
       FROM ${table} r
@@ -22,6 +23,14 @@ function queueSelect(type) {
       LEFT JOIN faculty vf ON vf.user_id = vu.id
      WHERE r.deleted_at IS NULL`;
 }
+
+const EVIDENCE_COLUMNS = {
+  publication: ['publication_type', 'journal_name', 'index_type', 'url', 'file_name', 'file_path'],
+  dissemination: ['type', 'venue_or_outlet', 'description', 'url'],
+  tech_transfer: ['stage', 'description', 'ip_type', 'ip_registration_no', 'partner_name', 'agreement_ref', 'remarks'],
+  commercialization: ['stage', 'description', 'market', 'partner_name', 'remarks'],
+  policy_utilization: ['stage', 'stakeholder', 'description'],
+};
 
 class VerificationRepository extends BaseRepository {
   constructor() {
@@ -59,6 +68,13 @@ class VerificationRepository extends BaseRepository {
   }
 
   /** Records per status across every verifiable table. */
+  verifiedByLocation() {
+    const { sql, params } = this.union({
+      types: Object.keys(VERIFIABLE_TYPES), status: VERIFICATION_STATUS.VERIFIED,
+    });
+    return this.rows(`SELECT campus, department, COUNT(*) AS count FROM (${sql}) q GROUP BY campus, department`, params);
+  }
+
   countsByStatus() {
     const sql = Object.values(VERIFIABLE_TYPES)
       .map(({ table }) => `SELECT verification_status FROM ${table} WHERE deleted_at IS NULL`)
@@ -66,10 +82,33 @@ class VerificationRepository extends BaseRepository {
     return this.rows(`SELECT verification_status AS status, COUNT(*) AS count FROM (${sql}) q GROUP BY verification_status`);
   }
 
+  findProjectOutputs(proposalId) {
+    const types = Object.keys(VERIFIABLE_TYPES);
+    const sql = types.map(type => {
+      const { table, titleColumn } = VERIFIABLE_TYPES[type];
+      return `SELECT '${type}' AS record_type, id, ${titleColumn} AS title, verification_status
+                FROM ${table} WHERE proposal_id = ? AND deleted_at IS NULL`;
+    }).join(' UNION ALL ');
+    return this.rows(sql + ' ORDER BY record_type, title, id', types.map(() => proposalId));
+  }
+
+  findEvidence(type, id) {
+    const { table, titleColumn, dateColumn } = VERIFIABLE_TYPES[type];
+    const columns = EVIDENCE_COLUMNS[type].map(column => 'r.' + column).join(', ');
+    return this.row(
+      `SELECT r.${titleColumn} AS title, r.${dateColumn} AS record_date,
+              r.proposal_id, r.verification_status, r.verification_remarks,
+              CONCAT(f.first_name, ' ', f.last_name) AS faculty, ${columns}
+         FROM ${table} r JOIN faculty f ON f.id = r.instructor_id
+        WHERE r.id = ? AND r.deleted_at IS NULL`,
+      [id],
+    );
+  }
+
   findRecord(type, id) {
     const { table, titleColumn } = VERIFIABLE_TYPES[type];
     return this.row(
-      `SELECT r.id, r.instructor_id, r.${titleColumn} AS title, r.verification_status, f.user_id AS owner_user_id
+      `SELECT r.id, r.instructor_id, r.${titleColumn} AS title, r.verification_status, r.updated_at, f.user_id AS owner_user_id
          FROM ${table} r
          LEFT JOIN faculty f ON f.id = r.instructor_id
         WHERE r.id = ? AND r.deleted_at IS NULL`,
@@ -84,13 +123,14 @@ class VerificationRepository extends BaseRepository {
     ).then(c => Number(c) > 0);
   }
 
-  setDecision(type, id, { status, remarks, userId }) {
+  setDecision(type, id, { status, remarks, userId, previousStatus, updatedAt }) {
     const { table } = VERIFIABLE_TYPES[type];
     return this.run(
       `UPDATE ${table}
           SET verification_status = ?, verification_remarks = ?, verified_by = ?, verified_at = NOW()
-        WHERE id = ?`,
-      [status, remarks, userId, id]
+        WHERE id = ? AND deleted_at IS NULL
+          AND verification_status = ? AND updated_at <=> ?`,
+      [status, remarks, userId, id, previousStatus, updatedAt]
     );
   }
 

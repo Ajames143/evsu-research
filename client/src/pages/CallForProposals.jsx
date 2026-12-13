@@ -49,6 +49,7 @@ function HostItems({ items }) {
 function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate, schedule, shared, today, onEdit, onDelete }) {
   const isFaculty = role === 'faculty';
   const isManager = role === 'admin' || role === 'coordinator';
+  const canSetSchedule = role === 'admin';
   const base = `/proposals?cycle_year=${year}&quarter=${quarter}&submission_type=${type}`;
 
   // Faculty results are already scoped to their own proposals server-side
@@ -192,16 +193,15 @@ function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate
               <i className="fas fa-clipboard-check" /> Review
             </Link>
           )}
-          {isManager && schedule && (
+          {canSetSchedule && schedule && (
             <>
-              <button type="button" className="btn btn--ghost btn--icon btn--sm" title="Edit schedule" onClick={() => onEdit(year, quarter, type, schedule)}>
+              <button type="button" className="btn btn--warning btn--icon btn--sm" title="Edit schedule" onClick={() => onEdit(year, quarter, type, schedule)}>
                 <i className="fas fa-pen-to-square" />
               </button>
               <button
                 type="button"
-                className="btn btn--ghost btn--icon btn--sm"
+                className="btn btn--danger btn--icon btn--sm"
                 title="Delete schedule"
-                style={{ color: 'var(--color-danger)' }}
                 onClick={() => onDelete(schedule)}
               >
                 <i className="fas fa-trash" />
@@ -227,8 +227,10 @@ function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate
  * Spans cannot cross a <tbody>, so a year is one tbody rather than a tbody per
  * quarter.
  */
-function CalendarTable({ years, quarters, byYearQuarter, today, role, navigate, onEdit, onDelete }) {
-  const types = Object.keys(SUBMISSION_TYPES);
+function CalendarTable({ years, quarters, byYearQuarter, submissionType, today, role, navigate, onEdit, onDelete }) {
+  // Proposal calls and paper calls have separate screens, so a quarter only
+  // needs the row for the active track.
+  const types = [submissionType];
 
   return (
     <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
@@ -636,7 +638,7 @@ function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
 
         {/* Its own row: .form-row is a two-column grid, and a third field in
             there would sit alone under the first two. */}
-        {choosing && (
+        {choosing && !target?.type && (
           <div className="form-group">
             <label className="form-label" htmlFor="submission_type">Activity *</label>
             <select id="submission_type" className="form-input" value={form.submission_type} onChange={upd('submission_type')}>
@@ -750,31 +752,56 @@ function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
 
 /* ── Page ─────────────────────────────────────────────────────────────────── */
 
-export default function CallForProposals() {
+const TRACK_UI = {
+  proposal: {
+    title: 'Call for Proposals',
+    icon: 'fa-lightbulb',
+    managerAction: 'Set Proposal Schedule',
+    facultySubtitle: 'View proposal submission windows and deadlines, then start your R&D proposal.',
+    managerSubtitle: 'Publish proposal windows and monitor submissions awaiting a research hearing.',
+    viewerSubtitle: 'Browse proposal submission windows and activity by quarter.',
+  },
+  complete_paper: {
+    title: 'Call for Papers',
+    icon: 'fa-file-lines',
+    managerAction: 'Set Paper Schedule',
+    facultySubtitle: 'View completed-paper submission windows and send your study for in-house review.',
+    managerSubtitle: 'Publish paper windows and monitor completed studies awaiting in-house review.',
+    viewerSubtitle: 'Browse completed-paper submission windows and activity by quarter.',
+  },
+};
+
+export default function CallForProposals({ submissionType = 'proposal' }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const role = user?.role;
-  const isManager = role === 'admin' || role === 'coordinator';
+  const canSetSchedule = role === 'admin';
   const [quarterFilter, setQuarterFilter] = useState('');   // '' = every quarter
   const [editing, setEditing] = useState(null);   // { quarter, type, schedule }
   const [confirmDelete, setConfirmDelete] = useState(null);  // schedule row
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => { document.title = 'Call for Proposals | EVSU RMEIMS'; }, []);
+  const track = TRACK_UI[submissionType] || TRACK_UI.proposal;
+  const pageTitle = canSetSchedule ? 'Set Call Schedule' : track.title;
+
+  useEffect(() => { document.title = `${pageTitle} | EVSU RMEIMS`; }, [pageTitle]);
 
   // The whole calendar, every cycle: Cycle Year is a column now rather than a
   // page-level choice, so there's nothing left to scope the request by.
   const { data, refetch } = useFetch('/call-schedules');
-  const schedules = data?.data || [];
+  const schedules = useMemo(
+    () => (data?.data || []).filter(s => s.submission_type === submissionType),
+    [data, submissionType]
+  );
   const today = data?.meta?.today;   // server CURDATE(), drives every countdown
 
   // Cycles that have a calendar, plus the current one so a manager can always
   // start building this year's before any row exists.
   const years = useMemo(() => {
-    const set = new Set([...(data?.meta?.years || []), currentYear]);
+    const set = new Set([...schedules.map(s => Number(s.cycle_year)), currentYear]);
     return [...set].sort((a, b) => a - b);
-  }, [data]);
+  }, [schedules]);
 
   const byYearQuarter = useMemo(() => {
     const map = {};
@@ -821,22 +848,39 @@ export default function CallForProposals() {
     }
   }, [confirmDelete, refetch, toast]);
 
-  const SUBTITLES = {
-    faculty: 'Submission windows, deadlines and forms for each quarter — pick a category to submit your research proposal or complete paper.',
-    admin: 'Publish the quarterly calendar and jump straight to what needs review.',
-    coordinator: 'Publish the quarterly calendar and jump straight to what needs review.',
-    staff: 'Quarterly submission windows and volume across each category.',
-    director: 'Quarterly submission windows and volume across each category.',
-  };
+  const subtitle = role === 'faculty'
+    ? track.facultySubtitle
+    : canSetSchedule ? track.managerSubtitle : track.viewerSubtitle;
 
   return (
     <div className="content animate-in">
       <div className="content__header">
-        <div>
-          <h1 className="content__title">Call for Proposals/Papers</h1>
-          <p className="content__subtitle">{SUBTITLES[role] || 'Browse open submission windows by quarter and category.'}</p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+          <span style={{
+            display: 'grid', placeItems: 'center', width: 42, height: 42,
+            borderRadius: 'var(--radius-lg)', color: 'var(--color-primary)',
+            background: 'var(--color-primary-light)', flexShrink: 0,
+          }}>
+            <i className={`fas ${track.icon}`} />
+          </span>
+          <div>
+            <h1 className="content__title">{pageTitle}</h1>
+            <p className="content__subtitle">{subtitle}</p>
+          </div>
         </div>
         <div className="content__actions" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+          {canSetSchedule && (
+            <select
+              className="form-input"
+              aria-label="Schedule type"
+              value={submissionType}
+              onChange={event => navigate(`/research/call/${event.target.value === 'complete_paper' ? 'papers' : 'proposals'}`)}
+              style={{ width: 'auto', minWidth: 170, paddingTop: 'var(--space-2)', paddingBottom: 'var(--space-2)' }}
+            >
+              <option value="proposal">Proposal Schedules</option>
+              <option value="complete_paper">Complete Paper Schedules</option>
+            </select>
+          )}
           {/* Quarter filter. Each option says whether that quarter has a call
               yet, so picking an empty one is a decision rather than a surprise. */}
           <select
@@ -855,9 +899,9 @@ export default function CallForProposals() {
           </select>
 
           {/* The one way in for every quarter — the window is chosen inside. */}
-          {isManager && (
-            <button type="button" className="btn btn--primary btn--sm" onClick={() => openEditor(null, null, null, null)}>
-              <i className="fas fa-calendar-plus" /> Set Schedule
+          {canSetSchedule && (
+            <button type="button" className="btn btn--primary btn--sm" onClick={() => openEditor(null, null, submissionType, null)}>
+              <i className="fas fa-calendar-plus" /> {track.managerAction}
             </button>
           )}
         </div>
@@ -867,6 +911,7 @@ export default function CallForProposals() {
         years={years}
         quarters={quartersToShow}
         byYearQuarter={byYearQuarter}
+        submissionType={submissionType}
         today={today}
         role={role}
         navigate={navigate}
@@ -874,7 +919,7 @@ export default function CallForProposals() {
         onDelete={setConfirmDelete}
       />
 
-      {isManager && (
+      {canSetSchedule && (
         <>
           <ScheduleModal
             open={!!editing}

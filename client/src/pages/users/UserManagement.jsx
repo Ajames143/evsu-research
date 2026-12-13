@@ -1,7 +1,10 @@
+import SummaryCard from '../../components/ui/SummaryCard.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { usersApi } from '../../api/usersApi';
+import { reviewsApi } from '../../api/reviewsApi';
+import { callSchedulesApi } from '../../api/callSchedulesApi';
 import { authApi } from '../../api/authApi';
 import { panelMembersApi } from '../../api/panelMembersApi';
 import { programsApi } from '../../api/orgUnitsApi';
@@ -13,7 +16,7 @@ import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import PasswordInput from '../../components/ui/PasswordInput.jsx';
 import PasswordRequirements, { passwordProblem } from '../../components/ui/PasswordRequirements.jsx';
 import { rowNumber } from '../../utils/helpers.js';
-import { ACADEMIC_RANKS } from '../../utils/constants.js';
+import { ACADEMIC_RANKS, ADMIN_POSITION_LABELS, ROLE_LABELS } from '../../utils/constants.js';
 import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 import LoadError from '../../components/ui/LoadError.jsx';
 
@@ -62,6 +65,10 @@ const emptyUserForm = {
   campus: '',
   scope_campus: '',
   scope_college: '',
+  external_institution: '',
+  assigned_proposal_ids: [],
+  review_due_date: '',
+  review_schedule_id: '',
 };
 function fmtDate(ds) {
   if (!ds) return '—';
@@ -70,13 +77,18 @@ function fmtDate(ds) {
 
 /* Role badge */
 const ROLE_STYLE = {
-  admin: { bg: '#FEE2E2', color: '#B91C1C', label: 'Administrator' },
-  coordinator: { bg: '#D1FAE5', color: '#065F46', label: 'Research Coordinator' },
-  faculty: { bg: '#FEF9C3', color: '#92400E', label: 'Faculty' },
-  staff: { bg: '#E0E7FF', color: '#3730A3', label: 'Staff' },
-  director: { bg: '#DBEAFE', color: '#1D4ED8', label: 'Director' },
-  executive: { bg: '#EDE9FE', color: '#5B21B6', label: 'Executive' },
+  admin: { bg: '#FEE2E2', color: '#B91C1C' },
+  coordinator: { bg: '#D1FAE5', color: '#065F46' },
+  faculty: { bg: '#FEF9C3', color: '#92400E' },
+  staff: { bg: '#E0E7FF', color: '#3730A3' },
+  director: { bg: '#DBEAFE', color: '#1D4ED8' },
+  executive: { bg: '#EDE9FE', color: '#5B21B6' },
+  external_reviewer: { bg: '#ECFEFF', color: '#155E75' },
+  ethics_reviewer: { bg: '#FCE7F3', color: '#9D174D' },
+  monitoring_viewer: { bg: '#E0F2FE', color: '#075985' },
 };
+
+const REVIEWER_ROLES = ['external_reviewer', 'ethics_reviewer'];
 
 /** Roles that can be limited to one campus or college (migration 085). */
 const SCOPED_ROLES = ['coordinator', 'executive'];
@@ -88,16 +100,20 @@ function scopeText(u) {
   if (parts.length) return parts.join(' · ');
   return u.role === 'executive' ? 'University-wide' : 'No area assigned — sees nothing';
 }
-const POSITION_LABELS = { head: 'Head', rmeo: 'RMEO' };
 function RoleBadge({ role, position }) {
-  const s = ROLE_STYLE[role] || { bg: '#F3F4F6', color: '#374151', label: role };
-  const label = role === 'admin' && position ? `${s.label} (${POSITION_LABELS[position] || position})` : s.label;
+  const style = ROLE_STYLE[role] || { bg: '#F3F4F6', color: '#374151' };
+  const positionLabel = role === 'admin' && position !== 'rmeo' && (ADMIN_POSITION_LABELS[position] || position);
   return (
-    <span style={{
-      background: s.bg, color: s.color,
-      padding: '3px 10px', borderRadius: 999,
-      fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap',
-    }}>{label}</span>
+    <>
+      <span style={{
+        background: style.bg, color: style.color,
+        padding: '3px 10px', borderRadius: 999,
+        fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap',
+      }}>{ROLE_LABELS[role] || role}</span>
+      {positionLabel && (
+        <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>{positionLabel}</span>
+      )}
+    </>
   );
 }
 
@@ -105,33 +121,7 @@ function RoleBadge({ role, position }) {
 // Pass the `active` boolean prop: <StatusBadge active={u.is_active} />
 
 /* Stat card */
-function StatCard({ label, value, icon, iconBg, iconColor, border, loading }) {
-  return (
-    <div style={{
-      background: '#fff', border: '1px solid #E5E7EB',
-      borderTop: `3px solid ${border}`,
-      borderRadius: 12, padding: '18px 20px',
-      display: 'flex', alignItems: 'center', gap: 14,
-      boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
-      flex: 1,
-    }}>
-      <div style={{
-        width: 44, height: 44, borderRadius: 10,
-        background: iconBg, color: iconColor,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: '1.125rem', flexShrink: 0,
-      }}>
-        <i className={icon} />
-      </div>
-      <div>
-        <div style={{ fontSize: '0.7rem', color: '#6B7280', fontWeight: 500, marginBottom: 2 }}>{label}</div>
-        <div style={{ fontSize: '1.625rem', fontWeight: 800, color: '#111827', lineHeight: 1.1, fontFamily: 'Outfit,sans-serif' }}>
-          {loading ? '—' : value}
-        </div>
-      </div>
-    </div>
-  );
-}
+function StatCard({ label, value, icon, loading }) { return <SummaryCard label={label} value={value} icon={icon} loading={loading} />; }
 
 /* ── Panel membership (server/migrations/075_review_panel_members.sql) ──
    A reviewer is filed under a cluster *and* a review track. The track is not
@@ -209,6 +199,12 @@ export default function UserManagement() {
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
   const [saving, setSaving] = useState(false);
+  const [reviewPapers, setReviewPapers] = useState([]);
+  const [reviewPapersLoading, setReviewPapersLoading] = useState(false);
+  const [createdReviewerAccess, setCreatedReviewerAccess] = useState(null);
+  const [copiedAccessField, setCopiedAccessField] = useState('');
+  const [reviewerStep, setReviewerStep] = useState('account');
+  const [reviewSchedules, setReviewSchedules] = useState([]);
 
   // ── Panel membership ─────────────────────────────────────────────────────
   const [tab, setTab] = useState('users');
@@ -302,9 +298,33 @@ export default function UserManagement() {
   useEffect(() => { fetchUsers(); }, [fetchUsers]);
   useEffect(() => { document.title = 'User Management | EVSU RMEIMS'; }, []);
 
+  useEffect(() => {
+    if (!modalOpen || modalMode !== 'create' || form.role !== 'external_reviewer') return;
+    setReviewPapersLoading(true);
+    Promise.all([
+      reviewsApi.queue({ filter: 'under_review', per_page: 100 }),
+      callSchedulesApi.list(),
+    ])
+      .then(([papersResponse, schedulesResponse]) => {
+        setReviewPapers((papersResponse.data.data || []).filter(p => ['research_hearing', 'in_house_review'].includes(p.stage)));
+        setReviewSchedules(schedulesResponse.data.data || []);
+      })
+      .catch(() => setReviewPapers([]))
+      .finally(() => setReviewPapersLoading(false));
+  }, [modalOpen, modalMode, form.role]);
+
   const users = data?.data || [];
   const meta  = data?.meta  || {};
   const stats = data?.stats || { total: 0, active: 0, inactive: 0 };
+  const selectedReviewSchedule = reviewSchedules.find(schedule => String(schedule.id) === String(form.review_schedule_id));
+  const taggableReviewPapers = selectedReviewSchedule
+    ? reviewPapers.filter(paper => (
+      Number(paper.cycle_year) === Number(selectedReviewSchedule.cycle_year)
+      && Number(paper.quarter) === Number(selectedReviewSchedule.quarter)
+      && paper.submission_type === selectedReviewSchedule.submission_type
+      && paper.stage === (selectedReviewSchedule.submission_type === 'complete_paper' ? 'in_house_review' : 'research_hearing')
+    ))
+    : [];
 
   // ── Modal helpers ────────────────────────────────────────────────────────
   const resetForm = () => {
@@ -312,6 +332,9 @@ export default function UserManagement() {
     setFormError('');
     setFormSuccess('');
     setSelectedUser(null);
+    setCreatedReviewerAccess(null);
+    setCopiedAccessField('');
+    setReviewerStep('account');
   };
 
   const openCreateModal = () => {
@@ -337,6 +360,10 @@ export default function UserManagement() {
       campus:        u.campus        || '',
       scope_campus:  u.scope_campus  || '',
       scope_college: u.scope_college || '',
+      external_institution: u.external_institution || '',
+      assigned_proposal_ids: [],
+      review_due_date: '',
+      review_schedule_id: '',
     });
     setFormError('');
     setFormSuccess('');
@@ -349,6 +376,19 @@ export default function UserManagement() {
     setFormError('');
     setFormSuccess('');
     setSelectedUser(null);
+    setCreatedReviewerAccess(null);
+    setCopiedAccessField('');
+    setReviewerStep('account');
+  };
+
+  const copyAccessText = async (label, value) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedAccessField(label);
+      setTimeout(() => setCopiedAccessField(''), 1800);
+    } catch {
+      setFormError('Copy failed. Select the text and copy it manually.');
+    }
   };
 
   const handleFormChange = (key) => (e) => {
@@ -365,6 +405,25 @@ export default function UserManagement() {
     setFormSuccess('');
     setSaving(true);
     try {
+      const isReviewerCreate = modalMode === 'create' && form.role === 'external_reviewer';
+      if (isReviewerCreate && reviewerStep === 'tagging') {
+        if (!form.review_schedule_id || !selectedReviewSchedule) throw new Error('Select the Hearing or In-House schedule.');
+        if (form.assigned_proposal_ids.length === 0) throw new Error('Select at least one paper for the reviewer.');
+        await usersApi.assignReviewerPapers(createdReviewerAccess.id, {
+          schedule_id: Number(form.review_schedule_id),
+          proposal_ids: form.assigned_proposal_ids,
+          due_date: form.review_due_date || null,
+        });
+        setCreatedReviewerAccess(current => ({
+          ...current,
+          taggedPaperCount: form.assigned_proposal_ids.length,
+          scheduleLabel: `${selectedReviewSchedule.submission_type === 'complete_paper' ? 'In-House Review' : 'Research Hearing'} — Q${selectedReviewSchedule.quarter} ${selectedReviewSchedule.cycle_year}`,
+        }));
+        setReviewerStep('access');
+        setFormSuccess('Papers tagged successfully. Give the login link and credentials to the reviewer.');
+        return;
+      }
+
       // ── Validate before building payload ──────────────────────────────────
       if (modalMode === 'create') {
         if (!form.password)
@@ -388,6 +447,12 @@ export default function UserManagement() {
         if (!form.department_id)
           throw new Error('Department is required for faculty.');
       }
+      if (REVIEWER_ROLES.includes(form.role)) {
+        if (!form.first_name.trim() || !form.last_name.trim())
+          throw new Error('First name and last name are required for a reviewer.');
+        if (form.role === 'external_reviewer' && !form.external_institution.trim())
+          throw new Error('Institution is required for an external reviewer.');
+      }
 
       // ── Build payload ──────────────────────────────────────────────────────
       const payload = {
@@ -400,11 +465,12 @@ export default function UserManagement() {
         department_id: form.role === 'faculty' ? form.department_id : undefined,
         program_id:    form.role === 'faculty' ? form.program_id || null : undefined,
         // Both live on the faculty profile, so they only travel with that role.
-        academic_rank: form.role === 'faculty' ? form.academic_rank || null : undefined,
+        academic_rank: ['faculty', 'external_reviewer'].includes(form.role) ? form.academic_rank || null : undefined,
         campus:        form.role === 'faculty' ? form.campus        || null : undefined,
         // A coordinator's or executive's area; blank for an executive means university-wide.
         scope_campus:  SCOPED_ROLES.includes(form.role) ? form.scope_campus  || null : undefined,
         scope_college: SCOPED_ROLES.includes(form.role) ? form.scope_college || null : undefined,
+        external_institution: REVIEWER_ROLES.includes(form.role) ? form.external_institution.trim() || null : undefined,
       };
 
       if (form.password) {
@@ -414,14 +480,27 @@ export default function UserManagement() {
 
       // ── Submit ─────────────────────────────────────────────────────────────
       if (modalMode === 'create') {
-        await usersApi.create(payload);
-        setFormSuccess('User created successfully.');
+        const response = await usersApi.create(payload);
+        if (form.role === 'external_reviewer') {
+          const loginUrl = `${window.location.origin}/login?username=${encodeURIComponent(payload.email)}`;
+          setCreatedReviewerAccess({
+            id: response.data.id,
+            loginUrl,
+            username: payload.email,
+            password: form.password,
+            reviewerName: `${form.first_name.trim()} ${form.last_name.trim()}`,
+          });
+          setReviewerStep('tagging');
+          setFormSuccess('Reviewer account created. Next, select a schedule and tag the papers to review.');
+        } else {
+          setFormSuccess('User created successfully.');
+        }
       } else if (selectedUser) {
         await usersApi.update(selectedUser.id, payload);
         setFormSuccess('User updated successfully.');
       }
       fetchUsers();
-      setTimeout(closeModal, 700);
+      if (form.role !== 'external_reviewer' || modalMode !== 'create') setTimeout(closeModal, 700);
     } catch (err) {
       setFormError(err.response?.data?.error || err.message || 'Failed to save user.');
     } finally {
@@ -481,7 +560,7 @@ export default function UserManagement() {
       {error && <LoadError message={error} onRetry={fetchUsers} style={{ marginBottom: 20 }} />}
 
       {/* ── Stat Cards ── */}
-      <div className="grid-auto" style={{ '--grid-min': '13rem', gap: 16, marginBottom: 24 }}>
+      <div className="summary-cards" style={{ marginBottom: 24 }}>
         <StatCard label="Total Users" value={stats.total} icon="fas fa-users" iconBg="#FFF0F0" iconColor="#DC2626" border="#DC2626" loading={loading} />
         <StatCard label="Active" value={stats.active} icon="fas fa-user-check" iconBg="#F0FFF4" iconColor="#059669" border="#059669" loading={loading} />
         <StatCard label="Inactive" value={stats.inactive} icon="fas fa-user-slash" iconBg="#FFF7ED" iconColor="#EA580C" border="#EA580C" loading={loading} />
@@ -537,12 +616,7 @@ export default function UserManagement() {
             style={{ appearance: 'none', paddingRight: 32, minWidth: 130 }}
           >
             <option value="">All Roles</option>
-            <option value="admin">Administrator</option>
-            <option value="coordinator">Research Coordinator</option>
-            <option value="faculty">Faculty</option>
-            <option value="staff">Staff</option>
-            <option value="director">Director</option>
-            <option value="executive">Executive</option>
+            {Object.entries(ROLE_LABELS).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
           </select>
           <i className="fas fa-chevron-down" style={{
             position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)',
@@ -684,7 +758,7 @@ export default function UserManagement() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                         {/* Edit */}
                         <button
-                          className="btn btn--ghost btn--icon btn--sm"
+                          className="btn btn--warning btn--icon btn--sm"
                           title="Edit user"
                           style={{ border: 'none', color: '#374151' }}
                           onClick={() => openEditModal(u)}
@@ -700,7 +774,7 @@ export default function UserManagement() {
                             to={`/faculty/${u.faculty_id}`}
                             className="btn btn--ghost btn--icon btn--sm"
                             title="View faculty profile"
-                            style={{ border: 'none', color: '#374151' }}
+                            style={{ border: 'none' }}
                           >
                             <i className="fas fa-eye" />
                           </Link>
@@ -924,35 +998,144 @@ export default function UserManagement() {
       <Modal
         open={modalOpen}
         onClose={closeModal}
-        title={modalMode === 'create' ? 'Add User' : 'Edit User'}
+        title={modalMode === 'create'
+          ? (form.role === 'external_reviewer' ? 'Assign Reviewer' : 'Add User')
+          : 'Edit User'}
         size="md"
         footer={(
-          <>
-            <button type="button" className="btn btn--ghost" onClick={closeModal}>Cancel</button>
-            <button type="submit" form="user-form" className="btn btn--primary" disabled={saving}>
-              {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : (modalMode === 'create' ? 'Create User' : 'Save Changes')}
-            </button>
-          </>
+          form.role === 'external_reviewer' && modalMode === 'create' && reviewerStep === 'access' ? (
+            <button type="button" className="btn btn--primary" onClick={closeModal}>Done</button>
+          ) : (
+            <>
+              <button type="button" className="btn btn--ghost" onClick={closeModal}>Cancel</button>
+              <button type="submit" form="user-form" className="btn btn--primary" disabled={saving}>
+                {saving
+                  ? <><i className="fas fa-spinner fa-spin" /> Saving…</>
+                  : (modalMode === 'create'
+                    ? (form.role === 'external_reviewer'
+                      ? (reviewerStep === 'tagging' ? 'Tag Papers & Continue' : 'Create Reviewer & Continue')
+                      : 'Create User')
+                    : 'Save Changes')}
+              </button>
+            </>
+          )
         )}
       >
         <form id="user-form" onSubmit={handleSubmitForm}>
           <FlashMessage type="danger" message={formError} onClose={() => setFormError('')} />
           <FlashMessage type="success" message={formSuccess} onClose={() => setFormSuccess('')} />
 
-          <div className="form-group">
-            <label className="form-label">Email Address *</label>
+          {form.role === 'external_reviewer' && modalMode === 'create' && (
+            <div style={{ display: 'flex', gap: 8, marginBottom: 18 }} aria-label="Reviewer setup progress">
+              {[
+                ['account', '1', 'Create Reviewer'],
+                ['tagging', '2', 'Tag Papers'],
+                ['access', '3', 'Give Access'],
+              ].map(([key, number, label]) => {
+                const order = { account: 0, tagging: 1, access: 2 };
+                const active = reviewerStep === key;
+                const complete = order[key] < order[reviewerStep];
+                return (
+                  <div key={key} style={{ flex: 1, fontSize: 'var(--text-xs)', fontWeight: active ? 800 : 600, color: active || complete ? 'var(--color-primary)' : 'var(--text-muted)' }}>
+                    <span style={{ display: 'inline-grid', placeItems: 'center', width: 22, height: 22, borderRadius: 999, marginRight: 5, color: active || complete ? '#fff' : 'inherit', background: active || complete ? 'var(--color-primary)' : 'var(--bg-card-hover)' }}>
+                      {complete ? <i className="fas fa-check" /> : number}
+                    </span>
+                    {label}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {createdReviewerAccess && reviewerStep === 'access' && (
+            <div className="card" style={{ padding: 16, marginBottom: 18, borderColor: 'var(--color-success)' }}>
+              <div style={{ fontWeight: 800, marginBottom: 4, color: 'var(--text-primary)' }}>
+                Login Access for {createdReviewerAccess.reviewerName}
+              </div>
+              <p className="form-hint" style={{ margin: '0 0 14px' }}>
+                Give these credentials directly to the reviewer. The password is shown only in this window and is never included in the login link.
+              </p>
+              <div style={{ padding: '10px 12px', marginBottom: 14, borderRadius: 'var(--radius-md)', background: 'var(--bg-card-hover)', fontSize: 'var(--text-sm)' }}>
+                <i className="fas fa-file-circle-check" style={{ marginRight: 7, color: 'var(--color-success)' }} />
+                {createdReviewerAccess.taggedPaperCount} paper{createdReviewerAccess.taggedPaperCount === 1 ? '' : 's'} tagged for {createdReviewerAccess.scheduleLabel}.
+              </div>
+              {[
+                ['Login Link', createdReviewerAccess.loginUrl, 'link'],
+                ['Username', createdReviewerAccess.username, 'username'],
+                ['Initial Password', createdReviewerAccess.password, 'password'],
+              ].map(([label, value, key]) => (
+                <div className="form-group" key={key} style={{ marginBottom: 10 }}>
+                  <label className="form-label">{label}</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input className="form-input" value={value} readOnly style={{ flex: 1 }} />
+                    <button type="button" className="btn btn--outline btn--sm" onClick={() => copyAccessText(key, value)}>
+                      <i className={`fas ${copiedAccessField === key ? 'fa-check' : 'fa-copy'}`} />
+                      {copiedAccessField === key ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="btn btn--primary btn--sm"
+                onClick={() => copyAccessText('all', `Login: ${createdReviewerAccess.loginUrl}\nUsername: ${createdReviewerAccess.username}\nPassword: ${createdReviewerAccess.password}`)}
+              >
+                <i className={`fas ${copiedAccessField === 'all' ? 'fa-check' : 'fa-copy'}`} />
+                {copiedAccessField === 'all' ? 'Credentials Copied' : 'Copy All Credentials'}
+              </button>
+            </div>
+          )}
+
+          {reviewerStep === 'account' && REVIEWER_ROLES.includes(form.role) && (
+            <>
+              <div style={{ marginBottom: 12, fontWeight: 700, color: 'var(--text-primary)' }}>Reviewer Information</div>
+              <div className="form-row">
+                <div className="form-group">
+                  <label className="form-label">First Name *</label>
+                  <input className="form-input" value={form.first_name} onChange={handleFormChange('first_name')} required />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Last Name *</label>
+                  <input className="form-input" value={form.last_name} onChange={handleFormChange('last_name')} required />
+                </div>
+              </div>
+              <div className="form-row">
+                <div className="form-group">
+                  <label className="form-label">Institution {form.role === 'external_reviewer' ? '*' : '(optional)'}</label>
+                  <input
+                    className="form-input"
+                    value={form.external_institution}
+                    onChange={handleFormChange('external_institution')}
+                    placeholder="University, agency, or organization"
+                    required={form.role === 'external_reviewer'}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Academic Rank</label>
+                  <select className="form-input" value={form.academic_rank} onChange={handleFormChange('academic_rank')}>
+                    <option value="">Select rank…</option>
+                    {ACADEMIC_RANKS.map(rank => <option key={rank} value={rank}>{rank}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div style={{ margin: '4px 0 12px', fontWeight: 700, color: 'var(--text-primary)' }}>Account Access</div>
+            </>
+          )}
+
+          {(form.role !== 'external_reviewer' || reviewerStep === 'account') && <div className="form-group">
+            <label className="form-label">{form.role === 'external_reviewer' ? 'Username (Email Address) *' : 'Email Address *'}</label>
             <input
               type="email"
               className="form-input"
               value={form.email}
               onChange={handleFormChange('email')}
               required
-              placeholder="user@evsu.edu.ph"
+              placeholder={form.role === 'external_reviewer' ? 'reviewer@example.com' : 'user@evsu.edu.ph'}
             />
-          </div>
+          </div>}
 
-          <div className="form-row">
-            <div className="form-group" style={{ flex: 1 }}>
+          {(form.role !== 'external_reviewer' || reviewerStep === 'account') && <div className="form-row">
+            <div className="form-group" style={{ flex: 1, display: form.role === 'external_reviewer' ? 'none' : undefined }}>
               <label className="form-label">Role *</label>
               <select
                 className="form-input"
@@ -960,12 +1143,9 @@ export default function UserManagement() {
                 onChange={handleFormChange('role')}
                 required
               >
-                <option value="admin">Administrator</option>
-                <option value="coordinator">Research Coordinator</option>
-                <option value="faculty">Faculty</option>
-                <option value="staff">Staff</option>
-                <option value="director">Director</option>
-                <option value="executive">Executive</option>
+                {Object.entries(ROLE_LABELS)
+                  .filter(([role]) => role !== 'external_reviewer' || (modalMode === 'edit' && form.role === role))
+                  .map(([role, label]) => <option key={role} value={role}>{label}</option>)}
               </select>
             </div>
             <div className="form-group" style={{ flex: 1 }}>
@@ -981,9 +1161,9 @@ export default function UserManagement() {
               />
               {(modalMode === 'create' || form.password) && <PasswordRequirements password={form.password} />}
             </div>
-          </div>
+          </div>}
 
-          <div className="form-group">
+          {(form.role !== 'external_reviewer' || reviewerStep === 'account') && <div className="form-group">
             <label className="form-label">Confirm Password {modalMode === 'edit' ? '(only if changing password)' : '*'}</label>
             <PasswordInput
               value={form.password_confirm}
@@ -993,7 +1173,7 @@ export default function UserManagement() {
               aria-label="Confirm password"
               autoComplete="new-password"
             />
-          </div>
+          </div>}
 
           {form.role === 'admin' && (
             <div className="form-group">
@@ -1004,8 +1184,7 @@ export default function UserManagement() {
                 onChange={handleFormChange('position')}
               >
                 <option value="">Select position…</option>
-                <option value="head">Head</option>
-                <option value="rmeo">RMEO</option>
+                {Object.entries(ADMIN_POSITION_LABELS).map(([position, label]) => <option key={position} value={position}>{label}</option>)}
               </select>
             </div>
           )}
@@ -1034,6 +1213,82 @@ export default function UserManagement() {
                   : 'Leave both blank for university-wide access, e.g. the President or a Vice President.'}
               </span>
             </div>
+          )}
+
+          {reviewerStep === 'tagging' && form.role === 'external_reviewer' && (
+            <>
+              {modalMode === 'create' && (
+                <>
+                  <div style={{ margin: '4px 0 12px', fontWeight: 700, color: 'var(--text-primary)' }}>Tagging</div>
+                  <div className="form-group">
+                    <label className="form-label">Hearing / In-House Schedule *</label>
+                    <select
+                      className="form-input"
+                      value={form.review_schedule_id}
+                      onChange={(event) => setForm(current => ({
+                        ...current,
+                        review_schedule_id: event.target.value,
+                        assigned_proposal_ids: [],
+                      }))}
+                      required
+                    >
+                      <option value="">Select schedule…</option>
+                      {reviewSchedules.map(schedule => (
+                        <option key={schedule.id} value={schedule.id}>
+                          {schedule.submission_type === 'complete_paper' ? 'In-House Review' : 'Research Hearing'} — Q{schedule.quarter} {schedule.cycle_year}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="form-hint">Only papers submitted for the selected schedule will appear below.</span>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Review Due Date</label>
+                    <input type="date" className="form-input" value={form.review_due_date} onChange={handleFormChange('review_due_date')} />
+                  </div>
+                  <fieldset className="form-group" style={{ border: 0, padding: 0, marginInline: 0 }}>
+                    <legend className="form-label">Tag Papers for Review *</legend>
+                    <span className="form-hint" style={{ display: 'block', marginBottom: 8 }}>
+                      Access is limited to the papers selected here. Only submissions currently in a review stage are available.
+                    </span>
+                    <div style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: 8 }}>
+                      {reviewPapersLoading ? (
+                        <div style={{ padding: 18, textAlign: 'center' }}><span className="spinner" /></div>
+                      ) : !form.review_schedule_id ? (
+                        <div style={{ padding: 14, color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
+                          Select a Hearing or In-House schedule first.
+                        </div>
+                      ) : taggableReviewPapers.length === 0 ? (
+                        <div style={{ padding: 14, color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
+                          No papers submitted for this schedule are currently open for reviewer assignment.
+                        </div>
+                      ) : taggableReviewPapers.map(paper => {
+                        const checked = form.assigned_proposal_ids.includes(paper.id);
+                        return (
+                          <label key={paper.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 9, padding: '8px 6px', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => setForm(current => ({
+                                ...current,
+                                assigned_proposal_ids: checked
+                                  ? current.assigned_proposal_ids.filter(id => id !== paper.id)
+                                  : [...current.assigned_proposal_ids, paper.id],
+                              }))}
+                            />
+                            <span>
+                              <strong style={{ display: 'block', fontSize: 'var(--text-sm)' }}>{paper.title}</strong>
+                              <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}>
+                                {paper.submission_type === 'complete_paper' ? 'In-House Review' : 'Research Hearing'} · Q{paper.quarter} {paper.cycle_year}
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                </>
+              )}
+            </>
           )}
 
           {form.role === 'faculty' && (

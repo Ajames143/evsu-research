@@ -41,10 +41,11 @@ export default function ConfirmDialog({
       size="sm"
       footer={
         <>
-          <button className="btn btn--ghost" onClick={onClose} disabled={loading}>
+          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={loading}>
             {cancelText}
           </button>
           <button
+            type="button"
             className={`btn ${btnClass}`}
             onClick={() => { onConfirm(); onClose(); }}
             disabled={loading}

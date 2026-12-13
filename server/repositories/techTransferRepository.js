@@ -15,7 +15,7 @@ class TechTransferRepository extends BaseRepository {
       `SELECT t.*, i.first_name, i.last_name, rp.title AS proposal_title
        FROM tech_transfers t
        JOIN faculty i ON t.instructor_id = i.id
-       LEFT JOIN research_proposals rp ON t.proposal_id = rp.id
+       LEFT JOIN research_proposals rp ON t.proposal_id = rp.id AND rp.instructor_id = t.instructor_id AND rp.deleted_at IS NULL
        ${where}
        ORDER BY t.updated_at DESC, t.id DESC
        LIMIT ? OFFSET ?`,
@@ -28,7 +28,7 @@ class TechTransferRepository extends BaseRepository {
       `SELECT t.*, i.first_name, i.last_name, rp.title AS proposal_title
        FROM tech_transfers t
        JOIN faculty i ON t.instructor_id = i.id
-       LEFT JOIN research_proposals rp ON t.proposal_id = rp.id
+       LEFT JOIN research_proposals rp ON t.proposal_id = rp.id AND rp.instructor_id = t.instructor_id AND rp.deleted_at IS NULL
        WHERE t.id = ? AND t.deleted_at IS NULL`,
       [id]
     );
@@ -36,7 +36,7 @@ class TechTransferRepository extends BaseRepository {
 
   findLiveForWrite(id) {
     return this.row(
-      'SELECT instructor_id, stage FROM tech_transfers WHERE id = ? AND deleted_at IS NULL',
+      'SELECT instructor_id, stage, proposal_id FROM tech_transfers WHERE id = ? AND deleted_at IS NULL',
       [id]
     );
   }

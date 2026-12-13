@@ -1,3 +1,4 @@
+import SummaryCard from '../ui/SummaryCard.jsx';
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -77,13 +78,9 @@ function MetricsStrip({ kpis }) {
   ].filter(Boolean);
 
   return (
-    <div className="card metrics-strip">
+    <div className="summary-cards">
       {metrics.map(m => (
-        <div key={m.label} className="metric">
-          <span className="metric__label">{m.label}</span>
-          <span className="metric__value">{m.value}</span>
-          <span className="metric__caption">{m.caption}</span>
-        </div>
+        <SummaryCard key={m.label} label={m.label} value={m.value} caption={m.caption} />
       ))}
     </div>
   );
@@ -350,19 +347,18 @@ function ReviewActivityPanel({ rows }) {
 
 function MidYearPublicationsPanel({ data, year }) {
   const currentYear = year || new Date().getFullYear();
-  const [track, setTrack] = useState('publication');
-  const [selectedYear, setSelectedYear] = useState(String(currentYear));
+  const [track, setTrack] = useState('all');
+  const [selectedYear, setSelectedYear] = useState('all');
   const [selectedQuarter, setSelectedQuarter] = useState('all');
-  const [dateFrom, setDateFrom] = useState(`${currentYear}-01-01`);
-  const [dateTo, setDateTo] = useState(`${currentYear}-06-30`);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [expandedFacultyId, setExpandedFacultyId] = useState(null);
 
-  const {
-    period_label = `January – June ${selectedYear}`,
-    faculty = [],
-  } = data || {};
+  const { faculty = [] } = data || {};
+
+  const periodText = dateFrom && dateTo ? `${dateFrom} to ${dateTo}` : 'All dates';
 
   const handleQuarterChange = (q) => {
     setSelectedQuarter(q);
@@ -380,8 +376,8 @@ function MidYearPublicationsPanel({ data, year }) {
       setDateFrom(`${y}-10-01`);
       setDateTo(`${y}-12-31`);
     } else if (q === 'all') {
-      setDateFrom(`${y}-01-01`);
-      setDateTo(`${y}-06-30`);
+      setDateFrom('');
+      setDateTo('');
     }
   };
 
@@ -475,7 +471,7 @@ function MidYearPublicationsPanel({ data, year }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span>Faculty Research Output</span>
           <span style={{ fontSize: '0.8125rem', fontWeight: 500, color: 'var(--text-muted)' }}>
-            ({track === 'publication' ? 'Publications' : selectedTrackObj.label} · {dateFrom && dateTo ? `${dateFrom} to ${dateTo}` : (period_label || 'January – June')})
+            ({track === 'publication' ? 'Publications' : selectedTrackObj.label} · {periodText})
           </span>
         </div>
       }
@@ -621,7 +617,7 @@ function MidYearPublicationsPanel({ data, year }) {
         <EmptyNote icon="fa-book-open">
           {track !== 'publication' && track !== 'all'
             ? `Currently viewing translation pathway: "${selectedTrackObj.label}". Switch dropdown back to "Published" to see faculty publications from January to June.`
-            : `No faculty publications recorded for ${dateFrom && dateTo ? `${dateFrom} to ${dateTo}` : (period_label || 'January – June')}. Publications published within this period will appear here.`}
+            : `No faculty publications recorded for ${dateFrom && dateTo ? `${dateFrom} to ${dateTo}` : 'all dates'}. Publications published within this period will appear here.`}
         </EmptyNote>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

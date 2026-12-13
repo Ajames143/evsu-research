@@ -3,7 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { formatDate } from '../../utils/helpers.js';
+import { isProposalEndingSoon } from '../../utils/proposalDeadline.js';
 import { proposalsApi } from '../../api/proposalsApi';
+import { OUTPUT_RECORD_TRACKS, useResearchOutputs, useResearchTrack } from '../../hooks/useResearchOutputs.js';
+import ResearchOutputResults from '../../components/proposals/ResearchOutputResults.jsx';
 import LoadError from '../../components/ui/LoadError.jsx';
 import DateRangeFilter from '../../components/ui/DateRangeFilter.jsx';
 import ResearchTrackDropdown from '../../components/ui/ResearchTrackDropdown.jsx';
@@ -30,36 +33,44 @@ const TYPE_META = {
 };
 
 const TRACK_FILTERS = [
-  { key: 'all',               label: 'Future Plans',           icon: 'fa-layer-group' },
-  { key: 'ongoing',           label: 'Ongoing',                icon: 'fa-spinner',       color: '#06b6d4' },
-  { key: 'tech_transfer',     label: 'Technology Transferred', icon: 'fa-lightbulb',     color: '#8b5cf6' },
-  { key: 'policy',            label: 'Policies',               icon: 'fa-gavel',         color: '#3b82f6' },
-  { key: 'commercialization', label: 'Commercialized',         icon: 'fa-store',         color: '#f59e0b' },
-  { key: 'publication',       label: 'Published',              icon: 'fa-book',          color: '#10b981' },
+  { key: 'all', label: 'Research Output' },
+  { key: 'ongoing', label: 'Ongoing' },
+  { key: 'publication', label: 'Publication' },
+  { key: 'policy', label: 'Policies' },
+  { key: 'tech_transfer', label: 'Technology Transfer' },
+  { key: 'funding', label: 'Funding Opportunities' },
+  { key: 'commercialization', label: 'Commercialization' },
+  { key: 'presentation', label: 'Presentation' },
 ];
 
+function hasFinalOutcome(row) {
+  return Boolean(
+    row.has_tech_transfer ||
+    row.has_policy ||
+    row.has_commercialization ||
+    row.has_publication ||
+    row.has_presentation ||
+    row.funding_eligible
+  );
+}
+
 function TrackBadges({ row }) {
-  const isCompleted = row.stage === 'completed' || row.status === 'completed' || Number(row.progress_percent) >= 100;
-  const isOngoing = !isCompleted && Boolean(row.is_ongoing);
   const hasTechTransfer = Boolean(row.has_tech_transfer);
   const hasPolicy = Boolean(row.has_policy);
   const hasCommercialization = Boolean(row.has_commercialization);
   const hasPublication = Boolean(row.has_publication);
+  const hasFunding = Boolean(row.funding_eligible);
+  const hasPresentation = Boolean(row.has_presentation);
 
-  if (!isOngoing && !hasTechTransfer && !hasPolicy && !hasCommercialization && !hasPublication) {
+  if (!hasTechTransfer && !hasPolicy && !hasCommercialization && !hasPublication && !hasFunding && !hasPresentation) {
     return null;
   }
 
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 5 }}>
-      {isOngoing && (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 6px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 600, background: 'rgba(6,182,212,0.12)', color: '#0891b2' }}>
-          <i className="fas fa-spinner" style={{ fontSize: '0.6rem' }} /> Ongoing
-        </span>
-      )}
+    <div aria-label="Research outcomes" style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 7 }}>
       {hasTechTransfer && (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 6px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 600, background: 'rgba(139,92,246,0.12)', color: '#7c3aed' }}>
-          <i className="fas fa-lightbulb" style={{ fontSize: '0.6rem' }} /> Tech Transferred
+          <i className="fas fa-lightbulb" style={{ fontSize: '0.6rem' }} /> Technology Transferred
         </span>
       )}
       {hasPolicy && (
@@ -75,6 +86,16 @@ function TrackBadges({ row }) {
       {hasPublication && (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 6px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 600, background: 'rgba(16,185,129,0.12)', color: '#059669' }}>
           <i className="fas fa-book" style={{ fontSize: '0.6rem' }} /> Published
+        </span>
+      )}
+      {hasFunding && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 6px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 600, background: 'rgba(15,118,110,0.12)', color: '#0f766e' }}>
+          <i className="fas fa-hand-holding-dollar" style={{ fontSize: '0.6rem' }} /> Funding Opportunity
+        </span>
+      )}
+      {hasPresentation && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 6px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 600, background: 'rgba(79,70,229,0.12)', color: '#4f46e5' }}>
+          <i className="fas fa-chalkboard" style={{ fontSize: '0.6rem' }} /> Presented
         </span>
       )}
     </div>
@@ -101,11 +122,10 @@ function CoAuthorCell({ value, currentUserName }) {
         ));
         return (
           <span key={i} style={{
-            display: 'inline-flex', alignItems: 'center', gap: 4,
+            display: 'inline-flex', alignItems: 'center',
             fontSize: '0.8125rem', color: isSelf ? '#0284c7' : 'var(--text-secondary)',
             fontWeight: isSelf ? 700 : 400,
           }}>
-            <i className="fas fa-user-plus" style={{ fontSize: '0.65rem', color: isSelf ? '#0284c7' : 'var(--color-primary)', opacity: isSelf ? 1 : 0.7 }} />
             {n}
             {isSelf && (
               <span style={{
@@ -123,10 +143,11 @@ function CoAuthorCell({ value, currentUserName }) {
   );
 }
 
-function DateCell({ value }) {
+function DateCell({ value, warning = false }) {
   if (!value) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
   return (
-    <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+    <span style={{ fontSize: '0.8125rem', color: warning ? '#b91c1c' : 'var(--text-secondary)', fontWeight: warning ? 700 : 400, whiteSpace: 'nowrap' }}>
+      {warning && <i className="fas fa-triangle-exclamation" style={{ marginRight: 5 }} aria-hidden="true" />}
       {formatDate(value)}
     </span>
   );
@@ -234,7 +255,7 @@ export default function ResearchList({ type }) {
   const isManager = ['admin', 'coordinator'].includes(user?.role);
 
   const [status, setStatus]     = useState('all');
-  const [track, setTrack]       = useState('all');
+  const [track, setTrack]       = useResearchTrack();
   const [year, setYear]         = useState('all');
   const [quarter, setQuarter]   = useState('all');
   const [search, setSearch]     = useState('');
@@ -246,6 +267,8 @@ export default function ResearchList({ type }) {
   const [error, setError]       = useState('');
 
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const showingOutputs = OUTPUT_RECORD_TRACKS.includes(track);
+  const outputs = useResearchOutputs({ track, search: debouncedSearch, year, quarter, dateFrom, dateTo });
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 350);
     return () => clearTimeout(t);
@@ -267,9 +290,9 @@ export default function ResearchList({ type }) {
       .finally(() => setLoading(false));
   }, [meta.submissionType, debouncedSearch, page, dateFrom, dateTo, status, track, year, quarter]);
 
-  useEffect(() => { fetchRows(); }, [fetchRows]);
+  useEffect(() => { if (!showingOutputs) fetchRows(); }, [fetchRows, showingOutputs]);
   useEffect(() => { document.title = `${meta.title} | EVSU RMEIMS`; }, [meta.title]);
-  useEffect(() => { setPage(1); setDateFrom(''); setDateTo(''); setTrack('all'); setStatus('all'); setYear('all'); setQuarter('all'); }, [type]);
+  useEffect(() => { setPage(1); setDateFrom(''); setDateTo(''); setStatus('all'); setYear('all'); setQuarter('all'); }, [type]);
 
   const rows    = data?.data || [];
   const pagMeta = data?.meta || {};
@@ -331,21 +354,22 @@ export default function ResearchList({ type }) {
           <input
             type="text"
             className="form-input"
-            placeholder="Search by title, author or file…"
+            placeholder={showingOutputs ? 'Search by title or researcher…' : 'Search by title, author or file…'}
             value={search}
             onChange={e => { setSearch(e.target.value); setPage(1); }}
             style={{ paddingLeft: 36 }}
           />
         </div>
 
-        <ResearchStatusDropdown
+        {!showingOutputs && <ResearchStatusDropdown
           value={status}
           onChange={s => { setStatus(s); setPage(1); }}
-        />
+        />}
 
         <ResearchTrackDropdown
           value={track}
           onChange={t => { setTrack(t); setPage(1); }}
+          counts={outputs.counts}
         />
 
         <QuarterYearFilter
@@ -360,17 +384,19 @@ export default function ResearchList({ type }) {
           to={dateTo}
           onFromChange={v => { setDateFrom(v); setPage(1); }}
           onToChange={v => { setDateTo(v); setPage(1); }}
-          label="Date"
+          label={track === 'publication' ? 'Publication date' : 'Date'}
         />
 
         <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>
-          {!loading && pagMeta.total != null && `${pagMeta.total} record${pagMeta.total !== 1 ? 's' : ''}`}
+          {showingOutputs
+            ? outputs.total != null && `${outputs.total} ${track === 'publication' ? 'publication' : 'record'}${outputs.total === 1 ? '' : 's'}`
+            : !loading && pagMeta.total != null && `${pagMeta.total} record${pagMeta.total === 1 ? '' : 's'}`}
         </span>
       </div>
 
-      {error && <LoadError message={error} onRetry={fetchRows} style={{ marginBottom: 'var(--space-4)' }} />}
+      {!showingOutputs && error && <LoadError message={error} onRetry={fetchRows} style={{ marginBottom: 'var(--space-4)' }} />}
 
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+      {showingOutputs ? <ResearchOutputResults result={outputs} track={track} /> : <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-scroll">
           <table className="table" style={{ minWidth: 1020 }}>
             <thead>
@@ -382,7 +408,7 @@ export default function ResearchList({ type }) {
                 <th className="table__th--middle" style={{ minWidth: 105 }}>Start Date</th>
                 <th className="table__th--middle" style={{ minWidth: 105 }}>End Date</th>
                 <th className="table__th--middle" style={{ minWidth: 190 }}>Documents</th>
-                <th className="table__th--middle" style={{ minWidth: 115 }}>Stage</th>
+                <th className="table__th--middle" style={{ minWidth: 210 }}>Status</th>
                 <th className="table__th--middle" style={{ minWidth: 80 }}>Actions</th>
               </tr>
             </thead>
@@ -414,8 +440,13 @@ export default function ResearchList({ type }) {
                   (myNameLower && coAuthorNames.some(name => name && (name === myNameLower || name.includes(myNameLower) || myNameLower.includes(name))))
                 );
                 const isPaper = row.submission_type === 'complete_paper' || (row.stage === 'completed' || row.status === 'completed' || Number(row.progress_percent) >= 100);
+                const endingSoon = type === 'proposal' && !isPaper && isProposalEndingSoon(row);
                 return (
-                  <tr key={row.document_id || `${row.proposal_id}-${i}`}>
+                  <tr
+                    key={row.document_id || `${row.proposal_id}-${i}`}
+                    className={endingSoon ? 'table__row--deadline-warning' : undefined}
+                    title={endingSoon ? 'This proposal is within three months of its end date.' : undefined}
+                  >
                     <td className="table__rownum" style={{ paddingLeft: 'var(--space-6)' }}>
                       {(pagMeta.page - 1) * (pagMeta.per_page || 15) + i + 1}
                     </td>
@@ -444,15 +475,14 @@ export default function ResearchList({ type }) {
                           color: '#0284c7', marginTop: 4,
                           width: 'fit-content', border: '1px solid rgba(14, 165, 233, 0.25)',
                         }}>
-                          <i className="fas fa-user-plus" style={{ fontSize: '0.62rem' }} /> Tagged as Co-Author (You)
+                          Tagged as Co-Author (You)
                         </span>
                       )}
-                      {row.cycle_year && (
+                      {(row.cycle_year || row.quarter) && (
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                          {row.cycle_year}{row.quarter ? ` · Q${row.quarter}` : ''}
+                          {[row.cycle_year, row.quarter && `Q${row.quarter}`].filter(Boolean).join(' · ')}
                         </span>
                       )}
-                      <TrackBadges row={row} />
                     </td>
 
                     {/* Author */}
@@ -490,7 +520,7 @@ export default function ResearchList({ type }) {
 
                     {/* End Date */}
                     <td style={{ minWidth: 105 }}>
-                      <DateCell value={row.end_date} />
+                      <DateCell value={row.end_date} warning={endingSoon} />
                     </td>
 
                     {/* Documents */}
@@ -503,21 +533,37 @@ export default function ResearchList({ type }) {
                     </td>
 
                     {/* Stage */}
-                    <td style={{ minWidth: 115 }}>
-                      <StatusBadge kind="stage" status={row.stage} submissionType={isPaper ? 'complete_paper' : 'proposal'} />
+                    <td style={{ minWidth: 210 }}>
+                      {!hasFinalOutcome(row) && (
+                        <StatusBadge kind="stage" status={row.stage} submissionType={isPaper ? 'complete_paper' : 'proposal'} />
+                      )}
+                      <TrackBadges row={row} />
                     </td>
 
                     {/* Actions */}
                     <td style={{ minWidth: 80 }}>
-                      <button
-                        className="btn btn--ghost btn--sm"
-                        title="View full record"
-                        onClick={() => navigate(`/research/${row.proposal_id}`)}
-                        style={{ gap: 6 }}
-                      >
-                        <i className="fas fa-eye" />
-                        <span>View</span>
-                      </button>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <button
+                          className="btn btn--ghost btn--sm"
+                          title="View full record"
+                          onClick={() => navigate(`/research/${row.proposal_id}`)}
+                          style={{ gap: 6 }}
+                        >
+                          <i className="fas fa-eye" />
+                          <span>View</span>
+                        </button>
+                        {(user?.role === 'admin' || user?.role === 'coordinator' || isLeadAuthor || isCoAuthor) && (
+                          <button
+                            className="btn btn--warning btn--sm"
+                            title="Edit proposal"
+                            onClick={() => navigate(`/research/${row.proposal_id}/edit`)}
+                            style={{ gap: 6 }}
+                          >
+                            <i className="fas fa-pen" />
+                            <span>Edit</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -545,7 +591,7 @@ export default function ResearchList({ type }) {
             </div>
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

@@ -149,6 +149,14 @@ const NotificationService = {
           category: 'proposal_updates',
         }
       );
+      const officers = await userRepository.findActiveIdsByRoles(['monitoring_viewer']);
+      await this.notifyBulk(officers.map(officer => officer.id), {
+        title: 'New Proposal Submitted',
+        message: `${proposal.first_name} ${proposal.last_name} submitted "${truncTitle}".`,
+        icon: 'fa-file-alt',
+        link: `/monitoring/projects/${proposalId}`,
+        category: 'proposal_updates',
+      });
     } catch (err) {
       logger.error('Failed to notify reviewers', { proposalId, error: err.message });
     }

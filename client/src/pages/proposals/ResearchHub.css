@@ -1,0 +1,31 @@
+.research-form-choices {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+.btn.research-form-choice {
+  min-width: 0;
+  white-space: normal;
+  text-align: center;
+  background-color: var(--form-choice-background);
+  border-color: var(--form-choice-background);
+  color: var(--text-on-brand);
+}
+
+.btn.research-form-choice:hover {
+  background-color: color-mix(in srgb, var(--form-choice-background), black 12%);
+  border-color: transparent;
+}
+
+.research-form-choice[data-color='maroon'] {
+  --form-choice-background: var(--color-primary);
+}
+
+.research-form-choice[data-color='blue'] {
+  --form-choice-background: var(--color-secondary);
+}
+
+.research-form-choice[data-color='gold'] {
+  --form-choice-background: var(--color-accent);
+}

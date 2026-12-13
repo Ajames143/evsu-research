@@ -8,6 +8,36 @@ const RADIO_STYLE = { marginTop: '3px' };
 
 const CHOOSE_ONE_HINT = '(Choose 1 that fit best your Paper)';
 
+const SDG_GOAL_VISUALS = {
+  'No Poverty':                            { number: 1,  color: '#e5243b', icon: 'fa-hand-holding-heart' },
+  'Zero Hunger':                           { number: 2,  color: '#dda63a', icon: 'fa-bowl-food' },
+  'Good Health and Well-being':            { number: 3,  color: '#4c9f38', icon: 'fa-heart-pulse' },
+  'Quality Education':                     { number: 4,  color: '#c5192d', icon: 'fa-graduation-cap' },
+  'Gender Equality':                       { number: 5,  color: '#ff3a21', icon: 'fa-venus-mars' },
+  'Clean Water and Sanitation':            { number: 6,  color: '#26bde2', icon: 'fa-droplet' },
+  'Affordable and Clean Energy':           { number: 7,  color: '#fcc30b', icon: 'fa-sun' },
+  'Decent Work and Economic Growth':       { number: 8,  color: '#a21942', icon: 'fa-chart-line' },
+  'Industry, Innovation and Infrastructure': { number: 9, color: '#fd6925', icon: 'fa-industry' },
+  'Reduced Inequality':                    { number: 10, color: '#dd1367', icon: 'fa-equals' },
+  'Sustainable Cities and Communities':    { number: 11, color: '#fd9d24', icon: 'fa-city' },
+  'Responsible Consumption and Production': { number: 12, color: '#bf8b2e', icon: 'fa-recycle' },
+  'Climate Action':                        { number: 13, color: '#3f7e44', icon: 'fa-earth-americas' },
+  'Life Below Water':                      { number: 14, color: '#0a97d9', icon: 'fa-fish' },
+  'Life On Land':                          { number: 15, color: '#56c02b', icon: 'fa-tree' },
+  'Peace, Justice, and Strong Institutions': { number: 16, color: '#00689d', icon: 'fa-scale-balanced' },
+  'Partnerships for the Goals':            { number: 17, color: '#19486a', icon: 'fa-people-group' },
+};
+
+function SdgGoalMark({ goal }) {
+  const visual = SDG_GOAL_VISUALS[goal] || { number: 'W', color: '#7c3aed', icon: 'fa-masks-theater' };
+  return (
+    <span className="sdg-goal-mark" style={{ '--sdg-color': visual.color }} aria-hidden="true">
+      <strong>{visual.number}</strong>
+      <i className={`fas ${visual.icon}`} />
+    </span>
+  );
+}
+
 /**
  * One card of the URDEA section: a heading, a helper line and a single-answer
  * radio group whose options are long sentences, hence the top-aligned radios.
@@ -62,7 +92,10 @@ export function SdgAgendaPicker({ title, description, questionLabel, values, age
   return (
     <div className="card" style={CARD_STYLE}>
       <div style={HEADER_STYLE}>
-        <h3 className="card__title">{title}</h3>
+        <h3 className="card__title sdg-picker__title">
+          <span className="sdg-wheel" aria-hidden="true" />
+          {title}
+        </h3>
         {description && <p>{description}</p>}
       </div>
 
@@ -73,7 +106,7 @@ export function SdgAgendaPicker({ title, description, questionLabel, values, age
 
         <div style={OPTIONS_STYLE}>
           {values.map(v => (
-            <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+            <label key={v} className={`sdg-picker__option${agenda === v ? ' is-selected' : ''}`}>
               <input
                 type="radio"
                 name="urdeaAgenda"
@@ -81,7 +114,8 @@ export function SdgAgendaPicker({ title, description, questionLabel, values, age
                 onChange={() => onSelect(v)}
                 onClick={() => { if (agenda === v) onSelect(''); }}
               />
-              {v}
+              <SdgGoalMark goal={v} />
+              <span>{v}</span>
             </label>
           ))}
         </div>

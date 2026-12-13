@@ -1,9 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { proposalsApi } from '../../api/proposalsApi';
-import { progressApi } from '../../api/progressApi';
 import { chatApi } from '../../api/chatApi';
 import LoadError from '../../components/ui/LoadError.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
@@ -12,17 +11,20 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
 import StageStepper from '../../components/proposals/StageStepper.jsx';
-import InHouseReviewPanel from '../../components/proposals/InHouseReviewPanel.jsx';
+import InHouseReviewPanel, { StudyPanel } from '../../components/proposals/InHouseReviewPanel.jsx';
 import ProposalFormPanel from '../../components/proposals/ProposalFormPanel.jsx';
+import ResearchSummaryPanel from '../../components/proposals/ResearchSummaryPanel.jsx';
 import ResearchLinksPanel from '../../components/proposals/ResearchLinksPanel.jsx';
 import LifecyclePanel from '../../components/proposals/LifecyclePanel.jsx';
 import PolicyUtilizationPanel from '../../components/proposals/PolicyUtilizationPanel.jsx';
 import OpportunityRatingsPanel from '../../components/proposals/OpportunityRatingsPanel.jsx';
+import WaysForwardPanel from '../../components/proposals/WaysForwardPanel.jsx';
 import PanelSummary from '../../components/reviews/PanelSummary.jsx';
-import MilestoneSuggestionPicker from '../../components/proposals/MilestoneSuggestionPicker.jsx';
+import ProgressUpdateModal from '../../components/proposals/ProgressUpdateModal.jsx';
 import { FEATURES } from '../../config/features.js';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
-import { getInitials, formatDate, formatBudget } from '../../utils/helpers.js';
+import { getInitials, formatDate } from '../../utils/helpers.js';
+import './ProposalDetail.css';
 import {
   STATUS_ACTIONS, SUBMISSION_TYPES, IMPLEMENTATION_STATUS, isProposalOverdue,
   TECH_TRANSFER_STAGES, COMMERCIALIZATION_STAGES, ROLE_LABELS,
@@ -50,19 +52,25 @@ const STAGE_ACCENT = {
   completed:        { bg: 'rgba(124,51,56,0.1)',    border: '#7C3338', label: '#7C3338' },
 };
 
+const OVERVIEW_TABS = [
+  { key: 'overview', label: 'Overview', icon: 'fa-info-circle' },
+  { key: 'summary-form', label: 'Summary Form', icon: 'fa-clipboard-list' },
+  { key: 'lifecycle', label: 'Research Lifecycle', icon: 'fa-route' },
+  { key: 'authors', label: 'Authors', icon: 'fa-user-friends' },
+  { key: 'study', label: 'Study', icon: 'fa-calendar-days' },
+  { key: 'classification', label: 'Classification', icon: 'fa-tags' },
+  { key: 'dost-survey', label: 'DOST Survey', icon: 'fa-list-check' },
+  { key: 'linked-research', label: 'Linked Research', icon: 'fa-link' },
+  { key: 'policy-utilization', label: 'Policy Utilization', icon: 'fa-landmark' },
+  { key: 'research-opportunities', label: 'Research Opportunities', icon: 'fa-lightbulb' },
+];
+
 const TABS = [
-  { key: 'overview',  label: 'Overview',  icon: 'fa-info-circle' },
+  ...OVERVIEW_TABS,
   { key: 'documents', label: 'Documents', icon: 'fa-paperclip' },
   { key: 'reviews',   label: 'Reviews',   icon: 'fa-clipboard-check' },
   { key: 'progress',  label: 'Progress',  icon: 'fa-tasks' },
 ];
-
-function pctColor(p) {
-  if (p === 100) return 'var(--color-success)';
-  if (p >= 75)   return 'var(--color-info)';
-  if (p >= 40)   return 'var(--color-accent)';
-  return 'var(--color-danger)';
-}
 
 const UPDATE_REQUEST_TEMPLATES = [
   "Kindly update your progress and milestone status for this period.",
@@ -75,6 +83,7 @@ export default function ProposalDetail() {
   const { id }       = useParams();
   const { user }     = useAuth();
   const navigate     = useNavigate();
+  const { hash }     = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data, loading, error, refetch } = useFetch(`/proposals/${id}`);
   const { data: panelData } = useFetch(FEATURES.evaluatorScoring ? `/reviews/${id}/panel` : null);
@@ -92,13 +101,20 @@ export default function ProposalDetail() {
 
   // ── Progress Update (Authors & Reviewers) ──────────────────────────────────
   const [showProgressModal,   setShowProgressModal]   = useState(false);
-  const [progressForm,        setProgressForm]        = useState({ milestone: '', percentage: '', remarks: '' });
-  const [progressSaving,      setProgressSaving]      = useState(false);
 
   // ── Admin Request Update ───────────────────────────────────────────────────
   const [showRequestUpdateModal, setShowRequestUpdateModal] = useState(false);
   const [requestUpdateMsg,       setRequestUpdateMsg]       = useState('');
   const [requestUpdateSaving,    setRequestUpdateSaving]    = useState(false);
+
+  const clearPolicyUtilizationAction = useCallback(() => {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      next.delete('action');
+      next.set('tab', 'policy-utilization');
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
 
   // ── Team Chat ──────────────────────────────────────────────────────────────
   const [showTeamModal,        setShowTeamModal]        = useState(false);
@@ -156,7 +172,7 @@ export default function ProposalDetail() {
   const {
     proposal, documents = [], progress_updates = [], reviews = [], form_options = [],
     presenter_entries = [], co_author_entries = [], outcome_links = {},
-    authors = [],
+    authors = [], submission_readiness: submissionReadiness,
   } = data || {};
 
   const canReview = Boolean(
@@ -179,28 +195,30 @@ export default function ProposalDetail() {
   ));
   const isAuthor = isOwner || isCoAuthor;
   const accent        = STAGE_ACCENT[proposal?.stage] || STAGE_ACCENT.draft;
-  const progress      = Number(proposal?.progress_percent) || 0;
-  const progressColor = progress === 100
-    ? 'var(--color-success)'
-    : progress >= 60 ? 'var(--color-primary)' : 'var(--color-warning)';
+  const recordedProgress = Number(proposal?.progress_percent) || 0;
   const isCompleted = Boolean(
     proposal && (
       proposal.stage === 'completed' ||
       proposal.status === 'completed' ||
       proposal.submission_type === 'complete_paper' ||
-      progress >= 100
+      recordedProgress >= 100
     )
+  );
+  const progress = isPaper
+    ? (submissionReadiness ? Math.floor(100 * submissionReadiness.completed / submissionReadiness.total) : null)
+    : (isCompleted ? 100 : recordedProgress);
+  const progressLabel = progress === null ? '—' : `${progress}%`;
+  const canFillPaperFields = isPaper && progress !== null && progress < 100 &&
+    isAuthor && user?.role === 'faculty' && ['draft', 'revision'].includes(proposal.status);
+  const progressColor = progress === 100
+    ? 'var(--color-success)'
+    : progress >= 60 ? 'var(--color-primary)' : 'var(--color-warning)';
+  const canLogProgress = Boolean(
+    isAuthor && !isCompleted && proposal?.submission_type === 'proposal' && proposal?.stage === 'ongoing'
   );
 
   // ── Progress modal opener (memoized callback) ──────────────────────────────
-  const openProgressModal = useCallback(() => {
-    setProgressForm({
-      milestone: '',
-      percentage: proposal?.progress_percent || 0,
-      remarks: '',
-    });
-    setShowProgressModal(true);
-  }, [proposal?.progress_percent]);
+  const openProgressModal = useCallback(() => setShowProgressModal(true), []);
 
   // ── Automatically open progress modal if navigated with ?action=log-progress (Authors)
   // or request update modal if navigated with ?action=request-update (Admins/Reviewers)
@@ -208,15 +226,18 @@ export default function ProposalDetail() {
   useEffect(() => {
     const actionParam = searchParams.get('action');
     const tabParam = searchParams.get('tab');
-    if (tabParam && ['overview', 'documents', 'reviews', 'progress'].includes(tabParam)) {
-      setActiveTab(tabParam);
+    if (hash === '#policy-utilization' || actionParam === 'add-policy-utilization') {
+      setActiveTab('policy-utilization');
+    } else {
+      setActiveTab(TABS.some(tab => tab.key === tabParam) ? tabParam : 'overview');
     }
-    if (actionParam === 'log-progress' && proposal && !isCompleted && isAuthor) {
+    if (actionParam === 'log-progress' && proposal && canLogProgress) {
       setActiveTab('progress');
       openProgressModal();
       setSearchParams(prev => {
         const next = new URLSearchParams(prev);
         next.delete('action');
+        next.set('tab', 'progress');
         return next;
       }, { replace: true });
     }
@@ -228,7 +249,7 @@ export default function ProposalDetail() {
         return next;
       }, { replace: true });
     }
-  }, [searchParams, proposal, isCompleted, isAuthor, canReview, openProgressModal, setSearchParams]);
+  }, [searchParams, hash, proposal, canLogProgress, canReview, openProgressModal, setSearchParams]);
 
   // ── Early returns ──────────────────────────────────────────────────────────
   if (loading) return <ProposalDetailSkeleton />;
@@ -248,6 +269,9 @@ export default function ProposalDetail() {
     reviews:   reviews.length       || null,
     progress:  progress_updates.length || null,
   };
+  const showOverview = OVERVIEW_TABS.some(tab => tab.key === activeTab);
+  const showSection = key => activeTab === 'overview' || activeTab === key;
+  const canCompleteForm = ['draft', 'revision'].includes(proposal.status);
 
   // ── Overdue badge label for hero ───────────────────────────────────────────
   const overdueBadge = isOverdue ? (
@@ -311,33 +335,6 @@ export default function ProposalDetail() {
     } finally { setSubmitting(false); }
   };
 
-  const handleProgressSubmit = async (e) => {
-    e?.preventDefault?.();
-    if (!progressForm.milestone.trim()) {
-      setFlash({ type: 'danger', msg: 'Milestone name is required.' });
-      return;
-    }
-    setProgressSaving(true);
-    try {
-      await progressApi.add({
-        proposal_id: proposal.id,
-        milestone: progressForm.milestone.trim(),
-        percentage: Number(progressForm.percentage) || 0,
-        remarks: progressForm.remarks.trim(),
-      });
-      setFlash({
-        type: 'success',
-        msg: 'Progress update logged successfully! Notifications sent to research team and administrators.',
-      });
-      setShowProgressModal(false);
-      refetch();
-    } catch (err) {
-      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to save progress update.' });
-    } finally {
-      setProgressSaving(false);
-    }
-  };
-
   const openRequestUpdateModal = () => {
     setRequestUpdateMsg('Kindly update your research progress and milestone status.');
     setShowRequestUpdateModal(true);
@@ -360,9 +357,34 @@ export default function ProposalDetail() {
     }
   };
 
+  const changeTab = (tabKey) => {
+    setActiveTab(tabKey);
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      if (tabKey === 'overview') next.delete('tab');
+      else next.set('tab', tabKey);
+      return next;
+    }, { replace: true });
+  };
+
+  const navigateTabs = (event, index) => {
+    const last = TABS.length - 1;
+    const indexByKey = {
+      ArrowLeft: index === 0 ? last : index - 1,
+      ArrowRight: index === last ? 0 : index + 1,
+      Home: 0,
+      End: last,
+    };
+    if (!Object.hasOwn(indexByKey, event.key)) return;
+    event.preventDefault();
+    const tab = TABS[indexByKey[event.key]];
+    changeTab(tab.key);
+    event.currentTarget.parentElement.querySelector(`#research-tab-${tab.key}`)?.focus();
+  };
+
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <div className="content animate-in" style={{ paddingTop: 0 }}>
+    <div className="content animate-in research-detail" style={{ paddingTop: 0, '--research-accent': accent.border }}>
 
       {/* Flash */}
       {flash && (
@@ -372,14 +394,8 @@ export default function ProposalDetail() {
       )}
 
       {/* ── Hero Header ────────────────────────────────────────────────────── */}
-      <div style={{
+      <section className="research-detail__hero" style={{
         background: `linear-gradient(135deg, ${accent.bg} 0%, var(--bg-body) 100%)`,
-        borderBottom: `3px solid ${accent.border}`,
-        padding: 'var(--space-5) var(--content-pad-x) var(--space-6)',
-        marginBottom: 'var(--space-5)',
-        marginLeft:  'calc(-1 * var(--content-pad-x))',
-        marginRight: 'calc(-1 * var(--content-pad-x))',
-        marginTop: 0,
       }}>
         {/* Breadcrumb */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)' }}>
@@ -395,8 +411,8 @@ export default function ProposalDetail() {
         </div>
 
         {/* Title row */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-5)', flexWrap: 'wrap' }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="research-detail__title-row">
+          <div className="research-detail__title-block">
             {/* Badges */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
               <StatusBadge kind="stage" status={proposal.stage} submissionType={proposal.submission_type} />
@@ -427,7 +443,7 @@ export default function ProposalDetail() {
             </div>
 
             {/* Title */}
-            <h1 style={{ fontSize: 'clamp(1.1rem, 1.5vw + 0.8rem, 1.5rem)', fontFamily: 'var(--font-heading)', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.3, marginBottom: 'var(--space-3)', maxWidth: '72ch' }}>
+            <h1 className="research-detail__title">
               {proposal.title}
             </h1>
 
@@ -455,10 +471,10 @@ export default function ProposalDetail() {
                   <i className="fas fa-building" />{proposal.department}
                 </span>
               )}
-              {proposal.cycle_year && (
+              {(proposal.cycle_year || proposal.quarter) && (
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <i className="fas fa-calendar" />
-                  {proposal.cycle_year}{proposal.quarter ? ` · Q${proposal.quarter}` : ''}
+                  {[proposal.cycle_year, proposal.quarter && `Q${proposal.quarter}`].filter(Boolean).join(' · ')}
                 </span>
               )}
               {proposal.submitted_at && (
@@ -471,26 +487,30 @@ export default function ProposalDetail() {
           </div>
 
           {/* Action buttons */}
-          <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center', flexShrink: 0 }}>
+          <div className="research-detail__actions" aria-label="Research actions">
+            <span className="research-detail__actions-label">Actions</span>
             {FEATURES.chat && (
-            <button className="btn btn--ghost btn--sm" onClick={handleTeamChatClick} disabled={chatLoading || teamUsersLoading}>
+            <button className="btn btn--secondary btn--sm" onClick={handleTeamChatClick} disabled={chatLoading || teamUsersLoading}>
               {(chatLoading || teamUsersLoading) ? <i className="fas fa-circle-notch fa-spin" /> : <i className="fas fa-comments" />}
               {' '}Team Chat
             </button>
             )}
 
             {FEATURES.chat && proposal.author_user_id && user?.id !== proposal.author_user_id && (
-              <button className="btn btn--ghost btn--sm" onClick={() => openDirectMessage(proposal.author_user_id)} disabled={msgLoading}>
+              <button className="btn btn--secondary btn--sm" onClick={() => openDirectMessage(proposal.author_user_id)} disabled={msgLoading}>
                 {msgLoading ? <i className="fas fa-circle-notch fa-spin" /> : <i className="fas fa-comment-dots" />}
                 {' '}Message Author
               </button>
             )}
 
+            {isAuthor && (
+              <Link to={`/research/${id}/edit`} className="btn btn--warning btn--sm">
+                <i className="fas fa-pen" /> Edit
+              </Link>
+            )}
+
             {isAuthor && ['draft', 'revision'].includes(proposal.status) && (
               <>
-                <Link to={`/research/${id}/edit`} className="btn btn--ghost btn--sm">
-                  <i className="fas fa-pen" /> Edit
-                </Link>
                 <button className="btn btn--primary btn--sm" onClick={handleSubmitForReview} disabled={submitting}>
                   {submitting ? <><i className="fas fa-spinner fa-spin" /> Submitting…</> : <><i className="fas fa-paper-plane" /> Submit for Review</>}
                 </button>
@@ -498,7 +518,7 @@ export default function ProposalDetail() {
             )}
 
             {/* Log Progress for Lead & Co-Authors — only for active proposals, not completed research */}
-            {!isCompleted && isAuthor && ['approved', 'ongoing', 'under_review'].includes(proposal.status) && (
+            {canLogProgress && (
               <button
                 className="btn btn--primary btn--sm"
                 onClick={openProgressModal}
@@ -511,9 +531,8 @@ export default function ProposalDetail() {
             {/* Request Progress Update for Admins & Reviewers — only for active proposals */}
             {!isCompleted && canReview && ['submitted', 'under_review', 'approved', 'ongoing', 'revision'].includes(proposal.status) && (
               <button
-                className="btn btn--outline btn--sm"
+                className="btn btn--primary btn--sm"
                 onClick={openRequestUpdateModal}
-                style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}
                 title="Ask the research authors to provide a progress update"
               >
                 <i className="fas fa-bullhorn" /> Request Update
@@ -554,10 +573,29 @@ export default function ProposalDetail() {
             )}
 
             {user?.role === 'admin' && (
-              <button className="btn btn--danger btn--sm" onClick={() => setShowDeleteConfirm(true)} title="Delete">
+              <button className="btn btn--danger btn--sm" onClick={() => setShowDeleteConfirm(true)} title="Delete research" aria-label="Delete research">
                 <i className="fas fa-trash" />
               </button>
             )}
+          </div>
+        </div>
+
+        <div className="research-detail__summary" aria-label="Research summary">
+          <button type="button" className="research-detail__summary-item" onClick={() => changeTab('progress')}>
+            <span className="research-detail__summary-icon"><i className="fas fa-chart-line" /></span>
+            <span><strong>{progressLabel}</strong><small>{isPaper ? 'Submission readiness' : 'Overall progress'}</small></span>
+          </button>
+          <button type="button" className="research-detail__summary-item" onClick={() => changeTab('documents')}>
+            <span className="research-detail__summary-icon"><i className="fas fa-paperclip" /></span>
+            <span><strong>{documents.length}</strong><small>Document{documents.length === 1 ? '' : 's'}</small></span>
+          </button>
+          <button type="button" className="research-detail__summary-item" onClick={() => changeTab('reviews')}>
+            <span className="research-detail__summary-icon"><i className="fas fa-clipboard-check" /></span>
+            <span><strong>{reviews.length}</strong><small>Review{reviews.length === 1 ? '' : 's'}</small></span>
+          </button>
+          <div className="research-detail__summary-item">
+            <span className="research-detail__summary-icon"><i className="fas fa-calendar-check" /></span>
+            <span><strong>{proposal.end_date ? formatDate(proposal.end_date) : 'Not set'}</strong><small>Target completion</small></span>
           </div>
         </div>
 
@@ -597,400 +635,316 @@ export default function ProposalDetail() {
             </div>
           </div>
         )}
-      </div>
+      </section>
 
-      {/* ── Two-column layout ────────────────────────────────────────────────── */}
-      <div className="split" style={{ gap: 'var(--space-5)' }}>
-
-        {/* ── LEFT: Tabbed body ──────────────────────────────────────────────── */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', minWidth: 0 }}>
-
-          {/* Tab bar */}
-          <div style={{ display: 'flex', gap: 4, borderBottom: '2px solid var(--border-color)', overflowX: 'auto' }}>
-            {TABS.map(tab => {
-              const badge    = tabBadge[tab.key];
-              const isActive = activeTab === tab.key;
-              return (
-                <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 7,
-                  padding: '10px 16px', border: 'none', background: 'none', cursor: 'pointer',
-                  fontSize: 'var(--text-sm)', fontWeight: isActive ? 700 : 500,
-                  color: isActive ? accent.label : 'var(--text-muted)',
-                  borderBottom: `2px solid ${isActive ? accent.border : 'transparent'}`,
-                  marginBottom: -2, whiteSpace: 'nowrap',
-                  transition: 'color var(--transition-fast), border-color var(--transition-fast)',
-                }}>
-                  <i className={`fas ${tab.icon}`} style={{ fontSize: '0.78rem' }} />
-                  {tab.label}
-                  {badge > 0 && (
-                    <span style={{
-                      fontSize: '0.67rem', fontWeight: 700, minWidth: 18, textAlign: 'center',
-                      padding: '1px 6px', borderRadius: 'var(--radius-full)',
-                      background: isActive ? accent.border : 'var(--border-color)',
-                      color: isActive ? '#fff' : 'var(--text-muted)',
-                    }}>{badge}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* ── Overview ──────────────────────────────────────────────────── */}
-          {activeTab === 'overview' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-
-              {/* Where the whole project stands on every track (domain/lifecycle.js) */}
-              <LifecyclePanel proposalId={proposal.id} />
-
-              {/* Authors card */}
-              <div className="card" style={{ padding: 'var(--space-6)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--space-5)' }}>
-                  <div style={{ width: 34, height: 34, borderRadius: 'var(--radius-md)', background: 'var(--color-primary-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <i className="fas fa-user-friends" style={{ color: 'var(--color-primary)', fontSize: '0.9rem' }} />
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Authors</div>
-                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Research team members</div>
-                  </div>
-                </div>
-                <AuthorPanel proposalId={proposal.id} readOnly={!(isAuthor || user?.role === 'admin' || user?.role === 'coordinator')} />
-              </div>
-
-              {/* The In-House Review form's own answers — complete papers only */}
-              <InHouseReviewPanel
-                proposal={proposal}
-                presenterEntries={presenter_entries}
-                coAuthorEntries={co_author_entries}
-              />
-
-              <ResearchLinksPanel proposalId={proposal.id} />
-
-              <PolicyUtilizationPanel proposalId={proposal.id} />
-
-              {/* The R&D Proposal form's own answers — proposals only */}
-              <ProposalFormPanel
-                proposal={proposal}
-                documents={documents}
-                formOptions={form_options}
-              />
-
-              {/* Review Panel */}
-              {panelData && panelData.assigned_count > 0 && (
-                <div className="card" style={{ padding: 'var(--space-6)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--space-5)' }}>
-                    <div style={{ width: 34, height: 34, borderRadius: 'var(--radius-md)', background: 'var(--color-secondary-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <i className="fas fa-users" style={{ color: 'var(--color-secondary)', fontSize: '0.9rem' }} />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Review Panel</div>
-                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                        {panelData.assigned_count} reviewer{panelData.assigned_count !== 1 ? 's' : ''} assigned
-                      </div>
-                    </div>
-                  </div>
-                  <PanelSummary panel={panelData} />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ── Documents ────────────────────────────────────────────────── */}
-          {activeTab === 'documents' && (
-            <div className="card" style={{ padding: 'var(--space-6)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--space-5)' }}>
-                <div style={{ width: 34, height: 34, borderRadius: 'var(--radius-md)', background: 'var(--color-danger-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <i className="fas fa-paperclip" style={{ color: 'var(--color-danger)', fontSize: '0.9rem' }} />
-                </div>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Attached Documents</div>
-                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{documents.length} file{documents.length !== 1 ? 's' : ''}</div>
-                </div>
-              </div>
-
-              {documents.length === 0 ? (
-                <EmptyState icon="fa-folder-open" title="No documents yet" body="Documents submitted with this proposal will appear here." />
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                  {documents.map(d => {
-                    const ext = d.file_name?.split('.').pop().toLowerCase();
-                    const isPdf = ext === 'pdf';
-                    const isDoc = ext === 'doc' || ext === 'docx';
-                    const isExcel = ext === 'xls' || ext === 'xlsx';
-                    const icon = isPdf ? 'fa-file-pdf' : isDoc ? 'fa-file-word' : isExcel ? 'fa-file-excel' : 'fa-file';
-                    const iconColor = isPdf ? 'var(--color-danger)' : isDoc ? '#3b82f6' : isExcel ? '#16a34a' : 'var(--text-muted)';
-                    const fileUrl = d.file_path?.startsWith('/') ? d.file_path : `/${d.file_path}`;
-
-                    return (
-                      <div
-                        key={d.id}
-                        style={{
-                          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                          gap: 'var(--space-3)', padding: 'var(--space-3) var(--space-4)',
-                          borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)',
-                          color: 'var(--text-primary)', background: 'var(--bg-input)',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', minWidth: 0, flex: 1 }}>
-                          <i className={`fas ${icon}`} style={{ color: iconColor, fontSize: '1.25rem', flexShrink: 0 }} />
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, wordBreak: 'break-word' }}>
-                              {d.file_name}
-                            </div>
-                            {d.file_size > 0 && (
-                              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                                {d.file_size >= 1048576 ? `${(d.file_size / 1048576).toFixed(1)} MB` : `${Math.round(d.file_size / 1024)} KB`}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                          <a
-                            href={fileUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="btn btn--ghost btn--sm"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                            title={`View ${d.file_name}`}
-                          >
-                            <i className="fas fa-eye" />
-                            <span>View</span>
-                          </a>
-                          <a
-                            href={fileUrl}
-                            download={d.file_name}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="btn btn--outline btn--sm"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}
-                            title={`Download ${d.file_name}`}
-                          >
-                            <i className="fas fa-download" />
-                            <span>Download</span>
-                          </a>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ── Reviews ──────────────────────────────────────────────────── */}
-          {activeTab === 'reviews' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-              {reviews.length === 0 ? (
-                <div className="card" style={{ padding: 'var(--space-6)' }}>
-                  <EmptyState icon="fa-clipboard-list" title="No reviews yet" body="Panel reviews and decisions will appear here once the review process begins." />
-                </div>
-              ) : reviews.map(r => {
-                const dc = r.decision === 'approve' ? 'var(--color-success)' : 'var(--color-warning)';
-                const db = r.decision === 'approve' ? 'var(--color-success-light)' : 'var(--color-warning-light)';
-                return (
-                  <div key={r.id} className="card" style={{ padding: 'var(--space-5)', borderLeft: `4px solid ${dc}` }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-3)', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                        <div style={{ width: 34, height: 34, borderRadius: '50%', background: `${dc}20`, border: `2px solid ${dc}44`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                          <i className="fas fa-user" style={{ color: dc, fontSize: '0.8rem' }} />
-                        </div>
-                        <div>
-                          <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--text-primary)' }}>{r.reviewer_name || 'Anonymous Reviewer'}</div>
-                          {r.total_score != null && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Score: <strong style={{ color: dc }}>{r.total_score}</strong></div>}
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexShrink: 0 }}>
-                        <span style={{ fontSize: 'var(--text-xs)', fontWeight: 700, padding: '3px 10px', borderRadius: 'var(--radius-full)', background: db, color: dc, border: `1px solid ${dc}44`, textTransform: 'capitalize' }}>{r.decision || 'Pending'}</span>
-                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{formatDate(r.created_at)}</span>
-                      </div>
-                    </div>
-                    {r.comments && (
-                      <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6, padding: 'var(--space-3)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', borderLeft: `3px solid ${dc}55` }}>
-                        {r.comments}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* ── Progress ─────────────────────────────────────────────────── */}
-          {activeTab === 'progress' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-              {/* Progress Summary & Action Header Card */}
-              <div className="card" style={{ padding: 'var(--space-5)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <h3 style={{ margin: 0, fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--text-primary)' }}>Research Progress & Milestones</h3>
-                      <span style={{ fontSize: '1.25rem', fontWeight: 800, color: progressColor }}>{progress}%</span>
-                    </div>
-                    <p style={{ margin: '4px 0 0', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                      Track implementation milestones, deliverables, and notify administrators and research team members.
-                    </p>
-                  </div>
-                  <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
-                    {isCompleted && (
-                      <span className="badge badge--success" style={{ padding: '6px 12px', fontSize: 'var(--text-xs)', fontWeight: 600 }}>
-                        <i className="fas fa-check-circle" /> Research Completed (100%)
-                      </span>
-                    )}
-                    {!isCompleted && canReview && (
-                      <button className="btn btn--outline btn--sm" onClick={openRequestUpdateModal} style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}>
-                        <i className="fas fa-bullhorn" /> Request Update
-                      </button>
-                    )}
-                    {!isCompleted && isAuthor && (
-                      <button className="btn btn--primary btn--sm" onClick={openProgressModal}>
-                        <i className="fas fa-plus-circle" /> Log Progress Update
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div style={{ marginTop: 'var(--space-4)', height: 8, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
-                  <div style={{ height: '100%', width: `${progress}%`, background: progressColor, borderRadius: 'var(--radius-full)', transition: 'width 0.6s ease' }} />
-                </div>
-              </div>
-
-              {progress_updates.length === 0 ? (
-                <div className="card" style={{ padding: 'var(--space-8)', textAlign: 'center' }}>
-                  <EmptyState
-                    icon={isCompleted ? "fa-check-circle" : "fa-chart-line"}
-                    title={isCompleted ? "Research Completed" : "No progress updates yet"}
-                    body={isCompleted ? "This research is already marked complete. Progress updates are only recorded during active proposal implementation." : "Milestone updates will appear here as the research progresses."}
-                  />
-                  {!isCompleted && canReview && (
-                    <button className="btn btn--outline btn--sm" onClick={openRequestUpdateModal} style={{ marginTop: 'var(--space-3)', borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}>
-                      <i className="fas fa-bullhorn" /> Request Update
-                    </button>
-                  )}
-                  {!isCompleted && isAuthor && (
-                    <button className="btn btn--primary btn--sm" onClick={openProgressModal} style={{ marginTop: 'var(--space-3)' }}>
-                      <i className="fas fa-plus-circle" /> Log First Milestone
-                    </button>
-                  )}
-                </div>
-              ) : progress_updates.map((p, idx) => {
-                const pct    = Number(p.percentage) || 0;
-                const pColor = pct === 100 ? 'var(--color-success)' : pct >= 50 ? 'var(--color-primary)' : 'var(--color-warning)';
-                return (
-                  <div key={p.id} className="card" style={{ padding: 'var(--space-5)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-3)' }}>
-                      <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-start' }}>
-                        <div style={{ width: 28, height: 28, borderRadius: '50%', background: `${pColor}22`, border: `2px solid ${pColor}55`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 2 }}>
-                          <span style={{ fontSize: '0.67rem', fontWeight: 800, color: pColor }}>{progress_updates.length - idx}</span>
-                        </div>
-                        <div>
-                          <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--text-primary)', marginBottom: 3 }}>{p.milestone}</div>
-                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{formatDate(p.created_at)}</div>
-                        </div>
-                      </div>
-                      <span style={{ fontSize: '1.25rem', fontWeight: 800, color: pColor, fontFamily: 'var(--font-heading)', flexShrink: 0 }}>{pct}%</span>
-                    </div>
-                    <div style={{ height: 6, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
-                      <div style={{ height: '100%', width: `${pct}%`, background: pColor, borderRadius: 'var(--radius-full)', transition: 'width 0.5s ease' }} />
-                    </div>
-                    {p.remarks && <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 0, marginTop: 12 }}>{p.remarks}</p>}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+      <div className="research-detail__layout">
+        {/* Tab bar */}
+        <div className="research-detail__tabs" role="tablist" aria-label="Research information">
+          {TABS.map((tab, index) => {
+            const badge    = tabBadge[tab.key];
+            const isActive = activeTab === tab.key;
+            return (
+              <button key={tab.key} type="button" onClick={() => changeTab(tab.key)} role="tab"
+                id={`research-tab-${tab.key}`}
+                aria-selected={isActive}
+                aria-controls={isActive ? `research-panel-${tab.key}` : undefined}
+                tabIndex={isActive ? 0 : -1}
+                onKeyDown={event => navigateTabs(event, index)}
+                className="research-detail__tab">
+                {tab.icon && <i className={`fas ${tab.icon}`} aria-hidden="true" />}
+                {tab.label}
+                {badge > 0 && <span className="research-detail__tab-count">{badge}</span>}
+              </button>
+            );
+          })}
         </div>
 
-        {/* ── RIGHT: Sidebar ────────────────────────────────────────────────── */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+        {/* ── Overview ──────────────────────────────────────────────────── */}
+        {showOverview && (
+          <div role="tabpanel" id={`research-panel-${activeTab}`} aria-labelledby={`research-tab-${activeTab}`} className="research-detail__overview">
+            {showSection('summary-form') && (
+              <ResearchSummaryPanel
+                proposal={proposal}
+                authors={authors}
+                documents={documents}
+                showMissingFields={canCompleteForm}
+                editTo={canCompleteForm && isAuthor && user?.role === 'faculty' ? `/research/${id}/edit?mode=gaps` : undefined}
+              />
+            )}
 
-          {/* Details card */}
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-            <div style={{ padding: 'var(--space-4) var(--space-5)', borderBottom: '1px solid var(--border-color)', background: `linear-gradient(135deg, ${accent.bg}, transparent)` }}>
-              <div style={{ fontWeight: 700, fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>Details</div>
-            </div>
+            {/* Where the whole project stands on every track (domain/lifecycle.js) */}
+            {showSection('lifecycle') && <LifecyclePanel proposalId={proposal.id} />}
 
-            {/* Progress bar */}
-            <div style={{ padding: 'var(--space-4) var(--space-5)', borderBottom: '1px solid var(--border-color-subtle)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Progress</span>
-                <span style={{ fontSize: '1.1rem', fontWeight: 800, color: progressColor, fontFamily: 'var(--font-heading)' }}>{progress}%</span>
+            {/* Authors card */}
+            {showSection('authors') && <div className="card" style={{ padding: 'var(--space-6)' }}>
+              <div style={{ marginBottom: 'var(--space-5)' }}>
+                <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Authors</div>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Research team members</div>
               </div>
-              <div style={{ height: 8, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${progress}%`, background: progressColor, borderRadius: 'var(--radius-full)', transition: 'width 0.7s ease' }} />
-              </div>
-            </div>
+              <AuthorPanel proposalId={proposal.id} readOnly={!((isOwner && user?.role === 'faculty') || user?.role === 'admin' || user?.role === 'coordinator')} />
+            </div>}
 
-            {/* Rows */}
-            <div style={{ padding: 'var(--space-2) 0' }}>
-              {[
-                { icon: 'fa-tag',                 label: 'Type',       value: SUBMISSION_TYPES[proposal.submission_type] },
-                { icon: 'fa-calendar-day',        label: 'Start Date', value: proposal.start_date ? formatDate(proposal.start_date) : null },
-                { icon: 'fa-calendar-check',      label: 'End Date',   value: proposal.end_date   ? formatDate(proposal.end_date)   : null },
-                { icon: 'fa-wallet',              label: 'Budget',     value: proposal.budget ? formatBudget(proposal.budget) : null },
-                // Presenter name, campus, college and proponents are a section of
-                // the Proposal form, so ProposalFormPanel shows them for that
-                // track. The paper form has no such section — campus stays here.
-                ...(proposal.submission_type === 'proposal' ? [] : [
-                  { icon: 'fa-map-marker-alt', label: 'Campus', value: proposal.presenter_campus || null },
-                ]),
-              ].filter(r => r.value).map(row => (
-                <div key={row.label} style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-3)', padding: 'var(--space-2) var(--space-5)', fontSize: 'var(--text-sm)', transition: 'background var(--transition-fast)' }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-input)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                >
-                  <i className={`fas ${row.icon}`} style={{ color: accent.label, fontSize: '0.72rem', marginTop: 4, width: 14, flexShrink: 0, textAlign: 'center' }} />
-                  <span style={{ color: 'var(--text-muted)', flexShrink: 0, minWidth: 76 }}>{row.label}</span>
-                  <span style={{ fontWeight: 600, color: 'var(--text-primary)', flex: 1, textAlign: 'right', wordBreak: 'break-word' }}>{row.value}</span>
-                </div>
-              ))}
-            </div>
-          </div>
+            {showSection('study') && !isPaper && <StudyPanel proposal={proposal} />}
 
-          {/* ── Research Opportunities (migration 083) — replaces the three
-               yes/no potential tags, which now follow ORME's official rating ── */}
-          <OpportunityRatingsPanel proposalId={proposal.id} onError={msg => setFlash({ type: 'danger', msg })} />
-
-          {/* ── Post-completion cross-links (Published / Policy / Tech Transfer) ── */}
-          {(proposal.stage === 'completed' || !!proposal.is_published_study) && (
-            <JourneyTimeline
+            {/* The In-House Review form's own answers — complete papers only */}
+            <InHouseReviewPanel
               proposal={proposal}
-              isPublished={!!proposal.is_published_study}
-              userRole={user?.role}
-              outcomeLinks={outcome_links}
+              presenterEntries={presenter_entries}
+              coAuthorEntries={co_author_entries}
+              section={activeTab}
             />
-          )}
 
-          {/* Recent milestones */}
-          {progress_updates.length > 0 && (
-            <div className="card" style={{ padding: 'var(--space-4) var(--space-5)' }}>
-              <div style={{ fontWeight: 700, fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 'var(--space-4)' }}>
-                Recent Milestones
+            <ProposalFormPanel proposal={proposal} documents={documents} formOptions={form_options} section={activeTab} />
+
+            {showSection('study') && <WaysForwardPanel proposal={proposal} />}
+
+            {activeTab === 'dost-survey' && !isPaper && (
+              <div className="card">
+                <EmptyState title="DOST Survey" body="DOST Survey answers are collected for Complete Paper submissions." />
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                {progress_updates.slice(0, 4).map(p => {
-                  const pct    = Number(p.percentage) || 0;
-                  const pColor = pct === 100 ? 'var(--color-success)' : pct >= 50 ? 'var(--color-primary)' : 'var(--color-warning)';
+            )}
+
+            {showSection('linked-research') && <>
+              <ResearchLinksPanel proposalId={proposal.id} />
+              {(proposal.stage === 'completed' || !!proposal.is_published_study) && (
+                <JourneyTimeline proposal={proposal} isPublished={!!proposal.is_published_study} userRole={user?.role} outcomeLinks={outcome_links} />
+              )}
+            </>}
+
+            {showSection('policy-utilization') && <div id="policy-utilization">
+              <PolicyUtilizationPanel
+                proposalId={proposal.id}
+                autoOpen={searchParams.get('action') === 'add-policy-utilization'}
+                onAutoOpenHandled={clearPolicyUtilizationAction}
+              />
+            </div>}
+
+            {showSection('research-opportunities') && (
+              <OpportunityRatingsPanel proposalId={proposal.id} onError={msg => setFlash({ type: 'danger', msg })} />
+            )}
+
+            {/* Review Panel */}
+            {activeTab === 'overview' && panelData && panelData.assigned_count > 0 && (
+              <div className="card" style={{ padding: 'var(--space-6)' }}>
+                <div style={{ marginBottom: 'var(--space-5)' }}>
+                  <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Review Panel</div>
+                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                    {panelData.assigned_count} reviewer{panelData.assigned_count !== 1 ? 's' : ''} assigned
+                  </div>
+                </div>
+                <PanelSummary panel={panelData} />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Documents ────────────────────────────────────────────────── */}
+        {activeTab === 'documents' && (
+          <div className="card" role="tabpanel" id="research-panel-documents" aria-labelledby="research-tab-documents" style={{ padding: 'var(--space-6)' }}>
+            <div style={{ marginBottom: 'var(--space-5)' }}>
+              <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Attached Documents</div>
+              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{documents.length} file{documents.length !== 1 ? 's' : ''}</div>
+            </div>
+
+            {documents.length === 0 ? (
+              <EmptyState icon="fa-folder-open" title="No documents yet" body="Documents submitted with this proposal will appear here." />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                {documents.map(d => {
+                  const ext = d.file_name?.split('.').pop().toLowerCase();
+                  const isPdf = ext === 'pdf';
+                  const isDoc = ext === 'doc' || ext === 'docx';
+                  const isExcel = ext === 'xls' || ext === 'xlsx';
+                  const icon = isPdf ? 'fa-file-pdf' : isDoc ? 'fa-file-word' : isExcel ? 'fa-file-excel' : 'fa-file';
+                  const iconColor = isPdf ? 'var(--color-danger)' : isDoc ? '#3b82f6' : isExcel ? '#16a34a' : 'var(--text-muted)';
+                  const fileUrl = d.file_path?.startsWith('/') ? d.file_path : `/${d.file_path}`;
+
                   return (
-                    <div key={p.id}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)', marginBottom: 4 }}>
-                        <span style={{ fontWeight: 600, color: 'var(--text-primary)', flex: 1, marginRight: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.milestone}</span>
-                        <span style={{ color: pColor, fontWeight: 700, flexShrink: 0 }}>{pct}%</span>
+                    <div className="research-detail__file"
+                      key={d.id}
+                      style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                        gap: 'var(--space-3)', padding: 'var(--space-3) var(--space-4)',
+                        borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)',
+                        color: 'var(--text-primary)', background: 'var(--bg-input)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', minWidth: 0, flex: 1 }}>
+                        <i className={`fas ${icon}`} style={{ color: iconColor, fontSize: '1.25rem', flexShrink: 0 }} />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, wordBreak: 'break-word' }}>
+                            {d.file_name}
+                          </div>
+                          {d.file_size > 0 && (
+                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                              {d.file_size >= 1048576 ? `${(d.file_size / 1048576).toFixed(1)} MB` : `${Math.round(d.file_size / 1024)} KB`}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      <div style={{ height: 4, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
-                        <div style={{ height: '100%', width: `${pct}%`, background: pColor, borderRadius: 'var(--radius-full)' }} />
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                        <a
+                          href={fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn--ghost btn--sm"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          title={`View ${d.file_name}`}
+                        >
+                          <i className="fas fa-eye" />
+                          <span>View</span>
+                        </a>
+                        <a
+                          href={fileUrl}
+                          download={d.file_name}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn--outline btn--sm"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}
+                          title={`Download ${d.file_name}`}
+                        >
+                          <i className="fas fa-download" />
+                          <span>Download</span>
+                        </a>
                       </div>
                     </div>
                   );
                 })}
               </div>
-              {progress_updates.length > 4 && (
-                <button className="btn btn--ghost" style={{ width: '100%', marginTop: 'var(--space-3)', fontSize: 'var(--text-xs)' }} onClick={() => setActiveTab('progress')}>
-                  View all {progress_updates.length} updates
-                </button>
-              )}
+            )}
+          </div>
+        )}
+
+        {/* ── Reviews ──────────────────────────────────────────────────── */}
+        {activeTab === 'reviews' && (
+          <div role="tabpanel" id="research-panel-reviews" aria-labelledby="research-tab-reviews" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            {reviews.length === 0 ? (
+              <div className="card" style={{ padding: 'var(--space-6)' }}>
+                <EmptyState icon="fa-clipboard-list" title="No reviews yet" body="Panel reviews and decisions will appear here once the review process begins." />
+              </div>
+            ) : reviews.map(r => {
+              const dc = r.decision === 'approve' ? 'var(--color-success)' : 'var(--color-warning)';
+              const db = r.decision === 'approve' ? 'var(--color-success-light)' : 'var(--color-warning-light)';
+              return (
+                <div key={r.id} className="card" style={{ padding: 'var(--space-5)', borderLeft: `4px solid ${dc}` }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-3)', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                      <div style={{ width: 34, height: 34, borderRadius: '50%', background: `${dc}20`, border: `2px solid ${dc}44`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <i className="fas fa-user" style={{ color: dc, fontSize: '0.8rem' }} />
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--text-primary)' }}>{r.reviewer_name || 'Anonymous Reviewer'}</div>
+                        {r.total_score != null && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Score: <strong style={{ color: dc }}>{r.total_score}</strong></div>}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexShrink: 0 }}>
+                      <span style={{ fontSize: 'var(--text-xs)', fontWeight: 700, padding: '3px 10px', borderRadius: 'var(--radius-full)', background: db, color: dc, border: `1px solid ${dc}44`, textTransform: 'capitalize' }}>{r.decision || 'Pending'}</span>
+                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{formatDate(r.created_at)}</span>
+                    </div>
+                  </div>
+                  {r.comments && (
+                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6, padding: 'var(--space-3)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-input)', borderLeft: `3px solid ${dc}55` }}>
+                      {r.comments}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ── Progress ─────────────────────────────────────────────────── */}
+        {activeTab === 'progress' && (
+          <div role="tabpanel" id="research-panel-progress" aria-labelledby="research-tab-progress" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            {/* Progress Summary & Action Header Card */}
+            <div className="card" style={{ padding: 'var(--space-5)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <h3 style={{ margin: 0, fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--text-primary)' }}>{isPaper ? 'In-House Review Submission Readiness' : 'Research Progress & Milestones'}</h3>
+                    <span style={{ fontSize: '1.25rem', fontWeight: 800, color: progressColor }}>{progressLabel}</span>
+                  </div>
+                  <p style={{ margin: '4px 0 0', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                    {isPaper ? (submissionReadiness
+                      ? `${submissionReadiness.completed} of ${submissionReadiness.total} submission requirements met.`
+                      : 'Submission readiness is unavailable.')
+                      : 'Track implementation milestones, deliverables, and notify administrators and research team members.'}
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {(isPaper ? progress === 100 : isCompleted) && (
+                    <span className="badge badge--success" style={{ padding: '6px 12px', fontSize: 'var(--text-xs)', fontWeight: 600 }}>
+                      <i className="fas fa-check-circle" /> {isPaper ? 'Submission requirements met' : 'Research Completed (100%)'}
+                    </span>
+                  )}
+                  {canFillPaperFields && (
+                    <Link to={`/research/${id}/edit?mode=gaps`} className="btn btn--primary btn--sm">
+                      <i className="fas fa-pen" /> Fill missing fields
+                    </Link>
+                  )}
+                  {!isCompleted && canReview && (
+                    <button className="btn btn--outline btn--sm" onClick={openRequestUpdateModal} style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}>
+                      <i className="fas fa-bullhorn" /> Request Update
+                    </button>
+                  )}
+                  {canLogProgress && (
+                    <button className="btn btn--primary btn--sm" onClick={openProgressModal}>
+                      <i className="fas fa-plus-circle" /> Log Progress Update
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ marginTop: 'var(--space-4)', height: 8, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${progress ?? 0}%`, background: progressColor, borderRadius: 'var(--radius-full)', transition: 'width 0.6s ease' }} />
+              </div>
             </div>
-          )}
-        </div>
+
+            {!isPaper && progress_updates.length === 0 ? (
+              <div className="card" style={{ padding: 'var(--space-8)', textAlign: 'center' }}>
+                <EmptyState
+                  icon={isCompleted ? "fa-check-circle" : "fa-chart-line"}
+                  title={isCompleted ? "Research Completed" : "No progress updates yet"}
+                  body={isCompleted ? "This research is already marked complete. Progress updates are only recorded during active proposal implementation." : "Milestone updates will appear here as the research progresses."}
+                />
+                {!isCompleted && canReview && (
+                  <button className="btn btn--outline btn--sm" onClick={openRequestUpdateModal} style={{ marginTop: 'var(--space-3)', borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}>
+                    <i className="fas fa-bullhorn" /> Request Update
+                  </button>
+                )}
+                {canLogProgress && (
+                  <button className="btn btn--primary btn--sm" onClick={openProgressModal} style={{ marginTop: 'var(--space-3)' }}>
+                    <i className="fas fa-plus-circle" /> Log First Milestone
+                  </button>
+                )}
+              </div>
+            ) : progress_updates.map((p, idx) => {
+              const pct    = Number(p.percentage) || 0;
+              const pColor = pct === 100 ? 'var(--color-success)' : pct >= 50 ? 'var(--color-primary)' : 'var(--color-warning)';
+              return (
+                <div key={p.id} className="card" style={{ padding: 'var(--space-5)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-3)' }}>
+                    <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-start' }}>
+                      <div style={{ width: 28, height: 28, borderRadius: '50%', background: `${pColor}22`, border: `2px solid ${pColor}55`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 2 }}>
+                        <span style={{ fontSize: '0.67rem', fontWeight: 800, color: pColor }}>{progress_updates.length - idx}</span>
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--text-primary)', marginBottom: 3 }}>{p.milestone}</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{formatDate(p.created_at)}</div>
+                      </div>
+                    </div>
+                    <span style={{ fontSize: '1.25rem', fontWeight: 800, color: pColor, fontFamily: 'var(--font-heading)', flexShrink: 0 }}>{pct}%</span>
+                  </div>
+                  <div style={{ height: 6, background: 'var(--border-color)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
+                    <div style={{ height: '100%', width: `${pct}%`, background: pColor, borderRadius: 'var(--radius-full)', transition: 'width 0.5s ease' }} />
+                  </div>
+                  {p.remarks && <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 0, marginTop: 12 }}>{p.remarks}</p>}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* ── Team Chat modal ──────────────────────────────────────────────────── */}
@@ -1077,88 +1031,14 @@ export default function ProposalDetail() {
       </Modal>
 
       {/* ── Log Progress Update modal ────────────────────────────────────────── */}
-      <Modal open={showProgressModal} onClose={() => setShowProgressModal(false)} title="Log Research Progress Update"
-        footer={<>
-          <button className="btn btn--ghost" onClick={() => setShowProgressModal(false)}>Cancel</button>
-          <button className="btn btn--primary" onClick={handleProgressSubmit} disabled={progressSaving || !progressForm.milestone.trim()}>
-            {progressSaving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : <><i className="fas fa-check" /> Save Progress Update</>}
-          </button>
-        </>}
-      >
-        <p style={{ marginBottom: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-          Update milestone status for: <strong>{proposal.title}</strong>
-        </p>
-
-        <form onSubmit={handleProgressSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-          <div className="form-group" style={{ margin: 0 }}>
-            <MilestoneSuggestionPicker
-              value={progressForm.milestone}
-              onChange={milestone => setProgressForm(f => ({ ...f, milestone }))}
-              placeholder="e.g. Hardware sensor deployment completed, Phase 1 data gathering"
-              required
-            />
-          </div>
-
-          <div className="form-group" style={{ margin: 0 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <label className="form-label" style={{ margin: 0 }}>Progress Percentage (%) <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-              <span style={{ fontWeight: 800, fontSize: '1.1rem', color: pctColor(Number(progressForm.percentage) || 0) }}>
-                {progressForm.percentage || 0}%
-              </span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              step="5"
-              value={progressForm.percentage}
-              onChange={e => setProgressForm(f => ({ ...f, percentage: e.target.value }))}
-              style={{ width: '100%', accentColor: 'var(--color-primary)', cursor: 'pointer' }}
-            />
-            <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
-              {[25, 40, 50, 75, 90, 100].map(pct => (
-                <button
-                  key={pct}
-                  type="button"
-                  className="btn btn--sm btn--ghost"
-                  style={{
-                    padding: '2px 8px', fontSize: '0.75rem',
-                    border: Number(progressForm.percentage) === pct ? '1px solid var(--color-primary)' : '1px solid var(--border-color)',
-                    background: Number(progressForm.percentage) === pct ? 'var(--color-primary-light)' : 'transparent',
-                    color: Number(progressForm.percentage) === pct ? 'var(--color-primary)' : 'var(--text-secondary)',
-                    fontWeight: 600,
-                  }}
-                  onClick={() => setProgressForm(f => ({ ...f, percentage: pct }))}
-                >
-                  {pct}%
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="form-group" style={{ margin: 0 }}>
-            <label className="form-label">Remarks / Details <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>(Optional)</span></label>
-            <textarea
-              className="form-input form-textarea"
-              rows={3}
-              value={progressForm.remarks}
-              onChange={e => setProgressForm(f => ({ ...f, remarks: e.target.value }))}
-              placeholder="Provide context, deliverables achieved, or next steps…"
-              style={{ resize: 'vertical' }}
-            />
-          </div>
-
-          <div style={{
-            fontSize: 'var(--text-xs)', color: 'var(--text-muted)',
-            background: 'var(--bg-input)', padding: '10px 12px',
-            borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)',
-            display: 'flex', alignItems: 'center', gap: 8
-          }}>
-            <i className="fas fa-bell" style={{ color: 'var(--color-primary)' }} />
-            Saving will notify the research team and R&D monitoring administrators in real time.
-          </div>
-        </form>
-      </Modal>
+      {showProgressModal && (
+        <ProgressUpdateModal proposal={proposal} onClose={() => setShowProgressModal(false)}
+          onSaved={() => {
+            setFlash({ type: 'success', msg: 'Progress update logged successfully! Notifications sent to research team and administrators.' });
+            setShowProgressModal(false);
+            refetch();
+          }} />
+      )}
 
       {/* ── Admin Request Update modal ────────────────────────────────────────── */}
       <Modal open={showRequestUpdateModal} onClose={() => setShowRequestUpdateModal(false)} title="Request Research Progress Update"
@@ -1255,7 +1135,7 @@ export default function ProposalDetail() {
 function EmptyState({ icon, title, body }) {
   return (
     <div style={{ textAlign: 'center', padding: 'var(--space-10) var(--space-4)' }}>
-      <i className={`fas ${icon}`} style={{ fontSize: '2.5rem', color: 'var(--text-disabled)', display: 'block', marginBottom: 'var(--space-3)' }} />
+      {icon && <i className={`fas ${icon}`} style={{ fontSize: '2.5rem', color: 'var(--text-disabled)', display: 'block', marginBottom: 'var(--space-3)' }} aria-hidden="true" />}
       <div style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>{title}</div>
       <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>{body}</div>
     </div>

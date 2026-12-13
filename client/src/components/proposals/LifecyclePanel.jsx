@@ -29,7 +29,6 @@ export default function LifecyclePanel({ proposalId }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-3)', flexWrap: 'wrap', marginBottom: 'var(--space-4)' }}>
         <div>
           <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>
-            <i className="fas fa-route" style={{ marginRight: 8, color: 'var(--color-primary)' }} />
             Research Lifecycle
           </div>
           <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
@@ -44,16 +43,16 @@ export default function LifecyclePanel({ proposalId }) {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '2px var(--space-5)' }}>
-        {data.tracks.map(t => {
-          const s = STATE_STYLE[t.state] || STATE_STYLE.not_started;
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '2px var(--space-5)' }}>
+        {data.tracks.map(track => {
+          const status = STATE_STYLE[track.state] || STATE_STYLE.not_started;
           return (
-            <div key={t.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--border-color-subtle)' }}>
-              <i className={`fas ${s.icon}`} style={{ color: s.color, marginTop: 3, width: 14, textAlign: 'center' }} aria-hidden="true" />
+            <div key={track.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--border-color-subtle)' }}>
+              <i className={`fas ${status.icon}`} style={{ color: status.color, marginTop: 3, width: 14, textAlign: 'center' }} aria-hidden="true" />
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>{t.label}</div>
-                <div style={{ fontSize: 'var(--text-sm)', color: t.state === 'not_started' || t.state === 'na' ? 'var(--text-muted)' : 'var(--text-primary)', fontWeight: 500 }}>
-                  {t.text}
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>{track.label}</div>
+                <div style={{ fontSize: 'var(--text-sm)', color: track.state === 'not_started' || track.state === 'na' ? 'var(--text-muted)' : 'var(--text-primary)', fontWeight: 500 }}>
+                  {track.text}
                 </div>
               </div>
             </div>

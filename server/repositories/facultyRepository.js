@@ -15,10 +15,11 @@ class FacultyRepository extends BaseRepository {
     );
   }
 
-  findPage(where, params, { perPage, offset }) {
+  findPage(where, params, { perPage, offset, sort }) {
+    const direction = sort === 'name_desc' ? 'DESC' : 'ASC';
     return this.rows(
       `SELECT f.id, f.first_name, f.last_name, f.employee_id, f.academic_rank,
-              f.specialization, f.photo, f.created_at,
+              f.highest_degree, f.specialization, f.photo, f.created_at,
               d.name AS department, d.college, u.email, f.program_id,
               (SELECT pg.name FROM programs pg WHERE pg.id = f.program_id) AS program,
               COALESCE(f.campus, d.campus) AS campus,
@@ -34,7 +35,7 @@ class FacultyRepository extends BaseRepository {
        JOIN departments d ON f.department_id = d.id
        LEFT JOIN users u ON u.id = f.user_id
        ${where}
-       ORDER BY f.last_name, f.first_name
+       ORDER BY f.last_name ${direction}, f.first_name ${direction}, f.id
        LIMIT ? OFFSET ?`,
       [...params, perPage, offset]
     );
@@ -199,7 +200,7 @@ class FacultyRepository extends BaseRepository {
       `SELECT d.id, d.title, d.venue_or_outlet, d.event_date, d.url, d.description, d.conference_status,
               d.proposal_id, d.publication_id, rp.title AS proposal_title
        FROM dissemination_records d
-       LEFT JOIN research_proposals rp ON rp.id = d.proposal_id
+       LEFT JOIN research_proposals rp ON rp.id = d.proposal_id AND rp.instructor_id = d.instructor_id AND rp.deleted_at IS NULL
        WHERE d.instructor_id = ? AND d.type = 'conference_presentation' AND d.deleted_at IS NULL
        ORDER BY d.event_date DESC, d.created_at DESC`,
       [facultyId]

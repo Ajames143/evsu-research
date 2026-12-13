@@ -12,8 +12,8 @@ import { SUBMISSION_TYPES, QUARTERS, FUNDING_SOURCE_LABELS } from '../../utils/c
 import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
 import { useUnsavedChangesWarning } from '../../hooks/useUnsavedChangesWarning.js';
-import { useConfirm } from '../../components/ui/ConfirmDialog.jsx';
 import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
+import WaysForwardFields from '../../components/proposals/WaysForwardFields.jsx';
 import SdgAgendaSections, { SdgAgendaPicker } from '../../components/proposals/SdgAgendaSections.jsx';
 import { SDG_AGENDAS, selectSdgAgenda, agendasFromOptions } from '../../utils/sdgCatalog.js';
 import { useDuplicateCheck } from '../../hooks/useDuplicateCheck.js';
@@ -69,6 +69,37 @@ const MISSING_LABELS = {
   cluster: 'Select the cluster your paper belongs to.',
 };
 
+function describeDraftGaps({ proposal, missing_fields: missing = [], presenter_entries: presenters = [] }) {
+  const firstPresenter = presenters[0];
+  const grouped = {
+    quarter: [
+      !proposal.cycle_year && 'Select the cycle year.',
+      !proposal.quarter && 'Select the quarter.',
+    ],
+    study_dates: [
+      !proposal.start_date && 'Enter the start date of the study.',
+      !proposal.end_date && 'Enter the completion date of the study.',
+    ],
+    study_status: [
+      proposal.is_ongoing_study == null && 'Answer whether the study is on-going.',
+      proposal.is_published_study == null && 'Answer whether the study is published.',
+    ],
+    presenter_details: [
+      !firstPresenter?.qualification && 'Presenter #1: Highest qualification',
+      !firstPresenter?.specialization && 'Presenter #1: Area of specialization',
+      firstPresenter?.age == null && 'Presenter #1: Age',
+      !firstPresenter?.sex?.trim() && 'Presenter #1: Sex',
+      firstPresenter?.time_spent_percent == null && 'Presenter #1: Time spent in R&D',
+      !firstPresenter?.source_of_funding && 'Presenter #1: Source of funding',
+    ],
+  };
+
+  return missing.flatMap(field => {
+    const details = grouped[field]?.filter(Boolean);
+    return details?.length ? details : [MISSING_LABELS[field] || field];
+  });
+}
+
 const currentYear = new Date().getFullYear();
 const YEAR_OPTIONS = [currentYear, currentYear + 1];
 
@@ -99,7 +130,31 @@ const TIME_SPENT_OPTIONS = ['100%', '90%', '80%', '70%', '60%', '50%', '40%', '3
 const FUNDING_SOURCE_OPTIONS = Object.entries(FUNDING_SOURCE_LABELS)
   .map(([value, label]) => ({ value, label }));
 
-export default function ProposalCreate() {
+function savedPathways(value) {
+  if (Array.isArray(value)) return value;
+  try { return JSON.parse(value || '[]'); } catch { return []; }
+}
+
+function savedSurveyEntry(row) {
+  return {
+    ...row,
+    qualification: row.qualification || '', specialization: row.specialization || '',
+    age: row.age ?? '', sex: row.sex || '',
+    timeSpent: row.time_spent_percent == null ? '' : `${row.time_spent_percent}%`,
+    sourceOfFunding: row.source_of_funding || '',
+    fundingEntries: [{ amount: row[`funding_amount_${row.source_of_funding}`] ?? '' }],
+  };
+}
+
+const savedYesNo = (value) => value == null ? '' : Number(value) ? 'Yes' : 'No';
+
+export default function ProposalCreate({ draftType, draftData, canTagCoAuthors = true } = {}) {
+  const draftOnly = Boolean(draftType);
+  const draft = draftData?.proposal;
+  const savedFiles = (draftData?.documents || []).filter(doc => doc.doc_type === draft?.submission_type);
+  const savedEndorsement = draftData?.documents?.find(doc => doc.doc_type === 'endorsement');
+  const savedCoAuthors = draftData?.authors?.filter(author => author.author_role === 'co') || [];
+  const backToDetails = draft ? `/research/${draft.id}` : '/research';
   // Campuses and schools are admin-managed data (System Configuration).
   const { campusNames, schoolNames } = useOrgUnits();
   const navigate = useNavigate();
@@ -113,13 +168,24 @@ export default function ProposalCreate() {
   const prefillQuarter = ['1', '2', '3', '4'].includes(searchParams.get('quarter')) ? searchParams.get('quarter') : '';
 
   const [form, setF] = useState({
-    title: '',
-    budget: '', funding_source: '',
-    start_date: '', end_date: '',
-    submission_type: prefillType, cycle_year: prefillYear, quarter: prefillQuarter,
-    presenter_name: '', presenter_campus: '', presenter_college: '', proponents: '',
+    title: draft?.title || '',
+    budget: draft?.budget ?? '', funding_source: draft?.funding_source || '',
+    start_date: draft?.start_date?.slice(0, 10) || '', end_date: draft?.end_date?.slice(0, 10) || '',
+    submission_type: draftType || prefillType,
+    cycle_year: draft?.cycle_year || (draftOnly ? '' : prefillYear),
+    quarter: draft?.quarter || (draftOnly ? '' : prefillQuarter),
+    presenter_name: draft?.presenter_name || '', presenter_campus: draft?.presenter_campus || '',
+    presenter_college: draft?.presenter_college || '',
+    proponents: draft?.proponents || savedCoAuthors.filter(author => !author.instructor_id).map(author => author.name).join('\n'),
+    ...(draft ? { venue: draft.venue || '', host: draft.host || '' } : {}),
   });
   const [files, setFiles] = useState([]);
+  const [step, setStep] = useState(0);
+  const stepHeading = useRef(null);
+  const goToStep = (next) => {
+    setStep(next);
+    requestAnimationFrame(() => stepHeading.current?.focus());
+  };
   const [endorsementFile, setEndorsementFile] = useState(null);
   const [error, setError] = useState('');
   const [missing, setMissing] = useState([]);
@@ -132,7 +198,7 @@ export default function ProposalCreate() {
   const [saving, setSaving] = useState(false);
 
   // Duplicate / similar-title detection (submit-only block; draft save stays open)
-  const { duplicates: dupMatches, checking: dupChecking } = useDuplicateCheck(form.title);
+  const { duplicates: dupMatches, checking: dupChecking } = useDuplicateCheck(form.title, draft?.id);
   const [dupDismissed, setDupDismissed] = useState(false);
   // Reset dismissal whenever the user changes the title
   useEffect(() => { setDupDismissed(false); }, [form.title]);
@@ -141,10 +207,9 @@ export default function ProposalCreate() {
 
   // Set by any edit inside the form; guards reloads and Cancel against lost work.
   const [dirty, setDirty] = useState(false);
-  useUnsavedChangesWarning(dirty && !saving);
-  const confirm = useConfirm();
+  const allowNavigation = useUnsavedChangesWarning(dirty);
+
   const leaveForm = async (to) => {
-    if (dirty && !(await confirm({ title: 'Discard your changes?', message: 'You have unsaved changes on this form. Leaving now will lose them.', confirmText: 'Discard Changes', cancelText: 'Keep Editing', icon: 'fa-triangle-exclamation' }))) return;
     navigate(to);
   };
 
@@ -164,18 +229,34 @@ export default function ProposalCreate() {
     [optionLists]
   );
   const urdeaAgendas = useMemo(() => agendasFromOptions(completePaperOptionLists, SDG_AGENDAS), [completePaperOptionLists]);
-  const [classification, setClassification] = useState(EMPTY_CLASSIFICATION);
+  const initialClassification = useMemo(() => Object.fromEntries(
+    Object.keys(EMPTY_CLASSIFICATION).map(field => [field, (draftData?.form_options || [])
+      .filter(option => option.list_key === field.slice(0, -4)).map(option => option.id)]),
+  ), [draftData]);
+  const [classification, setClassification] = useState(initialClassification);
   const setClassificationField = (field, ids) => setClassification(c => ({ ...c, [field]: ids }));
   const [presenters, setPresenters] = useState([]);
   const [ownProfile, setOwnProfile] = useState(null);
-  const [ongoingStudy, setOngoingStudy] = useState('');
-  const [publishedStudy, setPublishedStudy] = useState('');
-  const [typeOfResearch, setTypeOfResearch] = useState('');
-  const [socioeconomicObjective, setSocioeconomicObjective] = useState('');
-  const [urdeaAgenda, setUrdeaAgenda] = useState('');
+  const { data: facultyData } = useFetch('/faculty', { per_page: 100 });
+  const facultyOptions = useMemo(
+    () => (facultyData?.data || []).filter(f => f.is_active).sort((a, b) =>
+      `${a.last_name} ${a.first_name}`.localeCompare(`${b.last_name} ${b.first_name}`)
+    ),
+    [facultyData]
+  );
+  const [ongoingStudy, setOngoingStudy] = useState(savedYesNo(draft?.is_ongoing_study));
+  const [publishedStudy, setPublishedStudy] = useState(savedYesNo(draft?.is_published_study));
+  const [fundingEligibilityDeclared, setFundingEligibilityDeclared] = useState(Boolean(Number(draft?.funding_eligible)));
+  const [futurePlanPathways, setFuturePlanPathways] = useState(() => savedPathways(draft?.future_plan_pathways));
+  const [futurePlans, setFuturePlans] = useState(draft?.future_plans || '');
+  const [typeOfResearch, setTypeOfResearch] = useState(draft?.type_of_research || '');
+  const [socioeconomicObjective, setSocioeconomicObjective] = useState(draft?.socioeconomic_objective || '');
+  const [urdeaAgenda, setUrdeaAgenda] = useState(draft?.urdea_agenda || '');
   // One entry per URDEA agenda that has been answered, keyed by the agenda's
   // submit-field prefix: { sdg_no_poverty: { target, indicator }, ... }.
-  const [sdgSelection, setSdgSelection] = useState({});
+  const [sdgSelection, setSdgSelection] = useState(() => draft?.urdea_agenda ? {
+    [draft.urdea_agenda]: { target: draft.urdea_target || '', indicator: draft.urdea_indicator || '' },
+  } : {});
   const setSdgChoice = (field, choice) => setSdgSelection(s => ({ ...s, [field]: choice }));
   // Shared by the R&D Proposal form's Sustainable Development Goal section and
   // the In-House Review form's URDEA section — same agenda state, same
@@ -185,7 +266,7 @@ export default function ProposalCreate() {
     setUrdeaAgenda(v);
     setSdgSelection(s => selectSdgAgenda(s, v, isProposal ? proposalAgendas : urdeaAgendas));
   };
-  const [cluster, setCluster] = useState('');
+  const [cluster, setCluster] = useState(draft?.research_cluster || '');
 
   const EMPTY_FUNDING_ENTRY = { amount: '' };
 
@@ -196,11 +277,23 @@ export default function ProposalCreate() {
   // grows another block of these questions, same as the paper form does.
   // fundingEntries is its own add/remove list within each presenter (a
   // presenter can draw funding from more than one source).
-  const [presenterEntries, setPresenterEntries] = useState([{
-    name: '', qualification: '', specialization: '', age: '', sex: '', timeSpent: '',
-    sourceOfFunding: '', fundingEntries: [{ ...EMPTY_FUNDING_ENTRY }],
-  }]);
-  const [coAuthorEntries, setCoAuthorEntries] = useState([{ name: '', qualification: '', specialization: '', age: '', sex: '', timeSpent: '' }]);
+  const [presenterEntries, setPresenterEntries] = useState(() => {
+    if (draftData?.presenter_entries?.length) return draftData.presenter_entries.map(savedSurveyEntry);
+    const names = draft?.presenter_name?.split(';').map(name => name.trim()).filter(Boolean);
+    return (names?.length ? names : ['']).map(name => savedSurveyEntry({ name }));
+  });
+  const [proposalCoAuthors, setProposalCoAuthors] = useState(() => savedCoAuthors.filter(author => author.instructor_id));
+  const [coAuthorEntries, setCoAuthorEntries] = useState(() => {
+    const rows = draftData?.co_author_entries || [];
+    const unmatchedAuthors = savedCoAuthors.filter(author => !rows.some(row => author.instructor_id
+      ? Number(row.instructor_id) === Number(author.instructor_id)
+      : row.name === author.name));
+    const entries = [...rows, ...unmatchedAuthors];
+    return entries.length ? entries.map(savedSurveyEntry) : [{
+    name: '', instructor_id: null, email: null,
+    qualification: '', specialization: '', age: '', sex: '', timeSpent: '',
+    }];
+  });
 
   const updPresenterName = (i, val) => {
     setPresenterEntries(list => list.map((e, idx) => idx === i ? { ...e, name: val } : e));
@@ -228,14 +321,41 @@ export default function ProposalCreate() {
   }]);
   const removePresenterEntry = (i) => setPresenterEntries(list => list.filter((_, idx) => idx !== i));
 
-  const updCoAuthor = (i, val) => setCoAuthorEntries(list => list.map((e, idx) => idx === i ? { ...e, name: val } : e));
+  const updCoAuthor = (i, val) => setCoAuthorEntries(list => list.map((e, idx) => idx === i
+    ? { ...e, name: val, instructor_id: null, email: null }
+    : e));
   const updCoAuthorQualification = (i, val) => setCoAuthorEntries(list => list.map((e, idx) => idx === i ? { ...e, qualification: val } : e));
   const updCoAuthorSpecialization = (i, val) => setCoAuthorEntries(list => list.map((e, idx) => idx === i ? { ...e, specialization: val } : e));
   const updCoAuthorAge = (i, val) => setCoAuthorEntries(list => list.map((e, idx) => idx === i ? { ...e, age: val } : e));
   const updCoAuthorSex = (i, val) => setCoAuthorEntries(list => list.map((e, idx) => idx === i ? { ...e, sex: val } : e));
   const updCoAuthorTimeSpent = (i, val) => setCoAuthorEntries(list => list.map((e, idx) => idx === i ? { ...e, timeSpent: val } : e));
-  const addCoAuthorEntry = () => setCoAuthorEntries(list => [...list, { name: '', qualification: '', specialization: '', age: '', sex: '', timeSpent: '' }]);
+  const addCoAuthorEntry = () => setCoAuthorEntries(list => [...list, {
+    name: '', instructor_id: null, email: null,
+    qualification: '', specialization: '', age: '', sex: '', timeSpent: '',
+  }]);
   const removeCoAuthorEntry = (i) => setCoAuthorEntries(list => list.filter((_, idx) => idx !== i));
+
+  const addProposalCoAuthor = () => setProposalCoAuthors(list => [
+    ...list, { name: '', instructor_id: null, email: null },
+  ]);
+  const removeProposalCoAuthor = (i) => setProposalCoAuthors(list => list.filter((_, idx) => idx !== i));
+
+  const selectFacultyCoAuthor = (setEntries, index, rawId) => {
+    const instructorId = Number(rawId) || null;
+    const faculty = facultyOptions.find(f => Number(f.id) === instructorId);
+    setEntries(list => list.map((entry, idx) => idx === index
+      ? {
+          ...entry,
+          instructor_id: faculty?.id || null,
+          name: faculty ? `${faculty.first_name} ${faculty.last_name}` : '',
+          email: faculty?.email || null,
+        }
+      : entry));
+  };
+
+  const facultyAlreadySelected = (entries, currentIndex, facultyId) => entries.some(
+    (entry, index) => index !== currentIndex && Number(entry.instructor_id) === Number(facultyId)
+  );
 
   useEffect(() => {
     proposalsApi.presenters()
@@ -289,7 +409,7 @@ export default function ProposalCreate() {
   // The published call for the selected cycle year — so the quarter picker can
   // say which windows are actually open and when they close, instead of
   // offering four quarters that all look equally valid.
-  const { data: callData } = useFetch('/call-schedules', { cycle_year: form.cycle_year });
+  const { data: callData } = useFetch(draftOnly ? null : '/call-schedules', { cycle_year: form.cycle_year });
   const callsForType = (callData?.data || []).filter(c => c.submission_type === form.submission_type);
   const callToday = callData?.meta?.today;
   const selectedCall = callsForType.find(c => String(c.quarter) === String(form.quarter)) || null;
@@ -298,7 +418,7 @@ export default function ProposalCreate() {
   // Which windows are accepting entries. An entry belongs to exactly one
   // published call, and that call decides the type, year and quarter — so the
   // window is chosen once, on the Call page, and is not editable here.
-  const openCalls = useOpenCalls();
+  const openCalls = useOpenCalls(!draftOnly);
 
   // The window named by ?type=&cycle_year=&quarter=, but only if a call is
   // actually running for it — the link is user-editable and can go stale.
@@ -312,7 +432,7 @@ export default function ProposalCreate() {
   // unambiguous when a single call is running; otherwise the researcher has
   // to say which one they are filing against.
   const soleWindow = openCalls.windows.length === 1 ? openCalls.windows[0] : null;
-  const activeWindow = boundWindow || soleWindow;
+  const activeWindow = draftOnly ? null : boundWindow || soleWindow;
 
   // The rank quota for this cycle year. A member whose rank requirement for
   // this track is already met will have the hand-in refused by the server, so
@@ -351,6 +471,21 @@ export default function ProposalCreate() {
 
   const handleSubmit = async (e, action = 'draft') => {
     e.preventDefault();
+    if (saving || (action === 'submit' && !activeWindow)) return;
+    if (!form.title.trim()) {
+      setError('Enter a research title before saving or submitting.');
+      goToStep(0);
+      return;
+    }
+    if (action === 'submit') {
+      const formElement = e.currentTarget.form || e.currentTarget;
+      const invalid = formElement.querySelector(':invalid');
+      if (invalid) {
+        goToStep(Number(invalid.closest('[data-submission-step]')?.dataset.submissionStep || 0));
+        requestAnimationFrame(() => invalid.reportValidity());
+        return;
+      }
+    }
     // Block submitting (not draft saving) when duplicates are found and not dismissed
     if (action === 'submit' && dupBlocksSubmit) {
       setError('Please review the potential duplicate submissions above before submitting.');
@@ -380,9 +515,19 @@ export default function ProposalCreate() {
         fd.append('presenter_entries', JSON.stringify(presenterEntries));
         fd.append('co_author_entries', JSON.stringify(coAuthorEntries));
       }
-      // The submitting faculty member is auto-added as lead author
-      // server-side even with an empty roster — no Authors UI here anymore.
-      fd.append('authors', JSON.stringify([]));
+      // The server adds the submitting faculty member as lead author. Every
+      // selected EVSU co-author carries an instructor_id, linking this shared
+      // proposal to that faculty account and granting author permissions.
+      const coAuthors = (isProposal ? proposalCoAuthors : coAuthorEntries)
+        .filter(entry => entry.name?.trim())
+        .map(entry => ({
+          instructor_id: entry.instructor_id || null,
+          name: entry.name.trim(),
+          email: entry.email || null,
+          author_role: 'co',
+          affiliation: entry.affiliation || null,
+        }));
+      if (canTagCoAuthors) fd.append('authors', JSON.stringify(coAuthors));
 
       // Cluster, Priority Agenda and Socioeconomic Objective — each a
       // one-or-zero-element set of form_options ids. Sent on the Proposal
@@ -393,32 +538,39 @@ export default function ProposalCreate() {
       // three always-empty lists here would make the server null out the
       // very columns those answers are stored in.
       if (isProposal) {
-        Object.entries(classification).forEach(([field, ids]) => fd.append(field, JSON.stringify(ids)));
+        for (const [field, ids] of Object.entries(classification)) {
+          if (!draft || ids !== initialClassification[field]) fd.append(field, JSON.stringify(ids));
+        }
       }
-      if (ongoingStudy) fd.append('is_ongoing_study', ongoingStudy);
-      if (publishedStudy) fd.append('is_published_study', publishedStudy);
-      if (typeOfResearch) fd.append('type_of_research', typeOfResearch);
-      if (socioeconomicObjective) fd.append('socioeconomic_objective', socioeconomicObjective);
-      if (urdeaAgenda) fd.append('urdea_agenda', urdeaAgenda);
+      if (ongoingStudy || (draft && !isProposal)) fd.append('is_ongoing_study', ongoingStudy);
+      if (publishedStudy || (draft && !isProposal)) fd.append('is_published_study', publishedStudy);
+      if (!isProposal) fd.append('funding_eligible', fundingEligibilityDeclared ? '1' : '0');
+      fd.append('future_plan_pathways', JSON.stringify(futurePlanPathways));
+      fd.append('future_plans', futurePlans);
+      if (typeOfResearch || (draft && !isProposal)) fd.append('type_of_research', typeOfResearch);
+      if (socioeconomicObjective || (draft && !isProposal)) fd.append('socioeconomic_objective', socioeconomicObjective);
+      if (urdeaAgenda || draft) fd.append('urdea_agenda', urdeaAgenda);
       // Target and indicator for the chosen agenda only. The indicator is
       // sent only when it belongs to a target of that agenda, so a stale
       // answer can never ride along under a different agenda's field.
       const agendaEntry = (isProposal ? proposalAgendas : urdeaAgendas).find(a => a.agenda === urdeaAgenda);
-      if (agendaEntry) {
-        const { target = '', indicator = '' } = sdgSelection[agendaEntry.field] || {};
-        if (target) fd.append('urdea_target', target);
-        if (indicator && agendaEntry.targets.some(t => t.value === target)) {
-          fd.append('urdea_indicator', indicator);
-        }
+      const { target = '', indicator = '' } = sdgSelection[urdeaAgenda] || {};
+      const agendaChanged = !draft || urdeaAgenda !== (draft.urdea_agenda || '') ||
+        target !== (draft.urdea_target || '') || indicator !== (draft.urdea_indicator || '');
+      if (agendaChanged) {
+        if (draft || target) fd.set('urdea_target', target);
+        const validIndicator = indicator && agendaEntry?.targets.some(t => t.value === target);
+        if (draft || validIndicator) fd.set('urdea_indicator', validIndicator ? indicator : '');
       }
-      if (cluster) fd.append('cluster', cluster);
+      if (!isProposal && (cluster || draft)) fd.append('cluster', cluster);
       files.forEach(f => fd.append('documents', f));
       if (isProposal && endorsementFile) fd.append('endorsement', endorsementFile);
 
-      const res = await proposalsApi.create(fd);
+      const res = await (draft ? proposalsApi.updateDraftForm(draft.id, fd) : proposalsApi.create(fd));
       const newId = res.data.id;
 
       toast.success(action === 'submit' ? 'Proposal submitted!' : 'Draft saved.');
+      allowNavigation();
       navigate(`/research/${newId}`);
     } catch (err) {
       if (err.response?.status === 422 && err.response.data?.missing) {
@@ -432,12 +584,12 @@ export default function ProposalCreate() {
 
   const inputStyle = { width: '100%' };
 
-  if (openCalls.loading) return <LoadingSpinner />;
+  if (!draftOnly && openCalls.loading) return <LoadingSpinner />;
 
   // The lookup failed, so we don't know what is open. Saying "no call is open"
   // here would blame the RMEC for a broken request and leave the user waiting
   // for a window that is already running — report the failure and offer a retry.
-  if (openCalls.error) {
+  if (!draftOnly && openCalls.error) {
     return (
       <div className="content animate-in">
         <div className="card empty-state">
@@ -462,7 +614,7 @@ export default function ProposalCreate() {
 
   // Nothing is accepting entries, so there is no window to file against.
   // Showing the form here would only end in a rejected submission.
-  if (!openCalls.hasOpenCall) {
+  if (!draftOnly && !openCalls.hasOpenCall) {
     return (
       <div className="content animate-in">
         <div className="card empty-state">
@@ -470,11 +622,10 @@ export default function ProposalCreate() {
           <h3 className="empty-state__title">No call is open right now</h3>
           <p className="empty-state__description">
             Submissions are accepted only while the RMEC has a call running. Watch the
-            Call for Proposals page — the form opens here as soon as the next window is
-            published.
+            {form.submission_type === 'complete_paper' ? ' Call for Papers' : ' Call for Proposals'} page — the form opens here as soon as the next window is published.
           </p>
-          <Link to="/research/call" className="btn btn--primary" style={{ marginTop: 'var(--space-5)' }}>
-            <i className="fas fa-bullhorn" /> View Call for Proposals
+          <Link to={`/research/call/${form.submission_type === 'complete_paper' ? 'papers' : 'proposals'}`} className="btn btn--primary" style={{ marginTop: 'var(--space-5)' }}>
+            <i className="fas fa-bullhorn" /> View {form.submission_type === 'complete_paper' ? 'Call for Papers' : 'Call for Proposals'}
           </Link>
         </div>
       </div>
@@ -484,7 +635,7 @@ export default function ProposalCreate() {
   // Calls are running, but the link didn't say which one this entry is for and
   // more than one is open. The window sets the type, year and quarter of the
   // whole entry, so it has to be picked before the form means anything.
-  if (!activeWindow) {
+  if (!draftOnly && !activeWindow) {
     return (
       <div className="content animate-in">
         <div className="content__header">
@@ -533,16 +684,30 @@ export default function ProposalCreate() {
     );
   }
 
+  const stepLabels = ['Research and files', draftOnly ? 'Research details' : 'Required details', draftOnly ? 'Review draft' : 'Review and submit'];
+  const draftGaps = draftData ? describeDraftGaps(draftData) : [];
+
   return (
     <div className="content animate-in">
       <div className="content__header">
         <div>
           <h1 className="content__title">{form.submission_type === 'complete_paper' ? 'EVSU In-House Review Submission' : 'EVSU R&D Proposal Submission'}</h1>
-          <p className="content__subtitle">Fill in the details below. All fields marked * are required.</p>
+          <p className="content__subtitle">{draft ? 'Complete the submission using the details from your saved draft.' : draftOnly ? 'Add a title and save a draft at any time.' : 'Fill in the details below. All fields marked * are required.'}</p>
         </div>
       </div>
 
       <FlashMessage type="danger" message={error} onClose={() => setError('')} />
+
+      {draftGaps.length > 0 && (
+        <div className="alert alert--warning" style={{ color: 'var(--text-primary)' }}>
+          <div>
+            <strong>Missing from your saved draft</strong>
+            <ul style={{ margin: 'var(--space-2) 0 0', paddingLeft: 'var(--space-5)' }}>
+              {draftGaps.map(gap => <li key={gap}>{gap}</li>)}
+            </ul>
+          </div>
+        </div>
+      )}
 
       {/* Instructions card — content is fetched from DB so admin can edit it
            in Settings → Form Instructions without touching source code. */}
@@ -579,15 +744,34 @@ export default function ProposalCreate() {
         </div>
       )}
 
-      <form onSubmit={e => handleSubmit(e, 'submit')} onChangeCapture={() => setDirty(true)}>
+      <p role="status" className="text-muted">{dirty ? "Unsaved changes - save before leaving." : "No unsaved changes."}</p>
+      <form noValidate onSubmit={e => {
+        if (step === 2) {
+          handleSubmit(e, draftOnly ? 'draft' : 'submit');
+          return;
+        }
+        e.preventDefault();
+        if (!saving) goToStep(step + 1);
+      }} onChangeCapture={() => setDirty(true)}>
+        <nav aria-label="Submission steps" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
+          {stepLabels.map((label, index) => (
+            <button key={label} type="button" disabled={saving} aria-current={step === index ? 'step' : undefined}
+              className={step === index ? 'btn btn--primary' : 'btn btn--outline'} onClick={() => goToStep(index)}>
+              {index + 1}. {label}
+            </button>
+          ))}
+        </nav>
+        <h2 ref={stepHeading} tabIndex={-1}>Step {step + 1} of 3: {stepLabels[step]}</h2>
+        <p>You can save a draft at any step. Fields marked * are required for submission.</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+          <div hidden={step !== 0} data-submission-step="0" style={{ display: step === 0 ? 'flex' : 'none', flexDirection: 'column', gap: 'var(--space-5)' }}>
           <div className="card" style={{ padding: 'var(--space-6)' }}>
             {/* The call this entry is filed against. Chosen on the Call page
                   and fixed from here on: the window decides the submission
                   type, cycle year and quarter, and the server refuses an entry
                   filed against any other. The values ride along in `form`
                   state, which is what handleSubmit builds the FormData from. */}
-            <div style={{
+            {activeWindow && <div style={{
               display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-4)',
               padding: 'var(--space-4) var(--space-5)', marginBottom: 'var(--space-5)',
               background: 'var(--color-primary-light)', border: '1px solid var(--color-primary-border)',
@@ -616,7 +800,31 @@ export default function ProposalCreate() {
                   <i className="fas fa-rotate" /> Change call
                 </Link>
               )}
-            </div>
+            </div>}
+
+            {draft && (
+              <div className="grid-auto grid-auto--sm">
+                <div className="form-group">
+                  <label className="form-label" htmlFor="draft-cycle-year">Cycle Year</label>
+                  <input id="draft-cycle-year" type="number" className="form-input" value={form.cycle_year} onChange={upd('cycle_year')} />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="draft-quarter">Quarter</label>
+                  <select id="draft-quarter" className="form-input" value={form.quarter} onChange={upd('quarter')}>
+                    <option value="">Select quarter</option>
+                    {Object.entries(QUARTERS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="draft-venue">Venue</label>
+                  <input id="draft-venue" className="form-input" maxLength={500} value={form.venue} onChange={upd('venue')} />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="draft-host">Host</label>
+                  <input id="draft-host" className="form-input" maxLength={500} value={form.host} onChange={upd('host')} />
+                </div>
+              </div>
+            )}
 
             <div className="form-group">
               <label className="form-label">Research Title <span style={{ color: 'var(--color-danger)' }}>*</span></label>
@@ -660,6 +868,11 @@ export default function ProposalCreate() {
                 <i className="fas fa-folder-open" /> Browse Files
                 <input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" style={{ display: 'none' }} onChange={e => setFiles(Array.from(e.target.files))} />
               </label>
+              {savedFiles.length > 0 && (
+                <ul aria-label="Saved research files">
+                  {savedFiles.map(file => <li key={file.id}>{file.file_name}</li>)}
+                </ul>
+              )}
               {files.length > 0 && (
                 <div style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                   {files.map((f, i) => (
@@ -672,9 +885,31 @@ export default function ProposalCreate() {
             </div>
           </div>
 
+          </div>
+          <div hidden={step !== 1} data-submission-step="1" style={{ display: step === 1 ? 'flex' : 'none', flexDirection: 'column', gap: 'var(--space-5)' }}>
           {/* Study dates + status — In-House Review (complete paper) only.
                 On-going?/Published? are stored as is_ongoing_study /
                 is_published_study (migration 036). */}
+          <WaysForwardFields
+            selected={futurePlanPathways}
+            details={futurePlans}
+            onSelectedChange={setFuturePlanPathways}
+            onDetailsChange={setFuturePlans}
+          />
+
+          {draftOnly && isProposal && (
+            <div className="card" style={{ padding: 'var(--space-6)' }}>
+              <div className="form-group">
+                <label className="form-label" htmlFor="proposal-draft-start">Start Date of Study</label>
+                <input id="proposal-draft-start" type="date" className="form-input" value={form.start_date} onChange={upd('start_date')} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="proposal-draft-end">Completion Date of Study</label>
+                <input id="proposal-draft-end" type="date" className="form-input" value={form.end_date} onChange={upd('end_date')} />
+              </div>
+            </div>
+          )}
+
           {!isProposal && (
             <>
               <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
@@ -723,6 +958,24 @@ export default function ProposalCreate() {
                       </label>
                     ))}
                   </div>
+                </div>
+
+                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' }}>
+                  <h3 className="card__title" style={{ marginBottom: 'var(--space-2)' }}>
+                    Funding Opportunities Self-Declaration
+                  </h3>
+                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-3)', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={fundingEligibilityDeclared}
+                      onChange={e => setFundingEligibilityDeclared(e.target.checked)}
+                      style={{ marginTop: 3 }}
+                    />
+                    <span>I self-declare this completed paper as eligible for consideration for external funding opportunities.</span>
+                  </label>
+                  <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 'var(--space-2)', marginBottom: 0 }}>
+                    This records researcher-declared eligibility only. It does not mean funding has been awarded or verified by RMEC.
+                  </p>
                 </div>
               </div>
 
@@ -886,13 +1139,41 @@ export default function ProposalCreate() {
                   <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
                     (Surname, First Name, M.I.) *Please indicate all authors, including those from outside EVSU and their affiliations.
                   </p>
-                  <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
-                    <input className="form-input" style={inputStyle} value={entry.name} onChange={e => updCoAuthor(i, e.target.value)} placeholder="Your answer" />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                    <select
+                      className="form-input"
+                      style={inputStyle}
+                      value={entry.instructor_id || ''}
+                      onChange={e => selectFacultyCoAuthor(setCoAuthorEntries, i, e.target.value)}
+                      aria-label={`EVSU faculty co-author ${i + 1}`}
+                    >
+                      <option value="">External or unlisted co-author</option>
+                      {facultyOptions.map(faculty => (
+                        <option
+                          key={faculty.id}
+                          value={faculty.id}
+                          disabled={Number(faculty.id) === Number(ownProfile?.faculty_id)
+                            || facultyAlreadySelected(coAuthorEntries, i, faculty.id)}
+                        >
+                          {faculty.last_name}, {faculty.first_name}{faculty.department ? ` - ${faculty.department}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
+                      <input
+                        className="form-input"
+                        style={inputStyle}
+                        value={entry.name}
+                        onChange={e => updCoAuthor(i, e.target.value)}
+                        readOnly={!!entry.instructor_id}
+                        placeholder="Enter an external or unlisted co-author name"
+                      />
                     {coAuthorEntries.length > 1 && (
                       <button type="button" className="btn btn--ghost btn--icon btn--sm" style={{ color: 'var(--color-danger)' }} onClick={() => removeCoAuthorEntry(i)} title="Remove">
                         <i className="fas fa-times" />
                       </button>
                     )}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -1193,6 +1474,7 @@ export default function ProposalCreate() {
                   <i className="fas fa-folder-open" /> Add File
                   <input type="file" accept=".pdf" style={{ display: 'none' }} onChange={e => setEndorsementFile(e.target.files[0] || null)} />
                 </label>
+                {savedEndorsement && <p className="text-muted">Saved endorsement · {savedEndorsement.file_name}</p>}
                 {endorsementFile && (
                   <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
                     <i className="fas fa-file-pdf" style={{ color: 'var(--color-danger)' }} /> {endorsementFile.name}
@@ -1243,9 +1525,65 @@ export default function ProposalCreate() {
               </div>
 
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label">Proponents <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
-                <textarea className="form-input form-textarea" rows={2} style={inputStyle} value={form.proponents} onChange={upd('proponents')} placeholder="List all proponents involved in this research" />
+                <label className="form-label">External or unlisted proponents <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                <textarea className="form-input form-textarea" rows={2} style={inputStyle} value={form.proponents} onChange={upd('proponents')} placeholder="List collaborators who do not have an EVSU faculty account" />
               </div>
+
+              {canTagCoAuthors && <div className="form-group" style={{ marginTop: 'var(--space-5)', marginBottom: 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
+                  <div>
+                    <label className="form-label" style={{ marginBottom: 2 }}>EVSU Faculty Co-Authors</label>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: 0 }}>
+                      Tagged faculty see this same proposal in their account and can log its progress updates.
+                    </p>
+                  </div>
+                  <button type="button" className="btn btn--outline btn--sm" onClick={addProposalCoAuthor}>
+                    <i className="fas fa-user-plus" /> Add Co-Author
+                  </button>
+                </div>
+
+                {proposalCoAuthors.length === 0 ? (
+                  <div style={{
+                    padding: 'var(--space-4)', textAlign: 'center', color: 'var(--text-muted)',
+                    border: '1px dashed var(--border-color)', borderRadius: 'var(--radius-md)',
+                    fontSize: 'var(--text-sm)',
+                  }}>
+                    No EVSU faculty co-authors tagged.
+                  </div>
+                ) : proposalCoAuthors.map((entry, index) => (
+                  <div key={index} style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', marginTop: index ? 'var(--space-3)' : 0 }}>
+                    <select
+                      className="form-input"
+                      style={inputStyle}
+                      value={entry.instructor_id || ''}
+                      onChange={e => selectFacultyCoAuthor(setProposalCoAuthors, index, e.target.value)}
+                      aria-label={`Faculty co-author ${index + 1}`}
+                    >
+                      <option value="">Select EVSU faculty member...</option>
+                      {facultyOptions.map(faculty => (
+                        <option
+                          key={faculty.id}
+                          value={faculty.id}
+                          disabled={Number(faculty.id) === Number(ownProfile?.faculty_id)
+                            || facultyAlreadySelected(proposalCoAuthors, index, faculty.id)}
+                        >
+                          {faculty.last_name}, {faculty.first_name}{faculty.department ? ` - ${faculty.department}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--icon btn--sm"
+                      style={{ color: 'var(--color-danger)', flexShrink: 0 }}
+                      onClick={() => removeProposalCoAuthor(index)}
+                      title="Remove co-author"
+                      aria-label={`Remove faculty co-author ${index + 1}`}
+                    >
+                      <i className="fas fa-times" />
+                    </button>
+                  </div>
+                ))}
+              </div>}
             </div>
           )}
 
@@ -1285,21 +1623,54 @@ export default function ProposalCreate() {
             />
           )}
 
+          </div>
+          {step === 2 && <section className="card" style={{ padding: 'var(--space-6)' }} aria-label="Submission summary">
+            <h3>{draftOnly ? 'Review your draft' : 'Check before you submit'}</h3>
+            <dl>
+              <dt>Research title</dt><dd>{form.title || 'No title entered'}</dd>
+              <dt>Submission type</dt><dd>{isProposal ? 'Research proposal' : 'Complete paper'}</dd>
+              {activeWindow && <><dt>Call</dt><dd>{QUARTERS[form.quarter]} {form.cycle_year}</dd></>}
+              <dt>Research files</dt><dd>{[...savedFiles.map(file => file.file_name), ...files.map(file => file.name)].join(', ') || 'No files attached'}</dd>
+              {isProposal && <><dt>Endorsement</dt><dd>{endorsementFile?.name || savedEndorsement?.file_name || 'No endorsement attached'}</dd>
+                <dt>Presenter</dt><dd>{form.presenter_name || 'No presenter selected'}</dd></>}
+            </dl>
+            <p>Use the step buttons above to check or change your answers. Save as Draft keeps your work without sending it for review.</p>
+            {draftOnly
+              ? <p>Open your saved draft to submit it for review when a call is open.</p>
+              : <p>Submit for review sends your research to the review team. Any missing requirements will be listed above.</p>}
+          </section>}
+          {step < 2 && (
+            <div>
+              <button type="button" className="btn btn--primary" disabled={saving} onClick={() => goToStep(step + 1)}>
+                Next: {stepLabels[step + 1].toLowerCase()}
+              </button>
+            </div>
+          )}
           {/* Action buttons */}
           <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
-            {/* The form only renders once it is bound to a running call, so
-                  there is no closed-window case left to guard against here. */}
-            <button type="button" className="btn btn--ghost btn--lg" onClick={() => leaveForm('/research')} style={{ flex: '1 1 160px', justifyContent: 'center' }}>
+            {(step > 0 || draftOnly) && (
+              <button
+                type="button"
+                className="btn btn--ghost btn--lg"
+                disabled={saving}
+                onClick={() => step > 0 ? goToStep(step - 1) : leaveForm(draft ? backToDetails : '/research/hub?view=add')}
+                style={{ flex: '1 1 160px', justifyContent: 'center' }}
+              >
+                <i className="fas fa-arrow-left" aria-hidden="true" /> Back
+              </button>
+            )}
+            <button type="button" className="btn btn--ghost btn--lg" onClick={() => leaveForm(backToDetails)} style={{ flex: '1 1 160px', justifyContent: 'center' }}>
               <i className="fas fa-times" /> Cancel
             </button>
-            <button type="button" className="btn btn--ghost btn--lg" disabled={saving} style={{ flex: '1 1 160px', justifyContent: 'center' }} onClick={e => handleSubmit(e, 'draft')}>
-              <i className="fas fa-floppy-disk" /> Save as Draft
+            <button type="button" className="btn btn--draft btn--lg" disabled={saving} style={{ flex: '1 1 160px', justifyContent: 'center' }} onClick={e => handleSubmit(e, 'draft')}>
+              <i className="fas fa-floppy-disk" /> {draft ? 'Save Changes' : 'Save as Draft'}
             </button>
             {/* Capped by the rank's yearly requirement — Save as Draft above
                   stays enabled so the work is never lost, only held. */}
-            <button
+            {!draftOnly && <button
               type="submit"
               className="btn btn--primary btn--lg"
+              hidden={step !== 2}
               disabled={saving || quotaBlocked || dupBlocksSubmit}
               title={
                 dupBlocksSubmit ? 'Review the potential duplicate warnings before submitting'
@@ -1311,8 +1682,8 @@ export default function ProposalCreate() {
               {saving ? <><i className="fas fa-spinner fa-spin" /> Submitting…</>
                 : dupBlocksSubmit ? <><i className="fas fa-triangle-exclamation" /> Duplicate Warning</>
                 : quotaBlocked ? <><i className="fas fa-lock" /> Requirement Met</>
-                : <><i className="fas fa-paper-plane" /> Submit Proposal</>}
-            </button>
+                : <><i className="fas fa-paper-plane" /> Submit for Review</>}
+            </button>}
           </div>
         </div>
       </form>

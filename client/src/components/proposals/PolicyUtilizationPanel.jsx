@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFetch } from '../../hooks/useFetch.js';
 import { proposalsApi } from '../../api/proposalsApi';
 import StatusBadge from '../ui/StatusBadge.jsx';
@@ -16,7 +16,7 @@ import LoadError from '../ui/LoadError.jsx';
  */
 const EMPTY = { title: '', stage: 'potential', stakeholder: '', stage_date: '', policy_id: '', description: '' };
 
-export default function PolicyUtilizationPanel({ proposalId }) {
+export default function PolicyUtilizationPanel({ proposalId, autoOpen = false, onAutoOpenHandled }) {
   const confirm = useConfirm();
   const { data, loading, error: loadError, refetch } = useFetch(`/proposals/${proposalId}/policy-utilizations`);
   const [editing, setEditing] = useState(null); // null closed, {} new, row to edit
@@ -24,6 +24,20 @@ export default function PolicyUtilizationPanel({ proposalId }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [flash, setFlash] = useState(null);
+  const autoOpenHandled = useRef(false);
+
+  useEffect(() => {
+    if (!autoOpen) {
+      autoOpenHandled.current = false;
+      return;
+    }
+    if (!data?.can_write || autoOpenHandled.current) return;
+    autoOpenHandled.current = true;
+    setEditing({});
+    setForm(EMPTY);
+    setError('');
+    onAutoOpenHandled?.();
+  }, [autoOpen, data?.can_write, onAutoOpenHandled]);
 
   if (loadError) return <LoadError compact message={loadError} onRetry={refetch} />;
   if (loading || !data) return null;
@@ -71,7 +85,6 @@ export default function PolicyUtilizationPanel({ proposalId }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
         <div>
           <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>
-            <i className="fas fa-landmark" style={{ marginRight: 8, color: 'var(--color-primary)' }} />
             Policy Utilization
           </div>
           <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>

@@ -227,16 +227,6 @@ export function ResearchYearDropdown({
                   if (!isSelected) e.currentTarget.style.background = 'transparent';
                 }}
               >
-                <i
-                  className={opt.key === 'all' ? 'fas fa-layer-group' : 'fas fa-calendar-check'}
-                  style={{
-                    fontSize: '0.75rem',
-                    color: isSelected ? 'var(--color-primary)' : 'var(--text-muted)',
-                    width: 14,
-                    textAlign: 'center',
-                  }}
-                />
-
                 <span style={{ flex: 1 }}>{opt.label}</span>
 
                 {count != null && (

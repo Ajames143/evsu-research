@@ -32,10 +32,10 @@ const LEGACY_MIRROR_COLUMNS = {
   socioeconomic_objective: 'socioeconomic_objective',
 };
 
-/** A proposal carries at most this many authors on creation. */
+/** Maximum length of a proposal title. */
 const MAX_TITLE_LENGTH = 500;
 
-/** Statuses a researcher may still edit their own submission in. */
+/** Statuses from which a researcher may submit or resubmit for review. */
 const EDITABLE_STATUSES = ['draft', 'revision'];
 
 /** Stage changes that are recorded as a decision in the proposal's history. */
@@ -50,8 +50,8 @@ const sanitize = (value) => (value ? xss(String(value), xssOptions) : value);
 
 /** "Yes"/"No" from a radio group → 1/0; anything else → null (not asked). */
 function yesNo(value) {
-  if (value === 'Yes' || value === true || value === '1') return 1;
-  if (value === 'No'  || value === false || value === '0') return 0;
+  if (value === 'Yes' || value === true || value === 1 || value === '1') return 1;
+  if (value === 'No'  || value === false || value === 0 || value === '0') return 0;
   return null;
 }
 

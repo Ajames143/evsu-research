@@ -1,8 +1,22 @@
+import ControlPanelIcon from '../ui/ControlPanelIcon.jsx';
 import { useEffect, useState, useCallback } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
 import { FEATURES } from '../../config/features.js';
+
+const OFFICER_NAV = [
+  ['Overview', [['Dashboard', '/monitoring/dashboard', 'fa-th-large']]],
+  ['Research Monitoring', [
+    ['Faculty Researchers', '/faculty', 'fa-users'],
+    ['Research Records', '/monitoring', 'fa-chart-line'],
+  ]],
+  ['Monitoring and Evaluation', [
+    ['Accomplishments & Verification', '/verification', 'fa-clipboard-check'],
+    ['Compliance', '/research-requirements/compliance', 'fa-list-check'],
+  ]],
+  ['Account', [['Notifications', '/notifications', 'fa-bell'], ['Profile Settings', '/settings', 'fa-cog']]],
+];
 
 export default function Sidebar({ collapsed, mobileOpen }) {
   const { user } = useAuth();
@@ -14,6 +28,9 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   const isCoordinator = role === 'coordinator';
   const isManager = isAdmin || isCoordinator;
   const isFaculty = role === 'faculty';
+  const isOfficer = role === 'monitoring_viewer';
+  const isExternalReviewer = role === 'external_reviewer';
+  const isEthicsReviewer = role === 'ethics_reviewer';
 
   // -- Active-section helpers -----------------------------------------------
 
@@ -22,40 +39,17 @@ export default function Sidebar({ collapsed, mobileOpen }) {
 
   // Research
   const onResearchSection = (location.pathname.startsWith('/research')
-    && !location.pathname.startsWith('/research/call')
-    && !location.pathname.startsWith('/research/funding-opportunities'))
-    || location.pathname.startsWith('/progress')
-    || (location.pathname === '/plans' && searchView === 'publication')
-    || location.pathname.startsWith('/publications')
-    || location.pathname.startsWith('/research-requirements')
-    || Boolean(user?.instructor_id && location.pathname === `/faculty/${user.instructor_id}`);
-  const onProposals = onResearchSection && (searchView === 'proposals' || (!searchView && location.pathname === '/research/hub'));
-  const onCompletePapers = onResearchSection && searchView === 'complete-papers';
+    && !location.pathname.startsWith('/research-requirements')
+    && !location.pathname.startsWith('/research/funding-opportunities')
+    && !location.pathname.startsWith('/research/call'))
+    || location.pathname.startsWith('/progress');
   const onOngoing = onResearchSection && (searchView === 'ongoing' || location.pathname === '/progress' || location.pathname === '/research');
-  const onNewProposal = onResearchSection && searchView === 'new';
-  const onNewPaper = onResearchSection && searchView === 'new-paper';
-  const onPublication = (searchView === 'publication' || location.pathname.startsWith('/publications'));
-  const myProfilePath = user?.instructor_id ? `/faculty/${user.instructor_id}` : '/settings?tab=profile';
+  const onResearchOutput = location.pathname.startsWith('/research-output');
+  const myProfilePath = !isOfficer && user?.instructor_id ? `/faculty/${user.instructor_id}` : '/settings?tab=profile';
   const onMyProfile = user?.instructor_id
     ? location.pathname === `/faculty/${user.instructor_id}`
     : (location.pathname === '/settings' && searchTab === 'profile');
   const onRequirements = location.pathname.startsWith('/research-requirements');
-  const onReqThresholds = onRequirements && (searchView === 'thresholds' || !searchView);
-  const onReqCompliance = onRequirements && searchView === 'compliance';
-  const onReqClearance = onRequirements && searchView === 'clearance';
-
-  // Future Plans (Publication removed — now lives under Research)
-  const onPlansSection = (location.pathname.startsWith('/plans')
-    && !(location.pathname === '/plans' && searchView === 'publication'))
-    || location.pathname.startsWith('/policies')
-    || location.pathname.startsWith('/tech-transfer')
-    || location.pathname.startsWith('/commercialization')
-    || location.pathname.startsWith('/presentations');
-  const onPolicies = onPlansSection && (searchView === 'policies' || location.pathname.startsWith('/policies'));
-  const onTechTransfer = onPlansSection && (searchView === 'tech-transfer' || location.pathname.startsWith('/tech-transfer'));
-  const onFunding = onPlansSection && searchView === 'funding';
-  const onCommercialization = onPlansSection && (searchView === 'commercialization' || location.pathname.startsWith('/commercialization'));
-  const onPresentation = onPlansSection && (searchView === 'presentation' || location.pathname.startsWith('/presentations'));
 
   // Compliance
   const onComplianceSection = location.pathname.startsWith('/compliance')
@@ -81,13 +75,8 @@ export default function Sidebar({ collapsed, mobileOpen }) {
     || location.pathname.startsWith('/form-options')
     || location.pathname.startsWith('/users');
 
-  // Research Requirements
-  const onRequirementsSection = location.pathname.startsWith('/research-requirements');
-
-  // Hearing and In-House
-  const onHearingSection = location.pathname.startsWith('/research/call')
-    || location.pathname.startsWith('/reviews');
   const onCallSchedule = location.pathname.startsWith('/research/call');
+  const onHearingSection = location.pathname.startsWith('/reviews') || onCallSchedule;
   const onSubmissions = location.pathname.startsWith('/reviews') && (searchView === 'submissions' || (!searchView && !searchTab));
   const onReviewers = location.pathname.startsWith('/reviews') && (searchView === 'assign' || searchView === 'reviewers' || searchTab === 'panel');
   const onResults = location.pathname.startsWith('/reviews') && searchView === 'results';
@@ -109,14 +98,16 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   // A director or mentor is not a manager but can still be seated on a panel,
   // so the link has to follow the assignment rather than the role.
   // With evaluator scoring hidden (config/features.js) nobody holds assignments.
-  const { data: myAssignmentData } = useFetch(isManager || !FEATURES.evaluatorScoring ? null : '/reviews/my-assignments?status=pending');
+  const { data: myAssignmentData } = useFetch(isManager || isOfficer || !FEATURES.evaluatorScoring ? null : '/reviews/my-assignments?status=pending');
   const myPendingReviews = myAssignmentData?.meta?.total || 0;
 
   const pendingReviewCount = isManager ? (reviewData?.counts?.all_count || 0) : myPendingReviews;
-  const showReviewsLink = isManager || myPendingReviews > 0;
+  const showReviewsLink = isManager || isExternalReviewer || myPendingReviews > 0;
 
   // Pending ethics protocols, same idea as the Reviews badge above.
-  const { data: ethicsData, refetch: refetchEthics } = useFetch(isManager && FEATURES.ethics ? '/ethics?status=pending&per_page=1' : null);
+  const { data: ethicsData, refetch: refetchEthics } = useFetch(
+    FEATURES.ethics && (isManager || isEthicsReviewer) ? '/ethics?status=pending&per_page=1' : null
+  );
   const pendingEthicsCount = ethicsData?.meta?.total || 0;
 
   // Faculty-reported outputs waiting for ORME's evidence check.
@@ -143,7 +134,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   })();
 
   // Pending research certificates count
-  const { data: certCountData, refetch: refetchCertCount } = useFetch('/certificates/pending-count');
+  const { data: certCountData, refetch: refetchCertCount } = useFetch(isExternalReviewer || isOfficer ? null : '/certificates/pending-count');
   const pendingCertCount = certCountData?.count || 0;
 
   // Keep badges live when a notification arrives over the socket (new
@@ -160,27 +151,20 @@ export default function Sidebar({ collapsed, mobileOpen }) {
     return () => window.removeEventListener('rmeims:notification', handler);
   }, [refetchNotifs, refetchCertCount, refetchReviews, refetchEthics, refetchVerification, refetchQueue, refetchMyUpdate, refetchCycleAdmin, isManager, isVerifier, isFaculty]);
 
-  // Whether the role can see the Complete Papers sub-link (same rule as ResearchHub)
-  const showFilesLinks = isFaculty || ['admin', 'coordinator'].includes(role);
-
   // ── Dropdown open/close state ────────────────────────────────────────────
   const [researchOpen, setResearchOpen] = useState(onResearchSection);
   const [hearingOpen, setHearingOpen] = useState(onHearingSection);
-  const [plansOpen, setPlansOpen] = useState(onPlansSection);
   const [complianceOpen, setComplianceOpen] = useState(onComplianceSection);
   const [sysConfigOpen, setSysConfigOpen] = useState(onConfigSection);
-  const [requirementsOpen, setRequirementsOpen] = useState(onRequirements);
   const [meOpen, setMeOpen] = useState(onMESection);
 
   useEffect(() => { if (onHearingSection) setHearingOpen(true); }, [onHearingSection]);
-  useEffect(() => { if (onRequirements) setRequirementsOpen(true); }, [onRequirements]);
+  useEffect(() => { if (onResearchSection) setResearchOpen(true); }, [onResearchSection]);
   useEffect(() => { if (onMESection) setMeOpen(true); }, [onMESection]);
-
-  const callLabel = isFaculty ? 'Research Calls' : 'Set Call Schedule';
 
   /** Chevron that rotates 180° when the group is open. */
   const Chevron = useCallback(({ open }) => (
-    <i
+    <ControlPanelIcon 
       className="fas fa-chevron-down"
       style={{
         marginLeft: 'auto',
@@ -202,7 +186,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
         aria-expanded={open && !collapsed}
         onClick={() => collapsed ? navigate(fallbackHref) : onToggle()}
       >
-        <span className="sidebar__link-icon"><i className={`fas ${icon}`} /></span>
+        <span className="sidebar__link-icon"><ControlPanelIcon className={`fas ${icon}`} /></span>
         <span className="sidebar__link-text">{label}</span>
         <Chevron open={open} />
       </button>
@@ -212,7 +196,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   return (
     <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`} id="sidebar">
       {/* Brand */}
-      <Link to="/dashboard" className="sidebar__brand" style={{ textDecoration: 'none' }}>
+      <Link to={isOfficer ? '/monitoring/dashboard' : '/dashboard'} className="sidebar__brand" style={{ textDecoration: 'none' }}>
         <div className="sidebar__brand-seals">
           <img
             src="/evsu-logo.png"
@@ -231,14 +215,33 @@ export default function Sidebar({ collapsed, mobileOpen }) {
         </div>
       </Link>
 
+      <Link to={myProfilePath} className="control-panel-profile" title="My profile">
+        {user?.photo ? <img src={'/uploads/photos/' + user.photo} alt="" />
+          : <span className="control-panel-profile__avatar" aria-hidden="true"><ControlPanelIcon className="fas fa-user" /></span>}
+        <span><small>Welcome!</small><strong>{user?.first_name || (isOfficer ? 'M&E Officer' : 'Researcher')}</strong></span>
+      </Link>
       {/* Navigation */}
       <nav className="sidebar__nav" aria-label="Main navigation">
+        {isOfficer ? OFFICER_NAV.map(([section, links]) => (
+          <div className="sidebar__section" key={section}>
+            <div className="sidebar__section-title">{section}</div>
+            {links.map(([label, path, icon]) => (
+              <NavLink key={path} to={path} end={path.startsWith('/monitoring')}
+                aria-label={label} title={collapsed ? label : undefined}
+                className={({ isActive }) => `sidebar__link${isActive || (path === '/monitoring' && location.pathname.startsWith('/monitoring/projects/')) ? ' active' : ''}`}>
+                <span className="sidebar__link-icon"><ControlPanelIcon className={`fas ${icon}`} /></span>
+                <span className="sidebar__link-text">{label}</span>
+                {path === '/notifications' && unreadCount > 0 && <span className="sidebar__link-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>}
+              </NavLink>
+            ))}
+          </div>
+        )) : <>
         {/* â”€â”€ Administrative â”€â”€ */}
-        <div className="sidebar__section">
+        {!isExternalReviewer && <div className="sidebar__section">
           <div className="sidebar__section-title">ADMINISTRATIVE</div>
 
           <NavLink to="/dashboard" title={collapsed ? 'Dashboard' : undefined} className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon"><i className="fas fa-th-large" /></span>
+            <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-th-large" /></span>
             <span className="sidebar__link-text">Dashboard</span>
           </NavLink>
 
@@ -263,187 +266,49 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                   className={() => `sidebar__link sidebar__link--sub${onOngoing ? ' active' : ''}`}
                   title="All Research"
                 >
-                  <span className="sidebar__link-icon"><i className="fas fa-layer-group" /></span>
+                  <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-layer-group" /></span>
                   <span className="sidebar__link-text">All Research</span>
                 </NavLink>
-
-                {/* Research Proposals */}
-                <NavLink
-                  to="/research/hub?view=proposals"
-                  className={() => `sidebar__link sidebar__link--sub${onProposals ? ' active' : ''}`}
-                  title="Research Proposals"
-                >
-                  <span className="sidebar__link-icon"><i className="fas fa-file-lines" /></span>
-                  <span className="sidebar__link-text">Proposals</span>
-                </NavLink>
-
-                {/* Complete Papers */}
-                {showFilesLinks && (
-                  <NavLink
-                    to="/research/hub?view=complete-papers"
-                    className={() => `sidebar__link sidebar__link--sub${onCompletePapers ? ' active' : ''}`}
-                    title="Complete Papers"
-                  >
-                    <span className="sidebar__link-icon"><i className="fas fa-file-circle-check" /></span>
-                    <span className="sidebar__link-text">Complete Papers</span>
-                  </NavLink>
-                )}
-
-                {/* Publication */}
-                <NavLink
-                  to="/publications"
-                  className={() => `sidebar__link sidebar__link--sub${onPublication ? ' active' : ''}`}
-                  title="Publication"
-                >
-                  <span className="sidebar__link-icon"><i className="fas fa-book" /></span>
-                  <span className="sidebar__link-text">Publication</span>
-                </NavLink>
-
-                {/* My Research Profile */}
-                <NavLink
-                  to={myProfilePath}
-                  className={() => `sidebar__link sidebar__link--sub${onMyProfile ? ' active' : ''}`}
-                  title="My Research Profile"
-                >
-                  <span className="sidebar__link-icon"><i className="fas fa-id-badge" /></span>
-                  <span className="sidebar__link-text">My Research Profile</span>
-                </NavLink>
-
-                {/* Requirements — collapsible parent with 3 sub-views */}
-                {(isAdmin || role === 'director') && (
-                  <>
-                    {/* Parent row — navigates to thresholds, chevron toggles children */}
-                    <div style={{ display: 'flex', alignItems: 'center' }}>
-                      <NavLink
-                        to="/research-requirements?view=thresholds"
-                        className={() => `sidebar__link sidebar__link--sub${onRequirements ? ' active' : ''}`}
-                        title="Requirements"
-                        style={{ flex: 1 }}
-                      >
-                        <span className="sidebar__link-icon"><i className="fas fa-list-check" /></span>
-                        <span className="sidebar__link-text">Requirements</span>
-                      </NavLink>
-                      <button
-                        type="button"
-                        onClick={() => setRequirementsOpen(o => !o)}
-                        title={requirementsOpen ? 'Hide sub-items' : 'Show sub-items'}
-                        style={{
-                          background: 'none', border: 'none', cursor: 'pointer',
-                          padding: '4px 8px', color: '#fff', opacity: 0.7,
-                          flexShrink: 0, display: 'flex', alignItems: 'center',
-                        }}
-                      >
-                        <Chevron open={requirementsOpen} />
-                      </button>
-                    </div>
-
-                    {/* Children — shown only when open */}
-                    {requirementsOpen && (
-                      <div className="sidebar__subnav--nested">
-                        <NavLink
-                          to="/research-requirements?view=thresholds"
-                          className={() => `sidebar__link sidebar__link--sub${onReqThresholds ? ' active' : ''}`}
-                          title="Thresholds"
-                        >
-                          <span className="sidebar__link-icon"><i className="fas fa-clipboard-check" /></span>
-                          <span className="sidebar__link-text">Thresholds</span>
-                        </NavLink>
-                        <NavLink
-                          to="/research-requirements?view=compliance"
-                          className={() => `sidebar__link sidebar__link--sub${onReqCompliance ? ' active' : ''}`}
-                          title="Req. Compliance"
-                        >
-                          <span className="sidebar__link-icon"><i className="fas fa-chart-pie" /></span>
-                          <span className="sidebar__link-text">Compliance</span>
-                        </NavLink>
-                        <NavLink
-                          to="/research-requirements?view=clearance"
-                          className={() => `sidebar__link sidebar__link--sub${onReqClearance ? ' active' : ''}`}
-                          title="Clearance"
-                        >
-                          <span className="sidebar__link-icon"><i className="fas fa-stamp" /></span>
-                          <span className="sidebar__link-text">Clearance</span>
-                        </NavLink>
-                      </div>
-                    )}
-                  </>
-                )}
 
               </div>
             )}
           </div>
 
-          {/* ── Hearing and In-House collapsible group ── */}
-          {(!isFaculty || isManager) ? (
-            <div className="sidebar__nav-group">
-              <GroupToggle
-                active={onHearingSection}
-                open={hearingOpen}
-                onToggle={() => setHearingOpen(o => !o)}
-                fallbackHref="/research/call"
-                icon="fa-scale-balanced"
-                label="Hearing and In-House"
-              />
-
-              {hearingOpen && !collapsed && (
-                <div className="sidebar__subnav" role="group" aria-label="Hearing and In-House sub-navigation">
-                  {/* Set Call Schedule */}
-                  <NavLink
-                    to="/research/call"
-                    className={() => `sidebar__link sidebar__link--sub${onCallSchedule ? ' active' : ''}`}
-                    title="Set Call Schedule"
-                  >
-                    <span className="sidebar__link-icon"><i className="fas fa-calendar-alt" /></span>
-                    <span className="sidebar__link-text">Set Call Schedule</span>
-                  </NavLink>
-
-                  {/* View Submissions */}
-                  <NavLink
-                    to="/reviews?view=submissions"
-                    className={() => `sidebar__link sidebar__link--sub${onSubmissions ? ' active' : ''}`}
-                    title="View Submissions"
-                  >
-                    <span className="sidebar__link-icon"><i className="fas fa-file-lines" /></span>
-                    <span className="sidebar__link-text">View Submissions</span>
-                    {pendingReviewCount > 0 && (
-                      <span className="sidebar__link-badge" title={`${pendingReviewCount} proposal${pendingReviewCount === 1 ? '' : 's'} awaiting review`}>
-                        {pendingReviewCount > 99 ? '99+' : pendingReviewCount}
-                      </span>
-                    )}
-                  </NavLink>
-
-                  {/* Assign Reviewers */}
-                  <NavLink
-                    to="/reviews?view=assign"
-                    className={() => `sidebar__link sidebar__link--sub${onReviewers ? ' active' : ''}`}
-                    title="Assign Reviewers"
-                  >
-                    <span className="sidebar__link-icon"><i className="fas fa-user-check" /></span>
-                    <span className="sidebar__link-text">Assign Reviewers</span>
-                  </NavLink>
-
-                  {/* Results */}
-                  <NavLink
-                    to="/reviews?view=results"
-                    className={() => `sidebar__link sidebar__link--sub${onResults ? ' active' : ''}`}
-                    title="Results"
-                  >
-                    <span className="sidebar__link-icon"><i className="fas fa-square-poll-vertical" /></span>
-                    <span className="sidebar__link-text">Results</span>
-                  </NavLink>
-                </div>
-              )}
-            </div>
-          ) : (
-            <NavLink to="/research/call" title={collapsed ? 'Research Calls' : undefined} className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-              <span className="sidebar__link-icon"><i className="fas fa-calendar-alt" /></span>
-              <span className="sidebar__link-text">Research Calls</span>
+          {(isAdmin || role === 'director') && (
+            <NavLink
+              to="/research-requirements?view=thresholds"
+              className={() => `sidebar__link${onRequirements ? ' active' : ''}`}
+              title={collapsed ? 'Set Requirements' : undefined}
+            >
+              <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-list-check" /></span>
+              <span className="sidebar__link-text">Set Requirements</span>
             </NavLink>
           )}
 
+          {/* Personal research links live at the main sidebar level. */}
+          {isFaculty && (
+            <NavLink
+              to="/research-output"
+              className={() => `sidebar__link${onResearchOutput ? ' active' : ''}`}
+              title={collapsed ? 'My Requirements' : undefined}
+            >
+              <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-list-check" /></span>
+              <span className="sidebar__link-text">My Requirements</span>
+            </NavLink>
+          )}
+
+          <NavLink
+            to={myProfilePath}
+            className={() => `sidebar__link${onMyProfile ? ' active' : ''}`}
+            title={collapsed ? 'My Profile' : undefined}
+          >
+            <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-id-badge" /></span>
+            <span className="sidebar__link-text">My Profile</span>
+          </NavLink>
+
           {isAdmin && (
             <NavLink to="/faculty" title={collapsed ? 'Faculty' : undefined} className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-              <span className="sidebar__link-icon"><i className="fas fa-chalkboard-teacher" /></span>
+              <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-chalkboard-teacher" /></span>
               <span className="sidebar__link-text">Faculty</span>
             </NavLink>
           )}
@@ -457,7 +322,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               }
             >
               <span className="sidebar__link-icon">
-                <i className={`fas ${updateDue ? 'fa-circle-exclamation' : 'fa-pen-to-square'}`} />
+                <ControlPanelIcon className={`fas ${updateDue ? 'fa-circle-exclamation' : 'fa-pen-to-square'}`} />
               </span>
               <span className="sidebar__link-text">Research Update</span>
               {updateDue && (
@@ -470,45 +335,6 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               )}
             </NavLink>
           )}
-
-          {/* ── Future Plans collapsible group ── */}
-          <div className="sidebar__nav-group">
-            <GroupToggle
-              active={onPlansSection}
-              open={plansOpen}
-              onToggle={() => setPlansOpen(o => !o)}
-              fallbackHref="/plans"
-              icon="fa-diagram-project"
-              label="Research Outputs"
-            />
-            {plansOpen && !collapsed && (
-              <div className="sidebar__subnav" role="group" aria-label="Future Plans sub-navigation">
-                <NavLink to="/plans?view=policies" className={() => `sidebar__link sidebar__link--sub${onPolicies ? ' active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-gavel" /></span>
-                  <span className="sidebar__link-text">Policies</span>
-                </NavLink>
-                <NavLink to="/plans?view=tech-transfer" className={() => `sidebar__link sidebar__link--sub${onTechTransfer ? ' active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-lightbulb" /></span>
-                  <span className="sidebar__link-text">Technology Transfer</span>
-                </NavLink>
-                {(['admin', 'coordinator', 'director', 'executive'].includes(role)) && (
-                  <NavLink to="/plans?view=funding" className={() => `sidebar__link sidebar__link--sub${onFunding ? ' active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-hand-holding-dollar" /></span>
-                    <span className="sidebar__link-text">Funding Opportunities</span>
-                  </NavLink>
-                )}
-
-                <NavLink to="/plans?view=commercialization" className={() => `sidebar__link sidebar__link--sub${onCommercialization ? ' active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-store" /></span>
-                  <span className="sidebar__link-text">Commercialization</span>
-                </NavLink>
-                <NavLink to="/plans?view=presentation" className={() => `sidebar__link sidebar__link--sub${onPresentation ? ' active' : ''}`}>
-                  <span className="sidebar__link-icon"><i className="fas fa-chalkboard" /></span>
-                  <span className="sidebar__link-text">Presentation</span>
-                </NavLink>
-              </div>
-            )}
-          </div>
 
           {/* ── Compliance collapsible group ── */}
           {FEATURES.compliance && (
@@ -524,18 +350,18 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               {complianceOpen && !collapsed && (
                 <div className="sidebar__subnav" role="group" aria-label="Compliance sub-navigation">
                   <NavLink to="/compliance?view=outcomes" className={() => `sidebar__link sidebar__link--sub${onOutcomes ? ' active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-bullseye" /></span>
+                    <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-bullseye" /></span>
                     <span className="sidebar__link-text">Outcomes</span>
                   </NavLink>
                   {FEATURES.budget && (
                     <NavLink to="/compliance?view=budget" className={() => `sidebar__link sidebar__link--sub${onBudget ? ' active' : ''}`}>
-                      <span className="sidebar__link-icon"><i className="fas fa-wallet" /></span>
+                      <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-wallet" /></span>
                       <span className="sidebar__link-text">Budget</span>
                     </NavLink>
                   )}
                   {FEATURES.ethics && (
                     <NavLink to="/compliance?view=ethics" className={() => `sidebar__link sidebar__link--sub${onEthics ? ' active' : ''}`}>
-                      <span className="sidebar__link-icon"><i className="fas fa-balance-scale" /></span>
+                      <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-balance-scale" /></span>
                       <span className="sidebar__link-text">Ethics</span>
                       {isManager && pendingEthicsCount > 0 && (
                         <span className="sidebar__link-badge" title={`${pendingEthicsCount} protocol${pendingEthicsCount === 1 ? '' : 's'} awaiting review`}>
@@ -549,23 +375,91 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             </div>
           )}
 
-          <NavLink to="/certificates" title={collapsed ? 'Certificates' : undefined} className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar__link-icon"><i className="fas fa-certificate" /></span>
-            <span className="sidebar__link-text">Certificates</span>
+          <NavLink to="/certificates" title={collapsed ? 'Certifications' : undefined} className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+            <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-certificate" /></span>
+            <span className="sidebar__link-text">Certifications</span>
             {isManager && pendingCertCount > 0 && (
               <span className="sidebar__link-badge" title={`${pendingCertCount} certificate request${pendingCertCount === 1 ? '' : 's'} awaiting review`}>
                 {pendingCertCount > 99 ? '99+' : pendingCertCount}
               </span>
             )}
           </NavLink>
-        </div>
+        </div>}
 
         {/* â”€â”€ Management (Admin + Coordinator, plus read-only for Staff/Director).
              Also opens for a mentor seated on a review panel, whose only item
              here is Reviews. â”€â”€ */}
-        {(canViewReports || isVerifier || isAdmin) && (
+        {(canViewReports || isVerifier || isAdmin || showReviewsLink) && (
           <div className="sidebar__section">
             <div className="sidebar__section-title">MANAGEMENT</div>
+
+            {showReviewsLink && !isManager && (
+              <NavLink
+                to="/reviews"
+                className={() => `sidebar__link${onHearingSection ? ' active' : ''}`}
+                title={collapsed ? 'My Review Assignments' : undefined}
+              >
+                <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-clipboard-check" /></span>
+                <span className="sidebar__link-text">My Review Assignments</span>
+                {pendingReviewCount > 0 && <span className="sidebar__link-badge">{pendingReviewCount > 99 ? '99+' : pendingReviewCount}</span>}
+              </NavLink>
+            )}
+
+            {showReviewsLink && isManager && (
+              <div className="sidebar__nav-group">
+                <GroupToggle
+                  active={onHearingSection}
+                  open={hearingOpen}
+                  onToggle={() => setHearingOpen(o => !o)}
+                  fallbackHref="/reviews?view=submissions"
+                  icon="fa-clipboard-check"
+                  label="Hearing & In-House"
+                />
+                {hearingOpen && !collapsed && (
+                  <div className="sidebar__subnav" role="group" aria-label="Hearing and in-house sub-navigation">
+                    {isAdmin && (
+                      <NavLink
+                        to="/research/call"
+                        className={() => `sidebar__link sidebar__link--sub${onCallSchedule ? ' active' : ''}`}
+                        title="Set Call Schedule"
+                      >
+                        <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-calendar-plus" /></span>
+                        <span className="sidebar__link-text">Set Call Schedule</span>
+                      </NavLink>
+                    )}
+                    <NavLink
+                      to="/reviews?view=submissions"
+                      className={() => `sidebar__link sidebar__link--sub${onSubmissions ? ' active' : ''}`}
+                      title="View Submissions"
+                    >
+                      <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-file-lines" /></span>
+                      <span className="sidebar__link-text">View Submissions</span>
+                      {pendingReviewCount > 0 && (
+                        <span className="sidebar__link-badge" title={`${pendingReviewCount} proposal${pendingReviewCount === 1 ? '' : 's'} awaiting review`}>
+                          {pendingReviewCount > 99 ? '99+' : pendingReviewCount}
+                        </span>
+                      )}
+                    </NavLink>
+                    <NavLink
+                      to="/reviews?view=assign"
+                      className={() => `sidebar__link sidebar__link--sub${onReviewers ? ' active' : ''}`}
+                      title="Assign Reviewers"
+                    >
+                      <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-user-check" /></span>
+                      <span className="sidebar__link-text">Assign Reviewers</span>
+                    </NavLink>
+                    <NavLink
+                      to="/reviews?view=results"
+                      className={() => `sidebar__link sidebar__link--sub${onResults ? ' active' : ''}`}
+                      title="Results"
+                    >
+                      <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-square-poll-vertical" /></span>
+                      <span className="sidebar__link-text">Results</span>
+                    </NavLink>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* ── Monitoring & Evaluation collapsible group (verifier only) ── */}
             {isVerifier && (
@@ -578,7 +472,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                   aria-expanded={meOpen && !collapsed}
                   onClick={() => collapsed ? navigate('/needs-attention') : setMeOpen(o => !o)}
                 >
-                  <span className="sidebar__link-icon"><i className="fas fa-chart-line" /></span>
+                  <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-chart-line" /></span>
                   <span className="sidebar__link-text">Monitoring &amp; Evaluation</span>
                   {/* Combined badge: shows the highest-priority pending count */}
                   {(() => {
@@ -606,7 +500,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                       className={() => `sidebar__link sidebar__link--sub${location.pathname.startsWith('/needs-attention') ? ' active' : ''}`}
                       title="Needs Attention"
                     >
-                      <span className="sidebar__link-icon"><i className="fas fa-triangle-exclamation" /></span>
+                      <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-triangle-exclamation" /></span>
                       <span className="sidebar__link-text">Needs Attention</span>
                       {needsAttentionCount > 0 && (
                         <span className="sidebar__link-badge" title={`${needsAttentionCount} item${needsAttentionCount === 1 ? '' : 's'} need follow-up`}>
@@ -621,7 +515,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                       className={() => `sidebar__link sidebar__link--sub${location.pathname.startsWith('/update-cycles') ? ' active' : ''}`}
                       title="Update Cycles"
                     >
-                      <span className="sidebar__link-icon"><i className="fas fa-calendar-check" /></span>
+                      <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-calendar-check" /></span>
                       <span className="sidebar__link-text">Update Cycles</span>
                       {pendingUpdateCount > 0 && (
                         <span
@@ -639,7 +533,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                       className={() => `sidebar__link sidebar__link--sub${location.pathname.startsWith('/verification') ? ' active' : ''}`}
                       title="Verification"
                     >
-                      <span className="sidebar__link-icon"><i className="fas fa-circle-check" /></span>
+                      <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-circle-check" /></span>
                       <span className="sidebar__link-text">Verification</span>
                       {pendingVerificationCount > 0 && (
                         <span className="sidebar__link-badge" title={`${pendingVerificationCount} record${pendingVerificationCount === 1 ? '' : 's'} waiting for verification`}>
@@ -655,7 +549,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                         className={() => `sidebar__link sidebar__link--sub${location.pathname.startsWith('/monitoring') ? ' active' : ''}`}
                         title="M&E Dashboard"
                       >
-                        <span className="sidebar__link-icon"><i className="fas fa-chart-line" /></span>
+                        <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-chart-line" /></span>
                         <span className="sidebar__link-text">M&amp;E Dashboard</span>
                       </NavLink>
                     )}
@@ -669,14 +563,14 @@ export default function Sidebar({ collapsed, mobileOpen }) {
 
             {canViewReports && (
               <NavLink to="/decision-support" title={collapsed ? 'Decision Support' : undefined} className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-                <span className="sidebar__link-icon"><i className="fas fa-lightbulb" /></span>
+                <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-lightbulb" /></span>
                 <span className="sidebar__link-text">Decision Support</span>
               </NavLink>
             )}
 
             {canViewReports && (
-              <NavLink to="/reports" title={collapsed ? 'Reports' : undefined} className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-                <span className="sidebar__link-icon"><i className="fas fa-chart-bar" /></span>
+              <NavLink to="/reports" title={collapsed ? 'Analytics' : undefined} className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
+                <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-chart-bar" /></span>
                 <span className="sidebar__link-text">Analytics</span>
               </NavLink>
             )}
@@ -703,44 +597,44 @@ export default function Sidebar({ collapsed, mobileOpen }) {
               {sysConfigOpen && !collapsed && (
                 <div className="sidebar__subnav" role="group" aria-label="System Configuration sub-navigation">
                   <NavLink to="/system-configuration?tab=campuses" className={() => `sidebar__link sidebar__link--sub${searchTab === 'campuses' && onConfigSection ? ' active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-building-columns" /></span>
+                    <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-building-columns" /></span>
                     <span className="sidebar__link-text">Campuses</span>
                   </NavLink>
                   <NavLink to="/system-configuration?tab=schools" className={() => `sidebar__link sidebar__link--sub${searchTab === 'schools' && onConfigSection ? ' active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-school" /></span>
+                    <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-school" /></span>
                     <span className="sidebar__link-text">Schools</span>
                   </NavLink>
                   <NavLink to="/system-configuration?tab=programs" className={() => `sidebar__link sidebar__link--sub${searchTab === 'programs' && onConfigSection ? ' active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-graduation-cap" /></span>
+                    <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-graduation-cap" /></span>
                     <span className="sidebar__link-text">Programs</span>
                   </NavLink>
                   <NavLink to="/system-configuration?tab=periods" className={() => `sidebar__link sidebar__link--sub${searchTab === 'periods' && onConfigSection ? ' active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-calendar-days" /></span>
+                    <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-calendar-days" /></span>
                     <span className="sidebar__link-text">Reporting Periods</span>
                   </NavLink>
                   <NavLink to="/system-configuration?tab=monitoring" className={() => `sidebar__link sidebar__link--sub${searchTab === 'monitoring' && onConfigSection ? ' active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-triangle-exclamation" /></span>
+                    <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-triangle-exclamation" /></span>
                     <span className="sidebar__link-text">Monitoring Rules</span>
                   </NavLink>
                   <NavLink to="/system-configuration?tab=users" className={() => `sidebar__link sidebar__link--sub${(searchTab === 'users' || location.pathname.startsWith('/users')) && onConfigSection ? ' active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-users-cog" /></span>
+                    <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-users-cog" /></span>
                     <span className="sidebar__link-text">Users</span>
                   </NavLink>
                   <NavLink to="/system-configuration?tab=categories" className={() => `sidebar__link sidebar__link--sub${(searchTab === 'categories' || location.pathname.startsWith('/categories')) && onConfigSection ? ' active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-tags" /></span>
+                    <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-tags" /></span>
                     <span className="sidebar__link-text">Categories</span>
                   </NavLink>
                   <NavLink to="/system-configuration?tab=forms" className={() => `sidebar__link sidebar__link--sub${(searchTab === 'forms' || location.pathname.startsWith('/form-options')) && onConfigSection ? ' active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-list-check" /></span>
+                    <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-list-check" /></span>
                     <span className="sidebar__link-text">Form Options</span>
                   </NavLink>
                   <NavLink to="/system-configuration?tab=instructions" className={() => `sidebar__link sidebar__link--sub${searchTab === 'instructions' && onConfigSection ? ' active' : ''}`}>
-                    <span className="sidebar__link-icon"><i className="fas fa-file-lines" /></span>
+                    <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-file-lines" /></span>
                     <span className="sidebar__link-text">Form Instructions</span>
                   </NavLink>
                   {FEATURES.evaluatorScoring && (
                     <NavLink to="/system-configuration?tab=rubrics" className={() => `sidebar__link sidebar__link--sub${searchTab === 'rubrics' && onConfigSection ? ' active' : ''}`}>
-                      <span className="sidebar__link-icon"><i className="fas fa-clipboard-check" /></span>
+                      <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-clipboard-check" /></span>
                       <span className="sidebar__link-text">Review Rubrics</span>
                     </NavLink>
                   )}
@@ -751,7 +645,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
 
           <NavLink to="/notifications" title={collapsed ? 'Notifications' : undefined} className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
             <span className="sidebar__link-icon">
-              <i className="fas fa-bell" />
+              <ControlPanelIcon className="fas fa-bell" />
             </span>
             <span className="sidebar__link-text">Notifications</span>
             {unreadCount > 0 && (
@@ -761,10 +655,28 @@ export default function Sidebar({ collapsed, mobileOpen }) {
             )}
           </NavLink>
 
-          <NavLink to="/settings" title={collapsed ? 'Account Settings' : undefined} className={() => `sidebar__link ${onSettingsSection ? 'active' : ''}`}>
-            <span className="sidebar__link-icon"><i className="fas fa-cog" /></span>
-            <span className="sidebar__link-text">Account Settings</span>
-          </NavLink>
+          {!isExternalReviewer && (
+            <NavLink to="/settings" title={collapsed ? 'Account Settings' : undefined} className={() => `sidebar__link ${onSettingsSection ? 'active' : ''}`}>
+              <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-cog" /></span>
+              <span className="sidebar__link-text">Account Settings</span>
+            </NavLink>
+          )}
+
+          {FEATURES.ethics && (isManager || isEthicsReviewer || isFaculty) && (
+            <NavLink
+              to="/ethics"
+              title={collapsed ? (isEthicsReviewer ? 'Ethics Committee' : 'Ethics Review') : undefined}
+              className={() => `sidebar__link ${location.pathname.startsWith('/ethics') ? 'active' : ''}`}
+            >
+              <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-scale-balanced" /></span>
+              <span className="sidebar__link-text">{isEthicsReviewer ? 'Ethics Committee' : isFaculty ? 'Ethics Clearance' : 'Ethics Review'}</span>
+              {pendingEthicsCount > 0 && (
+                <span className="sidebar__link-badge" title={`${pendingEthicsCount} ethics protocol${pendingEthicsCount === 1 ? '' : 's'} awaiting review`}>
+                  {pendingEthicsCount > 99 ? '99+' : pendingEthicsCount}
+                </span>
+              )}
+            </NavLink>
+          )}
 
           {/* User Management is the Users tab of System Configuration now,
               alongside the other admin-maintained lists. */}
@@ -772,11 +684,12 @@ export default function Sidebar({ collapsed, mobileOpen }) {
           {/* Admin & Director: audit trail review */}
           {(isAdmin || role === 'director') && (
             <NavLink to="/audit" title={collapsed ? 'Audit Log' : undefined} className={({ isActive }) => `sidebar__link ${isActive ? 'active' : ''}`}>
-              <span className="sidebar__link-icon"><i className="fas fa-clipboard-list" /></span>
+              <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-clipboard-list" /></span>
               <span className="sidebar__link-text">Audit Log</span>
             </NavLink>
           )}
         </div>
+        </>}
       </nav>
     </aside>
   );

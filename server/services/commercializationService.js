@@ -4,6 +4,7 @@ const { resolveOwnerInstructorId, assertMayModify } = require('./recordOwnership
 const { assertOwnsProposal } = require('./proposalAccess');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { buildPatch } = require('../core/sqlPatch');
+const { toId } = require('../core/ids');
 const { BadRequestError, NotFoundError } = require('../core/AppError');
 const { isScoped, scopedInstructorId, isOrgScoped, orgScopeSql } = require('../utils/scope');
 const OrgScopeService = require('./orgScopeService');
@@ -30,6 +31,10 @@ const CommercializationService = {
       where += ` AND ${org.sql}`;
       params.push(...org.params);
     }
+    if (query.id !== undefined) {
+      where += ' AND c.id = ?';
+      params.push(toId(query.id, 'record ID'));
+    }
     if (query.proposal_id) {
       where += ' AND c.proposal_id = ?';
       params.push(query.proposal_id);
@@ -55,6 +60,7 @@ const CommercializationService = {
     }
 
     const instructorId = resolveOwnerInstructorId(user, body);
+    await OrgScopeService.assertCovers(user, instructorId);
 
     const values = schema.normalizeAll(WRITABLE, body);
     values.stage = values.stage || 'under_assessment';
@@ -62,7 +68,7 @@ const CommercializationService = {
     // Verify the referenced proposal exists and belongs to the acting user,
     // matching the guard outcomeService applies on every proposal-linked create.
     if (values.proposal_id != null) {
-      await assertOwnsProposal(user, values.proposal_id, OWNERSHIP_MESSAGE);
+      await assertOwnsProposal(user, values.proposal_id, OWNERSHIP_MESSAGE, instructorId);
     }
 
     const id = await records.create(instructorId, WRITABLE, values);
@@ -74,12 +80,16 @@ const CommercializationService = {
     if (!row) throw new NotFoundError(NOT_FOUND);
     assertMayModify(user, row, 'You can only edit your own commercialization records.');
     await OrgScopeService.assertCovers(user, row.instructor_id);
-
     if (body.product_name !== undefined && !String(body.product_name).trim()) {
       throw new BadRequestError('Product name cannot be empty.');
     }
 
-    const patch = buildPatch(schema.normalizePresent(WRITABLE, body));
+    const values = schema.normalizePresent(WRITABLE, body);
+    if (values.proposal_id != null && values.proposal_id !== row.proposal_id) {
+      await assertOwnsProposal(user, values.proposal_id, OWNERSHIP_MESSAGE, row.instructor_id);
+    }
+
+    const patch = buildPatch(values);
     if (patch.isEmpty) throw new BadRequestError('Nothing to update.');
 
     await records.patch(id, patch);

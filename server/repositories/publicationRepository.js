@@ -26,10 +26,10 @@ class PublicationRepository extends BaseRepository {
               ${CO_AUTHOR_SELECT}
        FROM publications p
        JOIN faculty i ON p.instructor_id = i.id
-       JOIN departments d ON i.department_id = d.id
-       LEFT JOIN research_proposals rp ON rp.id = p.proposal_id
+       LEFT JOIN departments d ON i.department_id = d.id
+       LEFT JOIN research_proposals rp ON rp.id = p.proposal_id AND rp.instructor_id = p.instructor_id AND rp.deleted_at IS NULL
        ${where}
-       ORDER BY p.publication_year DESC, p.created_at DESC
+       ORDER BY p.publication_year DESC, p.created_at DESC, p.id DESC
        LIMIT ? OFFSET ?`,
       [...params, perPage, offset]
     );

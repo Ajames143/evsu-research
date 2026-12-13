@@ -8,7 +8,7 @@ const { BaseRepository } = require('../data/BaseRepository');
  */
 const ACTIVE_RECORDS = `
   SELECT 'proposal' AS record_type, rp.id AS record_id, rp.title,
-         rp.stage AS state, rp.submission_type AS subtype, rp.updated_at
+         rp.stage AS state, rp.submission_type AS subtype, rp.updated_at, rp.created_at
     FROM research_proposals rp
    WHERE rp.deleted_at IS NULL
      AND (rp.instructor_id = ? OR EXISTS (
@@ -20,13 +20,38 @@ const ACTIVE_RECORDS = `
               AND NOT EXISTS (SELECT 1 FROM publications p
                                WHERE p.deleted_at IS NULL AND p.status = 'completed' AND p.proposal_id IN (rp.id, rp.parent_proposal_id))))
   UNION ALL
-  SELECT 'tech_transfer', tt.id, tt.title, tt.stage, NULL, tt.updated_at
+  SELECT 'tech_transfer', tt.id, tt.title, tt.stage, NULL, tt.updated_at, tt.created_at
     FROM tech_transfers tt
    WHERE tt.deleted_at IS NULL AND tt.instructor_id = ? AND tt.status = 'active'
   UNION ALL
-  SELECT 'commercialization', c.id, c.product_name, c.stage, NULL, c.updated_at
+  SELECT 'commercialization', c.id, c.product_name, c.stage, NULL, c.updated_at, c.created_at
     FROM commercialization_records c
    WHERE c.deleted_at IS NULL AND c.instructor_id = ? AND c.stage <> 'discontinued'`;
+
+const RECORDS_WITH_CHANGES = `
+  WITH cycle_start AS (
+    SELECT GREATEST(CAST(opens_on AS DATETIME), created_at) AS starts_at
+      FROM update_cycles WHERE id = ?
+  ), active_records AS (${ACTIVE_RECORDS})
+  SELECT r.record_type, r.record_id, r.title, r.state, r.subtype, r.updated_at,
+         (r.created_at >= cycle.starts_at
+          OR COALESCE(
+            (SELECT ch.before_content FROM update_cycle_record_changes ch
+              WHERE ch.record_type = r.record_type AND ch.record_id = r.record_id
+                AND ch.changed_at >= cycle.starts_at
+              ORDER BY ch.changed_at, ch.id LIMIT 1)
+            <>
+            (SELECT ch.after_content FROM update_cycle_record_changes ch
+              WHERE ch.record_type = r.record_type AND ch.record_id = r.record_id
+                AND ch.changed_at >= cycle.starts_at
+              ORDER BY ch.changed_at DESC, ch.id DESC LIMIT 1), 0)
+          OR (r.record_type = 'proposal' AND (
+            EXISTS (SELECT 1 FROM progress_updates pu WHERE pu.proposal_id = r.record_id
+                      AND pu.created_at >= cycle.starts_at)
+            OR EXISTS (SELECT 1 FROM proposal_documents pd WHERE pd.proposal_id = r.record_id
+                         AND pd.created_at >= cycle.starts_at)
+          ))) AS has_saved_change
+    FROM active_records r CROSS JOIN cycle_start cycle`;
 
 const CYCLE_COLUMNS = `id, name, period_id, DATE_FORMAT(opens_on, '%Y-%m-%d') AS opens_on,
   DATE_FORMAT(due_on, '%Y-%m-%d') AS due_on, closed_at, created_at`;
@@ -89,17 +114,17 @@ class UpdateCycleRepository extends BaseRepository {
 
   // ── One faculty member ──────────────────────────────────────────────
 
-  findActiveRecords(facultyId) {
+  findActiveRecords(facultyId, cycleId) {
     return this.rows(
-      `SELECT * FROM (${ACTIVE_RECORDS}) r ORDER BY r.record_type, r.title`,
-      [facultyId, facultyId, facultyId, facultyId]
+      `${RECORDS_WITH_CHANGES} ORDER BY r.record_type, r.title`,
+      [cycleId, facultyId, facultyId, facultyId, facultyId]
     );
   }
 
-  findActiveRecord(facultyId, type, id) {
+  findActiveRecord(facultyId, type, id, cycleId) {
     return this.row(
-      'SELECT * FROM (' + ACTIVE_RECORDS + ') r WHERE r.record_type = ? AND r.record_id = ?',
-      [facultyId, facultyId, facultyId, facultyId, type, id]
+      `${RECORDS_WITH_CHANGES} WHERE r.record_type = ? AND r.record_id = ?`,
+      [cycleId, facultyId, facultyId, facultyId, facultyId, type, id]
     );
   }
 

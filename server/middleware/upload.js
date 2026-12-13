@@ -2,6 +2,7 @@ const multer = require('multer');
 const path   = require('path');
 const fs     = require('fs');
 const { v4: uuidv4 } = require('uuid');
+const { extensionForMime } = require('./uploadTypes');
 
 // path.resolve (not join) so UPLOAD_PATH may also be an absolute directory —
 // the packaged desktop app points it at a writable folder outside the install.
@@ -12,11 +13,7 @@ const storage = multer.diskStorage({
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
     cb(null, UPLOAD_DIR);
   },
-  filename: (_req, file, cb) => {
-    // UUID-based filename preserving original extension for security
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `${uuidv4()}${ext}`);
-  },
+  filename: (_req, file, cb) => cb(null, `${uuidv4()}${extensionForMime(file.mimetype)}`),
 });
 
 const ALLOWED_MIMES = [

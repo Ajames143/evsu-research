@@ -1,3 +1,4 @@
+const dissemination = require('../repositories/disseminationRepository');
 const verifications = require('../repositories/verificationRepository');
 const notificationService = require('./notificationService');
 const { parsePagination, buildMeta } = require('../core/pagination');
@@ -33,11 +34,24 @@ const VerificationService = {
     return { data, meta: buildMeta(total, pagination) };
   },
 
+  async evidence(type, id) {
+    if (!isVerifiableType(type)) throw new BadRequestError('Unknown record type.');
+    const record = await verifications.findEvidence(type, id);
+    if (!record) throw new NotFoundError('Record not found.');
+
+    const { file_name, file_path, ...details } = record;
+    const documents = type === 'dissemination'
+      ? await dissemination.findDocumentsForRecords([id])
+      : file_path ? [{ file_name, file_path }] : [];
+    return { ...details, documents };
+  },
+
   async counts() {
     const counts = Object.fromEntries(VALID_VERIFICATION_STATUSES.map(s => [s, 0]));
     for (const row of await verifications.countsByStatus()) {
       if (row.status in counts) counts[row.status] = Number(row.count);
     }
+    counts.all = VALID_VERIFICATION_STATUSES.reduce((total, status) => total + counts[status], 0);
     return counts;
   },
 
@@ -52,19 +66,27 @@ const VerificationService = {
     const record = await verifications.findRecord(type, id);
     if (!record) throw new NotFoundError('Record not found.');
 
-    const ownsIt = user.instructor_id && (
+    const ownsIt = record.owner_user_id === user.id || (user.instructor_id && (
       record.instructor_id === user.instructor_id
       || (type === 'publication' && await verifications.isPublicationCoAuthor(id, user.instructor_id))
-    );
+    ));
     if (ownsIt) throw new ForbiddenError('You cannot verify a record you are an author of.');
 
     const status = VERIFICATION_ACTIONS[body.action];
     if (record.verification_status === status) {
       throw new ConflictError(`This record is already ${status === VERIFICATION_STATUS.VERIFIED ? 'verified' : 'returned'}.`);
     }
+    // An edit resubmits a returned record to the waiting queue. Skipping that
+    // step would let ORME approve evidence that faculty has not corrected.
+    if (body.action === 'verify' && record.verification_status === VERIFICATION_STATUS.RETURNED) {
+      throw new ConflictError('This record must be corrected and resubmitted before it can be verified.');
+    }
 
     const remarks = typeof body.remarks === 'string' && body.remarks.trim() ? body.remarks.trim() : null;
-    await verifications.setDecision(type, id, { status, remarks, userId: user.id });
+    const { affectedRows } = await verifications.setDecision(type, id, {
+      status, remarks, userId: user.id, previousStatus: record.verification_status, updatedAt: record.updated_at,
+    });
+    if (!affectedRows) throw new ConflictError('This record changed. Refresh the queue and review the evidence again.');
 
     if (record.owner_user_id) {
       const { label, link } = VERIFIABLE_TYPES[type];

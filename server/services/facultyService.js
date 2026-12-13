@@ -47,11 +47,15 @@ const FacultyService = {
       params.push(like, like, like, like);
     }
     if (query.department) { conds.push('d.name = ?'); params.push(query.department); }
+    if (query.campus) { conds.push('COALESCE(f.campus, d.campus) = ?'); params.push(query.campus); }
+    if (query.academic_rank) { conds.push('f.academic_rank = ?'); params.push(query.academic_rank); }
+    if (query.status === 'active') conds.push('u.is_active = 1');
+    if (query.status === 'inactive') conds.push('COALESCE(u.is_active, 0) = 0');
 
     const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
 
     const total = await faculty.count(where, params);
-    const rows  = await faculty.findPage(where, params, pagination);
+    const rows  = await faculty.findPage(where, params, { ...pagination, sort: query.sort });
 
     return { data: rows, meta: buildMeta(total, pagination) };
   },

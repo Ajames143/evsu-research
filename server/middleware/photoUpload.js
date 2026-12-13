@@ -2,6 +2,7 @@ const path   = require('path');
 const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
 const { ensureDir } = require('../infrastructure/fileStore');
+const { extensionForMime } = require('./uploadTypes');
 
 /** Profile photos. Small, image-only, and stored by filename on the faculty row. */
 const PHOTO_DIR = path.resolve(__dirname, '..', process.env.UPLOAD_PATH || 'uploads', 'photos');
@@ -15,7 +16,7 @@ const photoUpload = multer({
       ensureDir(PHOTO_DIR);
       cb(null, PHOTO_DIR);
     },
-    filename: (_req, file, cb) => cb(null, `${uuidv4()}${path.extname(file.originalname).toLowerCase()}`),
+    filename: (_req, file, cb) => cb(null, `${uuidv4()}${extensionForMime(file.mimetype)}`),
   }),
   fileFilter: (_req, file, cb) => {
     if (PHOTO_MIMES.includes(file.mimetype)) return cb(null, true);

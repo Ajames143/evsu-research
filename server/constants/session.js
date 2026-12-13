@@ -28,7 +28,12 @@ const getJwtExpiresIn = () => process.env.JWT_EXPIRES_IN || '8h';
 
 const getSessionCookieOptions = () => ({
   httpOnly: true,
-  secure:   process.env.NODE_ENV === 'production',
+  // Electron serves the API on a local http://127.0.0.1 origin even though
+  // its server runs with NODE_ENV=production. Keep production web cookies
+  // secure while allowing the desktop loopback session to function.
+  secure:   process.env.SESSION_COOKIE_SECURE !== undefined
+    ? process.env.SESSION_COOKIE_SECURE === 'true'
+    : process.env.NODE_ENV === 'production' && process.env.DEPLOYMENT_TARGET !== 'desktop',
   sameSite: 'lax',
   maxAge:   parseDurationToMs(getJwtExpiresIn()),
 });

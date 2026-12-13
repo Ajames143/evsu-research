@@ -9,6 +9,7 @@ router.use(verifyToken, requireRole('admin'));
 
 router.get('/', UserController.list);
 router.post('/',              auditLog('create', 'user'),        UserController.create);
+router.post('/:id/review-assignments', auditLog('create', 'review_assignment'), UserController.assignExternalReviewer);
 router.patch('/:id',          auditLog('update', 'user'),        UserController.update);
 router.patch('/:id/toggle',   auditLog('toggle_active', 'user'), UserController.toggleActive);
 router.delete('/:id',         auditLog('delete', 'user'),        UserController.remove);

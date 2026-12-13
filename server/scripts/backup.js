@@ -1,99 +1,90 @@
 #!/usr/bin/env node
-/**
- * Database Backup Script
- *
- * Creates a compressed MySQL dump and keeps a configurable number of
- * rolling backups. Safe to run from cron, Docker, or CI.
- *
- * Usage:
- *   node scripts/backup.js
- *
- * Required env vars (same as the API — share the same .env):
- *   DB_HOST, DB_USER, DB_PASSWORD, DB_NAME
- *
- * Optional:
- *   BACKUP_DIR      – where to write dumps   (default: ./backups)
- *   BACKUP_KEEP     – how many files to keep  (default: 14)
- *
- * Cron example (daily at 02:00):
- *   0 2 * * * cd /path/to/server && node scripts/backup.js >> logs/backup.log 2>&1
- *
- * Docker Compose: add a separate `backup` service that runs this on a schedule,
- * or mount the backups volume and run from the host's cron.
- */
-
+/** Create a compressed MySQL backup without invoking a command shell. */
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 
-const { execSync }  = require('child_process');
-const fs            = require('fs');
-const path          = require('path');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const zlib = require('zlib');
+const { pipeline } = require('stream/promises');
 
-// ── Config ───────────────────────────────────────────────────────────────────
-const DB_HOST     = process.env.DB_HOST     || 'localhost';
-const DB_USER     = process.env.DB_USER     || 'root';
+const DB_HOST = process.env.DB_HOST || 'localhost';
+const DB_PORT = String(parseInt(process.env.DB_PORT, 10) || 3306);
+const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
-const DB_NAME     = process.env.DB_NAME     || 'EVSU_RMEIMS_DB';
-const BACKUP_DIR  = path.resolve(process.env.BACKUP_DIR || path.join(__dirname, '..', 'backups'));
-const KEEP        = parseInt(process.env.BACKUP_KEEP ?? '14', 10);
+const DB_NAME = process.env.DB_NAME || 'EVSU_RMEIMS_DB';
+const BACKUP_DIR = path.resolve(process.env.BACKUP_DIR || path.join(__dirname, '..', 'backups'));
+const KEEP = Math.max(1, parseInt(process.env.BACKUP_KEEP || '14', 10) || 14);
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-function log(msg) {
-  process.stdout.write(`[${new Date().toISOString()}] ${msg}\n`);
-}
+const log = message => process.stdout.write(`[${new Date().toISOString()}] ${message}\n`);
+const formatBytes = bytes => bytes < 1024
+  ? `${bytes} B`
+  : bytes < 1024 ** 2
+    ? `${(bytes / 1024).toFixed(1)} KB`
+    : `${(bytes / 1024 ** 2).toFixed(2)} MB`;
 
-function formatBytes(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 ** 2).toFixed(2)} MB`;
-}
-
-// ── Run ───────────────────────────────────────────────────────────────────────
-(function main() {
-  // Ensure backup directory exists
-  fs.mkdirSync(BACKUP_DIR, { recursive: true });
-
-  const stamp    = new Date().toISOString().replace(/[:.]/g, '-');
-  const filename = `${DB_NAME}_${stamp}.sql.gz`;
-  const outPath  = path.join(BACKUP_DIR, filename);
-
-  // Build mysqldump command — password passed via env to avoid shell history leak
-  const pwFlag = DB_PASSWORD ? `--password="${DB_PASSWORD}"` : '--password=""';
-  const cmd    = [
-    `mysqldump`,
+async function createBackup(outPath) {
+  const dump = spawn(process.env.MYSQLDUMP_BIN || 'mysqldump', [
     `--host=${DB_HOST}`,
+    `--port=${DB_PORT}`,
     `--user=${DB_USER}`,
-    pwFlag,
-    `--single-transaction`,   // consistent snapshot without table locks
-    `--routines`,             // include stored procedures
-    `--triggers`,
-    `--hex-blob`,             // safe binary columns
-    `--set-gtid-purged=OFF`,  // avoid GTID-related import issues
-    DB_NAME,
-    `| gzip > "${outPath}"`,
-  ].join(' ');
+    '--single-transaction',
+    '--routines',
+    '--triggers',
+    '--hex-blob',
+    '--set-gtid-purged=OFF',
+    '--', DB_NAME,
+  ], {
+    shell: false,
+    windowsHide: true,
+    env: { ...process.env, MYSQL_PWD: DB_PASSWORD },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
 
-  log(`Starting backup of ${DB_NAME} → ${filename}`);
+  let stderr = '';
+  dump.stderr.on('data', chunk => { stderr += chunk.toString(); });
+  const exited = new Promise((resolve, reject) => {
+    dump.on('error', reject);
+    dump.on('close', code => code === 0
+      ? resolve()
+      : reject(new Error(stderr.trim() || `mysqldump exited with code ${code}`)));
+  });
+
   try {
-    execSync(cmd, { stdio: 'pipe', shell: true });
+    await Promise.all([
+      pipeline(dump.stdout, zlib.createGzip(), fs.createWriteStream(outPath, { flags: 'wx', mode: 0o600 })),
+      exited,
+    ]);
   } catch (err) {
-    log(`❌ mysqldump failed: ${err.stderr?.toString().trim() || err.message}`);
-    process.exit(1);
+    try { fs.unlinkSync(outPath); } catch { /* no partial file to remove */ }
+    throw err;
   }
+}
 
-  const { size } = fs.statSync(outPath);
-  log(`✅ Backup written: ${filename} (${formatBytes(size)})`);
+async function main() {
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const safeDbName = DB_NAME.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filename = `${safeDbName}_${stamp}.sql.gz`;
+  const outPath = path.join(BACKUP_DIR, filename);
 
-  // ── Rolling retention ─────────────────────────────────────────────────────
+  log(`Starting backup of ${DB_NAME} -> ${filename}`);
+  await createBackup(outPath);
+  log(`Backup written: ${filename} (${formatBytes(fs.statSync(outPath).size)})`);
+
   const files = fs.readdirSync(BACKUP_DIR)
-    .filter(f => f.startsWith(DB_NAME) && f.endsWith('.sql.gz'))
-    .map(f => ({ name: f, mtime: fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs }))
-    .sort((a, b) => b.mtime - a.mtime);  // newest first
+    .filter(name => name.startsWith(`${safeDbName}_`) && name.endsWith('.sql.gz'))
+    .map(name => ({ name, mtime: fs.statSync(path.join(BACKUP_DIR, name)).mtimeMs }))
+    .sort((a, b) => b.mtime - a.mtime);
 
-  const toDelete = files.slice(KEEP);
-  for (const f of toDelete) {
-    fs.unlinkSync(path.join(BACKUP_DIR, f.name));
-    log(`🗑  Deleted old backup: ${f.name}`);
+  for (const file of files.slice(KEEP)) {
+    fs.unlinkSync(path.join(BACKUP_DIR, file.name));
+    log(`Deleted old backup: ${file.name}`);
   }
+  log(`Backup complete. ${Math.min(files.length, KEEP)} file(s) retained.`);
+}
 
-  log(`Backup complete. ${Math.min(files.length, KEEP)} file(s) retained in ${BACKUP_DIR}`);
-})();
+main().catch(err => {
+  log(`Backup failed: ${err.message}`);
+  process.exitCode = 1;
+});

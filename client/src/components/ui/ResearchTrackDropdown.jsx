@@ -1,22 +1,26 @@
 import { useState, useRef, useEffect } from 'react';
 
 export const TRACK_OPTIONS = [
-  { key: 'all',               label: 'Future Plans',           icon: 'fa-layer-group',  color: '#64748b' },
-  { key: 'ongoing',           label: 'Ongoing',                icon: 'fa-spinner',      color: '#06b6d4' },
-  { key: 'tech_transfer',     label: 'Technology Transferred', icon: 'fa-lightbulb',    color: '#8b5cf6' },
-  { key: 'policy',            label: 'Policies',               icon: 'fa-gavel',        color: '#3b82f6' },
-  { key: 'commercialization', label: 'Commercialized',         icon: 'fa-store',        color: '#f59e0b' },
-  { key: 'publication',       label: 'Published',              icon: 'fa-book',         color: '#10b981' },
+  { key: 'all',               label: 'Research Output',      icon: 'fa-layer-group',         color: '#64748b' },
+  { key: 'ongoing',           label: 'Ongoing',              icon: 'fa-spinner',             color: '#06b6d4' },
+  { key: 'publication',       label: 'Publication',          icon: 'fa-book',                color: '#10b981' },
+  { key: 'policy',            label: 'Policies',             icon: 'fa-gavel',               color: '#3b82f6' },
+  { key: 'tech_transfer',     label: 'Technology Transfer',  icon: 'fa-lightbulb',           color: '#8b5cf6' },
+  { key: 'funding',           label: 'Funding Opportunities', icon: 'fa-hand-holding-dollar', color: '#0f766e' },
+  { key: 'commercialization', label: 'Commercialization',    icon: 'fa-store',               color: '#f59e0b' },
+  { key: 'presentation',      label: 'Presentation',         icon: 'fa-chalkboard',          color: '#4f46e5' },
 ];
 
 /**
  * Dropdown selector for filtering research by Translation / Output Pathway:
- *   - Future Plans
+ *   - Research Output
  *   - Ongoing
- *   - Technology Transferred
+ *   - Publication
  *   - Policies
- *   - Commercialized
- *   - Published
+ *   - Technology Transfer
+ *   - Funding Opportunities
+ *   - Commercialization
+ *   - Presentation
  */
 export default function ResearchTrackDropdown({
   value = 'all',

@@ -60,8 +60,9 @@ const ReportService = {
 
   /** Submissions per month, with every month present even when empty. */
   async monthlyTrend(user, query) {
-    const year = query.year || new Date().getFullYear();
-    const rows = await reports.monthlyTrend(year, scopeFor(user));
+    const effectiveQuery = { ...query, year: query.year || new Date().getFullYear() };
+    const { where, params } = buildFilters(user, effectiveQuery);
+    const rows = await reports.monthlyTrend(where, params);
 
     return MONTHS.map((label, i) => {
       const found = rows.find(r => Number(r.month) === i + 1);
@@ -69,8 +70,9 @@ const ReportService = {
     });
   },
 
-  budgetDistribution(user) {
-    return reports.budgetDistribution(scopeFor(user));
+  budgetDistribution(user, query) {
+    const { where, params } = buildFilters(user, query);
+    return reports.budgetDistribution(where, params);
   },
 
   byYear(user) {
@@ -143,8 +145,9 @@ const ReportService = {
    * proposal count and total PHP amount. Distinct from the manual
    * research-potential tags surfaced via /proposals?tags=.
    */
-  async byFundingSource(user) {
-    const rows = await reports.fundingBySource(scopeFor(user));
+  async byFundingSource(user, query) {
+    const { where, params } = buildFilters(user, query);
+    const rows = await reports.fundingBySource(where, params);
     return rows.map(r => ({
       source: r.source,
       proposal_count: Number(r.proposal_count),
@@ -157,18 +160,20 @@ const ReportService = {
     const year = query.year ? Number(query.year) : null;
     const scope = scopeFor(user);
     const [byIndex, byYear, topPublishers, byRank, byCampus, byCollege, midYearRows] = await Promise.all([
-      reports.publicationsByIndex(year, scope),
-      reports.publicationsByYear(scope),
-      reports.topPublishers(year, scope),
-      reports.publicationsByRank(year, scope),
-      reports.publicationsByCampus(year, scope),
-      reports.publicationsByCollege(year, scope),
+      reports.publicationsByIndex(query, scope),
+      reports.publicationsByYear(query, scope),
+      reports.topPublishers(query, scope),
+      reports.publicationsByRank(query, scope),
+      reports.publicationsByCampus(query, scope),
+      reports.publicationsByCollege(query, scope),
       reports.facultyPublicationsMidYear({
         year,
         dateFrom: query.date_from,
         dateTo: query.date_to,
         quarter: query.quarter,
         track: query.track,
+        department: query.department,
+        campus: query.campus,
       }, scope),
     ]);
 
@@ -235,8 +240,8 @@ const ReportService = {
         period_label: query.date_from && query.date_to
           ? `${query.date_from} to ${query.date_to}`
           : (query.quarter && query.quarter !== 'all' && query.quarter !== 'midyear'
-              ? `Quarter ${query.quarter} ${year}`
-              : `January – June ${year}`),
+              ? `Quarter ${query.quarter} ${year || 'All years'}`
+              : `January – June ${year || 'All years'}`),
         date_from: query.date_from || null,
         date_to: query.date_to || null,
         quarter: query.quarter || 'all',

@@ -23,8 +23,9 @@ const MIGRATIONS_DIR = __dirname;
 async function getConnection() {
   return mysql.createConnection({
     host:     process.env.DB_HOST || '127.0.0.1',
-    user:     process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || '',
+    port:     parseInt(process.env.DB_PORT, 10) || 3306,
+    user:     process.env.MIGRATION_DB_USER || process.env.DB_USER || 'root',
+    password: process.env.MIGRATION_DB_PASSWORD || process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'EVSU_RMEIMS_DB',
     multipleStatements: true,
   });
@@ -51,6 +52,38 @@ function getMigrationFiles() {
     .sort();
 }
 
+function quoteIdentifier(value) {
+  if (!/^[A-Za-z0-9_$-]+$/.test(value)) throw new Error('Invalid database identifier.');
+  return `\`${value}\``;
+}
+
+function quoteAccountPart(value) {
+  return String(value).replace(/\\/g, '\\\\').replace(/'/g, "''");
+}
+
+/**
+ * The API account must be able to append audit rows, but never update/delete
+ * them. The migration account is deliberately separate so this REVOKE can be
+ * applied automatically on fresh deployments instead of remaining a manual
+ * DBA step that is easy to forget.
+ */
+async function hardenAuditLog(conn) {
+  const appUser = process.env.APP_DB_USER;
+  if (!appUser) return;
+
+  const dbName = process.env.DB_NAME || 'EVSU_RMEIMS_DB';
+  const appHost = process.env.APP_DB_HOST || '%';
+  const statement = `REVOKE UPDATE, DELETE ON ${quoteIdentifier(dbName)}.${quoteIdentifier('audit_log')} FROM '${quoteAccountPart(appUser)}'@'${quoteAccountPart(appHost)}'`;
+  try {
+    await conn.query(statement);
+    await conn.query('FLUSH PRIVILEGES');
+    console.log(`  ✅ audit_log UPDATE/DELETE privileges revoked from ${appUser}@${appHost}`);
+  } catch (err) {
+    if (process.env.AUDIT_LOG_PRIVILEGE_STRICT === 'true') throw err;
+    console.warn(`  ⚠️ Could not harden audit_log privileges: ${err.message}`);
+  }
+}
+
 async function run() {
   const statusOnly = process.argv.includes('--status');
   const conn = await getConnection();
@@ -66,13 +99,17 @@ async function run() {
         const status = applied.has(f) ? '✅ Applied' : '⏳ Pending';
         console.log(`  ${status}  ${f}`);
       }
-      console.log(`\n  Total: ${files.length} | Applied: ${applied.size} | Pending: ${files.length - applied.size}\n`);
+      // Ignore historical ledger entries whose migration files no longer
+      // exist; otherwise the summary can disagree with the detailed list.
+      const appliedFileCount = files.filter(f => applied.has(f)).length;
+      console.log(`\n  Total: ${files.length} | Applied: ${appliedFileCount} | Pending: ${files.length - appliedFileCount}\n`);
       return;
     }
 
     const pending = files.filter(f => !applied.has(f));
 
     if (pending.length === 0) {
+      await hardenAuditLog(conn);
       console.log('✅ All migrations are up to date.');
       return;
     }
@@ -107,6 +144,8 @@ async function run() {
         throw err;
       }
     }
+
+    await hardenAuditLog(conn);
 
     console.log(`\n✅ All ${pending.length} migration(s) applied successfully.\n`);
   } finally {

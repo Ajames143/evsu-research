@@ -4,12 +4,11 @@ import { useFetch } from '../hooks/useFetch.js';
 import { useToast } from '../components/ui/Toast.jsx';
 import { getInitials, avatarColor, formatDate } from '../utils/helpers.js';
 import { settingsApi } from '../api/settingsApi';
-import { ACADEMIC_RANKS } from '../utils/constants.js';
+import { ACADEMIC_RANKS, HIGHEST_DEGREES } from '../utils/constants.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import RubricEditor from '../components/reviews/RubricEditor.jsx';
 import { FEATURES } from '../config/features.js';
 import FormInstructionsEditor from '../components/config/FormInstructionsEditor.jsx';
-import { useOrgUnits } from '../hooks/useOrgUnits.js';
 import PasswordInput from '../components/ui/PasswordInput.jsx';
 import PasswordRequirements, { passwordProblem } from '../components/ui/PasswordRequirements.jsx';
 import LoadError from '../components/ui/LoadError.jsx';
@@ -97,9 +96,8 @@ export default function Settings() {
   // page already binds to the /settings payload further down.
   const { user: authUser, refreshUser } = useAuth();
   const isAdmin = authUser?.role === 'admin';
+  const isOfficer = authUser?.role === 'monitoring_viewer';
   const { data, loading, error: loadError, refetch } = useFetch('/settings');
-  // Campuses are admin-managed now (System Configuration), not a constant.
-  const { campusNames } = useOrgUnits();
   const toast = useToast();
   const photoRef = useRef();
 
@@ -121,7 +119,7 @@ export default function Settings() {
   const [photoFile, setPhotoFile] = useState(null);
 
   const [profile, setProfile] = useState({
-    first_name: '', last_name: '', academic_rank: '', campus: '', bio: '',
+    first_name: '', last_name: '', academic_rank: '', highest_degree: '', bio: '',
     google_scholar_url: '', orcid: '', scopus_url: '',
     h_index: '', citation_count: '', current_research_focus: '', metrics_updated_at: null,
   });
@@ -144,7 +142,7 @@ export default function Settings() {
           first_name: instr.first_name || '',
           last_name: instr.last_name || '',
           academic_rank: instr.academic_rank || '',
-          campus: instr.campus || '',
+          highest_degree: instr.highest_degree || '',
           bio: instr.bio || '',
           google_scholar_url: instr.google_scholar_url || '',
           orcid: instr.orcid || '',
@@ -310,7 +308,14 @@ export default function Settings() {
 
 
           {/* ── PROFILE TAB ── */}
-          {activeTab === 'profile' && (<>
+          {activeTab === 'profile' && isOfficer && (
+            <Section title="Profile Information" icon="fa-user">
+              {loading ? <p role="status">Loading profile…</p>
+                : loadError ? <LoadError compact message={loadError} onRetry={refetch} />
+                : <dl><dt>Role</dt><dd>Monitoring and Evaluation Officer</dd><dt>Email</dt><dd>{user?.email}</dd></dl>}
+            </Section>
+          )}
+          {activeTab === 'profile' && !isOfficer && (<>
 
             {/* Avatar card */}
             <Section title="Profile Photo" icon="fa-camera" iconBg="var(--color-primary-light)" iconColor="var(--color-primary)">
@@ -415,16 +420,27 @@ export default function Settings() {
                   <p className="form-hint" style={{ marginBottom: 'var(--space-5)' }}>Contact admin to update your department.</p>
 
                   <div className="form-group" style={{ marginBottom: 'var(--space-5)' }}>
-                    <label className="form-label">School/Campus</label>
+                    <label className="form-label" htmlFor="profile-highest-degree">Highest Degree</label>
                     <select
+                      id="profile-highest-degree"
                       className="form-input"
-                      value={profile.campus}
-                      onChange={e => setProfile(p => ({ ...p, campus: e.target.value }))}
+                      value={profile.highest_degree}
+                      onChange={e => setProfile(p => ({ ...p, highest_degree: e.target.value }))}
+                      aria-describedby="profile-highest-degree-hint"
                     >
-                      <option value="">Select campus…</option>
-                      {campusNames.map(c => <option key={c} value={c}>{c}</option>)}
+                      <option value="">Select degree…</option>
+                      {profile.highest_degree && !HIGHEST_DEGREES.includes(profile.highest_degree) && (
+                        <option value={profile.highest_degree} disabled>{profile.highest_degree}</option>
+                      )}
+                      {HIGHEST_DEGREES.map(degree => <option key={degree} value={degree}>{degree}</option>)}
                     </select>
-                    <p className="form-hint">Shown on your public profile as School/Campus.</p>
+                    <p id="profile-highest-degree-hint" className="form-hint">Select your highest completed degree. This is shown on your faculty profile.</p>
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: 'var(--space-5)' }}>
+                    <label className="form-label" htmlFor="profile-campus">School/Campus</label>
+                    <input id="profile-campus" className="form-input" value={instr?.campus || ''} readOnly />
+                    <p className="form-hint">Managed by an administrator.</p>
                   </div>
 
                   <div className="form-group" style={{ marginBottom: 'var(--space-5)' }}>

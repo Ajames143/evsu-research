@@ -1,16 +1,22 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { facultyApi } from '../../api/facultyApi';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { ACADEMIC_RANKS } from '../../utils/constants.js';
 import { formatDate } from '../../utils/helpers.js';
 import { useOrgUnits } from '../../hooks/useOrgUnits.js';
+import { useFetch } from '../../hooks/useFetch.js';
+import { useFilters } from '../../hooks/useFilters.js';
+import { useAuth } from '../../contexts/AuthContext.jsx';
 import LoadError from '../../components/ui/LoadError.jsx';
 
 /* Rows per page — the roster only pages once it outgrows the chosen size.
    Capped at 100 because that is the server's own per_page ceiling. */
 const PER_PAGE_OPTIONS = [25, 50, 100];
 const DEFAULT_PER_PAGE = 25;
+const DIRECTORY_FILTERS = {
+  search: 'text', department: 'value', campus: 'value', academic_rank: 'value', status: 'value', sort: 'value',
+};
 
 /* ── helpers ── */
 const AVATAR_COLORS = [
@@ -48,7 +54,7 @@ function StatusPill({ active }) {
 /* The works panel that drops out of an expanded row: every submission by this
    faculty member with the status of each. Loaded lazily — the roster endpoint
    only carries counts, so the per-person detail is fetched on first expand. */
-function FacultyWorks({ facultyId }) {
+function FacultyWorks({ facultyId, researchBase }) {
   const [state, setState] = useState({ loading: true, error: '', proposals: [], completePaperIds: new Set() });
 
   useEffect(() => {
@@ -86,49 +92,51 @@ function FacultyWorks({ facultyId }) {
 
   return (
     <div style={{ padding: '14px 24px 18px' }}>
-      <table className="table" style={{ background: 'transparent' }}>
-        <thead>
-          <tr>
-            <th>Title</th>
-            <th style={{ width: 140 }}>Type</th>
-            <th style={{ width: 150 }}>Status</th>
-            <th style={{ width: 150 }}>Progress</th>
-            <th style={{ width: 120 }}>Submitted</th>
-          </tr>
-        </thead>
-        <tbody>
-          {state.proposals.map(p => (
-            <tr key={p.id}>
-              <td>
-                <Link to={`/research/${p.id}`} style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
-                  {p.title}
-                </Link>
-              </td>
-              <td style={{ fontSize: '0.75rem', color: '#6B7280' }}>
-                {state.completePaperIds.has(p.id) ? 'Complete Paper' : 'Proposal'}
-              </td>
-              <td><StatusBadge status={p.status} /></td>
-              <td>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <div style={{ flex: 1, height: 6, borderRadius: 999, background: '#E5E7EB', overflow: 'hidden' }}>
-                    <div style={{ width: `${p.progress_percent || 0}%`, height: '100%', background: 'var(--color-primary)' }} />
-                  </div>
-                  <span style={{ fontSize: '0.72rem', color: '#6B7280', fontWeight: 600 }}>{p.progress_percent || 0}%</span>
-                </div>
-              </td>
-              <td style={{ fontSize: '0.75rem', color: '#6B7280', whiteSpace: 'nowrap' }}>
-                {formatDate(p.created_at)}
-              </td>
+      <div className="table-scroll">
+        <table className="table" style={{ background: 'transparent' }}>
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th style={{ width: 140 }}>Type</th>
+              <th style={{ width: 150 }}>Status</th>
+              <th style={{ width: 150 }}>Progress</th>
+              <th style={{ width: 120 }}>Submitted</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {state.proposals.map(p => (
+              <tr key={p.id}>
+                <td>
+                  <Link to={`${researchBase}/${p.id}`} style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
+                    {p.title}
+                  </Link>
+                </td>
+                <td style={{ fontSize: '0.75rem', color: '#6B7280' }}>
+                  {state.completePaperIds.has(p.id) ? 'Complete Paper' : 'Proposal'}
+                </td>
+                <td><StatusBadge status={p.status} /></td>
+                <td>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ flex: 1, height: 6, borderRadius: 999, background: '#E5E7EB', overflow: 'hidden' }}>
+                      <div style={{ width: `${p.progress_percent || 0}%`, height: '100%', background: 'var(--color-primary)' }} />
+                    </div>
+                    <span style={{ fontSize: '0.72rem', color: '#6B7280', fontWeight: 600 }}>{p.progress_percent || 0}%</span>
+                  </div>
+                </td>
+                <td style={{ fontSize: '0.75rem', color: '#6B7280', whiteSpace: 'nowrap' }}>
+                  {formatDate(p.created_at)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
 
 /* ── Faculty Row ── */
-function FacultyRow({ faculty }) {
+function FacultyRow({ faculty, researchBase }) {
   const fullName = [faculty.first_name, faculty.last_name].filter(Boolean).join(' ');
   const initials = getInitials(fullName);
   const color = avatarColor(fullName);
@@ -182,6 +190,7 @@ function FacultyRow({ faculty }) {
         <td>{faculty.department || '—'}</td>
         <td>{faculty.campus || '—'}</td>
         <td>{faculty.email || '—'}</td>
+        <td>{faculty.highest_degree || '—'}</td>
         <td>
           <span style={{
             display: 'inline-flex', alignItems: 'center', gap: 5,
@@ -198,8 +207,8 @@ function FacultyRow({ faculty }) {
 
       {open && (
         <tr>
-          <td colSpan={8} style={{ padding: 0, background: '#FAFAFA' }}>
-            <FacultyWorks facultyId={faculty.id} />
+          <td colSpan={9} style={{ padding: 0, background: '#FAFAFA' }}>
+            <FacultyWorks facultyId={faculty.id} researchBase={researchBase} />
           </td>
         </tr>
       )}
@@ -209,69 +218,33 @@ function FacultyRow({ faculty }) {
 
 /* ── Main Component ── */
 export default function FacultyList() {
+  const { user } = useAuth();
+  const researchBase = user?.role === 'monitoring_viewer' ? '/monitoring/projects' : '/research';
   // Campuses and schools are admin-managed data (System Configuration).
   const { campusNames } = useOrgUnits();
-  const [search, setSearch] = useState('');
-  const [department, setDepartment] = useState('');
-  const [campus, setCampus] = useState('');
-  const [rank, setRank] = useState('');
-  const [status, setStatus] = useState('');
-  const [departments, setDepartments] = useState([]);
-  const [facultyList, setFacultyList] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [page, setPage] = useState(1);
+  const filters = useFilters(DIRECTORY_FILTERS, { debounce: 300 });
+  const { department, campus, academic_rank: rank, status, sort } = filters.values;
+  const { search } = filters.inputs;
+  const setSearch = value => filters.set('search', value);
+  const setDepartment = value => filters.set('department', value);
+  const setCampus = value => filters.set('campus', value);
+  const setRank = value => filters.set('academic_rank', value);
+  const setStatus = value => filters.set('status', value);
+  const { setPage } = filters;
   const [perPage, setPerPage] = useState(DEFAULT_PER_PAGE);
-
-  // Server-side search + department filter (debounced below); campus, rank and
-  // account standing are narrowed client-side from the same result set.
-  const fetchFaculty = useCallback((q, dept) => {
-    setLoading(true);
-    setError('');
-    const params = { per_page: 200 };
-    if (q) params.search = q;
-    if (dept) params.department = dept;
-    facultyApi.list(params)
-      .then(r => setFacultyList(r.data.data ?? []))
-      .catch(e => setError(e.response?.data?.error || 'Failed to load faculty.'))
-      .finally(() => setLoading(false));
-  }, []);
-
-  // Initial load
+  const { data, loading, error, refetch } = useFetch('/faculty', { ...filters.params, per_page: perPage });
+  const { data: departmentData } = useFetch('/faculty/meta/departments');
+  const departments = departmentData ?? [];
+  const pageFaculty = data?.data ?? [];
+  const total = data?.meta?.total ?? 0;
+  const totalPages = Math.max(1, data?.meta?.last_page ?? 1);
+  const safePage = Math.min(filters.page, totalPages);
+  const pageStart = (safePage - 1) * perPage;
+  const hasFilters = Boolean(search || filters.activeCount);
+  useEffect(() => { document.title = 'Faculty Lists | EVSU RMEIMS'; }, []);
   useEffect(() => {
-    document.title = 'Faculty Lists | EVSU RMEIMS';
-    facultyApi.departments()
-      .then(r => setDepartments(r.data ?? []))
-      .catch(() => setDepartments([]));
-  }, []);
-
-  // Debounce search input (300 ms); department changes refetch through the same effect
-  useEffect(() => {
-    const timer = setTimeout(() => fetchFaculty(search.trim(), department), 300);
-    return () => clearTimeout(timer);
-  }, [search, department, fetchFaculty]);
-
-  const visibleFaculty = facultyList.filter(f => {
-    if (campus && f.campus !== campus) return false;
-    if (rank && f.academic_rank !== rank) return false;
-    if (status === 'active' && !f.is_active) return false;
-    if (status === 'inactive' && f.is_active) return false;
-    return true;
-  });
-
-  const hasFilters = Boolean(search || department || campus || rank || status);
-  const clearFilters = () => {
-    setSearch(''); setDepartment(''); setCampus(''); setRank(''); setStatus('');
-  };
-
-  // Paginate once the filtered roster outgrows a single screenful.
-  const totalPages = Math.max(1, Math.ceil(visibleFaculty.length / perPage));
-  const safePage   = Math.min(page, totalPages);
-  const pageStart  = (safePage - 1) * perPage;
-  const pageFaculty = visibleFaculty.slice(pageStart, pageStart + perPage);
-
-  // Any change to the search, filters or page size puts the reader back on page 1.
-  useEffect(() => { setPage(1); }, [search, department, campus, rank, status, perPage]);
+    if (data?.meta && filters.page > totalPages) setPage(totalPages);
+  }, [data?.meta, filters.page, totalPages, setPage]);
 
   return (
     <div style={{ padding: '32px' }}>
@@ -284,7 +257,7 @@ export default function FacultyList() {
         </div>
       </div>
 
-      {error && <LoadError message={error} style={{ marginBottom: 20 }} />}
+      {error && <LoadError message={error} onRetry={refetch} />}
 
       {/* ── Search + filters ── */}
       <div style={{ display: 'flex', gap: 12, marginBottom: 16, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -348,8 +321,13 @@ export default function FacultyList() {
           <option value="inactive">Inactive</option>
         </select>
 
+        <select className="form-input" aria-label="Sort by name" value={sort}
+          onChange={event => filters.set('sort', event.target.value)} style={{ flex: '0 1 150px' }}>
+          <option value="">Name A–Z</option>
+          <option value="name_desc">Name Z–A</option>
+        </select>
         {hasFilters && (
-          <button type="button" className="btn btn--ghost btn--sm" onClick={clearFilters}>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={filters.clear}>
             <i className="fas fa-xmark" style={{ marginRight: 6 }} />Clear
           </button>
         )}
@@ -361,20 +339,20 @@ export default function FacultyList() {
           gap: 12, marginBottom: 16, fontSize: '0.8rem', color: '#6B7280', flexWrap: 'wrap',
         }}>
           <span>
-            {visibleFaculty.length > perPage ? (
-              <>Showing <strong>{pageStart + 1}–{pageStart + pageFaculty.length}</strong> of {visibleFaculty.length} faculty</>
+            {total > perPage ? (
+              <>Showing <strong>{pageStart + 1}–{pageStart + pageFaculty.length}</strong> of {total} faculty</>
             ) : (
-              <>Showing <strong>{visibleFaculty.length}</strong> of {facultyList.length} faculty</>
+              <>Showing <strong>{total}</strong> faculty</>
             )}
           </span>
 
-          {visibleFaculty.length > PER_PAGE_OPTIONS[0] && (
+          {total > PER_PAGE_OPTIONS[0] && (
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
               Rows per page
               <select
                 className="form-select"
                 value={perPage}
-                onChange={e => setPerPage(Number(e.target.value))}
+                onChange={e => { setPerPage(Number(e.target.value)); setPage(1); }}
                 style={{ width: 'auto', padding: '4px 26px 4px 10px', fontSize: '0.8rem' }}
               >
                 {PER_PAGE_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
@@ -389,7 +367,7 @@ export default function FacultyList() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '80px 0' }}>
           <div className="spinner spinner--lg" />
         </div>
-      ) : visibleFaculty.length === 0 ? (
+      ) : pageFaculty.length === 0 ? (
         <div className="card" style={{ padding: '60px 24px', textAlign: 'center' }}>
           <i className="fas fa-chalkboard-teacher" style={{ fontSize: '2.5rem', color: '#D1D5DB', display: 'block', marginBottom: 12 }} />
           <div style={{ fontWeight: 600, color: '#374151', marginBottom: 6 }}>No faculty found</div>
@@ -410,13 +388,14 @@ export default function FacultyList() {
                 <th>Department</th>
                 <th>School/Campus</th>
                 <th>Email Address</th>
+                <th>Highest Degree</th>
                 <th>Works</th>
                 <th>Status</th>
               </tr>
             </thead>
             <tbody>
               {pageFaculty.map(f => (
-                <FacultyRow key={f.id} faculty={f} />
+                <FacultyRow key={f.id} faculty={f} researchBase={researchBase} />
               ))}
             </tbody>
           </table>

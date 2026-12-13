@@ -79,6 +79,7 @@ function startServer(port) {
   const env = {
     ...process.env,
     NODE_ENV: process.env.NODE_ENV || 'production',
+    DEPLOYMENT_TARGET: 'desktop',
     PORT: String(port),
     SERVE_CLIENT: 'true',
     CLIENT_DIST_PATH: CLIENT_DIST,

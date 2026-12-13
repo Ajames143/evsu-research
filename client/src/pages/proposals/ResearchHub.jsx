@@ -1,20 +1,17 @@
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import ResearchList      from './ResearchList.jsx';
-import QuickProposalForm from './QuickProposalForm.jsx';
+import ProposalCreate    from './ProposalCreate.jsx';
 import OngoingResearch   from './OngoingResearch.jsx';
+import QuickProposalForm from './QuickProposalForm.jsx';
+import './ResearchHub.css';
 
-/**
- * Shell for Research views. Navigation between sub-sections comes from the
- * sidebar dropdown (via ?view=), so no in-page selector is rendered.
- *
- * Views:
- *   proposals       – ResearchList (type="proposal")
- *   complete-papers – ResearchList (type="complete_paper")  [faculty/admin/coordinator]
- *   ongoing         – OngoingResearch pipeline board        [all roles]
- *   new             – QuickProposalForm (proposal)          [faculty only]
- *   new-paper       – QuickProposalForm (complete_paper)    [faculty only]
- */
+const RESEARCH_FORMS = [
+  { view: 'new', label: 'Proposal (Research Hearing)', color: 'maroon' },
+  { view: 'new-paper', label: 'Complete Paper (In-House Review)', color: 'blue' },
+  { view: 'summary', label: 'Summary Form', color: 'gold' },
+];
+
 export default function ResearchHub() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
@@ -30,11 +27,38 @@ export default function ResearchHub() {
   if (view === 'ongoing') {
     return <OngoingResearch />;
   }
+  if (view === 'add' && isFaculty) {
+    return (
+      <div className="content animate-in">
+        <div className="content__header">
+          <div>
+            <h1 className="content__title">Add Research</h1>
+            <p className="content__subtitle">Choose a form to start a draft.</p>
+          </div>
+        </div>
+        <div className="stack stack--tight research-form-choices">
+          {RESEARCH_FORMS.map(({ view: formView, label, color }) => (
+            <Link
+              key={formView}
+              to={`/research/hub?view=${formView}`}
+              className="btn btn--lg research-form-choice"
+              data-color={color}
+            >
+              {label}
+            </Link>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (view === 'summary' && isFaculty) {
+    return <QuickProposalForm />;
+  }
   if (view === 'new' && isFaculty) {
-    return <QuickProposalForm type="proposal" />;
+    return <ProposalCreate key="proposal" draftType="proposal" />;
   }
   if (view === 'new-paper' && isFaculty) {
-    return <QuickProposalForm type="complete_paper" />;
+    return <ProposalCreate key="complete_paper" draftType="complete_paper" />;
   }
 
   // default: proposals

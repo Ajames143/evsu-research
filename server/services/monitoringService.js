@@ -1,7 +1,8 @@
 const monitoring = require('../repositories/monitoringRepository');
+const { OPEN_DEADLINE, PENDING_EVALUATION } = monitoring;
 const { parsePagination, buildMeta } = require('../core/pagination');
-const { toWhere } = require('../core/filters');
-const { proposalConditions, ACTIVE_STAGES, STALE_DAYS } = require('../domain/proposalFilters');
+const { buildFilters, toWhere } = require('../core/filters');
+const { PROPOSAL_FILTERS, ACTIVE_STAGES, STALE_DAYS } = require('../domain/proposalFilters');
 
 /**
  * Monitoring & Evaluation — the admin's single view over both submission
@@ -25,8 +26,19 @@ const { proposalConditions, ACTIVE_STAGES, STALE_DAYS } = require('../domain/pro
  * they cover, and neither can disagree with the other pages. That spec also
  * owns the "stale" rule (ACTIVE_STAGES past STALE_DAYS) shared with the rows.
  */
-function buildFilters(user, query) {
-  const { conditions, params } = proposalConditions(user, query);
+function buildMonitoringFilters(query) {
+  const { conditions, params } = buildFilters(PROPOSAL_FILTERS, query);
+  conditions.unshift('rp.deleted_at IS NULL');
+  if (query?.deadline === 'overdue') conditions.push(`${OPEN_DEADLINE} AND rp.end_date < CURDATE()`);
+  if (query?.evaluation === 'pending') conditions.push(PENDING_EVALUATION);
+  const pathway = query?.planned_pathway;
+  if (typeof pathway === 'string' && pathway.trim()) {
+    conditions.push(`JSON_CONTAINS(
+      CASE WHEN JSON_VALID(rp.future_plan_pathways) THEN rp.future_plan_pathways ELSE '[]' END,
+      ?, '$'
+    ) = 1`);
+    params.push(JSON.stringify(pathway.trim()));
+  }
   return { where: toWhere(conditions), params };
 }
 
@@ -35,10 +47,14 @@ function buildFilters(user, query) {
 const num = (v) => Number(v || 0);
 
 const MonitoringService = {
+  reportRows(query) {
+    const { where, params } = buildMonitoringFilters(query);
+    return monitoring.findPage(where, params, {});
+  },
   /** One row per submission, across both tracks. */
-  async list(user, query) {
+  async list(query) {
     const pagination = parsePagination(query, { defaultPerPage: 25, maxPerPage: 100 });
-    const { where, params } = buildFilters(user, query);
+    const { where, params } = buildMonitoringFilters(query);
 
     const total = await monitoring.count(where, params);
     const rows  = await monitoring.findPage(where, params, pagination);
@@ -63,12 +79,13 @@ const MonitoringService = {
    * so the tiles describe what the admin is actually looking at rather than the
    * system as a whole.
    */
-  async summary(user, query) {
-    const { where, params } = buildFilters(user, query);
+  async summary(query) {
+    const { where, params } = buildMonitoringFilters(query);
 
     const totals  = await monitoring.totals(where, params, STALE_DAYS);
     const byStage = await monitoring.countsByStage(where, params);
     const cycles  = await monitoring.distinctCycleYears();
+    const locations = await monitoring.distinctLocations();
 
     return {
       totals: {
@@ -78,11 +95,15 @@ const MonitoringService = {
         in_review:       num(totals.in_review),
         ongoing:         num(totals.ongoing),
         completed:       num(totals.completed),
+        overdue:         num(totals.overdue),
+        pending_evaluation: num(totals.pending_evaluation),
         stale:           num(totals.stale),
-        avg_progress:    num(totals.avg_progress),
+        avg_progress:    totals.avg_progress == null ? null : Number(totals.avg_progress),
       },
       by_stage:    byStage.map(r => ({ ...r, count: num(r.count) })),
       cycle_years: cycles.map(c => c.cycle_year),
+      campuses: [...new Set(locations.map(row => row.campus).filter(Boolean))].sort(),
+      departments: [...new Set(locations.map(row => row.department).filter(Boolean))].sort(),
       stale_days:  STALE_DAYS,
     };
   },

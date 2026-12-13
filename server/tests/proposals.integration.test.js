@@ -2,9 +2,15 @@ const request = require('supertest');
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const jwt = require('jsonwebtoken');
+const { removeFile, resolveStored } = require('../infrastructure/fileStore');
 
 const db = require('../config/db');
 jest.mock('../config/db', () => ({ query: jest.fn(), getConnection: jest.fn() }));
+// Keep the shared write limit from carrying request counts across test cases.
+jest.mock('../middleware/rateLimiter', () => ({
+  ...jest.requireActual('../middleware/rateLimiter'),
+  strictLimiter: (_req, _res, next) => next(),
+}));
 // Campus/college scoping has its own tests (orgScope.test.js).
 jest.mock('../services/orgScopeService', () => ({ assertCovers: jest.fn(), covers: jest.fn(() => Promise.resolve(true)) }));
 jest.mock('../utils/logger', () => ({
@@ -62,6 +68,201 @@ describe('Proposals API', () => {
   /** First query in every authenticated request is verifyToken's user lookup. */
   const asUser = (a) => { db.query.mockResolvedValueOnce([[a.row]]); return a.token; };
 
+  it('stores separate Venue and Host values from a Summary Form draft', async () => {
+    const conn = {
+      query: jest.fn().mockResolvedValue([[]])
+        .mockResolvedValueOnce([{ insertId: 42 }])
+        .mockResolvedValueOnce([[{ name: 'Faculty Author' }]])
+        .mockResolvedValueOnce([[{ id: 50, name: 'Faculty Author', email: null }]]),
+      beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn(),
+    };
+    db.getConnection.mockResolvedValue(conn);
+
+    const res = await request(app)
+      .post('/api/proposals/quick')
+      .set('Authorization', `Bearer ${asUser(FACULTY)}`)
+      .field('submission_type', 'complete_paper')
+      .field('title', 'Coastal monitoring study')
+      .field('venue', '  EVSU Main Campus  ')
+      .field('host', '  RMEO  ');
+
+    expect(res.status).toBe(201);
+    const [sql, params] = conn.query.mock.calls[0];
+    expect(sql).toMatch(/venue,host,status/);
+    expect(params.slice(-2)).toEqual(['EVSU Main Campus', 'RMEO']);
+    expect(conn.commit).toHaveBeenCalled();
+  });
+
+  describe('PUT /:id/draft-form', () => {
+    it('saves only summary fields and leaves full form answers intact', async () => {
+      const draft = { id: 42, instructor_id: 50, status: 'draft', submission_type: 'proposal' };
+      const conn = {
+        query: jest.fn().mockResolvedValue([[]]).mockResolvedValueOnce([[draft]]),
+        beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn(),
+      };
+      db.getConnection.mockResolvedValue(conn);
+      const token = asUser(FACULTY);
+      db.query.mockResolvedValueOnce([[draft]]);
+
+      const res = await request(app)
+        .put('/api/proposals/42/draft-form')
+        .set('Authorization', `Bearer ${token}`)
+        .field('form_mode', 'summary')
+        .field('title', 'Updated summary')
+        .field('quarter', '')
+        .field('venue', '')
+        .field('host', 'RMEO')
+        .field('presenter_name', 'Another presenter');
+
+      expect(res.status).toBe(200);
+      expect(conn.query).toHaveBeenNthCalledWith(2,
+        'UPDATE research_proposals SET title=?,updated_at=NOW(),quarter=?,venue=?,host=? WHERE id=? AND deleted_at IS NULL',
+        ['Updated summary', null, null, 'RMEO', 42]);
+      expect(conn.commit).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['draft', 50, 200], ['revision', 50, 200], ['submitted', 50, 409], ['draft', 99, 403],
+    ])('handles a %s record owned by %s', async (status, instructorId, expectedStatus) => {
+      const conn = {
+        query: jest.fn().mockResolvedValue([[]])
+          .mockResolvedValueOnce([[{ id: 42, instructor_id: instructorId, status, submission_type: 'complete_paper' }]]),
+        beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn(),
+      };
+      db.getConnection.mockResolvedValue(conn);
+      const token = asUser(FACULTY);
+      db.query.mockResolvedValueOnce([[{ id: 42, instructor_id: instructorId, status, submission_type: 'complete_paper' }]]);
+
+      const res = await request(app)
+        .put('/api/proposals/42/draft-form')
+        .set('Authorization', `Bearer ${token}`)
+        .field('title', 'Coastal monitoring study')
+        .field('quarter', '3')
+        .field('venue', 'EVSU Main Campus')
+        .field('host', 'RMEO');
+
+      expect(res.status).toBe(expectedStatus);
+      if (expectedStatus === 200) {
+        expect(res.body.id).toBe(42);
+        expect(conn.query).toHaveBeenNthCalledWith(2,
+          expect.stringMatching(/UPDATE research_proposals SET .+quarter=\?,venue=\?,host=\?/),
+          ['Coastal monitoring study', 0, null, null, null, 3, 'EVSU Main Campus', 'RMEO', 42]);
+        expect(conn.commit).toHaveBeenCalled();
+      } else {
+        if (expectedStatus === 409) expect(conn.rollback).toHaveBeenCalled();
+        expect(conn.commit).not.toHaveBeenCalled();
+      }
+    });
+
+    it('appends a new research file to the existing draft', async () => {
+      const conn = {
+        query: jest.fn().mockResolvedValue([[]])
+          .mockResolvedValueOnce([[{ id: 42, instructor_id: 50, status: 'draft', submission_type: 'complete_paper' }]])
+          .mockResolvedValueOnce([[{ docCount: 1 }]]),
+        beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn(),
+      };
+      db.getConnection.mockResolvedValue(conn);
+      const token = asUser(FACULTY);
+      db.query.mockResolvedValueOnce([[{ id: 42, instructor_id: 50, status: 'draft', submission_type: 'complete_paper' }]]);
+      const file = Buffer.from('%PDF-1.7');
+
+      try {
+        const res = await request(app)
+          .put('/api/proposals/42/draft-form')
+          .set('Authorization', `Bearer ${token}`)
+          .field('title', 'Coastal monitoring study')
+          .attach('documents', file, { filename: 'appendix.pdf', contentType: 'application/pdf' });
+
+        expect(res.status).toBe(200);
+        expect(conn.query).toHaveBeenNthCalledWith(3,
+          expect.stringMatching(/INSERT INTO proposal_documents/),
+          [42, 'complete_paper', 'appendix.pdf', expect.stringMatching(/^uploads\/proposals\/.*\.pdf$/), file.length, 'application/pdf']);
+        expect(conn.query.mock.calls.some(([sql]) => /DELETE FROM proposal_documents/.test(sql))).toBe(false);
+      } finally {
+        const insert = conn.query.mock.calls.find(([sql]) => /INSERT INTO proposal_documents/.test(sql));
+        if (insert) removeFile(resolveStored(insert[1][3]));
+      }
+    });
+  });
+
+  describe('POST / — drafts without a call', () => {
+    it('saves original form details as an unscheduled draft', async () => {
+      const conn = {
+        query: jest.fn().mockResolvedValue([[]])
+          .mockResolvedValueOnce([{ insertId: 42 }])
+          .mockResolvedValueOnce([[{ name: 'Faculty Author' }]])
+          .mockResolvedValueOnce([[{ id: 50, name: 'Faculty Author', email: null }]]),
+        beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn(),
+      };
+      db.getConnection.mockResolvedValue(conn);
+
+      const res = await request(app)
+        .post('/api/proposals')
+        .set('Authorization', `Bearer ${asUser(FACULTY)}`)
+        .field('action', 'draft')
+        .field('submission_type', 'proposal')
+        .field('title', 'Research outside a call')
+        .field('presenter_name', 'Faculty Author');
+
+      expect(res.body).toEqual(expect.objectContaining({ id: 42 }));
+      expect(res.status).toBe(201);
+      expect(conn.query).toHaveBeenNthCalledWith(1,
+        expect.stringMatching(/INSERT INTO research_proposals/),
+        [50, 'proposal', null, null, 'Faculty Author', null, null, null, 'Research outside a call',
+          0, null, null, null, null, null, null, null, null, null, null, null, null, 0, null, null, null, null]);
+      expect(conn.commit).toHaveBeenCalled();
+    });
+
+    it('requires a call to submit for review', async () => {
+      const res = await request(app)
+        .post('/api/proposals')
+        .set('Authorization', `Bearer ${asUser(FACULTY)}`)
+        .field('action', 'submit')
+        .field('title', 'Research outside a call');
+
+      expect(res.status).toBe(422);
+      expect(res.body.reason).toBe('no_window');
+      expect(db.getConnection).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /quick', () => {
+    it.each([['3', 3], [undefined, null]])('saves the draft with quarter %s', async (input, expected) => {
+      const conn = {
+        query: jest.fn().mockResolvedValue([[]])
+          .mockResolvedValueOnce([{ insertId: 42 }])
+          .mockResolvedValueOnce([[{ name: 'Faculty Author' }]])
+          .mockResolvedValueOnce([[{ id: 50, name: 'Faculty Author', email: null }]]),
+        beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn(),
+      };
+      db.getConnection.mockResolvedValue(conn);
+
+      const draft = request(app)
+        .post('/api/proposals/quick')
+        .set('Authorization', `Bearer ${asUser(FACULTY)}`)
+        .field('submission_type', 'complete_paper')
+        .field('title', 'Summary draft');
+      if (input !== undefined) draft.field('quarter', input);
+      const res = await draft;
+
+      expect(res.status).toBe(201);
+      expect(conn.query.mock.calls[0][0]).toMatch(/INSERT INTO research_proposals/);
+      expect(conn.query.mock.calls[0][1].slice(0, 4)).toEqual([50, 'complete_paper', null, expected]);
+      expect(conn.commit).toHaveBeenCalled();
+    });
+
+    it('rejects an out-of-range quarter before writing a draft', async () => {
+      const res = await request(app)
+        .post('/api/proposals/quick')
+        .set('Authorization', `Bearer ${asUser(FACULTY)}`)
+        .field('title', 'Summary draft')
+        .field('quarter', '5');
+
+      expect(res.status).toBe(400);
+      expect(db.getConnection).not.toHaveBeenCalled();
+    });
+  });
+
   // ── A-4: PUT had no role guard, so read-only roles could rewrite proposals ──
   describe('PUT /:id — write access', () => {
     const body = { title: 'Rewritten title' };
@@ -101,7 +302,12 @@ describe('Proposals API', () => {
       expect(res.body.error).toMatch(/only edit your own/i);
     });
 
-    it('refuses a faculty member editing their own proposal once it is under review', async () => {
+    it('allows a faculty member to edit their own proposal while it is under review', async () => {
+      const conn = {
+        query: jest.fn().mockResolvedValue([{}]),
+        beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn(),
+      };
+      db.getConnection.mockResolvedValue(conn);
       db.query.mockResolvedValueOnce([[FACULTY.row]]);
       db.query.mockResolvedValueOnce([[{ id: 1, instructor_id: 50, status: 'under_review' }]]);
       const res = await request(app)
@@ -109,7 +315,8 @@ describe('Proposals API', () => {
         .set('Authorization', `Bearer ${FACULTY.token}`)
         .send(body);
 
-      expect(res.status).toBe(409);
+      expect(res.status).toBe(200);
+      expect(conn.commit).toHaveBeenCalled();
     });
 
     // ── A-11: update used to reject abstract/objectives/methodology as
@@ -144,6 +351,20 @@ describe('Proposals API', () => {
 
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/title is required/i);
+    });
+
+    it('rejects unknown Ways Forward pathways', async () => {
+      db.query.mockResolvedValueOnce([[FACULTY.row]]);
+      db.query.mockResolvedValueOnce([[{ id: 1, instructor_id: 50, status: 'draft' }]]);
+
+      const res = await request(app)
+        .put('/api/proposals/1')
+        .set('Authorization', `Bearer ${FACULTY.token}`)
+        .send({ title: 'Valid title', future_plan_pathways: ['policy_utilization', 'unknown_pathway'] });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/ways forward selections are invalid/i);
+      expect(db.getConnection).not.toHaveBeenCalled();
     });
   });
 
@@ -444,6 +665,39 @@ describe('Proposals API', () => {
 
   // ── Detail access ──
   describe('GET /:id', () => {
+    it.each([
+      ['Summary Form draft', '', null, 14, undefined],
+      ['Summary Form draft opened for editing', '?readiness=1', null, 14, ['type_of_research']],
+      ['filled In-House Review form', '', 'Applied research', 15, undefined],
+    ])('reports required fields filled for a %s', async (_label, query, researchType, completed, missingFields) => {
+      const paper = { id: 42, instructor_id: 50, status: 'draft', submission_type: 'complete_paper', progress_percent: 0 };
+      db.query.mockResolvedValueOnce([[FACULTY.row]]).mockResolvedValueOnce([[paper]]);
+      db.query.mockImplementation(async (sql) => {
+        if (sql.includes('SELECT rp.title, rp.submission_type')) return [[{
+          ...paper, title: 'Coastal study', first_name: 'Faculty', last_name: 'Author', department_id: 1,
+          cycle_year: 2026, quarter: 1, presenter_name: 'Faculty Author', presenter_campus: 'Main',
+          presenter_college: 'Science', start_date: '2025-01-01', end_date: '2025-12-31',
+          is_ongoing_study: 0, is_published_study: 0, type_of_research: researchType,
+          socioeconomic_objective: 'Environment', urdea_agenda: 'Coastal resources', research_cluster: 'Science',
+        }]];
+        if (sql.includes('AS leadCount')) return [[{ leadCount: 1 }]];
+        if (sql.includes('AS docCount')) return [[{ docCount: 1 }]];
+        if (sql.includes('SELECT name, qualification, specialization')) return [[{
+          qualification: 'Master’s degree', specialization: 'Marine science', age: 30, sex: 'Female',
+          time_spent_percent: 20, source_of_funding: 'EVSU',
+        }]];
+        return [[]];
+      });
+
+      const res = await request(app)
+        .get(`/api/proposals/42${query}`)
+        .set('Authorization', `Bearer ${FACULTY.token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.submission_readiness).toEqual({ completed, total: 15 });
+      expect(res.body.missing_fields).toEqual(missingFields);
+    });
+
     it('rejects a non-numeric id before querying', async () => {
       const res = await request(app)
         .get('/api/proposals/abc')

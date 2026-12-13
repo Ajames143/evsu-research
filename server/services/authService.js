@@ -3,7 +3,7 @@ const jwt    = require('jsonwebtoken');
 const crypto = require('crypto');
 const auth = require('../repositories/authRepository');
 const EmailService = require('./emailService');
-const { revokeSessions } = require('../middleware/auth');
+const { invalidateUser } = require('../middleware/auth');
 const { withTransaction } = require('../data/transaction');
 const { AppError, BadRequestError, UnauthorizedError, ConflictError } = require('../core/AppError');
 const { logger } = require('../utils/logger');
@@ -42,9 +42,9 @@ function assertAllowedDomain(email) {
 }
 
 /** Login attempt bookkeeping is best-effort: the table may not exist yet. */
-async function isAccountLocked(email) {
+async function isAccountLocked(email, clientIp) {
   try {
-    return await auth.countRecentFailures(email, LOCKOUT_MINUTES) >= MAX_LOGIN_ATTEMPTS;
+    return await auth.countRecentFailures(email, clientIp, LOCKOUT_MINUTES) >= MAX_LOGIN_ATTEMPTS;
   } catch (err) {
     // Fail open, but log so this is visible in production.
     logger.warn('Account lockout check failed — failing open', { email, error: err.message });
@@ -83,7 +83,7 @@ const AuthService = {
    * controller's job.
    */
   async login({ email, password }, clientIp) {
-    if (await isAccountLocked(email)) {
+    if (await isAccountLocked(email, clientIp)) {
       logger.warn('Login blocked — account locked', { email, ip: clientIp });
       throw new AppError(
         `Account temporarily locked due to too many failed attempts. Try again in ${LOCKOUT_MINUTES} minutes.`,
@@ -148,7 +148,10 @@ const AuthService = {
     const verifyUrl  = `${appUrl}/verify-email?token=${rawToken}`;
     const toName     = `${first_name} ${last_name}`.trim();
 
-    await EmailService.verifyEmail({ toEmail: email, toName, verifyUrl });
+    const sent = await EmailService.verifyEmail({ toEmail: email, toName, verifyUrl });
+    if (!sent) {
+      logger.warn('Verification email was not delivered; user can request a resend', { userId });
+    }
 
     logger.info('New faculty registered — awaiting email verification', { email });
   },
@@ -158,20 +161,46 @@ const AuthService = {
     if (!token) throw new BadRequestError('Verification token is required.');
 
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    const record    = await auth.findVerificationToken(tokenHash);
+    let userId;
+    await withTransaction(async (conn) => {
+      const record = await auth.findVerificationToken(tokenHash, conn, { forUpdate: true });
+      if (!record || record.used_at || new Date(record.expires_at) < new Date()) {
+        throw new BadRequestError('This verification link is invalid or has expired.');
+      }
+      userId = record.user_id;
+      await auth.activateAccount(record.user_id, conn);
+      await auth.markVerificationTokenUsed(record.id, conn);
+    });
 
-    if (!record || record.used_at || new Date(record.expires_at) < new Date()) {
-      throw new BadRequestError('This verification link is invalid or has expired.');
-    }
-
-    await auth.activateAccount(record.user_id);
-    await auth.markVerificationTokenUsed(record.id);
-
-    logger.info('Email verified — account activated', { userId: record.user_id });
+    logger.info('Email verified — account activated', { userId });
   },
 
   listDepartments() {
     return auth.listDepartments();
+  },
+
+  /**
+   * Issue a fresh verification link without revealing whether an address is
+   * registered. This lets users recover from expired links or a temporary
+   * SMTP outage without creating duplicate accounts.
+   */
+  async resendVerification(email) {
+    const user = await auth.findUserByEmail(email);
+    if (!user || user.is_active || user.deleted_at) return;
+
+    await auth.clearUnusedVerificationTokens(user.id);
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + VERIFICATION_TOKEN_TTL_MS);
+    await auth.createVerificationToken(user.id, tokenHash, expiresAt);
+
+    const profile = await auth.findNameForUser(user.id);
+    const toName = profile ? `${profile.first_name} ${profile.last_name}`.trim() : email;
+    const appUrl = process.env.APP_URL || 'http://localhost:5173';
+    const verifyUrl = `${appUrl}/verify-email?token=${rawToken}`;
+    const sent = await EmailService.verifyEmail({ toEmail: email, toName, verifyUrl });
+    if (!sent) logger.warn('Verification resend was not delivered', { userId: user.id });
   },
 
   /**
@@ -205,19 +234,21 @@ const AuthService = {
   /** Consume a reset token and set the new password. */
   async resetPassword({ token, password }) {
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    const record = await auth.findResetToken(tokenHash);
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    let userId;
+    await withTransaction(async (conn) => {
+      const record = await auth.findResetToken(tokenHash, conn, { forUpdate: true });
+      if (!record || record.used_at || new Date(record.expires_at) < new Date()) {
+        throw new BadRequestError('This reset link is invalid or has expired.');
+      }
+      userId = record.user_id;
+      await auth.setPassword(record.user_id, passwordHash, conn);
+      await auth.markResetTokenUsed(record.id, conn);
+      await auth.bumpTokenVersion(record.user_id, conn);
+    });
+    invalidateUser(userId);
 
-    if (!record || record.used_at || new Date(record.expires_at) < new Date()) {
-      throw new BadRequestError('This reset link is invalid or has expired.');
-    }
-
-    await auth.setPassword(record.user_id, await bcrypt.hash(password, BCRYPT_ROUNDS));
-    await auth.markResetTokenUsed(record.id);
-    // A password reset is a security event: end every session that was open
-    // under the old password, including the attacker's if there was one.
-    await revokeSessions(record.user_id);
-
-    logger.info('Password reset successful', { userId: record.user_id });
+    logger.info('Password reset successful', { userId });
   },
 
   MAX_LOGIN_ATTEMPTS,

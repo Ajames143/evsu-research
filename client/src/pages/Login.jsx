@@ -10,7 +10,7 @@ export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [form, setF] = useState({ email: '', password: '' });
+  const [form, setF] = useState({ email: searchParams.get('username') || '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPw, setShowPw] = useState(false);
@@ -32,11 +32,15 @@ export default function Login() {
     }
     setError(''); setLoading(true);
     try {
-      await login(form.email, form.password, captchaToken);
+      const session = await login(form.email, form.password, captchaToken);
       // If the session expired mid-task, honour the ?return= param so the
       // user lands back where they were instead of the dashboard.
       const returnTo = searchParams.get('return');
-      navigate(returnTo && returnTo.startsWith('/') ? returnTo : '/dashboard', { replace: true });
+      const home = session.user?.role === 'external_reviewer'
+        ? '/reviews'
+        : session.user?.role === 'ethics_reviewer' ? '/ethics'
+        : session.user?.role === 'monitoring_viewer' ? '/monitoring/dashboard' : '/dashboard';
+      navigate(returnTo && returnTo.startsWith('/') ? returnTo : home, { replace: true });
     } catch (err) {
       setError(err.response?.data?.error || 'Login failed. Please check your credentials.');
       // Turnstile tokens are single-use — issue a fresh one for the next attempt
@@ -123,7 +127,6 @@ export default function Login() {
                 type="button"
                 className="form-input-action"
                 onClick={() => setShowPw(s => !s)}
-                tabIndex={-1}
                 aria-label={showPw ? 'Hide password' : 'Show password'}
               >
                 <i className={`fas ${showPw ? 'fa-eye-slash' : 'fa-eye'}`} />

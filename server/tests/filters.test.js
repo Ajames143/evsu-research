@@ -204,10 +204,10 @@ describe('PROPOSAL_FILTERS', () => {
       expect(buildFilters(PROPOSAL_FILTERS, { track: '' }).conditions).toEqual([]);
     });
 
-    it('builds conditions for tech_transfer, ongoing, policy, commercialization, publication', () => {
+    it('builds conditions for every research pathway', () => {
       const tt = buildFilters(PROPOSAL_FILTERS, { track: 'tech_transfer' });
       expect(tt.conditions[0]).toContain('tech_transfers');
-      expect(tt.conditions[0]).toContain('tech_transfer_potential');
+      expect(tt.conditions[0]).not.toContain('tech_transfer_potential');
 
       const ongoing = buildFilters(PROPOSAL_FILTERS, { track: 'ongoing' });
       expect(ongoing.conditions[0]).toContain('rp.stage IN');
@@ -222,6 +222,13 @@ describe('PROPOSAL_FILTERS', () => {
 
       const pub = buildFilters(PROPOSAL_FILTERS, { track: 'publication' });
       expect(pub.conditions[0]).toContain('publications');
+
+      const funding = buildFilters(PROPOSAL_FILTERS, { track: 'funding' });
+      expect(funding.conditions[0]).toContain('funding_eligible');
+
+      const presentation = buildFilters(PROPOSAL_FILTERS, { track: 'presentation' });
+      expect(presentation.conditions[0]).toContain('dissemination_records');
+      expect(presentation.conditions[0]).toContain('conference_presentation');
     });
 
     it('rejects an invalid track with a 400', () => {
@@ -229,4 +236,3 @@ describe('PROPOSAL_FILTERS', () => {
     });
   });
 });
-

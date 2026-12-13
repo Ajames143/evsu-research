@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import SummaryCard from '../components/ui/SummaryCard.jsx';
+import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import api              from '../api/axios.js';
 import { progressApi } from '../api/progressApi';
 import { formatDate }    from '../utils/helpers.js';
 import FlashMessage      from '../components/ui/FlashMessage.jsx';
@@ -52,18 +52,8 @@ function bucketOf(pct) {
 }
 
 /* ── stat card ────────────────────────────────────────────────────────── */
-function StatCard({ icon, label, value, color }) {
-  return (
-    <div className="progress-stat-card" style={{ '--stat-color': color }}>
-      <div className="progress-stat-card__icon">
-        <i className={`fas ${icon}`} />
-      </div>
-      <div className="progress-stat-card__body">
-        <div className="progress-stat-card__value">{value}</div>
-        <div className="progress-stat-card__label">{label}</div>
-      </div>
-    </div>
-  );
+function StatCard({ icon, label, value }) {
+  return <SummaryCard icon={icon} label={label} value={value} />;
 }
 
 /* ── One entry in a project's milestone timeline ──────────────────────── */
@@ -92,8 +82,8 @@ function TimelineEntry({ u, isLatest }) {
 /* ── One research project as a table row, with expandable history ───── */
 function ProjectRow({ project, index }) {
   const [open, setOpen] = useState(false);
-  const { latest, updates, researcher } = project;
-  const { text, cls } = pctLabel(latest.percentage);
+  const { latest, updates, researcher, percentage } = project;
+  const { text, cls } = pctLabel(percentage);
   const history = updates.length - 1;
 
   return (
@@ -138,10 +128,10 @@ function ProjectRow({ project, index }) {
             <div className="ongoing-card__bar">
               <div
                 className="ongoing-card__bar-fill"
-                style={{ width: `${latest.percentage}%` }}
+                style={{ width: `${percentage}%` }}
               />
             </div>
-            <span className="ongoing-card__pct">{latest.percentage}%</span>
+            <span className="ongoing-card__pct">{percentage}%</span>
           </div>
         </td>
 
@@ -196,48 +186,18 @@ export default function Progress() {
   const [flash,    setFlash]    = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setF]  = useState({ proposal_id: '', milestone: '', percentage: '', remarks: '' });
+  const [selectedProgress, setSelectedProgress] = useState(0);
   const [saving, setSaving]     = useState(false);
   // Completion bucket is derived per project on the page; everything else filters server-side.
   const [filter, setFilter]     = useState('all'); // all | complete | in-progress | early
   const filters = useFilters(FILTER_FIELDS);
   const { filterParams } = filters;
-  const filterKey = JSON.stringify(filterParams);
   const { data: options } = useFetch('/proposals/filter-options');
 
-  /* ── Fetch ALL progress pages ─────────────────────────────────────── */
-  const [updates,     setUpdates]     = useState([]);
-  const [serverTotal, setServerTotal] = useState(0);
-  const [loading,     setLoading]     = useState(true);
-  const [error,       setError]       = useState(null);
-
-  const fetchAllProgress = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      let page = 1;
-      let all  = [];
-      let lastPage = 1;
-      do {
-        const res = await api.get('/progress', { params: { ...filterParams, page, per_page: 100 } });
-        const { data, meta } = res.data;
-        all      = all.concat(data);
-        lastPage = meta?.last_page ?? 1;
-        page    += 1;
-      } while (page <= lastPage);
-      setUpdates(all);
-      setServerTotal(all.length); // equals meta.total once fully loaded
-    } catch (err) {
-      setError(err.response?.data?.error || 'Failed to load progress data.');
-    } finally {
-      setLoading(false);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterKey]);
-
-  useEffect(() => { fetchAllProgress(); }, [fetchAllProgress]);
-
-  /* Alias so submit handler can call refetch() as before */
-  const refetch = fetchAllProgress;
+  const { data: progressData, loading, error, refetch } = useFetch(
+    '/progress', { ...filterParams, per_page: 100 }, { allPages: true },
+  );
+  const serverTotal = progressData?.data?.length ?? 0;
 
   // ProposalComboBox fetches server-side with search so there is no row cap.
 
@@ -245,12 +205,22 @@ export default function Progress() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const nextPercentage = Number(form.percentage);
+    if (!form.proposal_id || !form.milestone.trim()) {
+      setFlash({ type: 'danger', msg: 'Select an ongoing proposal and enter a milestone.' });
+      return;
+    }
+    if (form.percentage === '' || !Number.isInteger(nextPercentage) || nextPercentage < selectedProgress || nextPercentage > 100) {
+      setFlash({ type: 'danger', msg: `Progress must be a whole number from ${selectedProgress}% to 100%.` });
+      return;
+    }
     setSaving(true);
     try {
-      await progressApi.add(form);
+      await progressApi.add({ ...form, percentage: nextPercentage });
       setFlash({ type: 'success', msg: 'Progress update saved.' });
       setShowForm(false);
       setF({ proposal_id: '', milestone: '', percentage: '', remarks: '' });
+      setSelectedProgress(0);
       refetch();
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to save.' });
@@ -258,10 +228,10 @@ export default function Progress() {
   };
 
   /* ── Group the flat update feed into one entry per proposal ─────────
-     A project's current state is its newest update; the rest is history. */
+     The newest update supplies the milestone and the proposal supplies current progress. */
   const projects = useMemo(() => {
     const byProposal = new Map();
-    for (const u of updates) {
+    for (const u of progressData?.data ?? []) {
       const key = u.proposal_id;
       if (!byProposal.has(key)) {
         byProposal.set(key, {
@@ -276,17 +246,18 @@ export default function Progress() {
     return [...byProposal.values()]
       .map(p => {
         // Don't rely on ordering surviving the paged fetch — sort each history.
-        const sorted = [...p.updates].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-        return { ...p, updates: sorted, latest: sorted[0] };
+        const sorted = [...p.updates].sort((a, b) => new Date(b.created_at) - new Date(a.created_at) || b.id - a.id);
+        const latest = sorted[0];
+        return { ...p, updates: sorted, latest, percentage: Number(latest.proposal_progress ?? latest.percentage) };
       })
       .sort((a, b) => new Date(b.latest.created_at) - new Date(a.latest.created_at));
-  }, [updates]);
+  }, [progressData]);
 
   /* Derived stats — project-centric, since the page now lists projects */
   const stats = useMemo(() => {
-    const complete = projects.filter(p => p.latest.percentage === 100).length;
+    const complete = projects.filter(p => p.percentage === 100).length;
     const avgPct   = projects.length
-      ? Math.round(projects.reduce((s, p) => s + p.latest.percentage, 0) / projects.length)
+      ? Math.round(projects.reduce((s, p) => s + p.percentage, 0) / projects.length)
       : 0;
     return { active: projects.length - complete, complete, avgPct, total: serverTotal };
   }, [projects, serverTotal]);
@@ -294,13 +265,13 @@ export default function Progress() {
   /* Per-bucket counts so each filter chip shows what it would yield */
   const counts = useMemo(() => {
     const c = { all: projects.length, complete: 0, 'in-progress': 0, early: 0 };
-    for (const p of projects) c[bucketOf(p.latest.percentage)] += 1;
+    for (const p of projects) c[bucketOf(p.percentage)] += 1;
     return c;
   }, [projects]);
 
   /* Projects in the chosen completion bucket (search and the rest are applied server-side) */
   const filtered = useMemo(
-    () => projects.filter(p => filter === 'all' || bucketOf(p.latest.percentage) === filter),
+    () => projects.filter(p => filter === 'all' || bucketOf(p.percentage) === filter),
     [projects, filter]
   );
 
@@ -361,7 +332,7 @@ export default function Progress() {
 
       {/* ── Summary stats ─────────────────────────────────────────────── */}
       {!loading && !error && projects.length > 0 && (
-        <div className="progress-stats-row">
+        <div className="summary-cards">
           <StatCard icon="fa-diagram-project" label="Active Projects"    value={stats.active}       color="var(--color-secondary)" />
           <StatCard icon="fa-check-double"    label="Completed"          value={stats.complete}     color="var(--color-success)"   />
           <StatCard icon="fa-chart-pie"       label="Average Completion" value={`${stats.avgPct}%`} color="var(--color-primary)"   />
@@ -390,9 +361,17 @@ export default function Progress() {
               <ProposalComboBox
                 id="progress-proposal"
                 value={form.proposal_id}
-                onChange={(id) => setF(f => ({ ...f, proposal_id: id }))}
+                onChange={(id, proposal) => {
+                  const current = Number(proposal?.progress_percent) || 0;
+                  setSelectedProgress(current);
+                  setF(f => ({ ...f, proposal_id: id, percentage: id ? current : '' }));
+                }}
                 required
+                progressOnly
               />
+              <div style={{ marginTop: 6, fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                Only research already marked as ongoing can receive progress updates.
+              </div>
             </div>
 
             <div className="form-group" style={{ marginBottom: 'var(--space-4)' }}>
@@ -416,7 +395,7 @@ export default function Progress() {
                     className="form-input"
                     value={form.percentage}
                     onChange={upd('percentage')}
-                    min={0} max={100} required
+                    min={selectedProgress} max={100} step={1} required
                     placeholder="0 – 100"
                     style={{ paddingRight: 'var(--space-8)' }}
                   />
@@ -438,6 +417,11 @@ export default function Progress() {
                     }} />
                   </div>
                 )}
+                {form.proposal_id && (
+                  <div style={{ marginTop: 6, fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                    Current progress is {selectedProgress}%. New updates cannot move it backward.
+                  </div>
+                )}
               </div>
             </div>
 
@@ -454,7 +438,11 @@ export default function Progress() {
             </div>
 
             <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
-              <button type="submit" className="btn btn--primary" disabled={saving}>
+              <button type="submit" className="btn btn--primary" disabled={
+                saving || !form.proposal_id || !form.milestone.trim() ||
+                form.percentage === '' || !Number.isInteger(Number(form.percentage)) ||
+                Number(form.percentage) < selectedProgress || Number(form.percentage) > 100
+              }>
                 {saving
                   ? <><i className="fas fa-spinner fa-spin" /> Saving…</>
                   : <><i className="fas fa-save" /> Save Update</>}
@@ -471,7 +459,7 @@ export default function Progress() {
 
       {/* ── Loading / error ─────────────────────────────────────────────── */}
       {loading && <ProgressSkeleton />}
-      {error   && <LoadError message={error} onRetry={fetchAllProgress} />}
+      {error   && <LoadError message={error} onRetry={refetch} />}
 
       {/* ── Content ─────────────────────────────────────────────────────── */}
       {!loading && !error && (

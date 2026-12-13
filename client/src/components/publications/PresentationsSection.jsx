@@ -142,6 +142,8 @@ function DocumentSlot({ docKey, existing, staged, onStage, onRemoveExisting, dis
 export default function PresentationsSection({ user }) {
   const canWrite = ['admin', 'coordinator', 'faculty'].includes(user?.role);
   const isManager = ['admin', 'coordinator'].includes(user?.role);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedProposalId = searchParams.get('proposal_id');
 
   const [records, setRecords] = useState([]);
   const [proposals, setProposals] = useState([]);
@@ -162,11 +164,15 @@ export default function PresentationsSection({ user }) {
 
   const fetchRecords = useCallback(() => {
     setLoading(true);
-    disseminationApi.list({ type: 'conference_presentation', per_page: 100 })
+    disseminationApi.list({
+      type: 'conference_presentation',
+      per_page: 100,
+      ...(requestedProposalId ? { proposal_id: requestedProposalId } : {}),
+    })
       .then(r => setRecords(r.data.data || []))
       .catch(e => setError(e.response?.data?.error || 'Failed to load conference presentations.'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [requestedProposalId]);
 
   useEffect(() => { fetchRecords(); }, [fetchRecords]);
 
@@ -201,7 +207,6 @@ export default function PresentationsSection({ user }) {
     setModalOpen(true);
   };
 
-  const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
     if (searchParams.get('new') === '1' || searchParams.get('create') === '1') {
       const propId = searchParams.get('proposal_id');
@@ -491,13 +496,12 @@ export default function PresentationsSection({ user }) {
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                             {mayModify(rec) && (
-                              <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
+                              <button className="btn btn--warning btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
                                 <i className="fas fa-pen" />
                               </button>
                             )}
                             {mayModify(rec) && (
-                              <button className="btn btn--ghost btn--icon btn--sm" title="Delete"
-                                      style={{ color: 'var(--color-danger)' }}
+                              <button className="btn btn--danger btn--icon btn--sm" title="Delete"
                                       onClick={() => setConfirmTarget(rec)}>
                                 <i className="fas fa-trash-alt" />
                               </button>

@@ -11,12 +11,32 @@ jest.mock('../repositories/fileAccessRepository', () => ({
   findPhotoOwner:                jest.fn(),
 }));
 jest.mock('../repositories/proposalRepository', () => ({ findAuthorship: jest.fn() }));
+jest.mock('../repositories/reviewRepository', () => ({ findOwnAssignment: jest.fn() }));
 jest.mock('../repositories/chatRepository',     () => ({ findParticipation: jest.fn() }));
+jest.mock('../services/orgScopeService', () => ({ covers: jest.fn() }));
 
 const fileAccessRepository = require('../repositories/fileAccessRepository');
 const proposalRepository   = require('../repositories/proposalRepository');
+const reviewRepository     = require('../repositories/reviewRepository');
 const chatRepository       = require('../repositories/chatRepository');
+const OrgScopeService      = require('../services/orgScopeService');
 const { authorizeFileAccess } = require('../middleware/fileAccess');
+const { setProtectedUploadHeaders } = require('../middleware/uploadTypes');
+
+it('uses a private, non-cacheable response for supported evidence', () => {
+  const res = { setHeader: jest.fn() };
+  setProtectedUploadHeaders(res, 'evidence.pdf');
+  expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+  expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'application/pdf');
+  expect(res.setHeader).not.toHaveBeenCalledWith('Content-Disposition', expect.anything());
+});
+
+it('serves legacy files with unsupported extensions as inert downloads', () => {
+  const res = { setHeader: jest.fn() };
+  setProtectedUploadHeaders(res, 'attachment.unknown');
+  expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'application/octet-stream');
+  expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', 'attachment; filename="file.download"');
+});
 
 /**
  * Authorization for /uploads/* (audit finding A-13).
@@ -50,6 +70,8 @@ describe('authorizeFileAccess', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    OrgScopeService.covers.mockResolvedValue(true);
+    reviewRepository.findOwnAssignment.mockResolvedValue(undefined);
     user = OWNER;
   });
 
@@ -111,7 +133,24 @@ describe('authorizeFileAccess', () => {
       fileAccessRepository.findProposalDocumentOwner.mockResolvedValue({ proposal_id: 13, instructor_id: 34 });
       const res = await get('/proposals/abc.pdf');
       expect(res.status).toBe(200);
+      expect(OrgScopeService.covers).toHaveBeenCalledWith(MANAGER, 34);
       expect(proposalRepository.findAuthorship).not.toHaveBeenCalled();
+    });
+
+    it('serves a proposal document to its assigned external reviewer', async () => {
+      user = { id: 44, role: 'external_reviewer', instructor_id: null };
+      fileAccessRepository.findProposalDocumentOwner.mockResolvedValue({ proposal_id: 13, instructor_id: 34 });
+      reviewRepository.findOwnAssignment.mockResolvedValue({ id: 91 });
+
+      expect((await get('/proposals/abc.pdf')).status).toBe(200);
+      expect(reviewRepository.findOwnAssignment).toHaveBeenCalledWith(13, 44);
+    });
+
+    it('refuses a manager whose organisational scope does not cover the proposal', async () => {
+      user = MANAGER;
+      OrgScopeService.covers.mockResolvedValue(false);
+      fileAccessRepository.findProposalDocumentOwner.mockResolvedValue({ proposal_id: 13, instructor_id: 34 });
+      expect((await get('/proposals/abc.pdf')).status).toBe(403);
     });
 
     it('refuses a faculty account with no faculty record', async () => {

@@ -1,14 +1,27 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import OngoingResearch from './OngoingResearch.jsx';
+import ResearchOutputBackLink from '../../components/proposals/ResearchOutputBackLink.jsx';
+
+const mockUser = vi.hoisted(() => ({
+  id: 30, instructor_id: 38, role: 'faculty', first_name: 'Greg', last_name: 'Campos',
+}));
+const mockRequestUpdate = vi.hoisted(() => vi.fn());
+const mockListPublications = vi.hoisted(() => vi.fn());
+const mockListOutputs = vi.hoisted(() => vi.fn());
 
 // Mock useAuth
 vi.mock('../../contexts/AuthContext.jsx', () => ({
-  useAuth: () => ({
-    user: { id: 30, instructor_id: 38, role: 'faculty', first_name: 'Greg', last_name: 'Campos' }
-  })
+  useAuth: () => ({ user: mockUser }),
+}));
+
+vi.mock('../../api/proposalsApi.js', () => ({
+  proposalsApi: { requestUpdate: mockRequestUpdate, outputRecords: mockListOutputs },
+}));
+vi.mock('../../api/publicationsApi.js', () => ({
+  publicationsApi: { list: mockListPublications },
 }));
 
 // Mock useFetch
@@ -25,12 +38,16 @@ const mockProposals = [
     instructor_id: 38,
     first_name: 'Greg',
     last_name: 'Campos',
+    academic_rank: 'Associate Professor I',
     co_authors: 'Aljon Abines',
     is_ongoing: 0,
     has_tech_transfer: 0,
     has_policy: 0,
-    has_commercialization: 0,
-    has_publication: 0
+    has_commercialization: 1,
+    has_publication: 1,
+    tech_transfer_potential: 1,
+    future_plan_pathways: JSON.stringify(['publication', 'policy_utilization']),
+    future_plans: 'Prepare a policy recommendation for agricultural support.',
   },
   {
     id: 40,
@@ -44,11 +61,13 @@ const mockProposals = [
     instructor_id: 38,
     first_name: 'Greg',
     last_name: 'Campos',
+    academic_rank: 'Instructor II',
     is_ongoing: 1,
     has_tech_transfer: 0,
     has_policy: 0,
     has_commercialization: 0,
-    has_publication: 0
+    has_publication: 0,
+    future_plan_pathways: JSON.stringify(['further_research']),
   },
   {
     id: 41,
@@ -62,6 +81,7 @@ const mockProposals = [
     instructor_id: 99,
     first_name: 'Aljon',
     last_name: 'Abines',
+    academic_rank: 'Professor I',
     co_authors: null,
     co_author_instructor_ids: null,
     is_ongoing: 0,
@@ -82,6 +102,7 @@ const mockProposals = [
     instructor_id: 99,
     first_name: 'Aljon',
     last_name: 'Abines',
+    academic_rank: 'Professor I',
     co_authors: 'Greg Campos',
     co_author_instructor_ids: '38',
     is_ongoing: 1,
@@ -102,6 +123,71 @@ vi.mock('../../hooks/useFetch.js', () => ({
 }));
 
 describe('OngoingResearch UI and Badging', () => {
+  beforeEach(() => {
+    Object.assign(mockUser, {
+      id: 30, instructor_id: 38, role: 'faculty', first_name: 'Greg', last_name: 'Campos',
+    });
+    mockRequestUpdate.mockReset();
+    mockRequestUpdate.mockResolvedValue({ data: { message: 'Update request sent.' } });
+    mockListPublications.mockReset().mockResolvedValue({ data: { data: [], meta: { total: 0, last_page: 0 } } });
+    mockListOutputs.mockReset().mockResolvedValue({ data: { data: [], counts: { presentation: 0 }, meta: { total: 0, last_page: 0 } } });
+  });
+
+  it('counts and shows publication records even when they have no linked research', async () => {
+    const publications = Array.from({ length: 10 }, (_, index) => ({
+      id: index + 100,
+      title: `Faculty publication ${index + 1}`,
+      first_name: index === 0 ? 'Aljon' : 'Greg',
+      last_name: index === 0 ? 'Abines' : 'Campos',
+      co_author_names: index === 0 ? 'Greg Campos' : null,
+      proposal_id: null,
+      publication_status: 'published',
+    }));
+    mockListPublications.mockImplementation(({ per_page }) => Promise.resolve({
+      data: { data: publications.slice(0, per_page), meta: { total: 10, last_page: Math.ceil(10 / per_page) } },
+    }));
+
+    render(
+      <MemoryRouter initialEntries={['/research?type=complete_paper']}>
+        <Routes>
+          <Route path="/research" element={<OngoingResearch />} />
+          <Route path="/publications" element={<ResearchOutputBackLink />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTitle('Filter by Pathway: Research Output'));
+    fireEvent.click(await screen.findByRole('option', { name: /Publication\s*10/ }));
+
+    expect(await screen.findByText('Faculty publication 10')).toBeInTheDocument();
+    expect(screen.getByText('10 publications')).toBeInTheDocument();
+    const detail = new URL(screen.getByRole('link', { name: 'Faculty publication 1' }).href);
+    expect(detail.searchParams.get('view')).toBe('100');
+    expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
+    expect(screen.queryByText(mockProposals[0].title)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Open publications' }));
+    const back = await screen.findByRole('link', { name: 'Back to Research Output' });
+    expect(back).toHaveAttribute('href', '/research?type=complete_paper&track=publication');
+    fireEvent.click(back);
+    expect(await screen.findByText('Faculty publication 10')).toBeInTheDocument();
+  });
+
+  it('uses tracked presentation records instead of proposal links', async () => {
+    const presentation = { id: 12, record_type: 'presentation', title: 'Faculty conference record', author: 'Greg Campos', status: 'accepted' };
+    mockListOutputs.mockImplementation(({ track }) => Promise.resolve({ data: {
+      data: track === 'presentation' ? [presentation] : [],
+      counts: { presentation: 1 }, meta: { total: track === 'presentation' ? 1 : 0, last_page: 1 },
+    } }));
+
+    render(<MemoryRouter><OngoingResearch /></MemoryRouter>);
+    fireEvent.click(screen.getByTitle('Filter by Pathway: Research Output'));
+    fireEvent.click(await screen.findByRole('option', { name: /Presentation\s*1/ }));
+    expect(await screen.findByText('Faculty conference record')).toBeInTheDocument();
+    expect(screen.getByText('Accepted')).toBeInTheDocument();
+    expect(new URL(screen.getByRole('link', { name: 'Open presentations' }).href).pathname).toBe('/presentations');
+    expect(screen.queryByText(mockProposals[0].title)).not.toBeInTheDocument();
+  });
+
   it('correctly badges completed research as Complete Paper without an Ongoing badge', () => {
     const { container } = render(
       <MemoryRouter>
@@ -163,6 +249,27 @@ describe('OngoingResearch UI and Badging', () => {
     expect(screen.getByText(/Smart Aquaponics Monitoring System/i)).toBeInTheDocument();
   });
 
+  it('labels only research outputs backed by official records', () => {
+    render(
+      <MemoryRouter>
+        <OngoingResearch />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Complete Papers/i }));
+
+    expect(screen.getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
+    const completedPaper = screen.getByText(/AI-Powered Microclimate Monitoring/i);
+    const row = completedPaper.closest('tr');
+    expect(row).not.toBeNull();
+    expect(row).toHaveTextContent('Complete Paper');
+    expect(row).toHaveTextContent('Published');
+    expect(row).not.toHaveTextContent('Technology Transferred');
+    expect(row).toHaveTextContent('Commercialized');
+    expect(row).not.toHaveTextContent('Accepted as Completed Research');
+    expect(row.querySelector('[aria-label="Research outcomes"]')).toBeInTheDocument();
+  });
+
   it('only shows Tagged as Co-Author badge when the user is genuinely a tagged co-author', () => {
     render(
       <MemoryRouter>
@@ -189,7 +296,7 @@ describe('OngoingResearch UI and Badging', () => {
     expect(row42Text).toContain('Lead Author');
   });
 
-  it('renders Future Plans action button for Complete Paper rows and excludes it for incomplete proposals', () => {
+  it('renders Research Output action button for Complete Paper rows and excludes it for incomplete proposals', () => {
     render(
       <MemoryRouter>
         <OngoingResearch />
@@ -200,12 +307,90 @@ describe('OngoingResearch UI and Badging', () => {
     const row39Title = screen.getByText(/AI-Powered Microclimate Monitoring/i);
     const row39 = row39Title.closest('tr');
     expect(row39).not.toBeNull();
-    expect(row39.textContent).toContain('Future Plans');
+    expect(row39.textContent).toContain('Research Output');
 
-    // Proposal 40 is Ongoing (stage: ongoing, progress: 50%) -> should NOT have Future Plans button
+    // Proposal 40 is Ongoing (stage: ongoing, progress: 50%) -> should NOT have Research Output button
     const row40Title = screen.getByText(/Active IoT Irrigation Management System/i);
     const row40 = row40Title.closest('tr');
     expect(row40).not.toBeNull();
-    expect(row40.textContent).not.toContain('Future Plans');
+    expect(row40.textContent).not.toContain('Research Output');
+  });
+
+  it('allows faculty to edit their own active proposal', () => {
+    render(
+      <MemoryRouter>
+        <OngoingResearch />
+      </MemoryRouter>
+    );
+
+    const ownedActiveRow = screen.getByText(/Active IoT Irrigation Management System/i).closest('tr');
+    const editLink = Array.from(ownedActiveRow.querySelectorAll('a')).find(link => link.textContent.includes('Edit'));
+    expect(editLink).toHaveAttribute('href', '/research/40/edit');
+
+    const unownedRow = screen.getByText(/Solar-Powered Cold Storage for Smallholder/i).closest('tr');
+    expect(unownedRow.textContent).not.toContain('Edit');
+  });
+
+  it('sends Request Update inline without navigating away from the research page', async () => {
+    Object.assign(mockUser, { role: 'admin', instructor_id: null });
+
+    render(
+      <MemoryRouter initialEntries={['/research?type=proposal']}>
+        <OngoingResearch />
+      </MemoryRouter>
+    );
+
+    const targetRow = screen.getByText(/Active IoT Irrigation Management System/i).closest('tr');
+    fireEvent.click(Array.from(targetRow.querySelectorAll('button')).find(button => button.textContent.includes('Request Update')));
+
+    expect(screen.getByRole('dialog', { name: /request research progress update/i })).toBeInTheDocument();
+    expect(screen.getByText('Active IoT Irrigation Management System', { selector: 'strong' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /request update/i })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/message.*instructions/i), {
+      target: { value: 'Please provide the latest milestone report.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /send request/i }));
+
+    await waitFor(() => {
+      expect(mockRequestUpdate).toHaveBeenCalledWith(40, {
+        message: 'Please provide the latest milestone report.',
+      });
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('Update request sent.');
+  });
+
+  it('keeps ways-forward oversight out of the research registry', () => {
+    Object.assign(mockUser, { role: 'admin', instructor_id: null });
+
+    render(
+      <MemoryRouter>
+        <OngoingResearch />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByRole('columnheader', { name: 'Planned Ways Forward' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Planned Way Forward')).not.toBeInTheDocument();
+    expect(screen.getByText(/AI-Powered Microclimate Monitoring/i).closest('tr')).toHaveTextContent('Greg Campos');
+    expect(screen.getByText(/Active IoT Irrigation Management System/i)).toBeInTheDocument();
+  });
+
+  it('lets administrators filter research by academic rank', () => {
+    Object.assign(mockUser, { role: 'admin', instructor_id: null });
+
+    render(
+      <MemoryRouter>
+        <OngoingResearch />
+      </MemoryRouter>
+    );
+
+    fireEvent.change(screen.getByLabelText('Academic Rank'), {
+      target: { value: 'Instructor II' },
+    });
+
+    const matchingTitle = screen.getByText(/Active IoT Irrigation Management System/i);
+    expect(matchingTitle.closest('tr')).toHaveTextContent('Instructor II');
+    expect(screen.queryByText(/AI-Powered Microclimate Monitoring/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Solar-Powered Cold Storage/i)).not.toBeInTheDocument();
   });
 });

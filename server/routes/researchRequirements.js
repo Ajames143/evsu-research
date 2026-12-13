@@ -15,7 +15,7 @@ router.use(verifyToken);
 
 router.get('/',              requireRole('admin', 'director'), ResearchRequirementController.list);
 router.put('/',               requireRole('admin', 'director'), auditLog('update', 'research_requirements'), ResearchRequirementController.upsertAll);
-router.get('/compliance',    requireRole('admin', 'director'), ResearchRequirementController.complianceDashboard);
+router.get('/compliance',    requireRole('admin', 'director', 'monitoring_viewer'), ResearchRequirementController.complianceDashboard);
 router.get('/compliance/me', ResearchRequirementController.complianceForMe);
 // Authorized exemptions and adjusted requirements (migration 086).
 router.get('/exemptions',             requireRole('admin', 'director'), ResearchRequirementController.listExemptions);

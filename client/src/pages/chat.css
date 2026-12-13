@@ -15,6 +15,7 @@
 .chat-page {
   display: flex;
   /* dvh keeps the composer above the mobile URL bar instead of behind it */
+  height: calc(100vh - var(--topbar-height));
   height: calc(100dvh - var(--topbar-height));
   overflow: hidden;
   background: var(--bg-body);
@@ -458,6 +459,7 @@
   background: var(--bg-card);
   border-radius: var(--radius-xl);
   width: min(420px, calc(100vw - 2rem));
+  max-height: calc(100vh - 3rem);
   max-height: min(560px, calc(100dvh - 3rem));
   display: flex; flex-direction: column;
   box-shadow: var(--shadow-xl);
@@ -530,6 +532,7 @@
 .chat-widget__panel {
   position: absolute;
   width: min(340px, calc(100vw - 2rem));
+  max-height: calc(100vh - 8rem);
   max-height: min(520px, calc(100dvh - 8rem));
   background: var(--bg-card);
   border-radius: var(--radius-xl);

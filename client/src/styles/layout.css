@@ -515,46 +515,6 @@
   }
 }
 
-.topbar__search {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  background: var(--bg-input);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-full);
-  /* Grows into free space, gives it back when the viewport tightens */
-  flex: 0 1 clamp(150px, 18vw, 260px);
-  min-width: 0;
-  transition: all var(--transition-fast);
-}
-
-.topbar__search:focus-within {
-  border-color: var(--color-primary);
-  box-shadow: var(--shadow-focus);
-  background: var(--bg-input-focus);
-}
-
-.topbar__search-icon {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  flex-shrink: 0;
-}
-
-.topbar__search-input {
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-  font-family: var(--font-primary);
-  width: 100%;
-  outline: none;
-}
-
-.topbar__search-input::placeholder {
-  color: var(--text-disabled);
-}
-
 .topbar__icon-btn {
   width: max(38px, var(--tap-target));
   height: max(38px, var(--tap-target));
@@ -798,30 +758,6 @@
   gap: var(--space-3);
   flex-wrap: wrap;
 }
-/* ── Topbar search: clear button (replaces the browser's own search "x") ── */
-.topbar__search-input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
-
-.topbar__search-clear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-  border: none;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  cursor: pointer;
-}
-
-.topbar__search-clear:hover,
-.topbar__search-clear:focus-visible {
-  background: var(--bg-card-hover);
-  color: var(--text-primary);
-}
-
 /* ── User menu: role under the name ── */
 .user-profile-dropdown__role {
   margin-top: 2px;

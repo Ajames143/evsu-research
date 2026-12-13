@@ -10,6 +10,7 @@ class ReviewRepository extends BaseRepository {
   findProposal(proposalId, conn) {
     return this.row(
       `SELECT rp.id, rp.title, rp.submission_type, rp.stage, rp.instructor_id,
+              rp.cycle_year, rp.quarter,
               COALESCE(
                 rp.research_cluster,
                 (SELECT fo.label FROM proposal_form_options pfo
@@ -50,12 +51,13 @@ class ReviewRepository extends BaseRepository {
   findPanelMembers(proposalId, stage, round, conn) {
     return this.rows(
       `SELECT a.id, a.reviewer_id, a.status, a.due_date, a.coi_declared, a.submitted_at,
-            COALESCE(NULLIF(TRIM(CONCAT(COALESCE(f.first_name,''),' ',COALESCE(f.last_name,''))),''), u.email) AS reviewer_name,
+            COALESCE(NULLIF(TRIM(CONCAT(COALESCE(f.first_name, erp.first_name, ''),' ',COALESCE(f.last_name, erp.last_name, ''))),''), u.email) AS reviewer_name,
             u.email AS reviewer_email,
             r.id AS review_id, r.total_score, r.recommendation
        FROM review_assignments a
        JOIN users u ON u.id = a.reviewer_id
        LEFT JOIN faculty f ON f.user_id = u.id
+       LEFT JOIN external_reviewer_profiles erp ON erp.user_id = u.id
        LEFT JOIN reviews r ON r.assignment_id = a.id
       WHERE a.proposal_id = ? AND a.stage = ? AND a.round = ?
       ORDER BY reviewer_name`,
@@ -102,14 +104,15 @@ class ReviewRepository extends BaseRepository {
   findAssignableReviewers(conn) {
     return this.rows(
       `SELECT u.id, u.email, u.role,
-            COALESCE(NULLIF(TRIM(CONCAT(COALESCE(f.first_name,''),' ',COALESCE(f.last_name,''))),''), u.email) AS name,
+            COALESCE(NULLIF(TRIM(CONCAT(COALESCE(f.first_name, erp.first_name, ''),' ',COALESCE(f.last_name, erp.last_name, ''))),''), u.email) AS name,
             f.id AS faculty_id, f.is_mentor, f.department_id, f.photo,
             d.name AS department
        FROM users u
        LEFT JOIN faculty f ON f.user_id = u.id
+       LEFT JOIN external_reviewer_profiles erp ON erp.user_id = u.id
        LEFT JOIN departments d ON d.id = f.department_id
       WHERE u.is_active = 1 AND u.deleted_at IS NULL
-        AND (u.role IN ('admin', 'coordinator', 'director') OR f.is_mentor = 1)
+        AND (u.role IN ('admin', 'coordinator', 'director', 'external_reviewer') OR f.is_mentor = 1)
       ORDER BY name`,
       undefined,
       conn
@@ -239,7 +242,7 @@ class ReviewRepository extends BaseRepository {
   findMyAssignments(conds, params, { perPage, offset }) {
     return this.rows(
       `SELECT a.id, a.proposal_id, a.stage, a.round, a.status, a.due_date, a.submitted_at,
-              rp.title, rp.submission_type,
+              rp.title, rp.submission_type, rp.cycle_year, rp.quarter,
               DATEDIFF(CURDATE(), a.due_date) AS days_past_due,
               r.total_score, r.recommendation
          FROM review_assignments a
@@ -302,7 +305,10 @@ class ReviewRepository extends BaseRepository {
 
   findProposalDocuments(proposalId) {
     return this.rows(
-      'SELECT id, doc_type, file_name, file_path FROM proposal_documents WHERE proposal_id = ?',
+      `SELECT id, doc_type, file_name, file_path
+         FROM proposal_documents
+        WHERE proposal_id = ? AND doc_type IN ('proposal', 'complete_paper')
+        ORDER BY created_at DESC`,
       [proposalId]
     );
   }
@@ -348,7 +354,7 @@ class ReviewRepository extends BaseRepository {
   findProposalForDecision(proposalId, conn) {
     return this.row(
       `SELECT rp.title, rp.submission_type, rp.stage, rp.instructor_id, i.user_id FROM research_proposals rp
-         JOIN faculty i ON rp.instructor_id=i.id WHERE rp.id=? AND rp.deleted_at IS NULL`,
+         JOIN faculty i ON rp.instructor_id=i.id WHERE rp.id=? AND rp.deleted_at IS NULL FOR UPDATE`,
       [proposalId],
       conn
     );
@@ -359,16 +365,6 @@ class ReviewRepository extends BaseRepository {
       `INSERT INTO reviews (proposal_id, reviewer_id, decision, stage, comments, is_panel_decision, created_at)
        VALUES (?,?,?,?,?,1,NOW())`,
       [proposalId, reviewerId, decision, stage, comments],
-      conn
-    );
-  }
-
-  applyDecision(proposalId, { status, stage, approvedAt, completedAt = null }, conn) {
-    return this.run(
-      `UPDATE research_proposals SET status=?, stage=?, stage_changed_at=NOW(),
-       approved_at=COALESCE(?,approved_at), completed_at=COALESCE(?,completed_at), updated_at=NOW()
-       WHERE id=? AND deleted_at IS NULL`,
-      [status, stage, approvedAt, completedAt, proposalId],
       conn
     );
   }

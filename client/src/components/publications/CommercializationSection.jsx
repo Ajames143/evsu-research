@@ -1,3 +1,5 @@
+import { useFetch } from '../../hooks/useFetch.js';
+import LoadError from '../ui/LoadError.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { commercializationApi } from '../../api/commercializationApi';
@@ -41,9 +43,12 @@ function StageBadge({ stage }) {
   );
 }
 
-export default function CommercializationSection({ user }) {
+export default function CommercializationSection({ user, recordEditor }) {
   const canWrite = ['admin', 'coordinator', 'faculty'].includes(user?.role);
   const isManager = ['admin', 'coordinator'].includes(user?.role);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const record = useFetch(recordEditor ? '/commercialization' : null, { id: recordEditor?.id });
+  const requestedProposalId = searchParams.get('proposal_id');
 
   const [records, setRecords] = useState([]);
   const [proposals, setProposals] = useState([]);
@@ -62,13 +67,18 @@ export default function CommercializationSection({ user }) {
 
   const fetchRecords = useCallback(() => {
     setLoading(true);
-    commercializationApi.list({ per_page: 100 })
+    commercializationApi.list({
+      per_page: 100,
+      ...(requestedProposalId ? { proposal_id: requestedProposalId } : {}),
+    })
       .then(r => setRecords(r.data.data || []))
       .catch(e => setError(e.response?.data?.error || 'Failed to load commercialization records.'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [requestedProposalId]);
 
-  useEffect(() => { fetchRecords(); }, [fetchRecords]);
+  useEffect(() => {
+    if (!recordEditor) fetchRecords();
+  }, [fetchRecords, recordEditor]);
 
   // Both only feed dropdowns in the form.
   useEffect(() => {
@@ -90,8 +100,8 @@ export default function CommercializationSection({ user }) {
     setModalOpen(true);
   };
 
-  const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
+    if (recordEditor) return;
     if (searchParams.get('new') === '1' || searchParams.get('create') === '1') {
       const propId = searchParams.get('proposal_id');
       const propTitle = searchParams.get('title');
@@ -110,9 +120,9 @@ export default function CommercializationSection({ user }) {
       nextParams.delete('title');
       setSearchParams(nextParams, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [recordEditor, searchParams, setSearchParams]);
 
-  const openEdit = (rec) => {
+  const openEdit = useCallback((rec) => {
     setEditing(rec);
     setForm({
       ...emptyForm,
@@ -122,10 +132,11 @@ export default function CommercializationSection({ user }) {
     });
     setFormError('');
     setModalOpen(true);
-  };
+  }, []);
 
   // Auto-open the edit modal when arriving with ?edit=<id> (e.g. from Research Update)
   useEffect(() => {
+    if (recordEditor) return;
     const editId = searchParams.get('edit');
     if (!editId || records.length === 0) return;
     const rec = records.find(r => String(r.id) === editId);
@@ -136,7 +147,24 @@ export default function CommercializationSection({ user }) {
     setSearchParams(next, { replace: true });
   // openEdit is stable (plain function); records/searchParams are the real deps
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, searchParams.toString()]);
+  }, [recordEditor, records, searchParams.toString()]);
+
+  const mayModify = useCallback((rec) => isManager || rec.instructor_id === user?.instructor_id,
+    [isManager, user?.instructor_id]);
+  const selectedRecord = record.data?.data?.[0];
+  const editableRecord = recordEditor && selectedRecord && String(selectedRecord.id) === String(recordEditor.id) &&
+    mayModify(selectedRecord) ? selectedRecord : null;
+  useEffect(() => {
+    if (editableRecord) openEdit(editableRecord);
+  }, [editableRecord, openEdit]);
+
+  const closeEditor = () => {
+    if (recordEditor) {
+      if (!saving) recordEditor.onClose();
+    } else {
+      setModalOpen(false);
+    }
+  };
 
   const fromUpdate = searchParams.get('from') === 'update';
 
@@ -152,8 +180,12 @@ export default function CommercializationSection({ user }) {
       } else {
         await commercializationApi.create(form);
       }
-      setModalOpen(false);
-      fetchRecords();
+      if (recordEditor) {
+        recordEditor.onSaved();
+      } else {
+        setModalOpen(false);
+        fetchRecords();
+      }
     } catch (err) {
       setFormError(err.response?.data?.error || 'Failed to save record.');
     } finally { setSaving(false); }
@@ -170,7 +202,118 @@ export default function CommercializationSection({ user }) {
     } finally { setDeleting(false); }
   };
 
-  const mayModify = (rec) => isManager || rec.instructor_id === user?.instructor_id;
+
+  const editor = (
+    <Modal
+      open={modalOpen}
+      onClose={closeEditor}
+      title={editing ? 'Edit Commercialization' : 'Add Commercialization'}
+      size="lg"
+      footer={<>
+        <button className="btn btn--ghost" onClick={closeEditor}>Cancel</button>
+        <button type="submit" form="comm-form" className="btn btn--primary" disabled={saving}>
+          {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : (editing ? 'Save Changes' : 'Create')}
+        </button>
+      </>}
+    >
+      <form id="comm-form" onSubmit={handleSubmit}>
+        {formError && <div className="alert alert--danger" style={{ marginBottom: 16 }}>{formError}</div>}
+
+        <div className="form-group">
+          <label className="form-label">Product / Service Name *</label>
+          <input className="form-input" value={form.product_name} onChange={upd('product_name')} required />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Description</label>
+          <textarea className="form-input" rows={3} value={form.description} onChange={upd('description')} />
+        </div>
+
+        <div className="form-row">
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Stage</label>
+            <select className="form-select" value={form.stage} onChange={upd('stage')}>
+              {Object.entries(COMMERCIALIZATION_STAGES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Readiness Level (TRL 1–9)</label>
+            <input type="number" min="1" max="9" className="form-input"
+                   value={form.readiness_level} onChange={upd('readiness_level')} />
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Launch Date</label>
+            <input type="date" className="form-input" value={form.launch_date} onChange={upd('launch_date')} />
+          </div>
+        </div>
+
+        <div className="form-row">
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Originating Proposal</label>
+            <select className="form-select" value={form.proposal_id} onChange={upd('proposal_id')}>
+              <option value="">— None —</option>
+              {proposals.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+            </select>
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Technology Transfer Case</label>
+            <select className="form-select" value={form.tech_transfer_id} onChange={upd('tech_transfer_id')}>
+              <option value="">— None —</option>
+              {transfers.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div className="form-row">
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Market</label>
+            <input className="form-input" value={form.market} onChange={upd('market')}
+                   placeholder="e.g. Smallholder farms, Region VIII" />
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Partner</label>
+            <input className="form-input" value={form.partner_name} onChange={upd('partner_name')} />
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Partner Type</label>
+            <select className="form-select" value={form.partner_type} onChange={upd('partner_type')}>
+              <option value="">— None —</option>
+              {Object.entries(PARTNER_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div className="form-row">
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Revenue to Date (₱)</label>
+            <input type="number" min="0" step="0.01" className="form-input"
+                   value={form.revenue_to_date} onChange={upd('revenue_to_date')} />
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Units Sold</label>
+            <input type="number" min="0" className="form-input"
+                   value={form.units_sold} onChange={upd('units_sold')} />
+          </div>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Remarks</label>
+          <textarea className="form-input" rows={2} value={form.remarks} onChange={upd('remarks')} />
+        </div>
+      </form>
+    </Modal>
+  );
+
+  if (recordEditor) {
+    if (modalOpen) return editor;
+    return (
+      <Modal open title="Edit Commercialization" onClose={closeEditor}>
+        {record.error ? <LoadError compact message={record.error} onRetry={record.refetch} />
+          : record.loading || editableRecord ? <p role="status">Loading record...</p>
+            : <p role="alert">This record is unavailable for editing.</p>}
+      </Modal>
+    );
+  }
 
   return (
     <>
@@ -298,13 +441,12 @@ export default function CommercializationSection({ user }) {
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                           {mayModify(rec) && (
-                            <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
+                            <button className="btn btn--warning btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
                               <i className="fas fa-pen" />
                             </button>
                           )}
                           {mayModify(rec) && (
-                            <button className="btn btn--ghost btn--icon btn--sm" title="Delete"
-                                    style={{ color: 'var(--color-danger)' }}
+                            <button className="btn btn--danger btn--icon btn--sm" title="Delete"
                                     onClick={() => setConfirmTarget(rec)}>
                               <i className="fas fa-trash-alt" />
                             </button>
@@ -320,104 +462,7 @@ export default function CommercializationSection({ user }) {
         </div>
       )}
 
-      <Modal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={editing ? 'Edit Commercialization' : 'Add Commercialization'}
-        size="lg"
-        footer={<>
-          <button className="btn btn--ghost" onClick={() => setModalOpen(false)}>Cancel</button>
-          <button type="submit" form="comm-form" className="btn btn--primary" disabled={saving}>
-            {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : (editing ? 'Save Changes' : 'Create')}
-          </button>
-        </>}
-      >
-        <form id="comm-form" onSubmit={handleSubmit}>
-          {formError && <div className="alert alert--danger" style={{ marginBottom: 16 }}>{formError}</div>}
-
-          <div className="form-group">
-            <label className="form-label">Product / Service Name *</label>
-            <input className="form-input" value={form.product_name} onChange={upd('product_name')} required />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Description</label>
-            <textarea className="form-input" rows={3} value={form.description} onChange={upd('description')} />
-          </div>
-
-          <div className="form-row">
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Stage</label>
-              <select className="form-select" value={form.stage} onChange={upd('stage')}>
-                {Object.entries(COMMERCIALIZATION_STAGES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Readiness Level (TRL 1–9)</label>
-              <input type="number" min="1" max="9" className="form-input"
-                     value={form.readiness_level} onChange={upd('readiness_level')} />
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Launch Date</label>
-              <input type="date" className="form-input" value={form.launch_date} onChange={upd('launch_date')} />
-            </div>
-          </div>
-
-          <div className="form-row">
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Originating Proposal</label>
-              <select className="form-select" value={form.proposal_id} onChange={upd('proposal_id')}>
-                <option value="">— None —</option>
-                {proposals.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
-              </select>
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Technology Transfer Case</label>
-              <select className="form-select" value={form.tech_transfer_id} onChange={upd('tech_transfer_id')}>
-                <option value="">— None —</option>
-                {transfers.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
-              </select>
-            </div>
-          </div>
-
-          <div className="form-row">
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Market</label>
-              <input className="form-input" value={form.market} onChange={upd('market')}
-                     placeholder="e.g. Smallholder farms, Region VIII" />
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Partner</label>
-              <input className="form-input" value={form.partner_name} onChange={upd('partner_name')} />
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Partner Type</label>
-              <select className="form-select" value={form.partner_type} onChange={upd('partner_type')}>
-                <option value="">— None —</option>
-                {Object.entries(PARTNER_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-            </div>
-          </div>
-
-          <div className="form-row">
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Revenue to Date (₱)</label>
-              <input type="number" min="0" step="0.01" className="form-input"
-                     value={form.revenue_to_date} onChange={upd('revenue_to_date')} />
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Units Sold</label>
-              <input type="number" min="0" className="form-input"
-                     value={form.units_sold} onChange={upd('units_sold')} />
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Remarks</label>
-            <textarea className="form-input" rows={2} value={form.remarks} onChange={upd('remarks')} />
-          </div>
-        </form>
-      </Modal>
+      {editor}
 
       <ConfirmDialog
         open={!!confirmTarget}

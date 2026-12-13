@@ -1,3 +1,4 @@
+import SummaryCard from '../../components/ui/SummaryCard.jsx';
 import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
@@ -14,51 +15,7 @@ import { parseIndexTypes } from '../../utils/constants.js';
 import LoadError from '../../components/ui/LoadError.jsx';
 
 /* ── Academic Impact Metric Card ── */
-function ImpactStatCard({ icon, value, label, subtext, color = 'var(--color-primary)', bg = 'var(--color-primary-light)' }) {
-  return (
-    <div
-      className="card"
-      style={{
-        padding: 'var(--space-4) var(--space-5)',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 'var(--space-4)',
-        border: '1px solid var(--border-color)',
-        borderRadius: 'var(--radius-lg)',
-        boxShadow: 'var(--shadow-xs)',
-        transition: 'transform 0.15s ease, box-shadow 0.15s ease',
-      }}
-    >
-      <div
-        style={{
-          width: 44,
-          height: 44,
-          borderRadius: 12,
-          background: bg,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexShrink: 0,
-        }}
-      >
-        <i className={`fas ${icon}`} style={{ color, fontSize: '1.15rem' }} />
-      </div>
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ fontSize: '1.45rem', fontWeight: 800, fontFamily: 'var(--font-heading)', color: 'var(--text-primary)', lineHeight: 1.1 }}>
-          {value}
-        </div>
-        <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', letterSpacing: '0.02em', textTransform: 'uppercase', marginTop: 2 }}>
-          {label}
-        </div>
-        {subtext && (
-          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {subtext}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
+function ImpactStatCard({ icon, value, label, subtext }) { return <SummaryCard icon={icon} value={value} label={label} caption={subtext} />; }
 
 /* ── Scholarly Identifier Badge (ORCID, Google Scholar, Scopus) ── */
 function ScholarlyBadge({ icon, label, id, href, brandColor = '#475569' }) {
@@ -161,10 +118,11 @@ function InfoRow({ icon, label, value, copyable = false, onCopy }) {
 export default function FacultyProfile() {
   const { id } = useParams();
   const { user } = useAuth();
+  const isOfficer = user?.role === 'monitoring_viewer';
   const toast = useToast();
   const navigate = useNavigate();
   const { data, loading, error, refetch } = useFetch(`/faculty/${id}`);
-  const { data: certData } = useFetch(id ? `/certificates?faculty_id=${id}` : null);
+  const { data: certData } = useFetch(id && !isOfficer ? `/certificates?faculty_id=${id}` : null);
   const certificates = certData?.data || [];
 
   const [msgLoading, setMsgLoading] = useState(false);
@@ -418,7 +376,7 @@ export default function FacultyProfile() {
                     }}
                   >
                     <i className="fas fa-location-dot" style={{ color: 'var(--color-primary)' }} />
-                    {instr.campus || 'Main Campus'}
+                    {instr.campus || '—'}
                   </span>
                 </div>
               </div>
@@ -437,10 +395,10 @@ export default function FacultyProfile() {
                 }}
               >
                 <i className="fas fa-building-columns" style={{ color: 'var(--color-primary)' }} />
-                {instr.college || 'College of Engineering'}
+                {instr.college || '—'}
               </div>
               <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 500 }}>
-                {instr.department ? `Department of ${instr.department}` : 'Department of Information Technology'}
+                {instr.department || '—'}
                 {instr.program && ` · ${instr.program}`}
               </div>
 
@@ -462,9 +420,9 @@ export default function FacultyProfile() {
                     className="btn btn--primary btn--sm"
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
                   >
-                    <i className="fas fa-user-pen" /> Edit Profile
+                    <i className="fas fa-user-pen" /> Update Profile
                   </Link>
-                ) : FEATURES.chat && (
+                ) : FEATURES.chat && !isOfficer && (
                   <button
                     type="button"
                     className="btn btn--primary btn--sm"
@@ -563,14 +521,7 @@ export default function FacultyProfile() {
       </div>
 
       {/* ── Academic Impact Metrics Strip ── */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-          gap: 'var(--space-4)',
-          marginBottom: 'var(--space-6)',
-        }}
-      >
+      <div className="summary-cards" style={{ marginBottom: 'var(--space-6)' }}>
         <ImpactStatCard
           icon="fa-file-lines"
           value={proposalsCount}
@@ -622,14 +573,7 @@ export default function FacultyProfile() {
       </div>
 
       {/* ── Two-Column Layout (Credentials Sidebar + Portfolio Main) ── */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(280px, 340px) 1fr',
-          gap: 'var(--space-6)',
-          alignItems: 'start',
-        }}
-      >
+      <div className="split split--aside-first split--loose">
         {/* ── Left Column: Faculty Credentials & Contact Card ── */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
           {/* Contact & Institutional Placement */}
@@ -648,49 +592,28 @@ export default function FacultyProfile() {
               }}
             >
               <i className="fas fa-id-card" style={{ color: 'var(--color-primary)' }} />
-              Contact & Affiliation
+              Faculty Profile
             </h3>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <InfoRow icon="fa-user" label="Name" value={fullName} />
+              <InfoRow icon="fa-award" label="Academic Rank" value={instr.academic_rank} />
+              <InfoRow icon="fa-building" label="Department" value={instr.department} />
+              <InfoRow icon="fa-book" label="Program" value={instr.program} />
+              <InfoRow icon="fa-location-dot" label="School/Campus" value={instr.campus} />
               <InfoRow
                 icon="fa-envelope"
-                label="Institutional Email"
+                label="Email Address"
                 value={instr.email}
                 copyable
-                onCopy={(val) => copyToClipboard(val, 'Email')}
+                onCopy={(val) => copyToClipboard(val, 'Email address')}
               />
-              <InfoRow
-                icon="fa-building"
-                label="Academic Department"
-                value={instr.department}
-              />
-              <InfoRow
-                icon="fa-graduation-cap"
-                label="Program"
-                value={instr.program || '—'}
-              />
-              <InfoRow
-                icon="fa-building-columns"
-                label="College"
-                value={instr.college}
-              />
-              <InfoRow
-                icon="fa-location-dot"
-                label="Assigned Campus"
-                value={instr.campus || 'Main Campus (Tacloban)'}
-              />
-              <InfoRow
-                icon="fa-id-badge"
-                label="Employee Number"
-                value={instr.employee_id || 'Not Assigned'}
-                copyable={!!instr.employee_id}
-                onCopy={(val) => copyToClipboard(val, 'Employee ID')}
-              />
+              <InfoRow icon="fa-user-graduate" label="Highest Degree" value={instr.highest_degree} />
             </div>
           </div>
 
           {/* Academic Background & Qualifications */}
-          <div className="card" style={{ padding: 'var(--space-5)' }}>
+          {(instr.h_index != null || instr.citation_count != null || specializations.length > 0) && <div className="card" style={{ padding: 'var(--space-5)' }}>
             <h3
               style={{
                 fontSize: 'var(--text-sm)',
@@ -709,16 +632,6 @@ export default function FacultyProfile() {
             </h3>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <InfoRow
-                icon="fa-award"
-                label="Academic Rank"
-                value={instr.academic_rank}
-              />
-              <InfoRow
-                icon="fa-user-graduate"
-                label="Highest Degree"
-                value={instr.highest_degree || 'Doctorate / Masterate Degree'}
-              />
               {instr.h_index != null && (
                 <InfoRow
                   icon="fa-chart-line"
@@ -770,7 +683,7 @@ export default function FacultyProfile() {
                 </div>
               </div>
             )}
-          </div>
+          </div>}
         </div>
 
         {/* ── Right Column: Research Statements & Portfolio ── */}
@@ -842,6 +755,7 @@ export default function FacultyProfile() {
 
           {/* Comprehensive Research Portfolio Component */}
           <ResearchPortfolio
+            researchBase={isOfficer ? '/monitoring/projects' : '/research'}
             facultyId={instr.id}
             proposals={proposals}
             publications={publications}

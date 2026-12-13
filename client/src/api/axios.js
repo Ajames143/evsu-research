@@ -7,6 +7,13 @@ const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
+api.interceptors.request.use((config) => {
+  if (!['get', 'head', 'options'].includes(config.method)) {
+    config.headers.set('X-CSRF-Protection', '1');
+  }
+  return config;
+});
+
 /**
  * Routes a signed-out visitor is entitled to reach.
  *
@@ -16,7 +23,7 @@ const api = axios.create({
  * and password reset were unreachable, because the redirect fired before the
  * form could render.
  */
-const PUBLIC_ROUTES = ['/login', '/register', '/forgot-password', '/reset-password', '/landing'];
+const PUBLIC_ROUTES = ['/login', '/register', '/forgot-password', '/reset-password', '/verify-email', '/landing', '/terms', '/privacy'];
 
 const onPublicRoute = () =>
   window.location.pathname === '/' ||

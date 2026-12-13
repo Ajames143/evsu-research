@@ -7,9 +7,9 @@
  */
 
 /** Parse ?page / ?per_page into { page, perPage, offset }. */
-function parsePagination(query = {}, { defaultPerPage = 20, maxPerPage = 100 } = {}) {
-  const page    = Math.max(1, parseInt(query.page, 10) || 1);
-  const perPage = Math.min(parseInt(query.per_page, 10) || defaultPerPage, maxPerPage);
+function parsePagination(query = {}, { defaultPerPage = 20, maxPerPage = 100, maxPage = 10000 } = {}) {
+  const page    = Math.min(maxPage, Math.max(1, parseInt(query.page, 10) || 1));
+  const perPage = Math.max(1, Math.min(parseInt(query.per_page, 10) || defaultPerPage, maxPerPage));
   return { page, perPage, offset: (page - 1) * perPage };
 }
 

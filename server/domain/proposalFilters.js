@@ -136,10 +136,12 @@ const PROPOSAL_FILTERS = {
       if (!val || val === 'all') return null;
       const TRACK_MAP = {
         ongoing: '(rp.stage IN ("approved", "ongoing") OR rp.is_ongoing_study = 1)',
-        tech_transfer: '(rp.tech_transfer_potential = 1 OR EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL))',
+        tech_transfer: '(EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL))',
         policy: '(EXISTS (SELECT 1 FROM research_policy_utilizations rpu WHERE rpu.proposal_id = rp.id AND rpu.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM policies pol WHERE pol.source_proposal_id = rp.id))',
-        commercialization: '(rp.commercialization_potential = 1 OR EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL))',
-        publication: '(rp.is_published_study = 1 OR EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id))',
+        funding: 'rp.funding_eligible = 1',
+        commercialization: '(EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL))',
+        publication: '(EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id AND pub.deleted_at IS NULL))',
+        presentation: '(EXISTS (SELECT 1 FROM dissemination_records dr WHERE dr.proposal_id = rp.id AND dr.type = "conference_presentation" AND dr.deleted_at IS NULL))',
       };
       const sql = TRACK_MAP[val];
       if (!sql) throw new BadRequestError(`Invalid track: ${val}. Must be one of all, ${Object.keys(TRACK_MAP).join(', ')}.`);

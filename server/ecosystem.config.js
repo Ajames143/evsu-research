@@ -27,8 +27,9 @@ module.exports = {
       // NOTE: Socket.IO requires a shared session layer (Redis adapter) when
       //       running with more than one worker. Set instances to 1 until
       //       the Redis adapter is in place, or use REDIS_URL to enable it.
-      instances: process.env.REDIS_URL ? 'max' : 1,
-      exec_mode: process.env.REDIS_URL ? 'cluster' : 'fork',
+      // Keep one process until a real Socket.IO cross-process adapter is wired.
+      instances: 1,
+      exec_mode: 'fork',
 
       // ── Environment ────────────────────────────────────────────────────────
       env: {

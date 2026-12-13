@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { reviewsApi } from '../../api/reviewsApi';
 import Modal from '../ui/Modal.jsx';
 import { getInitials, avatarColor } from '../../utils/helpers.js';
+import { ROLE_LABELS } from '../../utils/constants.js';
 
 /** One reason chip on a reviewer row. */
 function Flag({ icon, tone, children }) {
@@ -197,7 +198,7 @@ export default function AssignPanelModal({ open, onClose, proposal, onAssigned }
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: 'block', fontWeight: 600, fontSize: 'var(--text-sm)' }}>{r.name}</span>
                   <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                    {r.role}{r.is_mentor && ' · mentor'}{r.department && ` · ${r.department}`}
+                    {ROLE_LABELS[r.role] || r.role}{r.is_mentor && ' · mentor'}{r.department && ` · ${r.department}`}
                   </span>
                 </span>
 

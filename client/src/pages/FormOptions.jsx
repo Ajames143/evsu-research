@@ -469,7 +469,7 @@ function OptionRow({ option, prefix, leading, meta, onEdit, onToggleActive, onDe
         </div>
       </div>
       <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-        <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={onEdit}>
+        <button className="btn btn--warning btn--icon btn--sm" title="Edit" onClick={onEdit}>
           <i className="fas fa-pen" />
         </button>
         <button
@@ -481,9 +481,8 @@ function OptionRow({ option, prefix, leading, meta, onEdit, onToggleActive, onDe
           <i className={`fas ${option.is_active ? 'fa-ban' : 'fa-check'}`} />
         </button>
         <button
-          className="btn btn--ghost btn--icon btn--sm"
+          className="btn btn--danger btn--icon btn--sm"
           title="Delete permanently"
-          style={{ color: 'var(--color-danger)' }}
           onClick={onDelete}
         >
           <i className="fas fa-trash" />

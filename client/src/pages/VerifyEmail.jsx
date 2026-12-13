@@ -25,6 +25,10 @@ export default function VerifyEmail() {
       return;
     }
 
+    // The token is single-use, but it still must not remain in browser
+    // history or be sent as a referrer when the user navigates away.
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
+
     let cancelled = false;
 
     authApi.verifyEmail(token)

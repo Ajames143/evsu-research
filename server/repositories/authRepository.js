@@ -19,17 +19,17 @@ class AuthRepository extends BaseRepository {
   }
 
   /** Invalidates every JWT already issued to this user. */
-  bumpTokenVersion(userId) {
-    return this.run('UPDATE users SET token_version = token_version + 1 WHERE id = ?', [userId]);
+  bumpTokenVersion(userId, conn) {
+    return this.run('UPDATE users SET token_version = token_version + 1 WHERE id = ?', [userId], conn);
   }
 
-  /** Failed sign-ins for this address inside the lockout window. */
-  async countRecentFailures(email, withinMinutes) {
+  /** Failed sign-ins for this address and source IP inside the lockout window. */
+  async countRecentFailures(email, ip, withinMinutes) {
     const row = await this.row(
       `SELECT COUNT(*) AS attempts FROM login_attempts
-       WHERE email = ? AND success = 0
+       WHERE email = ? AND ip_address = ? AND success = 0
        AND created_at > DATE_SUB(NOW(), INTERVAL ? MINUTE)`,
-      [email, withinMinutes]
+      [email, ip || '', withinMinutes]
     );
     return row.attempts;
   }
@@ -44,9 +44,14 @@ class AuthRepository extends BaseRepository {
   /** The account plus the faculty profile behind it, if it has one. */
   findActiveByEmail(email) {
     return this.row(
-      `SELECT u.*, i.id AS instructor_id, i.first_name, i.last_name, i.photo
+      `SELECT u.*, i.id AS instructor_id,
+              COALESCE(i.first_name, erp.first_name, ercp.first_name) AS first_name,
+              COALESCE(i.last_name, erp.last_name, ercp.last_name) AS last_name,
+              i.photo
          FROM users u
          LEFT JOIN faculty i ON u.id = i.user_id
+         LEFT JOIN external_reviewer_profiles erp ON u.id = erp.user_id
+         LEFT JOIN ethics_reviewer_profiles ercp ON u.id = ercp.user_id
         WHERE u.email = ? AND u.is_active = 1 AND u.deleted_at IS NULL`,
       [email]
     );
@@ -61,7 +66,7 @@ class AuthRepository extends BaseRepository {
   }
 
   findUserByEmail(email) {
-    return this.row('SELECT id FROM users WHERE email = ?', [email]);
+    return this.row('SELECT id, email, is_active, deleted_at FROM users WHERE email = ?', [email]);
   }
 
   listDepartments() {
@@ -80,33 +85,38 @@ class AuthRepository extends BaseRepository {
 
   // ── Email verification ────────────────────────────────────────────────────
 
-  createVerificationToken(userId, tokenHash, expiresAt) {
+  createVerificationToken(userId, tokenHash, expiresAt, conn) {
     return this.run(
       'INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, ?)',
-      [userId, tokenHash, expiresAt]
+      [userId, tokenHash, expiresAt], conn
     );
   }
 
-  findVerificationToken(tokenHash) {
+  /** Invalidates older unused verification links before issuing a new one. */
+  clearUnusedVerificationTokens(userId) {
+    return this.run('DELETE FROM email_verifications WHERE user_id = ? AND used_at IS NULL', [userId]);
+  }
+
+  findVerificationToken(tokenHash, conn, { forUpdate = false } = {}) {
     return this.row(
       `SELECT id, user_id, expires_at, used_at
          FROM email_verifications
-        WHERE token_hash = ?`,
-      [tokenHash]
+        WHERE token_hash = ?${forUpdate ? ' FOR UPDATE' : ''}`,
+      [tokenHash], conn
     );
   }
 
-  markVerificationTokenUsed(tokenId) {
+  markVerificationTokenUsed(tokenId, conn) {
     return this.run(
       'UPDATE email_verifications SET used_at = NOW() WHERE id = ?',
-      [tokenId]
+      [tokenId], conn
     );
   }
 
-  activateAccount(userId) {
+  activateAccount(userId, conn) {
     return this.run(
       'UPDATE users SET is_active = 1, updated_at = NOW() WHERE id = ?',
-      [userId]
+      [userId], conn
     );
   }
 
@@ -143,21 +153,21 @@ class AuthRepository extends BaseRepository {
     return this.row('SELECT first_name, last_name FROM faculty WHERE user_id = ?', [userId]);
   }
 
-  findResetToken(tokenHash) {
+  findResetToken(tokenHash, conn, { forUpdate = false } = {}) {
     return this.row(
       `SELECT prt.id, prt.user_id, prt.expires_at, prt.used_at
          FROM password_reset_tokens prt
-        WHERE prt.token_hash = ?`,
-      [tokenHash]
+        WHERE prt.token_hash = ?${forUpdate ? ' FOR UPDATE' : ''}`,
+      [tokenHash], conn
     );
   }
 
-  setPassword(userId, passwordHash) {
-    return this.run('UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?', [passwordHash, userId]);
+  setPassword(userId, passwordHash, conn) {
+    return this.run('UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?', [passwordHash, userId], conn);
   }
 
-  markResetTokenUsed(tokenId) {
-    return this.run('UPDATE password_reset_tokens SET used_at = NOW() WHERE id = ?', [tokenId]);
+  markResetTokenUsed(tokenId, conn) {
+    return this.run('UPDATE password_reset_tokens SET used_at = NOW() WHERE id = ?', [tokenId], conn);
   }
 }
 

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useFetch } from '../hooks/useFetch.js';
 import Pagination from '../components/ui/Pagination.jsx';
 import { SkeletonTable } from '../components/ui/Skeleton.jsx';
 import { timeAgo, rowNumber } from '../utils/helpers.js';
+import { ROLE_LABELS } from '../utils/constants.js';
 import LoadError from '../components/ui/LoadError.jsx';
 
 /**
@@ -43,7 +44,7 @@ function ValueList({ json }) {
       {entries.map(([k, v]) => (
         <div key={k} className="audit-values__row">
           <span className="audit-values__key">{k}</span>
-          <span className="audit-values__val">
+          <span>
             {v === null || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)}
           </span>
         </div>
@@ -138,7 +139,7 @@ export default function AuditLog() {
           </div>
         ) : (
           <>
-            <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
+            <div className="card table-scroll" style={{ padding: 0, position: 'relative' }} tabIndex={0} role="region" aria-label="Audit log entries">
               <table className="table">
                 <thead>
                   <tr>
@@ -156,46 +157,54 @@ export default function AuditLog() {
                     const style = ACTION_STYLE[r.action] || { bg: 'var(--color-secondary-light)', color: 'var(--color-secondary-vivid)' };
                     const isOpen = expanded === r.id;
                     return (
-                      <tr key={r.id}>
-                        <td>{rowNumber(i, meta)}</td>
-                        <td title={new Date(r.created_at).toLocaleString()}>{timeAgo(r.created_at)}</td>
-                        <td>
-                          {r.user_name || r.user_email || <span className="text-muted">system</span>}
-                          {r.user_role && <div className="text-muted" style={{ fontSize: 'var(--text-xs)' }}>{humanize(r.user_role)}</div>}
-                        </td>
-                        <td>
-                          <span className="badge" style={{ background: style.bg, color: style.color }}>
-                            {humanize(r.action)}
-                          </span>
-                        </td>
-                        <td>
-                          {humanize(r.entity)}
-                          {r.entity_id != null && <span className="text-muted"> #{r.entity_id}</span>}
-                        </td>
-                        <td className="text-muted">{r.ip_address || '—'}</td>
-                        <td>
-                          <button
-                            className="btn btn--ghost btn--sm"
-                            onClick={() => setExpanded(isOpen ? null : r.id)}
-                            aria-expanded={isOpen}
-                            aria-label={isOpen ? 'Hide changed values' : 'Show changed values'}
-                          >
-                            <i className={`fas fa-chevron-${isOpen ? 'up' : 'down'}`} />
-                          </button>
-                          {isOpen && (
-                            <div className="audit-detail">
-                              <div>
-                                <h4 className="audit-detail__title">Before</h4>
-                                <ValueList json={r.old_values} />
+                      <Fragment key={r.id}>
+                        <tr>
+                          <td>{rowNumber(i, meta)}</td>
+                          <td title={new Date(r.created_at).toLocaleString()}>{timeAgo(r.created_at)}</td>
+                          <td>
+                            {r.user_name || r.user_email || <span className="text-muted">system</span>}
+                            {r.user_role && <div className="text-muted" style={{ fontSize: 'var(--text-xs)' }}>{ROLE_LABELS[r.user_role] || humanize(r.user_role)}</div>}
+                          </td>
+                          <td>
+                            <span className="badge" style={{ background: style.bg, color: style.color }}>
+                              {humanize(r.action)}
+                            </span>
+                          </td>
+                          <td>
+                            {humanize(r.entity)}
+                            {r.entity_id != null && <span className="text-muted"> #{r.entity_id}</span>}
+                          </td>
+                          <td className="text-muted">{r.ip_address || '—'}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn--ghost btn--sm"
+                              onClick={() => setExpanded(isOpen ? null : r.id)}
+                              aria-expanded={isOpen}
+                              aria-controls={isOpen ? `audit-detail-${r.id}` : undefined}
+                              aria-label={isOpen ? 'Hide changed values' : 'Show changed values'}
+                            >
+                              <i className={`fas fa-chevron-${isOpen ? 'up' : 'down'}`} />
+                            </button>
+                          </td>
+                        </tr>
+                        {isOpen && (
+                          <tr id={`audit-detail-${r.id}`}>
+                            <td colSpan={7}>
+                              <div className="audit-detail">
+                                <div>
+                                  <h4 className="audit-detail__title">Before</h4>
+                                  <ValueList json={r.old_values} />
+                                </div>
+                                <div>
+                                  <h4 className="audit-detail__title">After</h4>
+                                  <ValueList json={r.new_values} />
+                                </div>
                               </div>
-                              <div>
-                                <h4 className="audit-detail__title">After</h4>
-                                <ValueList json={r.new_values} />
-                              </div>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     );
                   })}
                 </tbody>

@@ -200,7 +200,7 @@ export default function CertificateSettingsModal({ open, onClose, onUpdated }) {
               Official Certificate Signatories
             </h4>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 'var(--space-4)' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 'var(--space-4)' }}>
               {/* Head of Research */}
               <div>
                 <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>
@@ -471,7 +471,7 @@ export default function CertificateSettingsModal({ open, onClose, onUpdated }) {
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
                     gap: '4px var(--space-4)',
                     fontSize: 'var(--text-xs)',
                     color: 'var(--text-secondary)',

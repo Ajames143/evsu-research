@@ -29,6 +29,20 @@ const logger = createLogger({
   defaultMeta: { service: 'evsu-research-api' },
 });
 
+/** Remove bearer-like query values before a URL reaches logs. */
+function redactUrl(rawUrl) {
+  if (!rawUrl) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl, 'http://localhost');
+    for (const key of ['token', 'access_token', 'refresh_token', 'captchaToken', 'captcha_token']) {
+      if (parsed.searchParams.has(key)) parsed.searchParams.set(key, 'REDACTED');
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return String(rawUrl).replace(/([?&](?:token|access_token|refresh_token|captchaToken|captcha_token)=)[^&]*/gi, '$1[REDACTED]');
+  }
+}
+
 /**
  * Express request logging middleware.
  * Logs method, path, status code, and response time.
@@ -38,9 +52,10 @@ const requestLogger = (req, res, next) => {
   res.on('finish', () => {
     const duration = Date.now() - start;
     const level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info';
-    logger.log(level, `${req.method} ${req.originalUrl} ${res.statusCode} ${duration}ms`, {
+    const safeUrl = redactUrl(req.originalUrl);
+    logger.log(level, `${req.method} ${safeUrl} ${res.statusCode} ${duration}ms`, {
       method: req.method,
-      path: req.originalUrl,
+      path: safeUrl,
       status: res.statusCode,
       duration,
       ip: req.ip,
@@ -49,4 +64,4 @@ const requestLogger = (req, res, next) => {
   next();
 };
 
-module.exports = { logger, requestLogger };
+module.exports = { logger, requestLogger, redactUrl };

@@ -6,6 +6,7 @@ const { removeStored } = require('../infrastructure/fileStore');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { BadRequestError, NotFoundError, ConflictError } = require('../core/AppError');
 const { isManager } = require('../utils/scope');
+const { assertOwnsProposal } = require('./proposalAccess');
 const { logger } = require('../utils/logger');
 const {
   DOC_TYPES, STATUSES, PUBLIC_STATUSES, TYPE_LABELS, clean, cleanDate,
@@ -118,6 +119,7 @@ const PolicyService = {
 
     let id;
     try {
+      if (sourceProposalId) await assertOwnsProposal(user, sourceProposalId, 'The source proposal is outside your scope.');
       id = await policies.create({
         policyNumber:  clean(body.policy_number),
         title,
@@ -170,7 +172,12 @@ const PolicyService = {
       return Number.isInteger(id) && id > 0 ? id : null;
     };
 
+    const sourceProposalId = pick('source_proposal_id', parseProposalId);
     try {
+      if (current.source_proposal_id) await assertOwnsProposal(user, current.source_proposal_id, 'The source proposal is outside your scope.');
+      if (sourceProposalId && sourceProposalId !== current.source_proposal_id) {
+        await assertOwnsProposal(user, sourceProposalId, 'The source proposal is outside your scope.');
+      }
       await policies.update(id, {
         policyNumber:  pick('policy_number'),
         title,
@@ -181,7 +188,7 @@ const PolicyService = {
         reviewDate:    pick('review_date', cleanDate),
         status,
         version:       pick('version'),
-        sourceProposalId: pick('source_proposal_id', parseProposalId),
+        sourceProposalId,
       }, file ? attachmentColumns(file) : null);
     } catch (err) {
       rethrowAsConflict(err);

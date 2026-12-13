@@ -165,11 +165,25 @@ class ProposalRepository extends BaseRepository {
                 WHERE pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
                 ORDER BY pd.created_at DESC LIMIT 1) AS file_size,
               rp.funding_eligible, rp.tech_transfer_potential, rp.commercialization_potential,
+              rp.future_plan_pathways, rp.future_plans,
               (CASE WHEN rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100 AND (rp.stage IN ('approved', 'ongoing') OR rp.is_ongoing_study = 1) THEN 1 ELSE 0 END) AS is_ongoing,
-              (CASE WHEN rp.tech_transfer_potential = 1 OR EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_tech_transfer,
-              (CASE WHEN EXISTS (SELECT 1 FROM research_policy_utilizations rpu WHERE rpu.proposal_id = rp.id AND rpu.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM policies pol WHERE pol.source_proposal_id = rp.id) THEN 1 ELSE 0 END) AS has_policy,
-              (CASE WHEN rp.commercialization_potential = 1 OR EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_commercialization,
-              (CASE WHEN rp.is_published_study = 1 OR EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id) THEN 1 ELSE 0 END) AS has_publication,
+              (CASE WHEN EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_tech_transfer,
+              (SELECT tt.id FROM tech_transfers tt
+                WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL
+                ORDER BY tt.updated_at DESC, tt.id DESC LIMIT 1) AS tech_transfer_id,
+              (CASE WHEN EXISTS (SELECT 1 FROM research_policy_utilizations rpu WHERE rpu.proposal_id = rp.id AND rpu.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM policies pol WHERE pol.source_proposal_id = rp.id AND pol.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_policy,
+              (CASE WHEN EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_commercialization,
+              (SELECT cr.id FROM commercialization_records cr
+                WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL
+                ORDER BY cr.updated_at DESC, cr.id DESC LIMIT 1) AS commercialization_id,
+              (CASE WHEN EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id AND pub.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_publication,
+              (SELECT pub.id FROM publications pub
+                WHERE pub.proposal_id = rp.id AND pub.deleted_at IS NULL
+                ORDER BY pub.publication_date DESC, pub.id DESC LIMIT 1) AS publication_id,
+              (CASE WHEN EXISTS (SELECT 1 FROM dissemination_records dr WHERE dr.proposal_id = rp.id AND dr.type = 'conference_presentation' AND dr.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_presentation,
+              (SELECT dr.id FROM dissemination_records dr
+                WHERE dr.proposal_id = rp.id AND dr.type = 'conference_presentation' AND dr.deleted_at IS NULL
+                ORDER BY dr.updated_at DESC, dr.id DESC LIMIT 1) AS presentation_id,
               COALESCE(
                 rp.urdea_agenda,
                 (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'sdg_goal' LIMIT 1),
@@ -198,7 +212,7 @@ class ProposalRepository extends BaseRepository {
                 (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'socioeconomic_objective' LIMIT 1)
               ) AS socioeconomic_objective,
               rp.reference_code, ${CAMPUS_EXPR} AS campus, ${COLLEGE_EXPR} AS college,
-              f.first_name, f.last_name, f.photo,
+              f.first_name, f.last_name, f.photo, f.academic_rank,
               d.name AS department
        ${PROPOSAL_FROM}
        ${where} ORDER BY rp.created_at DESC LIMIT ? OFFSET ?`,
@@ -322,7 +336,7 @@ class ProposalRepository extends BaseRepository {
 
   // ── Submitted files ───────────────────────────────────────────────────────
 
-  countDocuments(where, params) {
+  countDocuments(where, params, conn) {
     return this.value(
       `SELECT COUNT(DISTINCT rp.id) AS total
          FROM research_proposals rp
@@ -330,13 +344,23 @@ class ProposalRepository extends BaseRepository {
          JOIN departments d ON d.id = f.department_id
          LEFT JOIN proposal_documents pd ON pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
         ${where}`,
-      params
+      params,
+      conn
     );
   }
 
-  findDocumentPage(where, params, { perPage, offset }) {
+  findDocumentPage(where, params, { perPage, offset }, conn) {
     return this.rows(
-      `SELECT COALESCE(pd.id, rp.id) AS document_id, pd.file_name, pd.file_path, pd.file_size, pd.file_type, pd.created_at AS uploaded_at,
+      `WITH matched_documents AS (
+         SELECT rp.id AS proposal_id, MAX(pd.id) AS document_id
+           FROM research_proposals rp
+           JOIN faculty f ON f.id = rp.instructor_id
+           JOIN departments d ON d.id = f.department_id
+           LEFT JOIN proposal_documents pd ON pd.proposal_id = rp.id AND pd.doc_type IN ('proposal', 'complete_paper')
+          ${where}
+          GROUP BY rp.id
+       )
+       SELECT COALESCE(pd.id, rp.id) AS document_id, pd.file_name, pd.file_path, pd.file_size, pd.file_type, pd.created_at AS uploaded_at,
               rp.id AS proposal_id, rp.instructor_id, rp.title, rp.submission_type, rp.stage, rp.status, rp.cycle_year, rp.quarter,
               -- In-House Review (complete paper) fields: the study's own
               -- period and screening answers, plus the DOST Survey's
@@ -344,10 +368,23 @@ class ProposalRepository extends BaseRepository {
               -- which does not ask them.
               rp.start_date, rp.end_date, rp.is_ongoing_study, rp.is_published_study,
               (CASE WHEN rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100 AND (rp.stage IN ('approved', 'ongoing') OR rp.is_ongoing_study = 1) THEN 1 ELSE 0 END) AS is_ongoing,
-              (CASE WHEN rp.tech_transfer_potential = 1 OR EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_tech_transfer,
-              (CASE WHEN EXISTS (SELECT 1 FROM research_policy_utilizations rpu WHERE rpu.proposal_id = rp.id AND rpu.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM policies pol WHERE pol.source_proposal_id = rp.id) THEN 1 ELSE 0 END) AS has_policy,
-              (CASE WHEN rp.commercialization_potential = 1 OR EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_commercialization,
-              (CASE WHEN rp.is_published_study = 1 OR EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id) THEN 1 ELSE 0 END) AS has_publication,
+              (CASE WHEN EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_tech_transfer,
+              (SELECT tt.id FROM tech_transfers tt
+                WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL
+                ORDER BY tt.updated_at DESC, tt.id DESC LIMIT 1) AS tech_transfer_id,
+              (CASE WHEN EXISTS (SELECT 1 FROM research_policy_utilizations rpu WHERE rpu.proposal_id = rp.id AND rpu.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM policies pol WHERE pol.source_proposal_id = rp.id AND pol.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_policy,
+              (CASE WHEN EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_commercialization,
+              (SELECT cr.id FROM commercialization_records cr
+                WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL
+                ORDER BY cr.updated_at DESC, cr.id DESC LIMIT 1) AS commercialization_id,
+              (CASE WHEN EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id AND pub.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_publication,
+              (SELECT pub.id FROM publications pub
+                WHERE pub.proposal_id = rp.id AND pub.deleted_at IS NULL
+                ORDER BY pub.publication_date DESC, pub.id DESC LIMIT 1) AS publication_id,
+              (CASE WHEN EXISTS (SELECT 1 FROM dissemination_records dr WHERE dr.proposal_id = rp.id AND dr.type = 'conference_presentation' AND dr.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_presentation,
+              (SELECT dr.id FROM dissemination_records dr
+                WHERE dr.proposal_id = rp.id AND dr.type = 'conference_presentation' AND dr.deleted_at IS NULL
+                ORDER BY dr.updated_at DESC, dr.id DESC LIMIT 1) AS presentation_id,
               COALESCE(
                 rp.type_of_research,
                 (SELECT fo.label FROM proposal_form_options pfo JOIN form_options fo ON fo.id = pfo.option_id WHERE pfo.proposal_id = rp.id AND pfo.list_key = 'type_of_research' LIMIT 1)
@@ -407,23 +444,16 @@ class ProposalRepository extends BaseRepository {
               (SELECT GROUP_CONCAT(sa.instructor_id)
                  FROM submission_authors sa
                 WHERE sa.proposal_id = rp.id AND sa.author_role = 'co' AND sa.instructor_id IS NOT NULL) AS co_author_instructor_ids
-         FROM research_proposals rp
+         FROM matched_documents matched
+         JOIN research_proposals rp ON rp.id = matched.proposal_id
          JOIN faculty f ON f.id = rp.instructor_id
          JOIN departments d ON d.id = f.department_id
          LEFT JOIN users u ON u.id = f.user_id
-         LEFT JOIN (
-           SELECT pd1.* FROM proposal_documents pd1
-            INNER JOIN (
-              SELECT proposal_id, MAX(id) AS max_id
-                FROM proposal_documents
-               WHERE doc_type IN ('proposal', 'complete_paper')
-               GROUP BY proposal_id
-            ) pd2 ON pd1.id = pd2.max_id
-         ) pd ON pd.proposal_id = rp.id
-        ${where}
-       ORDER BY rp.created_at DESC
+         LEFT JOIN proposal_documents pd ON pd.id = matched.document_id
+       ORDER BY rp.created_at DESC, rp.id DESC
        LIMIT ? OFFSET ?`,
-      [...params, perPage, offset]
+      [...params, perPage, offset],
+      conn
     );
   }
 
@@ -451,30 +481,44 @@ class ProposalRepository extends BaseRepository {
 
   // ── Detail ────────────────────────────────────────────────────────────────
 
-  findDetail(proposalId) {
+  findDetail(proposalId, conn) {
     return this.row(
-      `SELECT rp.*, i.first_name, i.last_name, i.academic_rank AS rank, d.name AS department, u.email, u.id AS author_user_id
+      `SELECT rp.*, i.first_name, i.last_name, i.academic_rank AS rank, d.name AS department,
+              COALESCE(NULLIF(rp.presenter_campus, ''), NULLIF(i.campus, '')) AS monitoring_campus,
+              u.email, u.id AS author_user_id
        FROM research_proposals rp
        JOIN faculty i ON rp.instructor_id = i.id
        JOIN departments d ON i.department_id  = d.id
        LEFT JOIN users u ON u.id = i.user_id
        WHERE rp.id = ? AND rp.deleted_at IS NULL`,
-      [proposalId]
+      [proposalId], conn
     );
   }
 
-  findAuthorship(proposalId, instructorId, email = null) {
+  findAuthorship(proposalId, instructorId, email = null, conn) {
     if (email) {
       return this.row(
         `SELECT id FROM submission_authors
           WHERE proposal_id = ?
             AND (instructor_id = ? OR (email IS NOT NULL AND LOWER(email) = LOWER(?)))`,
-        [proposalId, instructorId, email]
+        [proposalId, instructorId, email], conn
       );
     }
     return this.row(
       'SELECT id FROM submission_authors WHERE proposal_id = ? AND instructor_id = ?',
       [proposalId, instructorId]
+    );
+  }
+
+  /** Lock the mutable implementation state while a progress update is written. */
+  findProgressStateForUpdate(proposalId, conn) {
+    return this.row(
+      `SELECT id, stage, status, submission_type, progress_percent
+         FROM research_proposals
+        WHERE id = ? AND deleted_at IS NULL
+        FOR UPDATE`,
+      [proposalId],
+      conn
     );
   }
 
@@ -503,13 +547,13 @@ class ProposalRepository extends BaseRepository {
     return this.rows('SELECT * FROM proposal_documents WHERE proposal_id = ? ORDER BY created_at DESC', [proposalId]);
   }
 
-  findAuthors(proposalId) {
+  findAuthors(proposalId, conn) {
     return this.rows(
       `SELECT sa.*, f.photo
        FROM submission_authors sa
        LEFT JOIN faculty f ON f.id = sa.instructor_id
        WHERE sa.proposal_id = ? ORDER BY sa.sort_order`,
-      [proposalId]
+      [proposalId], conn
     );
   }
 
@@ -596,8 +640,8 @@ class ProposalRepository extends BaseRepository {
         budget,funding_source,start_date,end_date,
         research_cluster,priority_agenda,socioeconomic_objective,
         type_of_research,urdea_agenda,urdea_target,urdea_indicator,
-        is_ongoing_study,is_published_study,status,stage,created_at,updated_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft','draft',NOW(),NOW())`,
+        is_ongoing_study,is_published_study,funding_eligible,future_plan_pathways,future_plans,venue,host,status,stage,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft','draft',NOW(),NOW())`,
       [
         values.instructorId, values.submissionType, values.cycleYear, values.quarter,
         values.presenterName, values.presenterCampus, values.presenterCollege, values.proponents,
@@ -606,7 +650,8 @@ class ProposalRepository extends BaseRepository {
         values.startDate, values.endDate,
         values.researchCluster, values.priorityAgenda, values.socioeconomicObjective,
         values.typeOfResearch, values.urdeaAgenda, values.urdeaTarget, values.urdeaIndicator,
-        values.isOngoingStudy, values.isPublishedStudy,
+        values.isOngoingStudy, values.isPublishedStudy, values.fundingEligible,
+        values.futurePlanPathways, values.futurePlans, values.venue, values.host,
       ],
       conn
     );
@@ -617,6 +662,18 @@ class ProposalRepository extends BaseRepository {
     return this.row(
       `SELECT CONCAT(i.first_name,' ',i.last_name) AS name, u.email
          FROM faculty i LEFT JOIN users u ON u.id = i.user_id WHERE i.id = ?`,
+      [instructorId],
+      conn
+    );
+  }
+
+  /** An active faculty account that may be linked as a proposal co-author. */
+  findActiveFacultyIdentity(instructorId, conn) {
+    return this.row(
+      `SELECT f.id, CONCAT(f.first_name, ' ', f.last_name) AS name, u.email
+         FROM faculty f
+         JOIN users u ON u.id = f.user_id
+        WHERE f.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`,
       [instructorId],
       conn
     );
@@ -772,7 +829,7 @@ class ProposalRepository extends BaseRepository {
 
   findEditable(proposalId) {
     return this.row(
-      'SELECT id, instructor_id, status FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
+      'SELECT id, instructor_id, status, stage, submission_type, progress_percent FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
       [proposalId]
     );
   }
@@ -787,9 +844,9 @@ class ProposalRepository extends BaseRepository {
 
   // ── Resubmission ──────────────────────────────────────────────────────────
 
-  findForSubmit(proposalId, conn) {
+  findDraftForUpdate(proposalId, conn) {
     return this.row(
-      'SELECT id, instructor_id, status, stage, cycle_year, quarter, submission_type FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
+      'SELECT id, instructor_id, status, stage, cycle_year, quarter, submission_type FROM research_proposals WHERE id = ? AND deleted_at IS NULL FOR UPDATE',
       [proposalId],
       conn
     );
@@ -819,7 +876,7 @@ class ProposalRepository extends BaseRepository {
 
   findStage(proposalId, conn) {
     return this.row(
-      'SELECT submission_type, stage, instructor_id FROM research_proposals WHERE id = ? AND deleted_at IS NULL',
+      'SELECT submission_type, stage, instructor_id FROM research_proposals WHERE id = ? AND deleted_at IS NULL FOR UPDATE',
       [proposalId],
       conn
     );
@@ -842,9 +899,10 @@ class ProposalRepository extends BaseRepository {
       `UPDATE research_proposals SET status=?, stage=?, stage_changed_at=NOW(),
        approved_at=CASE WHEN ? IS NOT NULL THEN ? ELSE approved_at END,
        completed_at=CASE WHEN ? IS NOT NULL THEN ? ELSE completed_at END,
+       progress_percent=CASE WHEN ? = 'completed' THEN 100 ELSE progress_percent END,
        is_ongoing_study=CASE WHEN ? = 'completed' THEN 0 ELSE is_ongoing_study END,
        updated_at=NOW() WHERE id=? AND deleted_at IS NULL`,
-      [status, stage, approvedAt, approvedAt, completedAt, completedAt, stage, proposalId],
+      [status, stage, approvedAt, approvedAt, completedAt, completedAt, stage, stage, proposalId],
       conn
     );
   }

@@ -1,0 +1,104 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" compressed="false">
+  <diagram id="dfd-sheet-5" name="5. Assess Compliance">
+    <mxGraphModel dx="794" dy="1123" grid="1" gridSize="5" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="794" pageHeight="1123" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="Data Flow Diagram" vertex="1" parent="1" connectable="0" style="shape=text;strokeColor=none;fillColor=none;whiteSpace=wrap;fontFamily=Times New Roman;fontColor=#000000;html=0;fontSize=23;fontStyle=1;align=left;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="27" y="23" width="660" height="37" as="geometry" />
+        </mxCell>
+        <mxCell id="caption" value="Figure [Number]. EVSU RMEIMS Level 2 DFD for Subprocess 5.1." vertex="1" parent="1" connectable="0" style="shape=text;strokeColor=none;fillColor=none;whiteSpace=wrap;fontFamily=Times New Roman;fontColor=#000000;html=0;fontSize=14;fontStyle=1;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="30" y="584" width="734" height="31" as="geometry" />
+        </mxCell>
+        <mxCell id="p5.1" value="" vertex="1" parent="1" connectable="1" style="shape=rectangle;rounded=1;absoluteArcSize=1;arcSize=14;fillColor=#ffffff;strokeColor=#000000;strokeWidth=1.25;">
+          <mxGeometry x="288" y="320" width="218" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="p5.1-divider" value="" vertex="1" parent="p5.1" connectable="0" style="shape=rectangle;strokeColor=none;fillColor=#000000;rounded=0;">
+          <mxGeometry x="0" y="22" width="218" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p5.1-number" value="5.1" vertex="1" parent="p5.1" connectable="0" style="shape=text;strokeColor=none;fillColor=none;whiteSpace=wrap;fontFamily=Times New Roman;fontColor=#000000;html=0;fontSize=14;fontStyle=1;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="2" y="1" width="214" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="p5.1-name" value="Set Clearance Period" vertex="1" parent="p5.1" connectable="0" style="shape=text;strokeColor=none;fillColor=none;whiteSpace=wrap;fontFamily=Times New Roman;fontColor=#000000;html=0;fontSize=17;fontStyle=1;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="7" y="25" width="204" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="admin" value="Admin (RMEO)" vertex="1" parent="1" connectable="1" style="shape=rectangle;rounded=0;fillColor=#ffffff;strokeColor=#000000;strokeWidth=1.25;fontFamily=Times New Roman;fontColor=#000000;html=0;fontSize=14;fontStyle=1;align=center;verticalAlign=middle;whiteSpace=wrap;spacing=3;">
+          <mxGeometry x="27" y="129" width="162" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="director" value="Director" vertex="1" parent="1" connectable="1" style="shape=rectangle;rounded=0;fillColor=#ffffff;strokeColor=#000000;strokeWidth=1.25;fontFamily=Times New Roman;fontColor=#000000;html=0;fontSize=14;fontStyle=1;align=center;verticalAlign=middle;whiteSpace=wrap;spacing=3;">
+          <mxGeometry x="645" y="332" width="122" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="d8" value="" vertex="1" parent="1" connectable="1" style="shape=rectangle;rounded=0;fillColor=none;strokeColor=none;">
+          <mxGeometry x="317" y="496" width="220" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="d8-top" value="" vertex="1" parent="d8" connectable="0" style="shape=rectangle;strokeColor=none;fillColor=#000000;rounded=0;">
+          <mxGeometry x="0" y="0" width="220" height="1.2" as="geometry" />
+        </mxCell>
+        <mxCell id="d8-bottom" value="" vertex="1" parent="d8" connectable="0" style="shape=rectangle;strokeColor=none;fillColor=#000000;rounded=0;">
+          <mxGeometry x="0" y="32.8" width="220" height="1.2" as="geometry" />
+        </mxCell>
+        <mxCell id="d8-left" value="" vertex="1" parent="d8" connectable="0" style="shape=rectangle;strokeColor=none;fillColor=#000000;rounded=0;">
+          <mxGeometry x="0" y="0" width="1.2" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="d8-divider" value="" vertex="1" parent="d8" connectable="0" style="shape=rectangle;strokeColor=none;fillColor=#000000;rounded=0;">
+          <mxGeometry x="36" y="0" width="1.1" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="d8-number" value="D8" vertex="1" parent="d8" connectable="0" style="shape=text;strokeColor=none;fillColor=none;whiteSpace=wrap;fontFamily=Times New Roman;fontColor=#000000;html=0;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="2" y="0" width="34" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="d8-name" value="Requirements &amp; Clearance" vertex="1" parent="d8" connectable="0" style="shape=text;strokeColor=none;fillColor=none;whiteSpace=wrap;fontFamily=Times New Roman;fontColor=#000000;html=0;fontSize=13;fontStyle=0;align=left;verticalAlign=middle;spacing=0;">
+          <mxGeometry x="41" y="0" width="175" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="f5-01" source="admin" target="p5.1" style="noEdgeStyle=1;rounded=0;strokeColor=#000000;strokeWidth=1.15;endArrow=block;endFill=1;endSize=4;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0;entryY=0.40217391;entryPerimeter=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="108" y="357" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f5-01-label" parent="f5-01" vertex="1" connectable="0" value="Clearance settings" style="edgeLabel;shape=label;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;resizable=0;points=[];spacing=0;fontFamily=Times New Roman;fontColor=#000000;html=0;fontStyle=0;fontSize=13;">
+          <mxGeometry x="0.46428571" y="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-8.5" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f5-02" source="p5.1" target="admin" style="noEdgeStyle=1;rounded=0;strokeColor=#000000;strokeWidth=1.15;endArrow=block;endFill=1;endSize=4;exitX=0;exitY=0.68478261;exitPerimeter=0;entryX=0.28395062;entryY=1;entryPerimeter=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="73" y="383" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f5-02-label" parent="f5-02" vertex="1" connectable="0" value="Saved period details" style="edgeLabel;shape=label;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;resizable=0;points=[];spacing=0;fontFamily=Times New Roman;fontColor=#000000;html=0;fontStyle=0;fontSize=13;">
+          <mxGeometry x="-0.45843829" y="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-8.5" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f5-03" source="director" target="p5.1" style="noEdgeStyle=1;rounded=0;strokeColor=#000000;strokeWidth=1.15;endArrow=block;endFill=1;endSize=4;exitX=0;exitY=0.34722222;exitPerimeter=0;entryX=1;entryY=0.40217391;entryPerimeter=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f5-03-label" parent="f5-03" vertex="1" connectable="0" value="Clearance settings" style="edgeLabel;shape=label;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;resizable=0;points=[];spacing=0;fontFamily=Times New Roman;fontColor=#000000;html=0;fontStyle=0;fontSize=13;">
+          <mxGeometry x="0" y="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-8.5" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f5-04" source="p5.1" target="director" style="noEdgeStyle=1;rounded=0;strokeColor=#000000;strokeWidth=1.15;endArrow=block;endFill=1;endSize=4;exitX=1;exitY=0.68478261;exitPerimeter=0;entryX=0;entryY=0.70833333;entryPerimeter=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f5-04-label" parent="f5-04" vertex="1" connectable="0" value="Saved period details" style="edgeLabel;shape=label;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;resizable=0;points=[];spacing=0;fontFamily=Times New Roman;fontColor=#000000;html=0;fontStyle=0;fontSize=13;">
+          <mxGeometry x="0" y="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-8.5" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f5-05" source="p5.1" target="d8" style="noEdgeStyle=1;rounded=0;strokeColor=#000000;strokeWidth=1.15;endArrow=block;endFill=1;endSize=4;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.36363636;entryY=0;entryPerimeter=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f5-05-label" parent="f5-05" vertex="1" connectable="0" value="Period records" style="edgeLabel;shape=label;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;resizable=0;points=[];spacing=0;fontFamily=Times New Roman;fontColor=#000000;html=0;fontStyle=0;fontSize=13;">
+          <mxGeometry x="0" y="0" relative="1" as="geometry">
+            <mxPoint x="56" y="0" as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -23,6 +23,7 @@ export default function ProposalComboBox({
   placeholder = '— Type to search proposals —',
   disabled = false,
   onlyProposals = true,
+  progressOnly = false,
 }) {
   const [query,         setQuery]         = useState('');
   const [results,       setResults]       = useState([]);
@@ -50,7 +51,7 @@ export default function ProposalComboBox({
     try {
       const res = await api.get('/proposals', { params: { search: term, per_page: 20 } });
       const raw = res.data?.data || [];
-      const list = onlyProposals
+      let list = onlyProposals
         ? raw.filter(p =>
             p.stage !== 'completed' &&
             p.status !== 'completed' &&
@@ -58,6 +59,9 @@ export default function ProposalComboBox({
             Number(p.progress_percent || 0) < 100
           )
         : raw;
+      if (progressOnly) {
+        list = list.filter(p => p.submission_type === 'proposal' && p.stage === 'ongoing');
+      }
       setResults(list);
       setOpen(true);
     } catch {
@@ -65,7 +69,7 @@ export default function ProposalComboBox({
     } finally {
       setLoading(false);
     }
-  }, [onlyProposals]);
+  }, [onlyProposals, progressOnly]);
 
   const handleInput = (e) => {
     const v = e.target.value;
@@ -83,7 +87,7 @@ export default function ProposalComboBox({
   };
 
   const handleSelect = (proposal) => {
-    onChange(proposal.id);
+    onChange(proposal.id, proposal);
     setSelectedLabel(proposal.title);
     setQuery('');
     setOpen(false);

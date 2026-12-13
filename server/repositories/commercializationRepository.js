@@ -16,7 +16,7 @@ class CommercializationRepository extends BaseRepository {
               rp.title AS proposal_title, t.title AS tech_transfer_title
        FROM commercialization_records c
        JOIN faculty i ON c.instructor_id = i.id
-       LEFT JOIN research_proposals rp ON c.proposal_id = rp.id
+       LEFT JOIN research_proposals rp ON c.proposal_id = rp.id AND rp.instructor_id = c.instructor_id AND rp.deleted_at IS NULL
        LEFT JOIN tech_transfers t ON c.tech_transfer_id = t.id
        ${where}
        ORDER BY c.launch_date IS NULL, c.launch_date DESC, c.id DESC
@@ -27,7 +27,7 @@ class CommercializationRepository extends BaseRepository {
 
   findLiveForWrite(id) {
     return this.row(
-      'SELECT instructor_id, stage FROM commercialization_records WHERE id = ? AND deleted_at IS NULL',
+      'SELECT instructor_id, stage, proposal_id FROM commercialization_records WHERE id = ? AND deleted_at IS NULL',
       [id]
     );
   }

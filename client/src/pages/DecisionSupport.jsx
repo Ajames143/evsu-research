@@ -1,3 +1,4 @@
+import SummaryCard from '../components/ui/SummaryCard.jsx';
 import { useEffect } from 'react';
 import { useFetch } from '../hooks/useFetch.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
@@ -43,13 +44,9 @@ export default function DecisionSupport() {
 
       {data && (
         <>
-          <div className="card metrics-strip" style={{ marginBottom: 'var(--space-5)' }}>
+          <div className="summary-cards" style={{ marginBottom: 'var(--space-5)' }}>
             {KPIS.map(k => (
-              <div key={k.key} className="metric">
-                <span className="metric__label">{k.label}</span>
-                <span className="metric__value">{k.format(data.kpis[k.key])}</span>
-                <span className="metric__caption">{k.caption(data.kpis)}</span>
-              </div>
+              <SummaryCard key={k.key} label={k.label} value={k.format(data.kpis[k.key])} caption={k.caption(data.kpis)} />
             ))}
           </div>
 

@@ -313,15 +313,14 @@ export default function Policies() {
                             </a>
                           )}
                           {isManager && (
-                            <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(p)}>
+                            <button className="btn btn--warning btn--icon btn--sm" title="Edit" onClick={() => openEdit(p)}>
                               <i className="fas fa-pen" />
                             </button>
                           )}
                           {canDelete && (
                             <button
-                              className="btn btn--ghost btn--icon btn--sm"
+                              className="btn btn--danger btn--icon btn--sm"
                               title="Delete"
-                              style={{ color: 'var(--color-danger)' }}
                               onClick={() => setConfirmTarget(p)}
                             >
                               <i className="fas fa-trash-alt" />

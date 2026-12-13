@@ -8,6 +8,9 @@ const { buildPatch, raw } = require('../core/sqlPatch');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { isScoped, scopedInstructorId, isManager, isOrgScoped, orgScopeSql } = require('../utils/scope');
 const OrgScopeService = require('./orgScopeService');
+const { resolveOwnerInstructorId } = require('./recordOwnership');
+const { assertOwnsProposal } = require('./proposalAccess');
+const { safeExternalUrl } = require('../utils/url');
 
 const {
   PUBLICATION_STATUSES, PUBLISHED, statusColumnFor,
@@ -79,9 +82,40 @@ const PublicationService = {
       where += ' AND p.publication_type = ?';
       params.push(query.type);
     }
-    if (query.search) {
-      where += ' AND p.title LIKE ?';
-      params.push(`%${query.search}%`);
+    if (typeof query.search === 'string' && query.search.trim()) {
+      const term = `%${query.search.trim()}%`;
+      where += ` AND (p.title LIKE ? OR EXISTS (
+        SELECT 1 FROM faculty lead_faculty WHERE lead_faculty.id = p.instructor_id
+          AND CONCAT_WS(' ', lead_faculty.first_name, lead_faculty.last_name) LIKE ?
+      ) OR EXISTS (
+        SELECT 1 FROM publication_co_authors ca JOIN faculty co_faculty ON co_faculty.id = ca.faculty_id
+         WHERE ca.publication_id = p.id AND CONCAT_WS(' ', co_faculty.first_name, co_faculty.last_name) LIKE ?
+      ))`;
+      params.push(term, term, term);
+    }
+    if (/^\d{4}$/.test(query.year)) {
+      where += ' AND p.publication_year = ?';
+      params.push(Number(query.year));
+    }
+    if (/^[1-4]$/.test(query.quarter)) {
+      where += ' AND QUARTER(p.publication_date) = ?';
+      params.push(Number(query.quarter));
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(query.date_from)) {
+      where += ' AND p.publication_date >= ?';
+      params.push(query.date_from);
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(query.date_to)) {
+      where += ' AND p.publication_date <= ?';
+      params.push(query.date_to);
+    }
+    if (query.publication_id !== undefined) {
+      const publicationId = Number(query.publication_id);
+      if (!Number.isInteger(publicationId) || publicationId <= 0) {
+        throw new BadRequestError('Invalid publication_id.');
+      }
+      where += ' AND p.id = ?';
+      params.push(publicationId);
     }
 
     const total = await publications.count(where, params);
@@ -116,10 +150,15 @@ const PublicationService = {
       throw new BadRequestError('Publication date must be a real date between 1900 and today.');
     }
 
-    const coAuthorIds = await resolveCoAuthorIds(body.co_author_ids ?? [], user.instructor_id);
+    const ownerInstructorId = resolveOwnerInstructorId(user, body);
+    if (isManager(user)) await OrgScopeService.assertCovers(user, ownerInstructorId);
+    if (body.proposal_id) {
+      await assertOwnsProposal(user, body.proposal_id, 'The publication and research must belong to the same researcher.', ownerInstructorId);
+    }
+    const coAuthorIds = await resolveCoAuthorIds(body.co_author_ids ?? [], ownerInstructorId);
 
     const id = await publications.create({
-      instructorId:    user.instructor_id,
+      instructorId:    ownerInstructorId,
       coAuthors:       coAuthorText(co_authors) ?? null,
       title:           title.trim(),
       publicationType: pubType,
@@ -130,7 +169,7 @@ const PublicationService = {
       utilization:     pubUse,
       publicationYear: pubDate ? yearOf(pubDate) : null,
       publicationDate: pubDate,
-      url:             url?.trim() || null,
+      url:             safeExternalUrl(url, 'Publication URL'),
       proposalId:      body.proposal_id ? Number(body.proposal_id) : null,
     });
 
@@ -154,8 +193,13 @@ const PublicationService = {
     const isOwner = pub.instructor_id === user.instructor_id;
     if (!isOwner && !isManager(user)) throw new ForbiddenError('You can only edit your own publications.');
     if (!isOwner) await OrgScopeService.assertCovers(user, pub.instructor_id);
+    if (body.proposal_id) {
+      await assertOwnsProposal(user, body.proposal_id, 'The publication and research must belong to the same researcher.', pub.instructor_id);
+    }
 
-    if (title && !title.trim()) throw new BadRequestError('Title cannot be empty.');
+    if (title !== undefined && (typeof title !== 'string' || !title.trim())) {
+      throw new BadRequestError('Title cannot be empty.');
+    }
     if (publication_type !== undefined && !VALID_PUBLICATION_TYPES.includes(publication_type)) {
       throw new BadRequestError('Invalid publication_type.');
     }
@@ -199,7 +243,7 @@ const PublicationService = {
       status:           pubStatus === undefined ? undefined : statusColumnFor(pubStatus),
       // A cleared box arrives as '' — store the absence as NULL, not as a
       // zero-length string that renders as a dead link.
-      url:              url !== undefined ? (url?.trim() || null) : undefined,
+      url:              safeExternalUrl(url, 'Publication URL'),
       co_authors:       co_authors !== undefined ? coAuthorText(co_authors) : undefined,
       proposal_id:      body.proposal_id !== undefined ? (body.proposal_id ? Number(body.proposal_id) : null) : undefined,
     };

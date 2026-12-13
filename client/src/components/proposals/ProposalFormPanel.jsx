@@ -69,12 +69,12 @@ function FileLink({ doc }) {
 // Cluster, Priority Agenda and Socioeconomic Objective — the last three
 // sections of the form, each one list_key in the form_options catalogue.
 const CLASSIFICATION_LISTS = [
-  { listKey: 'cluster',                 title: 'Cluster',                 icon: 'fa-layer-group' },
-  { listKey: 'priority_agenda',         title: 'Priority Agenda',         icon: 'fa-flag' },
-  { listKey: 'socioeconomic_objective', title: 'Socioeconomic Objective', icon: 'fa-globe' },
+  { listKey: 'cluster',                 title: 'Cluster' },
+  { listKey: 'priority_agenda',         title: 'Priority Agenda' },
+  { listKey: 'socioeconomic_objective', title: 'Socioeconomic Objective' },
 ];
 
-export default function ProposalFormPanel({ proposal, documents = [], formOptions = [] }) {
+export default function ProposalFormPanel({ proposal, documents = [], formOptions = [], section = 'overview' }) {
   if (proposal.submission_type !== 'proposal') return null;
 
   const optionsFor = (listKey) => formOptions.filter(o => o.list_key === listKey);
@@ -87,60 +87,64 @@ export default function ProposalFormPanel({ proposal, documents = [], formOption
   const sdgIndicators = optionsFor('sdg_indicator');
   const hasSdg = proposal.urdea_agenda || proposal.urdea_target || proposal.urdea_indicator
     || sdgGoals.length || sdgTargets.length || sdgIndicators.length;
+  const showClassification = section === 'overview' || section === 'classification';
 
   return (
     <>
-      <div className="card" style={CARD}>
-        <PanelHeader icon="fa-bullhorn" title="Submitted To" subtitle="The call this entry was filed against" />
-        <div style={GRID}>
-          <Field label="Cycle Year" value={proposal.cycle_year} />
-          <Field label="Quarter" value={QUARTER_LABELS[proposal.quarter]} />
-        </div>
-      </div>
-
-      {/* The two file questions the form asks, kept apart — the Documents tab
-          lists every attachment flat, which does not say which is which. */}
-      {(proposalDocs.length > 0 || endorsementDocs.length > 0) && (
+      {(section === 'overview' || section === 'study') && <>
         <div className="card" style={CARD}>
-          <PanelHeader icon="fa-file-signature" title="Submitted Files" subtitle="R&D Proposal and college endorsement" />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-            {proposalDocs.length > 0 && (
-              <div>
-                <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4 }}>R&D Proposal</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                  {proposalDocs.map(d => <FileLink key={d.id} doc={d} />)}
-                </div>
-              </div>
-            )}
-            {endorsementDocs.length > 0 && (
-              <div>
-                <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4 }}>
-                  Endorsement from College Dean / External Campus Director
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                  {endorsementDocs.map(d => <FileLink key={d.id} doc={d} />)}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      <div className="card" style={CARD}>
-        <PanelHeader icon="fa-chalkboard-teacher" title="Presenter" subtitle="Who presents this proposal, and for whom" />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <PanelHeader title="Submitted To" subtitle="The call this entry was filed against" />
           <div style={GRID}>
-            <Field label="Name of Presenter" value={proposal.presenter_name} />
-            <Field label="Campus of Presenter" value={proposal.presenter_campus} />
-            <Field label="College of Presenter" value={proposal.presenter_college} />
+            <Field label="Cycle Year" value={proposal.cycle_year} />
+            <Field label="Quarter" value={QUARTER_LABELS[proposal.quarter]} />
           </div>
-          <LongField label="Proponents" value={proposal.proponents} />
         </div>
-      </div>
 
-      {hasSdg && (
+        {/* The two file questions the form asks, kept apart — the Documents tab
+            lists every attachment flat, which does not say which is which. */}
+        {(proposalDocs.length > 0 || endorsementDocs.length > 0) && (
+          <div className="card" style={CARD}>
+            <PanelHeader title="Submitted Files" subtitle="R&D Proposal and college endorsement" />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+              {proposalDocs.length > 0 && (
+                <div>
+                  <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4 }}>R&D Proposal</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                    {proposalDocs.map(d => <FileLink key={d.id} doc={d} />)}
+                  </div>
+                </div>
+              )}
+              {endorsementDocs.length > 0 && (
+                <div>
+                  <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4 }}>
+                    Endorsement from College Dean / External Campus Director
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                    {endorsementDocs.map(d => <FileLink key={d.id} doc={d} />)}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="card" style={CARD}>
-          <PanelHeader icon="fa-bullseye" title="Sustainable Development Goal" subtitle="Goal, target and indicator" />
+          <PanelHeader title="Presenter" subtitle="Who presents this proposal, and for whom" />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            <div style={GRID}>
+              <Field label="Name of Presenter" value={proposal.presenter_name} />
+              <Field label="Campus of Presenter" value={proposal.presenter_campus} />
+              <Field label="College of Presenter" value={proposal.presenter_college} />
+            </div>
+            <LongField label="Proponents" value={proposal.proponents} />
+          </div>
+        </div>
+
+      </>}
+
+      {showClassification && hasSdg && (
+        <div className="card" style={CARD}>
+          <PanelHeader title="Sustainable Development Goal" subtitle="Goal, target and indicator" />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
             {proposal.urdea_agenda && <Field label="Sustainable Development Goal" value={proposal.urdea_agenda} />}
             <LongField label="Target" value={proposal.urdea_target} />
@@ -154,16 +158,22 @@ export default function ProposalFormPanel({ proposal, documents = [], formOption
         </div>
       )}
 
-      {CLASSIFICATION_LISTS.map(({ listKey, title, icon }) => {
+      {showClassification && CLASSIFICATION_LISTS.map(({ listKey, title }) => {
         const selected = optionsFor(listKey);
         if (!selected.length) return null;
         return (
           <div key={listKey} className="card" style={CARD}>
-            <PanelHeader icon={icon} title={title} />
+            <PanelHeader title={title} />
             <OptionChips options={selected} asChips />
           </div>
         );
       })}
+      {section === 'classification' && !hasSdg && !CLASSIFICATION_LISTS.some(({ listKey }) => optionsFor(listKey).length) && (
+        <div className="card" style={CARD}>
+          <PanelHeader title="Classification" />
+          <p className="form-hint">No classification answers have been recorded.</p>
+        </div>
+      )}
     </>
   );
 }

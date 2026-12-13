@@ -4,7 +4,7 @@ import { useAuth } from './AuthContext.jsx';
 
 const SocketContext = createContext(null);
 
-export function SocketProvider({ children }) {
+export function SocketProvider({ children, enabled = true }) {
   const { user } = useAuth();
   const socketRef = useRef(null);
   const [onlineUsers, setOnlineUsers]   = useState([]);
@@ -14,7 +14,7 @@ export function SocketProvider({ children }) {
   const activeConvIdRef = useRef(null);
 
   useEffect(() => {
-    if (!user) {
+    if (!user || !enabled) {
       // Disconnect if user logs out
       if (socketRef.current) {
         socketRef.current.disconnect();
@@ -82,7 +82,7 @@ export function SocketProvider({ children }) {
       socketRef.current = null;
       setConnected(false);
     };
-  }, [user]);
+  }, [user, enabled]);
 
   /** Convenience: check if a given userId is online */
   const isOnline = useCallback((userId) => onlineUsers.includes(Number(userId)), [onlineUsers]);

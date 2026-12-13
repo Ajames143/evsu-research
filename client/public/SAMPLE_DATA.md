@@ -3,7 +3,7 @@
 
 This document provides realistic, institutional-grade sample data for **Research Proposals**, **Complete Papers**, and **Research Publications** aligned with Eastern Visayas State University (EVSU) academic guidelines, CHED mandates, URDEA priority agendas, and UN Sustainable Development Goals (SDGs).
 
-> 📥 **Download Guide**: You can download this document directly: [Download SAMPLE_DATA.md](/SAMPLE_DATA.md) or open in your local filesystem at [SAMPLE_DATA.md](file:///c:/xampp/htdocs/RMEIMS/SAMPLE_DATA.md).
+> 📥 **Download Guide**: You can download this document directly from the application: [Download SAMPLE_DATA.md](/SAMPLE_DATA.md).
 
 ---
 

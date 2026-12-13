@@ -3,7 +3,6 @@ const NotificationService = require('./notificationService');
 const EmailService = require('./emailService');
 const { listOpenWindows } = require('../utils/callWindow');
 const { BadRequestError, NotFoundError } = require('../core/AppError');
-const { isManager } = require('../utils/scope');
 const { SUBMISSION_TYPES } = require('../constants/workflow');
 const {
   hostList, composeHost, parseRow, validate, validateOverlap, nullable,
@@ -104,10 +103,11 @@ const CallScheduleService = {
       where.push('submission_type = ?');
       params.push(query.submission_type);
     }
-    if (!isManager(user)) where.push('is_published = 1');
+    const canSetSchedule = user?.role === 'admin';
+    if (!canSetSchedule) where.push('is_published = 1');
 
     const rows  = await schedules.findAll(where, params);
-    const years = await schedules.distinctYears(!isManager(user));
+    const years = await schedules.distinctYears(!canSetSchedule);
     const today = await schedules.today();
 
     return {

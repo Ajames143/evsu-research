@@ -2,21 +2,30 @@ const authors = require('../repositories/authorRepository');
 const { withTransaction } = require('../data/transaction');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { isManager } = require('../utils/scope');
+const { assertMayReadProposal } = require('./proposalAccess');
+const OrgScopeService = require('./orgScopeService');
 
 /** A submission carries at most this many authors. */
 const MAX_AUTHORS = 10;
 
 const AUTHOR_ROLES = ['lead', 'co'];
 
-/** The proposal owner, or a manager, may change the roster. */
-async function assertMayEditRoster(proposalId, user) {
-  const ownerUserId = await authors.findProposalOwnerUserId(proposalId);
-  if (ownerUserId === null) throw new NotFoundError('Proposal not found');
-  if (ownerUserId !== user.id && !isManager(user)) throw new ForbiddenError('Forbidden');
+async function loadProposal(proposalId, conn) {
+  const proposal = await authors.findProposalOwner(proposalId, conn);
+  if (!proposal) throw new NotFoundError('Proposal not found');
+  return proposal;
+}
+
+/** The faculty owner or a manager acting within scope may change the roster. */
+async function assertMayEditRoster(proposalId, user, conn) {
+  const proposal = await loadProposal(proposalId, conn);
+  if (isManager(user)) return OrgScopeService.assertCovers(user, proposal.instructor_id);
+  if (user.role !== 'faculty' || proposal.user_id !== user.id) throw new ForbiddenError('Forbidden');
 }
 
 const AuthorService = {
-  listForProposal(proposalId) {
+  async listForProposal(proposalId, user) {
+    await assertMayReadProposal(user, await loadProposal(proposalId));
     return authors.findByProposal(proposalId);
   },
 
@@ -70,8 +79,7 @@ const AuthorService = {
       const author = await authors.findForUpdate(authorId, conn);
       if (!author) throw new NotFoundError('Author not found');
 
-      const ownerUserId = await authors.findProposalOwnerUserId(author.proposal_id);
-      if (ownerUserId !== user.id && !isManager(user)) throw new ForbiddenError('Forbidden');
+      await assertMayEditRoster(author.proposal_id, user, conn);
 
       if (author_role === 'lead') {
         await authors.demoteOtherLeads(author.proposal_id, authorId, conn);
@@ -100,9 +108,9 @@ const AuthorService = {
   },
 
   async remove(authorId, user) {
-    const author = await authors.findWithProposalOwner(authorId);
+    const author = await authors.findAuthor(authorId);
     if (!author) throw new NotFoundError('Not found');
-    if (!isManager(user) && author.lead_user_id !== user.id) throw new ForbiddenError('Forbidden');
+    await assertMayEditRoster(author.proposal_id, user);
     if (author.author_role === 'lead') {
       throw new BadRequestError('Cannot remove the lead author — promote another author to lead first.');
     }

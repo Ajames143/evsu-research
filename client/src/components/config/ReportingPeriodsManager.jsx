@@ -118,11 +118,11 @@ export default function ReportingPeriodsManager() {
                     </td>
                     <td style={{ paddingRight: 24 }}>
                       <div style={{ display: 'flex', gap: 4 }}>
-                        <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => open(p)}><i className="fas fa-pen" /></button>
+                        <button className="btn btn--warning btn--icon btn--sm" title="Edit" onClick={() => open(p)}><i className="fas fa-pen" /></button>
                         <button className="btn btn--ghost btn--icon btn--sm" title={p.is_active ? 'Disable' : 'Enable'} onClick={() => toggle(p)}>
                           <i className={`fas ${p.is_active ? 'fa-ban' : 'fa-check'}`} />
                         </button>
-                        <button className="btn btn--ghost btn--icon btn--sm" title="Delete" style={{ color: 'var(--color-danger)' }} onClick={() => remove(p)}>
+                        <button className="btn btn--danger btn--icon btn--sm" title="Delete" onClick={() => remove(p)}>
                           <i className="fas fa-trash" />
                         </button>
                       </div>

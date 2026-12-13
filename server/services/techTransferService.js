@@ -67,6 +67,7 @@ const TechTransferService = {
     if (!body.title || !String(body.title).trim()) throw new BadRequestError('Title is required.');
 
     const instructorId = resolveOwnerInstructorId(user, body);
+    await OrgScopeService.assertCovers(user, instructorId);
 
     const values = schema.normalizeAll(WRITABLE, body);
     values.stage  = values.stage  || 'for_assessment';
@@ -76,7 +77,7 @@ const TechTransferService = {
     // Verify the referenced proposal exists and belongs to the acting user,
     // matching the guard outcomeService applies on every proposal-linked create.
     if (values.proposal_id != null) {
-      await assertOwnsProposal(user, values.proposal_id, OWNERSHIP_MESSAGE);
+      await assertOwnsProposal(user, values.proposal_id, OWNERSHIP_MESSAGE, instructorId);
     }
 
     const id = await techTransfers.create(instructorId, WRITABLE, values);
@@ -88,12 +89,16 @@ const TechTransferService = {
     if (!row) throw new NotFoundError(NOT_FOUND);
     assertMayModify(user, row, 'You can only edit your own technology transfer records.');
     await OrgScopeService.assertCovers(user, row.instructor_id);
-
     if (body.title !== undefined && !String(body.title).trim()) {
       throw new BadRequestError('Title cannot be empty.');
     }
 
-    const patch = buildPatch(schema.normalizePresent(WRITABLE, body));
+    const values = schema.normalizePresent(WRITABLE, body);
+    if (values.proposal_id != null && values.proposal_id !== row.proposal_id) {
+      await assertOwnsProposal(user, values.proposal_id, OWNERSHIP_MESSAGE, row.instructor_id);
+    }
+
+    const patch = buildPatch(values);
     if (patch.isEmpty) throw new BadRequestError('Nothing to update.');
 
     await techTransfers.patch(id, patch);

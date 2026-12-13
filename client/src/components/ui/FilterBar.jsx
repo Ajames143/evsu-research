@@ -135,7 +135,7 @@ function FieldControl({ field, filters }) {
           className="form-select filter-bar__select"
           aria-label={field.label}
           value={values[field.key] ?? ''}
-          onChange={e => set(field.key, e.target.value)}
+          onChange={e => field.onChange ? field.onChange(e.target.value) : set(field.key, e.target.value)}
         >
           <option value="">{field.allLabel || `All ${field.label}`}</option>
           {(field.options || []).map(o => (

@@ -1,4 +1,5 @@
 const ProposalService = require('../services/proposalService');
+const ResearchOutputService = require('../services/researchOutputService');
 const { handle } = require('../core/http/handlers');
 const { toId } = require('../core/ids');
 
@@ -9,6 +10,10 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 const ProposalController = {
   list: handle(async (req, res) => {
     res.json(await ProposalService.list(req.user, req.query));
+  }),
+
+  outputRecords: handle(async (req, res) => {
+    res.json(await ResearchOutputService.list(req.user, req.query));
   }),
 
   analytics: handle(async (req, res) => {
@@ -51,8 +56,15 @@ const ProposalController = {
     res.status(201).json({ message, id });
   }),
 
+  updateDraftForm: handle(async (req, res) => {
+    const { id, audit } = await ProposalService.updateDraftForm(req.params.id, req.body, req.files, req.user);
+    res.locals.auditEntityId = id;
+    res.locals.auditNewValues = audit;
+    res.json({ id, message: 'Draft details updated.' });
+  }),
+
   find: handle(async (req, res) => {
-    res.json(await ProposalService.find(proposalId(req), req.user));
+    res.json(await ProposalService.find(proposalId(req), req.user, { includeReadiness: req.query.readiness === '1' }));
   }),
 
   create: handle(async (req, res) => {

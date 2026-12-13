@@ -1,0 +1,3 @@
+ALTER TABLE research_proposals
+  CHANGE COLUMN IF EXISTS venue_host venue VARCHAR(500) NULL,
+  ADD COLUMN IF NOT EXISTS host VARCHAR(500) NULL AFTER venue;

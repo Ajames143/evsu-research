@@ -453,7 +453,7 @@ export default function ProposalList({ mode = 'default' }) {
 
                     {/* Quarter */}
                     <td style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', whiteSpace: 'nowrap' }}>
-                      {p.cycle_year && p.quarter ? `${p.cycle_year} · Q${p.quarter}` : '—'}
+                      {p.quarter ? [p.cycle_year, `Q${p.quarter}`].filter(Boolean).join(' · ') : '—'}
                     </td>
 
 
@@ -509,10 +509,10 @@ export default function ProposalList({ mode = 'default' }) {
                           <i className="fas fa-eye" />
                         </Link>
                         {(user?.role === 'admin' || user?.role === 'coordinator' ||
-                          (user?.role === 'faculty' && ['draft', 'revision'].includes(p.status))) && (
+                          (user?.role === 'faculty' && (isLead || isCoAuthor))) && (
                             <Link
                               to={`/research/${p.id}/edit`}
-                              className="btn btn--ghost btn--icon btn--sm"
+                              className="btn btn--warning btn--icon btn--sm"
                               title="Edit proposal"
                             >
                               <i className="fas fa-pencil" />

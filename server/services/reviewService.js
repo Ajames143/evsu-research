@@ -1,4 +1,5 @@
 const reviews = require('../repositories/reviewRepository');
+const proposals = require('../repositories/proposalRepository');
 const NotificationService = require('./notificationService');
 const { withTransaction } = require('../data/transaction');
 const { AppError, BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
@@ -261,8 +262,11 @@ const ReviewService = {
     );
 
     const proposal = await reviews.findProposal(assignment.proposal_id);
-    const settings = await reviewSettings();
-    const rubric   = await activeRubric(assignment.submission_type);
+    const [settings, rubric, documents] = await Promise.all([
+      reviewSettings(),
+      activeRubric(assignment.submission_type),
+      reviews.findProposalDocuments(assignment.proposal_id),
+    ]);
 
     // Under blind review the proponent's identity is withheld from the sheet.
     const visibleProposal = {
@@ -281,7 +285,7 @@ const ReviewService = {
       scores = rows.map(r => ({ ...r, score: Number(r.score) }));
     }
 
-    return { assignment, proposal: visibleProposal, rubric, blind: settings.blind, scores };
+    return { assignment, proposal: visibleProposal, documents, rubric, blind: settings.blind, scores };
   },
 
   /** Step aside from an assignment, with a reason. */
@@ -454,7 +458,7 @@ const ReviewService = {
         comments: finalComments,
       }, conn);
 
-      await reviews.applyDecision(proposalId, {
+      await proposals.applyStageChange(proposalId, {
         status: newStatus, stage: targetStage, approvedAt,
         completedAt: targetStage === 'completed' ? new Date() : null,
       }, conn);

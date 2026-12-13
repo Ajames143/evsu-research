@@ -1,15 +1,28 @@
+import SummaryCard from '../../components/ui/SummaryCard.jsx';
 import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
+import { OUTPUT_RECORD_TRACKS, useResearchOutputs, useResearchTrack } from '../../hooks/useResearchOutputs.js';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import DateRangeFilter from '../../components/ui/DateRangeFilter.jsx';
 import ResearchTrackDropdown from '../../components/ui/ResearchTrackDropdown.jsx';
 import ResearchStatusDropdown from '../../components/ui/ResearchStatusDropdown.jsx';
 import QuarterYearFilter from '../../components/ui/QuarterYearFilter.jsx';
 import { formatDate } from '../../utils/helpers.js';
+import { isProposalEndingSoon } from '../../utils/proposalDeadline.js';
 import NewSubmissionButton from '../../components/proposals/NewSubmissionButton.jsx';
 import FuturePlansActionMenu from '../../components/proposals/FuturePlansActionMenu.jsx';
+import AcademicRankFilter from '../../components/proposals/AcademicRankFilter.jsx';
+import ResearchOutputResults from '../../components/proposals/ResearchOutputResults.jsx';
+import Modal from '../../components/ui/Modal.jsx';
+import { proposalsApi } from '../../api/proposalsApi.js';
+
+const UPDATE_REQUEST_TEMPLATES = [
+  'Kindly update your research progress and milestone status.',
+  'Please submit the latest accomplishments, challenges, and next steps.',
+  'Please update the research timeline and explain any delayed milestones.',
+];
 
 /**
  * Ongoing Research — table view
@@ -57,36 +70,44 @@ const SUBMISSION_TYPES = [
 ];
 
 const TRACK_FILTERS = [
-  { key: 'all', label: 'Future Plans', icon: 'fa-layer-group' },
-  { key: 'ongoing', label: 'Ongoing', icon: 'fa-spinner', color: '#06b6d4' },
-  { key: 'tech_transfer', label: 'Technology Transferred', icon: 'fa-lightbulb', color: '#8b5cf6' },
-  { key: 'policy', label: 'Policies', icon: 'fa-gavel', color: '#3b82f6' },
-  { key: 'commercialization', label: 'Commercialized', icon: 'fa-store', color: '#f59e0b' },
-  { key: 'publication', label: 'Published', icon: 'fa-book', color: '#10b981' },
+  { key: 'all', label: 'Research Output' },
+  { key: 'ongoing', label: 'Ongoing' },
+  { key: 'publication', label: 'Publication' },
+  { key: 'policy', label: 'Policies' },
+  { key: 'tech_transfer', label: 'Technology Transfer' },
+  { key: 'funding', label: 'Funding Opportunities' },
+  { key: 'commercialization', label: 'Commercialization' },
+  { key: 'presentation', label: 'Presentation' },
 ];
 
-function TrackBadges({ proposal }) {
-  const isCompleted = proposal.stage === 'completed' || proposal.status === 'completed' || Number(proposal.progress_percent) >= 100;
-  const isOngoing = !isCompleted && Boolean(proposal.is_ongoing || ['approved', 'ongoing'].includes(proposal.stage));
-  const hasTechTransfer = Boolean(proposal.has_tech_transfer || proposal.tech_transfer_potential);
-  const hasPolicy = Boolean(proposal.has_policy);
-  const hasCommercialization = Boolean(proposal.has_commercialization || proposal.commercialization_potential);
-  const hasPublication = Boolean(proposal.has_publication || proposal.is_published_study);
+function hasFinalOutcome(proposal) {
+  return Boolean(
+    proposal.has_tech_transfer ||
+    proposal.has_policy ||
+    proposal.has_commercialization ||
+    proposal.has_publication ||
+    proposal.has_presentation ||
+    proposal.funding_eligible
+  );
+}
 
-  if (!isOngoing && !hasTechTransfer && !hasPolicy && !hasCommercialization && !hasPublication) {
+function TrackBadges({ proposal }) {
+  const hasTechTransfer = Boolean(proposal.has_tech_transfer);
+  const hasPolicy = Boolean(proposal.has_policy);
+  const hasCommercialization = Boolean(proposal.has_commercialization);
+  const hasPublication = Boolean(proposal.has_publication);
+  const hasFunding = Boolean(proposal.funding_eligible);
+  const hasPresentation = Boolean(proposal.has_presentation);
+
+  if (!hasTechTransfer && !hasPolicy && !hasCommercialization && !hasPublication && !hasFunding && !hasPresentation) {
     return null;
   }
 
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 5 }}>
-      {isOngoing && (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 6px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 600, background: 'rgba(6,182,212,0.12)', color: '#0891b2' }}>
-          <i className="fas fa-spinner" style={{ fontSize: '0.6rem' }} /> Ongoing
-        </span>
-      )}
+    <div aria-label="Research outcomes" style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 7 }}>
       {hasTechTransfer && (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 6px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 600, background: 'rgba(139,92,246,0.12)', color: '#7c3aed' }}>
-          <i className="fas fa-lightbulb" style={{ fontSize: '0.6rem' }} /> Tech Transferred
+          <i className="fas fa-lightbulb" style={{ fontSize: '0.6rem' }} /> Technology Transferred
         </span>
       )}
       {hasPolicy && (
@@ -102,6 +123,16 @@ function TrackBadges({ proposal }) {
       {hasPublication && (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 6px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 600, background: 'rgba(16,185,129,0.12)', color: '#059669' }}>
           <i className="fas fa-book" style={{ fontSize: '0.6rem' }} /> Published
+        </span>
+      )}
+      {hasFunding && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 6px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 600, background: 'rgba(15,118,110,0.12)', color: '#0f766e' }}>
+          <i className="fas fa-hand-holding-dollar" style={{ fontSize: '0.6rem' }} /> Funding Opportunity
+        </span>
+      )}
+      {hasPresentation && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 6px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 600, background: 'rgba(79,70,229,0.12)', color: '#4f46e5' }}>
+          <i className="fas fa-chalkboard" style={{ fontSize: '0.6rem' }} /> Presented
         </span>
       )}
     </div>
@@ -129,12 +160,11 @@ function CoAuthorCell({ value, currentUserName }) {
         const isSelf = Boolean(currentUserName && n.toLowerCase().includes(currentUserName.toLowerCase()));
         return (
           <span key={i} style={{
-            display: 'inline-flex', alignItems: 'center', gap: 4,
+            display: 'inline-flex', alignItems: 'center',
             fontSize: '0.8125rem',
             color: isSelf ? '#0284c7' : 'var(--text-secondary)',
             fontWeight: isSelf ? 700 : 400,
           }}>
-            <i className="fas fa-user-plus" style={{ fontSize: '0.65rem', color: isSelf ? '#0284c7' : 'var(--color-primary)', opacity: isSelf ? 1 : 0.7 }} />
             {n} {isSelf && (
               <span style={{
                 fontSize: '0.65rem',
@@ -154,10 +184,11 @@ function CoAuthorCell({ value, currentUserName }) {
   );
 }
 
-function DateCell({ value }) {
+function DateCell({ value, warning = false }) {
   if (!value) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
   return (
-    <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+    <span style={{ fontSize: '0.8125rem', color: warning ? '#b91c1c' : 'var(--text-secondary)', fontWeight: warning ? 700 : 400, whiteSpace: 'nowrap' }}>
+      {warning && <i className="fas fa-triangle-exclamation" style={{ marginRight: 5 }} aria-hidden="true" />}
       {formatDate(value)}
     </span>
   );
@@ -207,35 +238,15 @@ function FileCell({ fileName, filePath, fileSize }) {
 }
 
 /* ─── Summary stat card ────────────────────────────────────────────────── */
-function Stat({ icon, label, value, color }) {
-  return (
-    <div style={{
-      flex: '1 1 120px', padding: '13px 16px',
-      background: '#fff', border: '1px solid var(--border-color)',
-      borderRadius: 'var(--radius-lg)',
-      display: 'flex', alignItems: 'center', gap: 10,
-    }}>
-      <div style={{
-        width: 36, height: 36, borderRadius: 'var(--radius-md)', flexShrink: 0,
-        background: `color-mix(in srgb, ${color} 15%, transparent)`,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-      }}>
-        <i className={`fas ${icon}`} style={{ color, fontSize: '0.9rem' }} />
-      </div>
-      <div>
-        <div style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1 }}>{value}</div>
-        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>{label}</div>
-      </div>
-    </div>
-  );
-}
+function Stat({ icon, label, value }) { return <SummaryCard icon={icon} label={label} value={value} />; }
 
 
 /* ─── Main component ───────────────────────────────────────────────────── */
 export default function OngoingResearch() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const isManager = ['admin', 'coordinator', 'director', 'executive', 'staff'].includes(user?.role);
+  const isOversight = ['admin', 'coordinator', 'director', 'executive', 'staff'].includes(user?.role);
+  const isWriteManager = ['admin', 'coordinator'].includes(user?.role);
   const canCreate = ['admin', 'coordinator', 'faculty'].includes(user?.role);
 
   const normalizeBucket = (raw) => {
@@ -265,12 +276,50 @@ export default function OngoingResearch() {
     normalizeSubmissionType(searchParams.get('type') || searchParams.get('submission_type'))
   );
   const [bucket, setBucket] = useState(() => normalizeBucket(searchParams.get('status')));
-  const [track, setTrack] = useState('all');
+  const [track, setTrack] = useResearchTrack();
+  const [academicRank, setAcademicRank] = useState('all');
   const [year, setYear] = useState('all');
   const [quarter, setQuarter] = useState('all');
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [requestUpdateTarget, setRequestUpdateTarget] = useState(null);
+  const [requestUpdateMessage, setRequestUpdateMessage] = useState('');
+  const [requestUpdateSaving, setRequestUpdateSaving] = useState(false);
+  const [requestUpdateError, setRequestUpdateError] = useState('');
+  const [requestUpdateNotice, setRequestUpdateNotice] = useState('');
+  const showingOutputs = OUTPUT_RECORD_TRACKS.includes(track);
+  const outputs = useResearchOutputs({ track, search, year, quarter, dateFrom, dateTo });
+
+  const openRequestUpdate = (proposal) => {
+    setRequestUpdateTarget(proposal);
+    setRequestUpdateMessage(UPDATE_REQUEST_TEMPLATES[0]);
+    setRequestUpdateError('');
+  };
+
+  const closeRequestUpdate = () => {
+    if (requestUpdateSaving) return;
+    setRequestUpdateTarget(null);
+    setRequestUpdateError('');
+  };
+
+  const sendRequestUpdate = async () => {
+    if (!requestUpdateTarget || !requestUpdateMessage.trim()) return;
+    setRequestUpdateSaving(true);
+    setRequestUpdateError('');
+    try {
+      const response = await proposalsApi.requestUpdate(requestUpdateTarget.id, {
+        message: requestUpdateMessage.trim(),
+      });
+      setRequestUpdateNotice(response.data?.message || 'Update request sent to the research authors successfully.');
+      setRequestUpdateTarget(null);
+      await refetch();
+    } catch (err) {
+      setRequestUpdateError(err.response?.data?.error || 'Failed to send the update request.');
+    } finally {
+      setRequestUpdateSaving(false);
+    }
+  };
 
   // Keep filters in sync if URL searchParams change (e.g. sidebar navigation)
   useEffect(() => {
@@ -311,7 +360,9 @@ export default function OngoingResearch() {
   };
 
   const { data, loading, error, refetch } = useFetch(
-    '/proposals?per_page=200&sort=created_at&order=desc'
+    '/proposals',
+    { per_page: 100, sort: 'created_at', order: 'desc' },
+    { allPages: true },
   );
 
   useEffect(() => {
@@ -321,6 +372,7 @@ export default function OngoingResearch() {
   }, [refetch]);
 
   const proposals = data?.data || [];
+  const observedAcademicRanks = proposals.map(proposal => proposal.academic_rank).filter(Boolean);
 
   /* Helper to classify proposal vs complete paper */
   const isCompletedResearch = (p) => p.stage === 'completed' || p.status === 'completed' || Number(p.progress_percent) >= 100;
@@ -356,10 +408,8 @@ export default function OngoingResearch() {
   const trackCounts = {
     all: scopedProposals.length,
     ongoing: scopedProposals.filter(p => !isCompletedResearch(p) && Boolean(p.is_ongoing || ['approved', 'ongoing'].includes(p.stage))).length,
-    tech_transfer: scopedProposals.filter(p => Boolean(p.has_tech_transfer || p.tech_transfer_potential)).length,
-    policy: scopedProposals.filter(p => Boolean(p.has_policy)).length,
-    commercialization: scopedProposals.filter(p => Boolean(p.has_commercialization || p.commercialization_potential)).length,
-    publication: scopedProposals.filter(p => Boolean(p.has_publication || p.is_published_study)).length,
+    funding: scopedProposals.filter(p => Boolean(p.funding_eligible)).length,
+    ...outputs.counts,
   };
 
   /* Year counts */
@@ -383,12 +433,10 @@ export default function OngoingResearch() {
   /* Apply bucket + track + year + quarter + search + date filter */
   const visible = scopedProposals.filter(p => {
     if (bucket !== 'all' && bucketOf(p) !== bucket) return false;
+    if (academicRank !== 'all' && p.academic_rank !== academicRank) return false;
     if (track !== 'all') {
       if (track === 'ongoing' && (isCompletedResearch(p) || (!p.is_ongoing && !['approved', 'ongoing'].includes(p.stage)))) return false;
-      if (track === 'tech_transfer' && !p.has_tech_transfer && !p.tech_transfer_potential) return false;
-      if (track === 'policy' && !p.has_policy) return false;
-      if (track === 'commercialization' && !p.has_commercialization && !p.commercialization_potential) return false;
-      if (track === 'publication' && !p.has_publication && !p.is_published_study) return false;
+      if (track === 'funding' && !p.funding_eligible) return false;
     }
     if (year !== 'all') {
       const pYear = p.cycle_year || (p.created_at ? new Date(p.created_at).getFullYear() : null);
@@ -494,29 +542,35 @@ export default function OngoingResearch() {
               : (BUCKET_TITLES[bucket] || 'Research by Status')}
           </h1>
           <p className="content__subtitle">
-            {isManager
+            {isOversight
               ? (submissionType === 'proposal'
                 ? 'All research proposals and their current stage in the review pipeline.'
                 : submissionType === 'complete_paper'
                   ? 'All complete papers and completed research projects.'
                   : submissionType === 'ongoing'
                     ? 'All actively ongoing research projects currently in progress.'
-                    : 'All research proposals and complete papers across the review pipeline.')
+                    : 'All research proposals, complete papers, and linked research outputs in one view.')
               : (submissionType === 'proposal'
                 ? 'Your research proposals and their current review progress.'
                 : submissionType === 'complete_paper'
                   ? 'Your complete papers and completed research projects.'
                   : submissionType === 'ongoing'
                     ? 'Your actively ongoing research projects currently in progress.'
-                    : 'All your research submissions and their current stage in the review pipeline.')}
+                    : 'All your proposals, complete papers, and linked research outputs in one view.')}
           </p>
         </div>
         {canCreate && (
           <div className="content__actions">
-            <NewSubmissionButton label="Submit Research Call" />
+            <NewSubmissionButton label="Add Research" />
           </div>
         )}
       </div>
+
+      {requestUpdateNotice && (
+        <div className="alert alert--success" role="status" style={{ marginBottom: 14 }}>
+          {requestUpdateNotice}
+        </div>
+      )}
 
       {/* ── Submission Type Tabs (All Research / Proposals / Complete Papers) ── */}
       <div className="filter-chips" style={{ marginBottom: 'var(--space-4)' }}>
@@ -540,7 +594,7 @@ export default function OngoingResearch() {
       </div>
 
       {/* ── Summary stats ── */}
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 'var(--space-5)' }}>
+      <div className="summary-cards" style={{ marginBottom: 'var(--space-5)' }}>
         <Stat icon="fa-layer-group" label="Total" value={total} color="var(--color-primary)" />
         <Stat icon="fa-file-pen" label="Drafts" value={drafts} color="var(--text-muted)" />
         <Stat icon="fa-paper-plane" label="Submitted" value={submitted} color="#3b82f6" />
@@ -568,11 +622,11 @@ export default function OngoingResearch() {
         </div>
 
         {/* Workflow Status Dropdown */}
-        <ResearchStatusDropdown
+        {!showingOutputs && <ResearchStatusDropdown
           value={bucket}
           onChange={handleBucketChange}
           counts={counts}
-        />
+        />}
 
         {/* Pathway Dropdown */}
         <ResearchTrackDropdown
@@ -581,14 +635,24 @@ export default function OngoingResearch() {
           counts={trackCounts}
         />
 
+        {isOversight && !showingOutputs && (
+          <>
+            <AcademicRankFilter
+              value={academicRank}
+              onChange={setAcademicRank}
+              observedRanks={observedAcademicRanks}
+            />
+          </>
+        )}
+
         {/* Filter by Quarter and Year */}
         <QuarterYearFilter
           year={year}
           onYearChange={setYear}
           quarter={quarter}
           onQuarterChange={setQuarter}
-          yearCounts={yearCounts}
-          quarterCounts={quarterCounts}
+          yearCounts={showingOutputs ? undefined : yearCounts}
+          quarterCounts={showingOutputs ? undefined : quarterCounts}
         />
 
         {/* Date Filter */}
@@ -597,19 +661,21 @@ export default function OngoingResearch() {
           to={dateTo}
           onFromChange={setDateFrom}
           onToChange={setDateTo}
-          label="Date"
+          label={track === 'publication' ? 'Publication date' : 'Date'}
         />
 
         {/* Live records count indicator */}
         <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>
-          {visible.length} record{visible.length !== 1 ? 's' : ''}
+          {showingOutputs
+            ? outputs.total != null && `${outputs.total} ${track === 'publication' ? 'publication' : 'record'}${outputs.total === 1 ? '' : 's'}`
+            : `${visible.length} record${visible.length === 1 ? '' : 's'}`}
         </span>
       </div>
 
       {/* ── Table ── */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+      {showingOutputs ? <ResearchOutputResults result={outputs} track={track} /> : <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-scroll">
-          <table className="table" style={{ minWidth: 1020 }}>
+          <table className="table" style={{ minWidth: 1200 }}>
             <thead>
               <tr>
                 <th className="table__rownum table__th--middle" style={{ paddingLeft: 'var(--space-6)', width: 40 }}>#</th>
@@ -619,8 +685,8 @@ export default function OngoingResearch() {
                 <th className="table__th--middle" style={{ minWidth: 105 }}>Start Date</th>
                 <th className="table__th--middle" style={{ minWidth: 105 }}>End Date</th>
                 <th className="table__th--middle" style={{ minWidth: 190 }}>Documents</th>
-                <th className="table__th--middle" style={{ minWidth: 115 }}>Stage</th>
-                <th className="table__th--middle" style={{ minWidth: 175 }}>Actions</th>
+                <th className="table__th--middle" style={{ minWidth: 210 }}>Status</th>
+                <th className="table__th--middle">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -659,11 +725,17 @@ export default function OngoingResearch() {
                     (myNameLower && coAuthorNames.some(name => name && (name === myNameLower || name.includes(myNameLower) || myNameLower.includes(name))))
                   );
                   const isCompleted = p.stage === 'completed' || p.status === 'completed' || Number(p.progress_percent) >= 100;
-                  const canLogProgress = !isPaper && !isCompleted && ['approved', 'ongoing', 'under_review'].includes(p.status) && (isLeadAuthor || isCoAuthor);
-                  const canRequestUpdate = isManager && !isPaper && !isCompleted && ['submitted', 'under_review', 'approved', 'ongoing', 'revision'].includes(p.status);
+                  const endingSoon = !isPaper && isProposalEndingSoon(p);
+                  const canLogProgress = !isPaper && !isCompleted && p.stage === 'ongoing' && (isLeadAuthor || isCoAuthor);
+                  const canRequestUpdate = isWriteManager && !isPaper && !isCompleted && ['submitted', 'under_review', 'approved', 'ongoing', 'active', 'revision'].includes(p.status);
+                  const canManageOutput = isWriteManager || (user?.role === 'faculty' && isLeadAuthor);
 
                   return (
-                    <tr key={p.id}>
+                    <tr
+                      key={p.id}
+                      className={endingSoon ? 'table__row--deadline-warning' : undefined}
+                      title={endingSoon ? 'This proposal is within three months of its end date.' : undefined}
+                    >
                       <td className="table__rownum" style={{ paddingLeft: 'var(--space-6)' }}>
                         {i + 1}
                       </td>
@@ -714,7 +786,6 @@ export default function OngoingResearch() {
                             }}
                               title="You are tagged as a co-author on this study. No duplicate upload required."
                             >
-                              <i className="fas fa-user-plus" style={{ fontSize: '0.6rem' }} />
                               Tagged as Co-Author
                             </span>
                           )}
@@ -724,7 +795,6 @@ export default function OngoingResearch() {
                             </span>
                           )}
                         </div>
-                        <TrackBadges proposal={p} />
                       </td>
 
                       {/* Author */}
@@ -732,6 +802,11 @@ export default function OngoingResearch() {
                         <span style={{ color: 'var(--text-secondary)', fontWeight: 500, display: 'block' }}>
                           {authorName}
                         </span>
+                        {p.academic_rank && (
+                          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'block', marginTop: 1 }}>
+                            {p.academic_rank}
+                          </span>
+                        )}
                         {isCoAuthor && (
                           <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block', marginTop: 1 }}>
                             Lead Author
@@ -751,7 +826,7 @@ export default function OngoingResearch() {
 
                       {/* End Date */}
                       <td style={{ minWidth: 105 }}>
-                        <DateCell value={p.end_date} />
+                        <DateCell value={p.end_date} warning={endingSoon} />
                       </td>
 
                       {/* Documents */}
@@ -760,35 +835,40 @@ export default function OngoingResearch() {
                       </td>
 
                       {/* Stage */}
-                      <td style={{ minWidth: 115 }}>
-                        <StatusBadge kind="stage" status={displayStage} submissionType={isPaper ? 'complete_paper' : 'proposal'} />
+                      <td style={{ minWidth: 210 }}>
+                        {!hasFinalOutcome(p) && (
+                          <StatusBadge kind="stage" status={displayStage} submissionType={isPaper ? 'complete_paper' : 'proposal'} />
+                        )}
+                        <TrackBadges proposal={p} />
                       </td>
 
                       {/* Actions */}
-                      <td style={{ minWidth: 175 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
+                      <td>
+                        <div className="research-table-actions">
                           <Link
                             to={`/research/${p.id}`}
-                            className="btn btn--ghost btn--sm"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}
+                            className="btn btn--neutral btn--sm"
                             title="View proposal"
                           >
                             <i className="fas fa-eye" />
                             <span>View</span>
                           </Link>
 
+                          {(isWriteManager || isLeadAuthor || isCoAuthor) && (
+                            <Link
+                              to={`/research/${p.id}/edit`}
+                              className="btn btn--warning btn--sm"
+                              title="Edit proposal"
+                            >
+                              <i className="fas fa-pen" />
+                              <span>Edit</span>
+                            </Link>
+                          )}
+
                           {canLogProgress && (
                             <Link
                               to={`/research/${p.id}?action=log-progress`}
-                              className="btn btn--outline btn--sm"
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 5,
-                                whiteSpace: 'nowrap',
-                                borderColor: 'var(--color-primary)',
-                                color: 'var(--color-primary)',
-                              }}
+                              className="btn btn--success btn--sm"
                               title="Log milestone or progress update"
                             >
                               <i className="fas fa-chart-line" />
@@ -797,29 +877,22 @@ export default function OngoingResearch() {
                           )}
 
                           {canRequestUpdate && (
-                            <Link
-                              to={`/research/${p.id}?action=request-update`}
-                              className="btn btn--outline btn--sm"
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 5,
-                                whiteSpace: 'nowrap',
-                                borderColor: 'var(--color-primary)',
-                                color: 'var(--color-primary)',
-                              }}
+                            <button
+                              type="button"
+                              onClick={() => openRequestUpdate(p)}
+                              className="btn btn--primary btn--sm"
                               title="Ask research authors for a progress update"
                             >
                               <i className="fas fa-bullhorn" />
                               <span>Request Update</span>
-                            </Link>
+                            </button>
                           )}
 
-                          {isPaper && (
+                          {isCompleted && (
                             <FuturePlansActionMenu
                               proposal={p}
                               onUpdated={refetch}
-                              canEdit={isLeadAuthor || isCoAuthor || isManager}
+                              canCreateOutput={canManageOutput}
                             />
                           )}
                         </div>
@@ -831,14 +904,86 @@ export default function OngoingResearch() {
             </tbody>
           </table>
         </div>
-      </div>
+      </div>}
 
       {/* Row count */}
-      {visible.length > 0 && (
+      {!showingOutputs && visible.length > 0 && (
         <div style={{ marginTop: 10, fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'right' }}>
           Showing {visible.length} of {scopedProposals.length} {submissionType === 'complete_paper' ? 'complete paper' : submissionType === 'proposal' ? 'proposal' : submissionType === 'ongoing' ? 'ongoing project' : 'research record'}{scopedProposals.length !== 1 ? 's' : ''}
         </div>
       )}
+
+      <Modal
+        open={!!requestUpdateTarget}
+        onClose={closeRequestUpdate}
+        title="Request Research Progress Update"
+        size="md"
+        footer={(
+          <>
+            <button type="button" className="btn btn--ghost" onClick={closeRequestUpdate} disabled={requestUpdateSaving}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={sendRequestUpdate}
+              disabled={requestUpdateSaving || !requestUpdateMessage.trim()}
+            >
+              {requestUpdateSaving
+                ? <><i className="fas fa-spinner fa-spin" /> Sending…</>
+                : <><i className="fas fa-paper-plane" /> Send Request</>}
+            </button>
+          </>
+        )}
+      >
+        {requestUpdateTarget && (
+          <>
+            <p style={{ margin: '0 0 14px', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
+              Send an official progress reminder to the research authors of:<br />
+              <strong style={{ color: 'var(--text-primary)' }}>{requestUpdateTarget.title}</strong>
+            </p>
+
+            <div style={{ marginBottom: 14, padding: '10px 12px', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+              <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>
+                Recipients
+              </div>
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)' }}>
+                {[`${requestUpdateTarget.first_name || ''} ${requestUpdateTarget.last_name || ''}`.trim(), requestUpdateTarget.co_authors]
+                  .filter(Boolean).join(', ')}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginBottom: 14 }}>
+              {UPDATE_REQUEST_TEMPLATES.map(template => (
+                <button
+                  key={template}
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => setRequestUpdateMessage(template)}
+                  style={{ textAlign: 'left', justifyContent: 'flex-start', background: requestUpdateMessage === template ? 'var(--color-primary-light)' : 'transparent' }}
+                >
+                  {template}
+                </button>
+              ))}
+            </div>
+
+            {requestUpdateError && <div className="alert alert--danger" style={{ marginBottom: 12 }}>{requestUpdateError}</div>}
+
+            <div className="form-group" style={{ margin: 0 }}>
+              <label className="form-label" htmlFor="research-list-request-update-message">Message / Instructions *</label>
+              <textarea
+                id="research-list-request-update-message"
+                className="form-input form-textarea"
+                rows={4}
+                value={requestUpdateMessage}
+                onChange={event => setRequestUpdateMessage(event.target.value)}
+                disabled={requestUpdateSaving}
+                required
+              />
+            </div>
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -23,7 +23,7 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const upload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, publicationUploadsDir),
-    filename: (_req, file, cb) => cb(null, `${uuidv4()}${path.extname(file.originalname).toLowerCase()}`),
+    filename: (_req, _file, cb) => cb(null, `${uuidv4()}.pdf`),
   }),
   fileFilter: (_req, file, cb) => {
     if (file.mimetype === 'application/pdf') return cb(null, true);

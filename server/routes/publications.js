@@ -8,14 +8,14 @@ const PublicationController = require('../controllers/publicationController');
 /**
  * Publication routes.
  *
- * Only faculty create publications — they are records of a researcher's own
- * output. Editing and deleting are open to the owner and to managers, which is
- * enforced per record in the service rather than by role here.
+ * Faculty create their own publications; admins and coordinators may create
+ * them on a researcher's behalf. Ownership and organisation scope are
+ * enforced per record in the service.
  */
 router.use(verifyToken);
 
 router.get('/', PublicationController.list);
-router.post('/',       requireRole('faculty'), auditLog('create', 'publication'), PublicationController.create);
+router.post('/',       requireRole('faculty', 'admin', 'coordinator'), auditLog('create', 'publication'), PublicationController.create);
 router.patch('/:id',   auditLog('update', 'publication'), PublicationController.update);
 router.delete('/:id',  auditLog('delete', 'publication'), PublicationController.remove);
 

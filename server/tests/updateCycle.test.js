@@ -85,10 +85,25 @@ describe('UpdateCycleService.confirm', () => {
 
     await UpdateCycleService.confirm('proposal', 4, { response: 'no_change', note: ' ' }, FACULTY);
 
-    expect(cycles.findActiveRecord).toHaveBeenCalledWith(7, 'proposal', 4);
+    expect(cycles.findActiveRecord).toHaveBeenCalledWith(7, 'proposal', 4, CYCLE.id);
     expect(cycles.upsertConfirmation).toHaveBeenCalledWith(expect.objectContaining({
       cycleId: 2, facultyId: 7, type: 'proposal', id: 4, response: 'no_change', note: null,
     }));
+  });
+
+  it.each([0, 1])('requires saved change evidence (%s) to mark an update', async hasSavedChange => {
+    cycles.findCurrent.mockResolvedValue(CYCLE);
+    cycles.findSubmission.mockResolvedValue(undefined);
+    cycles.findActiveRecord.mockResolvedValue({ ...RECORD, has_saved_change: hasSavedChange });
+
+    const confirmation = UpdateCycleService.confirm('proposal', 4, { response: 'updated' }, FACULTY);
+    if (hasSavedChange) {
+      await expect(confirmation).resolves.toMatchObject({ response: 'updated' });
+      expect(cycles.upsertConfirmation).toHaveBeenCalledTimes(1);
+    } else {
+      await expect(confirmation).rejects.toMatchObject({ status: 409 });
+      expect(cycles.upsertConfirmation).not.toHaveBeenCalled();
+    }
   });
 
   it('refuses someone else\'s record, a closed window and non-faculty', async () => {
@@ -126,9 +141,16 @@ describe('UpdateCycleService.submit', () => {
   });
 
   it('signs off once they are', async () => {
+    cycles.findActiveRecords.mockResolvedValue([{ ...RECORD, has_saved_change: 1 }]);
     cycles.findConfirmations.mockResolvedValue([{ record_type: 'proposal', record_id: 4, response: 'updated' }]);
     await UpdateCycleService.submit({ note: 'All current.' }, FACULTY);
     expect(cycles.createSubmission).toHaveBeenCalledWith({ cycleId: 2, facultyId: 7, note: 'All current.', userId: 3 });
+  });
+
+  it('requires a new answer if an updated record has returned to its original state', async () => {
+    cycles.findConfirmations.mockResolvedValue([{ record_type: 'proposal', record_id: 4, response: 'updated' }]);
+    await expect(UpdateCycleService.submit({}, FACULTY)).rejects.toMatchObject({ status: 400 });
+    expect(cycles.createSubmission).not.toHaveBeenCalled();
   });
 
   it('lets a faculty member with no active records sign off', async () => {

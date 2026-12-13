@@ -16,8 +16,8 @@ export const FEATURES = {
   outcomeIndicators: false,
   /** Compliance section: Outcomes, Ethics protocol tracking, Budget. */
   compliance: false,
-  /** Ethics protocol tracking (shown inside Compliance when compliance:true). */
-  ethics: false,
+  /** Ethics protocol tracking and Ethics Committee review. */
+  ethics: true,
   /** Budget allocation and expenditure claims (shown inside Compliance when compliance:true). */
   budget: false,
 };

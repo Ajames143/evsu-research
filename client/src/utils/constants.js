@@ -109,12 +109,15 @@ export const CHART_SERIES = {
 };
 
 export const ROLE_LABELS = {
-  admin: 'Administrator',
-  coordinator: 'Research Coordinator',
+  admin: 'Admin (RMEO)',
   faculty: 'Faculty',
+  coordinator: 'Research Coordinator',
   staff: 'Staff',
   director: 'Director',
+  external_reviewer: 'External Reviewer',
   executive: 'Executive',
+  ethics_reviewer: 'Ethics Committee Reviewer',
+  monitoring_viewer: 'Monitoring and Evaluation Officer',
 };
 
 export const ADMIN_POSITION_LABELS = {
@@ -286,14 +289,18 @@ export const SCHOOL_OPTIONS = [
   'School of Engineering',
   'School of Education',
   'School of Architecture & Allied Machine',
-  'School of Accountancy',
-  'School of Management & Entrepreneurship',
-  'School of Agriculture',
-  'School of Criminology',
-  'School of Hospitality Management',
-  'School of Industrial Technology',
-  'School of Management',
-  'School of Nursing',
+  'School of Accountancy Management & Entrepreneurship',
+];
+
+export const HIGHEST_DEGREES = [
+  'Bachelor’s Degree',
+  'Master’s Degree',
+  'Doctor of Philosophy (PhD)',
+  'Doctor of Education (EdD)',
+  'Doctor of Management (DM)',
+  'Doctor of Information Technology (DIT)',
+  'Doctor of Business Administration (DBA)',
+  'Doctor of Public Administration (DPA)',
 ];
 
 // Academic ranks — mirrors server/constants/workflow.js ACADEMIC_RANKS.
@@ -420,6 +427,8 @@ export const PERMISSIONS = {
   // University management: dashboards, reports and research records, read-only.
   executive: ['proposals.view', 'reports.view', 'dashboard.view', 'publications.view', 'notifications.*', 'settings.*',
     'dissemination.view', 'policies.view', 'tech_transfer.view', 'commercialization.view'],
+  ethics_reviewer: ['ethics.view_assigned', 'ethics.decide_assigned', 'notifications.*', 'settings.*'],
+  monitoring_viewer: ['monitoring.view'],
 };
 
 // ── Policy register (server/routes/policies.js) ──────────────────────────────
@@ -579,7 +588,21 @@ export const presentationDocLabel = (key) =>
     ? PRESENTATION_COMBINED_DOC.label
     : PRESENTATION_DOC_TYPES[key] || key;
 
+// Intended next steps for a study. These are plans, not completed outputs;
+// selecting one must never make the corresponding output appear as recorded.
+export const WAYS_FORWARD_OPTIONS = [
+  { value: 'publication', label: 'Publication', icon: 'fa-book-open', description: 'Journal article, book chapter, or proceedings paper' },
+  { value: 'policy_utilization', label: 'Policy Development / Utilization', icon: 'fa-gavel', description: 'Policy brief, recommendation, adoption, or implementation' },
+  { value: 'conference_presentation', label: 'Conference Presentation', icon: 'fa-microphone', description: 'Regional, national, or international presentation' },
+  { value: 'technology_transfer', label: 'Technology Transfer / IP', icon: 'fa-lightbulb', description: 'Patent, licensing, adoption, or technology transfer' },
+  { value: 'commercialization', label: 'Commercialization', icon: 'fa-store', description: 'Product development, market launch, or spinoff' },
+  { value: 'external_funding', label: 'External Funding', icon: 'fa-hand-holding-dollar', description: 'Apply for a grant or other funding opportunity' },
+  { value: 'community_extension', label: 'Community Extension / Adoption', icon: 'fa-people-group', description: 'Apply findings through community or institutional programs' },
+  { value: 'further_research', label: 'Further Research', icon: 'fa-flask', description: 'Replication, follow-up study, or expanded investigation' },
+];
+
 export const ETHICS_DECISIONS = [
   { key: 'approved', label: 'Approve', icon: 'fa-check', btnClass: 'btn--success' },
   { key: 'revision_required', label: 'Request Revision', icon: 'fa-rotate-left', btnClass: 'btn--warning' },
+  { key: 'rejected', label: 'Not Approve', icon: 'fa-xmark', btnClass: 'btn--danger' },
 ];

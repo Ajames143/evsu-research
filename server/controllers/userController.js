@@ -8,7 +8,7 @@ const UserController = {
   }),
 
   create: handle(async (req, res) => {
-    const { id, audit } = await UserService.create(req.body);
+    const { id, audit } = await UserService.create(req.body, req.user);
     res.locals.auditEntityId  = id;
     res.locals.auditNewValues = audit;
     res.status(201).json({ message: 'User created.', id });
@@ -19,6 +19,14 @@ const UserController = {
     res.locals.auditOldValues = oldValues;
     res.locals.auditNewValues = newValues;
     res.json({ message: 'User updated.' });
+  }),
+
+  assignExternalReviewer: handle(async (req, res) => {
+    const id = toId(req.params.id);
+    const { audit } = await UserService.assignExternalReviewer(id, req.body, req.user);
+    res.locals.auditEntityId = id;
+    res.locals.auditNewValues = audit;
+    res.status(201).json({ message: 'Reviewer tagged to selected papers.' });
   }),
 
   toggleActive: handle(async (req, res) => {

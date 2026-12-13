@@ -3,10 +3,11 @@ const proposals = require('../repositories/proposalRepository');
 const NotificationService = require('./notificationService');
 const { withTransaction } = require('../data/transaction');
 const { parsePagination, buildMeta } = require('../core/pagination');
-const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
+const { BadRequestError, ConflictError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { toWhere } = require('../core/filters');
 const { recordConditions } = require('../domain/proposalFilters');
 const { PROGRESS_FILTERS } = require('../domain/progressFilters');
+const { logger } = require('../utils/logger');
 
 /**
  * Progress updates against a proposal.
@@ -18,7 +19,9 @@ const ProgressService = {
    */
   async list(user, query) {
     const pagination = parsePagination(query);
-    const { conditions, params } = recordConditions(user, PROGRESS_FILTERS, query);
+    const { conditions, params } = recordConditions(user, PROGRESS_FILTERS, query, {
+      base: ['rp.deleted_at IS NULL'],
+    });
     const where = toWhere(conditions);
 
     const [total, rows] = await Promise.all([
@@ -35,20 +38,20 @@ const ProgressService = {
    * can submit updates, and admins are notified automatically.
    */
   async add({ proposal_id, milestone, percentage, remarks }, user) {
-    if (!proposal_id || !milestone || percentage === undefined) {
+    const milestoneText = typeof milestone === 'string' ? milestone.trim() : '';
+    if (!proposal_id || !milestoneText || percentage === undefined || percentage === '') {
       throw new BadRequestError('proposal_id, milestone, and percentage are required.');
+    }
+
+    const pct = typeof percentage === 'string' && /^\d+$/.test(percentage.trim())
+      ? Number(percentage)
+      : percentage;
+    if (!Number.isInteger(pct) || pct < 0 || pct > 100) {
+      throw new BadRequestError('Percentage must be a whole number from 0 to 100.');
     }
 
     const proposal = await proposals.findDetail(proposal_id);
     if (!proposal) throw new NotFoundError('Proposal not found.');
-
-    const isCompleted = proposal.stage === 'completed' ||
-      proposal.status === 'completed' ||
-      proposal.submission_type === 'complete_paper' ||
-      Number(proposal.progress_percent) >= 100;
-    if (isCompleted) {
-      throw new BadRequestError('This research is already complete. Progress updates are only for active research proposals.');
-    }
 
     if (user.role === 'admin' || user.role === 'coordinator' || user.role === 'staff') {
       throw new ForbiddenError('Administrators cannot log progress updates on proposals. Only research authors can log progress; administrators may request updates.');
@@ -64,13 +67,37 @@ const ProgressService = {
       throw new ForbiddenError('You can only add progress updates to proposals you are an author on.');
     }
 
-    const pct = Math.min(100, Math.max(0, parseInt(percentage, 10)));
-
     await withTransaction(async (conn) => {
-      await progress.insert({ proposalId: proposal_id, milestone, percentage: pct, remarks: remarks || null }, conn);
+      // Keep the history and the rolled-up percentage consistent when two
+      // research authors submit updates at nearly the same time.
+      const current = await proposals.findProgressStateForUpdate(proposal_id, conn);
+      if (!current) throw new NotFoundError('Proposal not found.');
+
+      const isCompleted = current.stage === 'completed' ||
+        current.status === 'completed' ||
+        current.submission_type === 'complete_paper' ||
+        Number(current.progress_percent) >= 100;
+      if (isCompleted) {
+        throw new BadRequestError('This research is already complete. Progress updates are only for ongoing research.');
+      }
+      if (current.stage !== 'ongoing') {
+        throw new ConflictError('Progress can only be logged after the proposal is marked as ongoing.');
+      }
+
+      const currentPct = Number(current.progress_percent) || 0;
+      if (pct < currentPct) {
+        throw new ConflictError(`Progress cannot decrease from ${currentPct}% to ${pct}%.`);
+      }
+
+      await progress.insert({
+        proposalId: proposal_id,
+        milestone: milestoneText,
+        percentage: pct,
+        remarks: typeof remarks === 'string' ? remarks.trim() || null : null,
+      }, conn);
       await progress.raiseProposalProgress(proposal_id, pct, conn);
 
-      if (pct === 100 && ['approved', 'ongoing'].includes(proposal.stage)) {
+      if (pct === 100) {
         await proposals.applyStageChange(proposal_id, {
           status: 'completed',
           stage: 'completed',
@@ -79,7 +106,7 @@ const ProgressService = {
       }
     });
 
-    if (pct === 100 && ['approved', 'ongoing'].includes(proposal.stage)) {
+    if (pct === 100) {
       NotificationService.emitToMonitors('proposal_updated', {
         id: proposal_id, status: 'completed', stage: 'completed',
       });
@@ -88,7 +115,7 @@ const ProgressService = {
     const authorName = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.name || 'Author';
     if (typeof NotificationService.notifyAdminProgressUpdate === 'function') {
       NotificationService.notifyAdminProgressUpdate(proposal_id, {
-        milestone,
+        milestone: milestoneText,
         percentage: pct,
         remarks,
         authorName,

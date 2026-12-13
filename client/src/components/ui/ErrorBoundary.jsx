@@ -1,5 +1,6 @@
 import { Component } from 'react';
 import { Link } from 'react-router-dom';
+import * as Sentry from '@sentry/react';
 
 /**
  * React Error Boundary — catches render errors and displays a friendly fallback.
@@ -17,6 +18,7 @@ export default class ErrorBoundary extends Component {
 
   componentDidCatch(error, errorInfo) {
     console.error('[ErrorBoundary] Uncaught error:', error, errorInfo);
+    Sentry.captureException(error, { contexts: { react: errorInfo } });
   }
 
   render() {

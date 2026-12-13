@@ -1,22 +1,28 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
+import { useAuth } from '../../contexts/AuthContext.jsx';
 import { proposalsApi } from '../../api/proposalsApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
-import { QUARTERS, STATUS_LABELS } from '../../utils/constants.js';
-import { formatDate, humanize } from '../../utils/helpers.js';
+import { QUARTERS } from '../../utils/constants.js';
+import { formatDate } from '../../utils/helpers.js';
 import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
 import { useUnsavedChangesWarning } from '../../hooks/useUnsavedChangesWarning.js';
-import { useConfirm } from '../../components/ui/ConfirmDialog.jsx';
 import ClassificationSections from '../../components/proposals/ClassificationSections.jsx';
+import WaysForwardFields from '../../components/proposals/WaysForwardFields.jsx';
 import SdgAgendaSections, { SdgAgendaPicker } from '../../components/proposals/SdgAgendaSections.jsx';
 import { SDG_AGENDAS, selectSdgAgenda, agendasFromOptions } from '../../utils/sdgCatalog.js';
 import LoadError from '../../components/ui/LoadError.jsx';
+import Modal from '../../components/ui/Modal.jsx';
+import ProgressUpdateModal from '../../components/proposals/ProgressUpdateModal.jsx';
+import ProposalCreate from './ProposalCreate.jsx';
+import QuickProposalForm from './QuickProposalForm.jsx';
+import './ResearchHub.css';
 
 // Mirrors ProposalCreate: Cluster, Priority Agenda and Socioeconomic
 // Objective as one state object. Sustainable Development Goal is handled
@@ -40,18 +46,85 @@ const MISSING_LABELS = {
 const currentYear = new Date().getFullYear();
 const YEAR_OPTIONS = [currentYear - 1, currentYear, currentYear + 1];
 
-export default function ProposalEdit() {
+const storedPathways = (value) => {
+  if (Array.isArray(value)) return value;
+  try { return JSON.parse(value || '[]'); } catch { return []; }
+};
+
+export default function ProposalEdit({ recordEditor } = {}) {
+  const params = useParams();
+  const id = String(recordEditor?.id ?? params.id);
+  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const [editDetails, setEditDetails] = useState(false);
+  const research = useFetch(`/proposals/${id}`, user?.role === 'faculty' && !recordEditor ? { readiness: 1 } : {});
+  const proposal = research.data?.proposal;
+  if (recordEditor) {
+    if (research.loading || research.error || String(proposal?.id) !== id) {
+      return (
+        <Modal open title="Edit Research" onClose={recordEditor.onClose}>
+          {research.error ? <LoadError compact message={research.error} onRetry={research.refetch} />
+            : research.loading ? <p role="status">Loading record…</p>
+              : <p role="alert">This research record is unavailable.</p>}
+        </Modal>
+      );
+    }
+    if (!editDetails && proposal.submission_type === 'proposal' && proposal.stage === 'ongoing' &&
+        proposal.status !== 'completed' && Number(proposal.progress_percent || 0) < 100) {
+      return <ProgressUpdateModal proposal={proposal} onClose={recordEditor.onClose}
+        onSaved={recordEditor.onSaved} onEditDetails={() => setEditDetails(true)} />;
+    }
+    return <ProposalEditDetails key={id} id={id} data={research.data} recordEditor={recordEditor} />;
+  }
+  if (research.loading) return <ProposalDetailSkeleton />;
+  if (research.error) return <LoadError message={research.error} onRetry={research.refetch} />;
+  if (!proposal || String(proposal.id) !== id) return null;
+  if (user?.role === 'faculty' && ['draft', 'revision'].includes(proposal.status)) {
+    const mode = searchParams.get('mode');
+    const canTagCoAuthors = Number(proposal.instructor_id) === Number(user.instructor_id);
+    if (mode === 'summary') {
+      return <QuickProposalForm key={id} draftData={research.data} canTagCoAuthors={canTagCoAuthors} />;
+    }
+    if (mode === 'gaps') {
+      return <ProposalCreate key={id} draftType={proposal.submission_type} draftData={research.data}
+        canTagCoAuthors={canTagCoAuthors} />;
+    }
+
+    const formName = proposal.submission_type === 'complete_paper' ? 'In-House Review' : 'R&D Proposal';
+    return (
+      <div className="content animate-in">
+        <div className="content__header">
+          <div>
+            <h1 className="content__title">Edit research</h1>
+            <p className="content__subtitle">{proposal.title}</p>
+          </div>
+        </div>
+        <div className="stack stack--tight research-form-choices">
+          <Link className="btn btn--lg research-form-choice" data-color="gold" to="?mode=summary">
+            Edit Summary Form
+          </Link>
+          <Link className="btn btn--lg research-form-choice" data-color={proposal.submission_type === 'complete_paper' ? 'blue' : 'maroon'} to="?mode=gaps">
+            Fill missing fields in {formName}
+          </Link>
+          <Link className="btn btn--ghost" to={`/research/${id}`}>Cancel</Link>
+        </div>
+      </div>
+    );
+  }
+  return <ProposalEditDetails key={id} id={id} data={research.data} />;
+}
+
+function ProposalEditDetails({ id, data, recordEditor }) {
   // Campuses and schools are admin-managed data (System Configuration).
   const { campusNames } = useOrgUnits();
-  const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { data, loading, error: fetchError, refetch } = useFetch(`/proposals/${id}`);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const [form, setF] = useState({
     title: '',
     budget: '', funding_source: '',
-    start_date: '', end_date: '', cycle_year: '', quarter: '',
+    start_date: '', end_date: '', venue: '', host: '', cycle_year: '', quarter: '',
     presenter_name: '', presenter_campus: '', presenter_college: '', proponents: '',
   });
   const [error,   setError]   = useState('');
@@ -64,14 +137,21 @@ export default function ProposalEdit() {
     if (missing.length) missingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [missing]);
   const [loaded,  setLoaded]  = useState(false);
+  const [futurePlanPathways, setFuturePlanPathways] = useState([]);
+  const [futurePlans, setFuturePlans] = useState('');
 
   // Set by any edit inside the form; guards reloads, Back and Cancel against lost work.
   const [dirty, setDirty] = useState(false);
-  useUnsavedChangesWarning(dirty && !saving);
-  const confirm = useConfirm();
+  const allowNavigation = useUnsavedChangesWarning(dirty);
+
   const leaveForm = async () => {
-    if (dirty && !(await confirm({ title: 'Discard your changes?', message: 'You have unsaved changes on this form. Leaving now will lose them.', confirmText: 'Discard Changes', cancelText: 'Keep Editing', icon: 'fa-triangle-exclamation' }))) return;
-    navigate(`/research/${id}`);
+    if (!recordEditor) {
+      navigate(`/research/${id}`);
+      return;
+    }
+    if (saving) return;
+    if (dirty) setConfirmDiscard(true);
+    else recordEditor.onClose();
   };
 
   // Cluster, Priority Agenda and Socioeconomic Objective — backed by the
@@ -107,6 +187,8 @@ export default function ProposalEdit() {
         funding_source:     p.funding_source || '',
         start_date:         p.start_date ? p.start_date.substring(0, 10) : '',
         end_date:           p.end_date   ? p.end_date.substring(0, 10) : '',
+        venue:              p.venue || '',
+        host:               p.host || '',
         cycle_year:         p.cycle_year || '',
         quarter:            p.quarter || '',
         presenter_name:     p.presenter_name || '',
@@ -114,6 +196,8 @@ export default function ProposalEdit() {
         presenter_college:  p.presenter_college || '',
         proponents:         p.proponents || '',
       });
+      setFuturePlanPathways(storedPathways(p.future_plan_pathways));
+      setFuturePlans(p.future_plans || '');
       // Every saved selection, from the junction table the detail endpoint
       // returns as form_options. Options an admin has since deactivated come
       // back too, so editing an old proposal doesn't silently drop them.
@@ -145,6 +229,8 @@ export default function ProposalEdit() {
       const { target: urdeaTarget = '', indicator: urdeaIndicator = '' } = (agendaEntry && sdgSelection[agendaEntry.field]) || {};
       await proposalsApi.update(id, {
         ...form, ...classification,
+        future_plan_pathways: futurePlanPathways,
+        future_plans: futurePlans,
         urdea_agenda: urdeaAgenda || null,
         urdea_target: urdeaTarget || null,
         urdea_indicator: agendaEntry?.targets.some(t => t.value === urdeaTarget) ? (urdeaIndicator || null) : null,
@@ -152,10 +238,12 @@ export default function ProposalEdit() {
       if (thenSubmitForReview) {
         await proposalsApi.submit(id);
         toast.success('Proposal saved and submitted for review.');
-      } else {
+      } else if (!recordEditor) {
         toast.success('Proposal updated successfully.');
       }
-      navigate(`/research/${id}`);
+      allowNavigation();
+      if (recordEditor) recordEditor.onSaved();
+      else navigate(`/research/${id}`);
     } catch (err) {
       if (err.response?.status === 422 && err.response.data?.missing) {
         setMissing(err.response.data.missing);
@@ -166,20 +254,18 @@ export default function ProposalEdit() {
     } finally { setSaving(false); }
   };
 
-  if (loading) return <ProposalDetailSkeleton />;
-  if (fetchError) return <LoadError message={fetchError} onRetry={refetch} />;
 
   const proposal = data?.proposal;
   if (!proposal) return null;
 
   const existingDocs = data?.documents || [];
-  const canEdit = ['draft', 'revision'].includes(proposal.status);
+  const canSubmitForReview = !recordEditor && ['draft', 'revision'].includes(proposal.status);
 
   const inputStyle = { width: '100%' };
 
-  return (
+  const content = (
     <div className="content animate-in">
-      <div className="content__header">
+      {!recordEditor && <div className="content__header">
         <div>
           <h1 className="content__title">Edit Proposal</h1>
           <p className="content__subtitle">
@@ -192,15 +278,9 @@ export default function ProposalEdit() {
         <button className="btn btn--ghost" onClick={leaveForm}>
           <i className="fas fa-arrow-left" /> Back to Proposal
         </button>
-      </div>
+      </div>}
 
-      {!canEdit && (
-        <div className="alert alert--warning" style={{ marginBottom: 'var(--space-5)' }}>
-          <i className="fas fa-lock" /> This proposal is currently <strong>{STATUS_LABELS[proposal.status] || humanize(proposal.status)}</strong> and some fields may not be editable.
-        </div>
-      )}
-
-      <FlashMessage type="danger" message={error} onClose={() => setError('')} />
+      <FlashMessage inline={Boolean(recordEditor)} type="danger" message={error} onClose={() => setError('')} />
 
       {missing.length > 0 && (
         <div className="alert alert--warning" style={{ marginBottom: 'var(--space-5)' }} ref={missingRef} role="alert">
@@ -211,6 +291,7 @@ export default function ProposalEdit() {
         </div>
       )}
 
+      <p role="status" className="text-muted">{dirty ? "Unsaved changes - save before leaving." : "No unsaved changes."}</p>
       <form onSubmit={handleSubmit} onChangeCapture={() => setDirty(true)}>
         <div className="split">
 
@@ -357,7 +438,24 @@ export default function ProposalEdit() {
                 <label className="form-label">End Date</label>
                 <input type="date" className="form-input" style={inputStyle} value={form.end_date} onChange={upd('end_date')} />
               </div>
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="proposal-venue">Venue</label>
+                <input id="proposal-venue" type="text" className="form-input" style={inputStyle} value={form.venue} onChange={upd('venue')} maxLength={500} />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="proposal-host">Host</label>
+                <input id="proposal-host" type="text" className="form-input" style={inputStyle} value={form.host} onChange={upd('host')} maxLength={500} />
+              </div>
             </div>
+
+            <WaysForwardFields
+              selected={futurePlanPathways}
+              details={futurePlans}
+              onSelectedChange={setFuturePlanPathways}
+              onDetailsChange={setFuturePlans}
+            />
 
             {/* Authors */}
             <div className="card" style={{ padding: 'var(--space-5)' }}>
@@ -391,13 +489,13 @@ export default function ProposalEdit() {
 
             {/* Action buttons */}
             <div className="card" style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-              {canEdit && (
+              {canSubmitForReview && (
                 <button type="button" className="btn btn--primary" disabled={saving} style={{ justifyContent: 'center' }}
                         onClick={e => handleSubmit(e, true)}>
                   {saving ? <><i className="fas fa-spinner fa-spin" /> Submitting…</> : <><i className="fas fa-paper-plane" /> Save &amp; Submit for Review</>}
                 </button>
               )}
-              <button type="submit" className={`btn ${canEdit ? 'btn--ghost' : 'btn--primary'}`} disabled={saving} style={{ justifyContent: 'center' }}>
+              <button type="submit" className={`btn ${canSubmitForReview ? 'btn--ghost' : 'btn--primary'}`} disabled={saving} style={{ justifyContent: 'center' }}>
                 {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : <><i className="fas fa-save" /> Save Changes</>}
               </button>
               <button type="button" className="btn btn--ghost" onClick={leaveForm} style={{ justifyContent: 'center' }}>
@@ -409,4 +507,17 @@ export default function ProposalEdit() {
       </form>
     </div>
   );
+  if (!recordEditor) return content;
+  if (confirmDiscard) {
+    const keepEditing = () => setConfirmDiscard(false);
+    return (
+      <Modal open title="Discard your changes?" onClose={keepEditing} footer={<>
+        <button type="button" className="btn btn--ghost" onClick={keepEditing}>Keep editing</button>
+        <button type="button" className="btn btn--danger" onClick={recordEditor.onClose}>Discard changes</button>
+      </>}>
+        <p>Your changes have not been saved.</p>
+      </Modal>
+    );
+  }
+  return <Modal open title="Edit Research" onClose={leaveForm} size="xl">{content}</Modal>;
 }

@@ -11,6 +11,7 @@ const notificationService = require('./notificationService');
 const { resolveStored } = require('../infrastructure/fileStore');
 const { fillDocx, appendNotice, DocxTemplateError } = require('../infrastructure/docxTemplate');
 const { logger } = require('../utils/logger');
+const { validateMagicBytes } = require('../middleware/upload');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { BadRequestError, NotFoundError, ForbiddenError, ConflictError } = require('../core/AppError');
 const {
@@ -637,6 +638,11 @@ class CertificateService {
     if (!isCertificateType(type)) {
       discardUpload(file);
       throw new BadRequestError('Unknown certificate type.');
+    }
+
+    if (!validateMagicBytes(file.path, file.mimetype)) {
+      discardUpload(file);
+      throw new BadRequestError('Template content does not match its declared file type. Upload rejected.');
     }
 
     const { label } = CERTIFICATE_TYPES[type];

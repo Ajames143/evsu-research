@@ -1,4 +1,5 @@
 const dissemination = require('../repositories/disseminationRepository');
+const publications = require('../repositories/publicationRepository');
 const verificationService = require('./verificationService');
 const { removeStored } = require('../infrastructure/fileStore');
 const { storedPathFor } = require('../middleware/presentationUpload');
@@ -8,6 +9,9 @@ const { buildPatch, raw } = require('../core/sqlPatch');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { isScoped, scopedInstructorId, isManager, isOrgScoped, orgScopeSql } = require('../utils/scope');
 const OrgScopeService = require('./orgScopeService');
+const { resolveOwnerInstructorId } = require('./recordOwnership');
+const { assertOwnsProposal } = require('./proposalAccess');
+const { safeExternalUrl } = require('../utils/url');
 
 const { logger } = require('../utils/logger');
 const {
@@ -20,6 +24,17 @@ const {
 } = require('../domain/dissemination');
 
 const PRESENTATION = 'conference_presentation';
+
+async function assertPublicationLink(user, publicationId, instructorId) {
+  if (publicationId == null || publicationId === '') return;
+  const publication = await publications.findByIdWithCoAuthors(publicationId);
+  const coAuthors = String(publication?.co_author_ids || '').split(',');
+  if (!publication || publication.deleted_at ||
+      (publication.instructor_id !== instructorId && !coAuthors.includes(String(instructorId)))) {
+    throw new ForbiddenError('The publication must be credited to the researcher who owns this output.');
+  }
+  await OrgScopeService.assertCovers(user, publication.instructor_id);
+}
 
 /**
  * The write rule shared by every mutating use case: the faculty member who owns
@@ -118,10 +133,17 @@ const DisseminationService = {
       throw new BadRequestError('Invalid conference status.');
     }
 
+    const ownerInstructorId = resolveOwnerInstructorId(user, body);
+    if (isManager(user)) await OrgScopeService.assertCovers(user, ownerInstructorId);
+    if (proposal_id) {
+      await assertOwnsProposal(user, proposal_id, 'The output and research must belong to the same researcher.', ownerInstructorId);
+    }
+    await assertPublicationLink(user, publication_id, ownerInstructorId);
+
     const id = await dissemination.create({
       proposalId:       proposal_id || null,
       publicationId:    publication_id || null,
-      instructorId:     user.instructor_id,
+      instructorId:     ownerInstructorId,
       type,
       presentationType: isPresentation ? presentation_type : null,
       conferenceStatus,
@@ -129,7 +151,7 @@ const DisseminationService = {
       venueOrOutlet:    venue_or_outlet || null,
       organizer:        isPresentation ? (organizer || null) : null,
       eventDate:        event_date || null,
-      url:              url || null,
+      url:              safeExternalUrl(url, 'External URL'),
       description:      description || null,
     });
 
@@ -141,6 +163,10 @@ const DisseminationService = {
             organizer, presentation_type, event_date, url, description } = body;
 
     const record = await loadRecordForWrite(recordId, user);
+    if (proposal_id) {
+      await assertOwnsProposal(user, proposal_id, 'The output and research must belong to the same researcher.', record.instructor_id);
+    }
+    await assertPublicationLink(user, publication_id, record.instructor_id);
 
     if (title !== undefined && !title.trim()) throw new BadRequestError('Title cannot be empty.');
     if (type !== undefined && !VALID_TYPES.includes(type)) throw new BadRequestError('Invalid type.');
@@ -156,9 +182,9 @@ const DisseminationService = {
     }
 
     const assignments = {
-      proposal_id, publication_id, type,
+      proposal_id, publication_id: publication_id === '' ? null : publication_id, type,
       title: title !== undefined ? title.trim() : undefined,
-      venue_or_outlet, event_date, url, description,
+      venue_or_outlet, event_date, url: safeExternalUrl(url, 'External URL'), description,
     };
 
     if (isPresentation) {

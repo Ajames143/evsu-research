@@ -45,6 +45,11 @@ const AuthController = {
     res.json({ message: 'Email verified! Your account is now active. You may log in.' });
   }),
 
+  resendVerification: handle(async (req, res) => {
+    await AuthService.resendVerification(req.body.email);
+    res.json({ message: 'If that email has a pending account, a new verification link will be sent shortly.' });
+  }),
+
   departments: handle(async (_req, res) => {
     res.json(await AuthService.listDepartments());
   }),

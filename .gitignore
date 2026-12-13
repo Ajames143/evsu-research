@@ -7,9 +7,18 @@ node_modules/
 .env.*.local
 
 # Logs
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Runtime data and local backups
+server/backups/
+server/data/backup_*.json
+*.bak
+
+# Tool-specific local settings
+.claude/settings.local.json
 
 # Build output
 dist/

@@ -1,5 +1,6 @@
 const ChatService = require('../services/chatService');
 const { handle } = require('../core/http/handlers');
+const { discardAttachments } = require('../middleware/chatUpload');
 
 const ChatController = {
   listConversations: handle(async (req, res) => {
@@ -15,17 +16,23 @@ const ChatController = {
     res.json(await ChatService.listMessages(req.params.id, req.user, req.query));
   }),
 
-  sendMessage: handle(async (req, res) => {
-    const convId  = req.params.id;
-    const message = await ChatService.sendMessage(convId, req.body, req.files || [], req.user);
+  sendMessage: handle(async (req, res, next) => {
+    const files = req.files || [];
+    try {
+      const convId  = req.params.id;
+      const message = await ChatService.sendMessage(convId, req.body, files, req.user);
 
-    // Broadcast to anyone with the conversation open. The socket path handles
-    // text-only messages; this REST route exists for the attachments it cannot
-    // carry, so it emits the same event.
-    const io = req.app.get('io');
-    if (io) io.to(`conv_${convId}`).emit('new_message', message);
+      // Broadcast to anyone with the conversation open. The socket path handles
+      // text-only messages; this REST route exists for the attachments it cannot
+      // carry, so it emits the same event.
+      const io = req.app.get('io');
+      if (io) io.to(`conv_${convId}`).emit('new_message', message);
 
-    res.status(201).json({ message });
+      res.status(201).json({ message });
+    } catch (err) {
+      discardAttachments(files);
+      next(err);
+    }
   }),
 
   markRead: handle(async (req, res) => {

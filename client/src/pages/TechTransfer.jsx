@@ -1,3 +1,5 @@
+import { useFetch } from '../hooks/useFetch.js';
+import LoadError from '../components/ui/LoadError.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { techTransferApi } from '../api/techTransferApi';
@@ -81,11 +83,14 @@ function StageTrack({ stage }) {
   );
 }
 
-export default function TechTransfer() {
+export default function TechTransfer({ recordEditor } = {}) {
   const { user } = useAuth();
   const toast = useToast();
   const canWrite = ['admin', 'coordinator', 'faculty'].includes(user?.role);
   const isManager = ['admin', 'coordinator'].includes(user?.role);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const record = useFetch(recordEditor ? '/tech-transfers/' + recordEditor.id : null);
+  const requestedProposalId = searchParams.get('proposal_id');
 
   const [records, setRecords] = useState([]);
   const [meta, setMeta] = useState(null);
@@ -113,15 +118,20 @@ export default function TechTransfer() {
     if (search) params.search = search;
     if (stageFilter) params.stage = stageFilter;
     if (statusFilter) params.status = statusFilter;
+    if (requestedProposalId) params.proposal_id = requestedProposalId;
 
     techTransferApi.list(params)
       .then(r => { setRecords(r.data.data || []); setMeta(r.data.meta || null); })
       .catch(e => setError(e.response?.data?.error || 'Failed to load technology transfer records.'))
       .finally(() => setLoading(false));
-  }, [page, search, stageFilter, statusFilter]);
+  }, [page, search, stageFilter, statusFilter, requestedProposalId]);
 
-  useEffect(() => { fetchRecords(); }, [fetchRecords]);
-  useEffect(() => { document.title = 'Technology Transfer | EVSU RMEIMS'; }, []);
+  useEffect(() => {
+    if (!recordEditor) fetchRecords();
+  }, [fetchRecords, recordEditor]);
+  useEffect(() => {
+    if (!recordEditor) document.title = 'Technology Transfer | EVSU RMEIMS';
+  }, [recordEditor]);
   useEffect(() => { setPage(1); }, [search, stageFilter, statusFilter]);
 
   // Only needed to populate the "originating proposal" dropdown in the form.
@@ -141,8 +151,8 @@ export default function TechTransfer() {
     setModalOpen(true);
   };
 
-  const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
+    if (recordEditor) return;
     if (searchParams.get('new') === '1' || searchParams.get('create') === '1') {
       const propId = searchParams.get('proposal_id');
       const propTitle = searchParams.get('title');
@@ -161,9 +171,9 @@ export default function TechTransfer() {
       nextParams.delete('title');
       setSearchParams(nextParams, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [recordEditor, searchParams, setSearchParams]);
 
-  const openEdit = (rec) => {
+  const openEdit = useCallback((rec) => {
     setEditing(rec);
     setForm({
       ...emptyForm,
@@ -176,10 +186,11 @@ export default function TechTransfer() {
     });
     setFormError('');
     setModalOpen(true);
-  };
+  }, []);
 
   // Auto-open the edit modal when arriving with ?edit=<id> (e.g. from Research Update)
   useEffect(() => {
+    if (recordEditor) return;
     const editId = searchParams.get('edit');
     if (!editId || records.length === 0) return;
     const rec = records.find(r => String(r.id) === editId);
@@ -189,7 +200,24 @@ export default function TechTransfer() {
     next.delete('edit');
     setSearchParams(next, { replace: true });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, searchParams.toString()]);
+  }, [recordEditor, records, searchParams.toString()]);
+
+  const mayModify = useCallback((rec) => isManager || rec.instructor_id === user?.instructor_id,
+    [isManager, user?.instructor_id]);
+  const selectedRecord = record.data;
+  const editableRecord = recordEditor && selectedRecord && String(selectedRecord.id) === String(recordEditor.id) &&
+    mayModify(selectedRecord) ? selectedRecord : null;
+  useEffect(() => {
+    if (editableRecord) openEdit(editableRecord);
+  }, [editableRecord, openEdit]);
+
+  const closeEditor = () => {
+    if (recordEditor) {
+      if (!saving) recordEditor.onClose();
+    } else {
+      setModalOpen(false);
+    }
+  };
 
   const fromUpdate = searchParams.get('from') === 'update';
 
@@ -206,13 +234,17 @@ export default function TechTransfer() {
     try {
       if (editing) {
         await techTransferApi.update(editing.id, payload);
-        toast.success('Technology transfer record updated.');
+        if (!recordEditor) toast.success('Technology transfer record updated.');
       } else {
         await techTransferApi.create(payload);
         toast.success('Technology transfer record created.');
       }
-      setModalOpen(false);
-      fetchRecords();
+      if (recordEditor) {
+        recordEditor.onSaved();
+      } else {
+        setModalOpen(false);
+        fetchRecords();
+      }
     } catch (err) {
       setFormError(err.response?.data?.error || 'Failed to save record.');
     } finally { setSaving(false); }
@@ -230,7 +262,149 @@ export default function TechTransfer() {
     } finally { setDeleting(false); }
   };
 
-  const mayModify = (rec) => isManager || rec.instructor_id === user?.instructor_id;
+
+  const editor = (
+    <Modal
+      open={modalOpen}
+      onClose={closeEditor}
+      title={editing ? 'Edit Technology Transfer Case' : 'New Technology Transfer Case'}
+      size="lg"
+      footer={<>
+        <button className="btn btn--ghost" onClick={closeEditor}>Cancel</button>
+        <button type="submit" form="tt-form" className="btn btn--primary" disabled={saving}>
+          {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : (editing ? 'Save Changes' : 'Create')}
+        </button>
+      </>}
+    >
+      <form id="tt-form" onSubmit={handleSubmit}>
+        <FlashMessage inline type="danger" message={formError} onClose={() => setFormError('')} />
+
+        <div className="form-group">
+          <label className="form-label">Technology / Title *</label>
+          <input className="form-input" value={form.title} onChange={upd('title')} required
+                 placeholder="e.g. Low-cost Soil Moisture Sensor" />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Description</label>
+          <textarea className="form-input" rows={3} value={form.description} onChange={upd('description')} />
+        </div>
+
+        <div className="form-row">
+          <div className="form-group" style={{ flex: 2 }}>
+            <label className="form-label">Originating Proposal</label>
+            <select className="form-select" value={form.proposal_id} onChange={upd('proposal_id')}>
+              <option value="">— None —</option>
+              {proposals.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+            </select>
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Stage</label>
+            <select className="form-select" value={form.stage} onChange={upd('stage')}>
+              {Object.entries(TECH_TRANSFER_STAGES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Status</label>
+            <select className="form-select" value={form.status} onChange={upd('status')}>
+              {Object.entries(TECH_TRANSFER_STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <h4 style={{ margin: 'var(--space-4) 0 var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+          Intellectual Property
+        </h4>
+        <div className="form-row">
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">IP Status</label>
+            <select className="form-select" value={form.ip_status || 'none'} onChange={upd('ip_status')}>
+              {Object.entries(IP_STATUSES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">IP Type</label>
+            <select className="form-select" value={form.ip_type} onChange={upd('ip_type')}>
+              <option value="">— None —</option>
+              {Object.entries(IP_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Application No.</label>
+            <input className="form-input" value={form.ip_application_no} onChange={upd('ip_application_no')} />
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Registration No.</label>
+            <input className="form-input" value={form.ip_registration_no} onChange={upd('ip_registration_no')} />
+          </div>
+        </div>
+        <div className="form-row">
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Filing Date</label>
+            <input type="date" className="form-input" value={form.ip_filing_date} onChange={upd('ip_filing_date')} />
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Grant Date</label>
+            <input type="date" className="form-input" value={form.ip_grant_date} onChange={upd('ip_grant_date')} />
+          </div>
+        </div>
+
+        <h4 style={{ margin: 'var(--space-4) 0 var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+          Transfer &amp; Partner
+        </h4>
+        <div className="form-row">
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Transfer Mode</label>
+            <select className="form-select" value={form.transfer_mode} onChange={upd('transfer_mode')}>
+              <option value="">— None —</option>
+              {Object.entries(TRANSFER_MODES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Partner</label>
+            <input className="form-input" value={form.partner_name} onChange={upd('partner_name')} />
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Partner Type</label>
+            <select className="form-select" value={form.partner_type} onChange={upd('partner_type')}>
+              <option value="">— None —</option>
+              {Object.entries(PARTNER_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="form-row">
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Agreement Ref.</label>
+            <input className="form-input" value={form.agreement_ref} onChange={upd('agreement_ref')} />
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Agreement Date</label>
+            <input type="date" className="form-input" value={form.agreement_date} onChange={upd('agreement_date')} />
+          </div>
+          <div className="form-group" style={{ flex: 1 }}>
+            <label className="form-label">Agreement Ends</label>
+            <input type="date" className="form-input" value={form.agreement_end_date} onChange={upd('agreement_end_date')} />
+          </div>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Remarks</label>
+          <textarea className="form-input" rows={2} value={form.remarks} onChange={upd('remarks')} />
+        </div>
+      </form>
+    </Modal>
+  );
+
+  if (recordEditor) {
+    if (modalOpen) return editor;
+    return (
+      <Modal open title="Edit Technology Transfer Case" onClose={closeEditor}>
+        {record.error ? <LoadError compact message={record.error} onRetry={record.refetch} />
+          : record.loading || editableRecord ? <p role="status">Loading record...</p>
+            : <p role="alert">This record is unavailable for editing.</p>}
+      </Modal>
+    );
+  }
 
   return (
     <div className="content animate-in">
@@ -390,13 +564,12 @@ export default function TechTransfer() {
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                           {mayModify(rec) && (
-                            <button className="btn btn--ghost btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
+                            <button className="btn btn--warning btn--icon btn--sm" title="Edit" onClick={() => openEdit(rec)}>
                               <i className="fas fa-pen" />
                             </button>
                           )}
                           {mayModify(rec) && (
-                            <button className="btn btn--ghost btn--icon btn--sm" title="Delete"
-                                    style={{ color: 'var(--color-danger)' }}
+                            <button className="btn btn--danger btn--icon btn--sm" title="Delete"
                                     onClick={() => setConfirmTarget(rec)}>
                               <i className="fas fa-trash-alt" />
                             </button>
@@ -415,135 +588,7 @@ export default function TechTransfer() {
       <Pagination meta={meta} onPageChange={setPage} />
 
       {/* ── Create / edit ── */}
-      <Modal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={editing ? 'Edit Technology Transfer Case' : 'New Technology Transfer Case'}
-        size="lg"
-        footer={<>
-          <button className="btn btn--ghost" onClick={() => setModalOpen(false)}>Cancel</button>
-          <button type="submit" form="tt-form" className="btn btn--primary" disabled={saving}>
-            {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : (editing ? 'Save Changes' : 'Create')}
-          </button>
-        </>}
-      >
-        <form id="tt-form" onSubmit={handleSubmit}>
-          <FlashMessage type="danger" message={formError} onClose={() => setFormError('')} />
-
-          <div className="form-group">
-            <label className="form-label">Technology / Title *</label>
-            <input className="form-input" value={form.title} onChange={upd('title')} required
-                   placeholder="e.g. Low-cost Soil Moisture Sensor" />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Description</label>
-            <textarea className="form-input" rows={3} value={form.description} onChange={upd('description')} />
-          </div>
-
-          <div className="form-row">
-            <div className="form-group" style={{ flex: 2 }}>
-              <label className="form-label">Originating Proposal</label>
-              <select className="form-select" value={form.proposal_id} onChange={upd('proposal_id')}>
-                <option value="">— None —</option>
-                {proposals.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
-              </select>
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Stage</label>
-              <select className="form-select" value={form.stage} onChange={upd('stage')}>
-                {Object.entries(TECH_TRANSFER_STAGES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Status</label>
-              <select className="form-select" value={form.status} onChange={upd('status')}>
-                {Object.entries(TECH_TRANSFER_STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-            </div>
-          </div>
-
-          <h4 style={{ margin: 'var(--space-4) 0 var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
-            Intellectual Property
-          </h4>
-          <div className="form-row">
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">IP Status</label>
-              <select className="form-select" value={form.ip_status || 'none'} onChange={upd('ip_status')}>
-                {Object.entries(IP_STATUSES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">IP Type</label>
-              <select className="form-select" value={form.ip_type} onChange={upd('ip_type')}>
-                <option value="">— None —</option>
-                {Object.entries(IP_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Application No.</label>
-              <input className="form-input" value={form.ip_application_no} onChange={upd('ip_application_no')} />
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Registration No.</label>
-              <input className="form-input" value={form.ip_registration_no} onChange={upd('ip_registration_no')} />
-            </div>
-          </div>
-          <div className="form-row">
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Filing Date</label>
-              <input type="date" className="form-input" value={form.ip_filing_date} onChange={upd('ip_filing_date')} />
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Grant Date</label>
-              <input type="date" className="form-input" value={form.ip_grant_date} onChange={upd('ip_grant_date')} />
-            </div>
-          </div>
-
-          <h4 style={{ margin: 'var(--space-4) 0 var(--space-2)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
-            Transfer &amp; Partner
-          </h4>
-          <div className="form-row">
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Transfer Mode</label>
-              <select className="form-select" value={form.transfer_mode} onChange={upd('transfer_mode')}>
-                <option value="">— None —</option>
-                {Object.entries(TRANSFER_MODES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Partner</label>
-              <input className="form-input" value={form.partner_name} onChange={upd('partner_name')} />
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Partner Type</label>
-              <select className="form-select" value={form.partner_type} onChange={upd('partner_type')}>
-                <option value="">— None —</option>
-                {Object.entries(PARTNER_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-            </div>
-          </div>
-          <div className="form-row">
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Agreement Ref.</label>
-              <input className="form-input" value={form.agreement_ref} onChange={upd('agreement_ref')} />
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Agreement Date</label>
-              <input type="date" className="form-input" value={form.agreement_date} onChange={upd('agreement_date')} />
-            </div>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label className="form-label">Agreement Ends</label>
-              <input type="date" className="form-input" value={form.agreement_end_date} onChange={upd('agreement_end_date')} />
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Remarks</label>
-            <textarea className="form-input" rows={2} value={form.remarks} onChange={upd('remarks')} />
-          </div>
-        </form>
-      </Modal>
+      {editor}
 
       <ConfirmDialog
         open={!!confirmTarget}

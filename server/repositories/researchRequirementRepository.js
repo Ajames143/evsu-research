@@ -1,4 +1,5 @@
 const { BaseRepository } = require('../data/BaseRepository');
+const { CREDITED_PUBLICATION } = require('../domain/publicationCredit');
 
 /**
  * Rank-based research output thresholds and the compliance rows computed
@@ -43,7 +44,7 @@ function yearCounts(year) {
       select: `COUNT(DISTINCT rp.id) AS actual_proposals,
           COUNT(DISTINCT CASE WHEN rp.stage = 'completed' THEN rp.id END) AS actual_completed,
           (SELECT COUNT(*) FROM publications p
-            WHERE p.instructor_id = f.id
+            WHERE ${CREDITED_PUBLICATION}
               AND p.status = 'completed' AND p.deleted_at IS NULL AND p.verification_status = 'verified') AS actual_publications`,
       args: [],
     };
@@ -52,7 +53,7 @@ function yearCounts(year) {
     select: `COUNT(DISTINCT CASE WHEN rp.cycle_year = ? THEN rp.id END) AS actual_proposals,
         COUNT(DISTINCT CASE WHEN rp.cycle_year = ? AND rp.stage = 'completed' THEN rp.id END) AS actual_completed,
         (SELECT COUNT(*) FROM publications p
-          WHERE p.instructor_id = f.id AND p.publication_year = ?
+          WHERE ${CREDITED_PUBLICATION} AND p.publication_year = ?
             AND p.status = 'completed' AND p.deleted_at IS NULL AND p.verification_status = 'verified') AS actual_publications`,
     args: [year, year, year],
   };
@@ -68,7 +69,7 @@ function datedCounts(period) {
     select: `COUNT(DISTINCT CASE WHEN ${proposals.clause} THEN rp.id END) AS actual_proposals,
         COUNT(DISTINCT CASE WHEN rp.stage = 'completed' AND ${completed.clause} THEN rp.id END) AS actual_completed,
         (SELECT COUNT(*) FROM publications p
-          WHERE p.instructor_id = f.id AND p.status = 'completed' AND p.deleted_at IS NULL AND p.verification_status = 'verified'
+          WHERE ${CREDITED_PUBLICATION} AND p.status = 'completed' AND p.deleted_at IS NULL AND p.verification_status = 'verified'
             AND ${publications.clause}) AS actual_publications`,
     args: [...proposals.args, ...completed.args, ...publications.args],
   };

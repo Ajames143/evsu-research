@@ -1,0 +1,121 @@
+.faculty-output-page__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: var(--space-2);
+  color: var(--color-primary);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.faculty-sidebar-status--page {
+  margin: 0;
+  padding: var(--space-5);
+  border-color: var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__heading-icon {
+  width: 38px;
+  height: 38px;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  font-size: 0.9rem;
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__heading strong {
+  color: var(--text-primary);
+  font-size: var(--text-base);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__heading small,
+.faculty-sidebar-status--page .faculty-sidebar-status__metric-progress small,
+.faculty-sidebar-status--page .faculty-sidebar-status__clearance small {
+  color: var(--text-muted);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__chevron,
+.faculty-sidebar-status--page .faculty-sidebar-status__clearance-arrow {
+  color: var(--text-muted);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__details {
+  border-top-color: var(--border-color);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__metric {
+  padding: var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__metric:hover {
+  border-color: var(--color-primary);
+  color: var(--text-primary);
+  transform: translateY(-1px);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__metric-row {
+  font-size: var(--text-sm);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__metric-row i {
+  color: var(--color-primary);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__metric-progress {
+  margin-top: var(--space-3);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__metric-progress strong {
+  color: var(--text-primary);
+  font-size: var(--text-xl);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__bar {
+  height: 7px;
+  background: var(--border-color);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__clearance {
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.faculty-sidebar-status--page .faculty-sidebar-status__clearance strong {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 600px) {
+  .faculty-sidebar-status--page {
+    padding: var(--space-4);
+  }
+
+  .faculty-sidebar-status--page .faculty-sidebar-status__heading {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .faculty-sidebar-status--page .faculty-sidebar-status__state {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

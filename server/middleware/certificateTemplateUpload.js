@@ -16,12 +16,10 @@ const MAX_BYTES = 10 * 1024 * 1024; // 10MB
 
 // Legacy binary .doc is not accepted: placeholders can only be filled inside
 // the .docx format, and Word saves either on request.
-const ALLOWED_MIMES = [
-  'application/pdf',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-];
-
-const ALLOWED_EXTS = ['.pdf', '.docx'];
+const TEMPLATE_MIMES = new Map([
+  ['.pdf', 'application/pdf'],
+  ['.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+]);
 
 // Some browsers and OSes send a .docx as a generic binary stream, so an
 // unhelpful type is tolerated — but only alongside an allowed extension.
@@ -41,7 +39,9 @@ const upload = multer({
     // attacker-chosen extension under the uploads directory.
     const ext = path.extname(file.originalname).toLowerCase();
     const mime = (file.mimetype || '').toLowerCase();
-    if (ALLOWED_EXTS.includes(ext) && (ALLOWED_MIMES.includes(mime) || NEUTRAL_MIMES.includes(mime))) {
+    const expectedMime = TEMPLATE_MIMES.get(ext);
+    if (expectedMime && (expectedMime === mime || NEUTRAL_MIMES.includes(mime))) {
+      file.mimetype = expectedMime;
       return cb(null, true);
     }
     cb(new Error('Invalid file type. Custom certificate template must be a Word document (.docx) or a PDF (.pdf).'), false);

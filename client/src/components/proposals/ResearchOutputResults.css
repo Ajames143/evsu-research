@@ -1,0 +1,25 @@
+.research-output__link {
+  margin-block-end: var(--space-3);
+}
+
+.research-output__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.research-output__link[data-track='tech_transfer'] {
+  --button-background: #6d28d9;
+  --button-hover-background: #5b21b6;
+}
+
+.research-output__link[data-track='presentation'] {
+  --button-background: #4f46e5;
+}
+
+.research-output__link[data-track='commercialization'] {
+  --button-background: #92400e;
+}
+
+.research-output__link[data-track='policy'] {
+  --button-background: #1d4ed8;
+}

@@ -74,19 +74,14 @@ const { mockPublications } = vi.hoisted(() => ({
   ]
 }));
 
-vi.mock('../../api/publicationsApi', () => ({
-  publicationsApi: {
-    list: vi.fn().mockResolvedValue({
+vi.mock('../../api/axios.js', () => ({
+  default: {
+    get: vi.fn().mockResolvedValue({
       data: {
         data: mockPublications,
         meta: { page: 1, per_page: 20, total: 2, last_page: 1 }
       }
-    }),
-    create: vi.fn(),
-    update: vi.fn(),
-    remove: vi.fn(),
-    uploadDocument: vi.fn(),
-    removeDocument: vi.fn()
+    })
   }
 }));
 

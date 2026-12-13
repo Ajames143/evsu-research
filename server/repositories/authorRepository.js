@@ -20,15 +20,13 @@ class AuthorRepository extends BaseRepository {
     );
   }
 
-  /** The account behind the proposal, for the ownership check. */
-  async findProposalOwnerUserId(proposalId) {
-    const row = await this.row(
-      `SELECT i.user_id FROM research_proposals rp
+  findProposalOwner(proposalId, conn) {
+    return this.row(
+      `SELECT rp.id, rp.instructor_id, i.user_id FROM research_proposals rp
          JOIN faculty i ON rp.instructor_id = i.id
-        WHERE rp.id = ?`,
-      [proposalId]
+        WHERE rp.id = ? AND rp.deleted_at IS NULL`,
+      [proposalId], conn
     );
-    return row ? row.user_id : null;
   }
 
   /** Locks the parent proposal so a concurrent add cannot race the cap check. */
@@ -83,14 +81,9 @@ class AuthorRepository extends BaseRepository {
     );
   }
 
-  /** An author plus the account that owns the proposal they sit on. */
-  findWithProposalOwner(authorId) {
+  findAuthor(authorId) {
     return this.row(
-      `SELECT sa.id, sa.author_role, i.user_id AS lead_user_id
-         FROM submission_authors sa
-         JOIN research_proposals rp ON sa.proposal_id = rp.id
-         JOIN faculty i ON rp.instructor_id = i.id
-        WHERE sa.id = ?`,
+      'SELECT id, proposal_id, author_role FROM submission_authors WHERE id = ?',
       [authorId]
     );
   }

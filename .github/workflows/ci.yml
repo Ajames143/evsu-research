@@ -113,7 +113,9 @@ jobs:
           script: |
             set -e
             cd ${{ secrets.DEPLOY_PATH }}
-            docker compose pull
-            docker compose up -d --remove-orphans
+            export IMAGE_REGISTRY="${{ secrets.DOCKER_USERNAME }}"
+            export IMAGE_TAG="${{ github.sha }}"
+            docker compose pull server client migrate backup
+            docker compose up -d --no-build --remove-orphans
             docker image prune -f
             echo "✅ Deployed $(date -u)"

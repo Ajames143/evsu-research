@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { researchRequirementsApi } from '../../api/researchRequirementsApi';
+import { useAuth } from '../../contexts/AuthContext.jsx';
 import { authApi } from '../../api/authApi';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
@@ -48,6 +49,8 @@ function RatioCell({ actual, required, result }) {
  * it (one semester, say). A range wins over the year select while it is set.
  */
 export default function ComplianceDashboard() {
+  const { user } = useAuth();
+  const canManage = user?.role !== 'monitoring_viewer';
   const [year, setYear] = useState(CURRENT_YEAR);
   // A date range measures output *dated* inside a window — a semester, say —
   // instead of everything credited to a cycle year. Either bound alone is a
@@ -233,19 +236,19 @@ export default function ComplianceDashboard() {
                 <th>Completed Papers</th>
                 <th>Compliance</th>
                 <th>Status</th>
-                <th style={{ paddingRight: 24 }} />
+                {canManage && <th style={{ paddingRight: 24 }} />}
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={11} style={{ padding: 40, textAlign: 'center' }}>
+                  <td colSpan={canManage ? 11 : 10} style={{ padding: 40, textAlign: 'center' }}>
                     <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={11} style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan={canManage ? 11 : 10} style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>
                     <i className="fas fa-clipboard-check" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
                     No faculty found for the selected filters.
                   </td>
@@ -271,11 +274,11 @@ export default function ComplianceDashboard() {
                       </div>
                     )}
                   </td>
-                  <td style={{ paddingRight: 24, textAlign: 'right' }}>
+                  {canManage && <td style={{ paddingRight: 24, textAlign: 'right' }}>
                     <button type="button" className="btn btn--ghost btn--sm" onClick={() => setExemptRow(r)} title="Exempt this faculty member or adjust what they owe">
                       Exempt / Adjust
                     </button>
-                  </td>
+                  </td>}
                 </tr>
                 );
               })}
@@ -284,14 +287,14 @@ export default function ComplianceDashboard() {
         </div>
       </div>
 
-      <ExemptionList refreshKey={exemptionsKey} onChanged={fetchRows} />
+      {canManage && <ExemptionList refreshKey={exemptionsKey} onChanged={fetchRows} />}
 
-      <ExemptionModal
+      {canManage && <ExemptionModal
         row={exemptRow}
         defaultWindow={exemptionWindow}
         onClose={() => setExemptRow(null)}
         onSaved={exemptionSaved}
-      />
+      />}
     </div>
   );
 }

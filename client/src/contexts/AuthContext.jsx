@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authApi } from '../api/authApi';
 import { useInactivityTimeout } from '../hooks/useInactivityTimeout';
+import { sessionExpiredBus } from '../api/sessionExpiredBus';
 
 const AuthContext = createContext(null);
 
@@ -18,6 +19,11 @@ export function AuthProvider({ children }) {
       .catch(() => setUser(null))
       .finally(() => setLoading(false));
   }, []);
+
+  // A 401 from any protected request invalidates the in-memory session too;
+  // otherwise the app can continue rendering privileged pages after the API
+  // has rejected the cookie.
+  useEffect(() => sessionExpiredBus.subscribe(() => setUser(null)), []);
 
   const login = useCallback(async (email, password, captchaToken) => {
     const res = await authApi.login(email, password, captchaToken);

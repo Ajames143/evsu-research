@@ -1,3 +1,4 @@
+const { allowOfficerRequest } = require('../domain/meOfficerAccess');
 const jwt = require('jsonwebtoken');
 const authRepository = require('../repositories/authRepository');
 
@@ -34,6 +35,33 @@ async function loadUser(userId) {
   const row = (await authRepository.findSessionUser(userId)) || null;
   userCache.set(userId, { at: Date.now(), row });
   return row;
+}
+
+/** Resolve current account state for any JWT-backed transport. */
+async function validateSessionPayload(payload) {
+  const userId = Number(payload?.id);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return { ok: false, reason: 'invalid' };
+  }
+
+  const user = await loadUser(userId);
+  if (!user || user.deleted_at || !user.is_active) {
+    return { ok: false, reason: 'inactive' };
+  }
+  if (Number(payload.tv ?? 0) !== Number(user.token_version)) {
+    return { ok: false, reason: 'revoked' };
+  }
+
+  return {
+    ok: true,
+    user: {
+      ...payload,
+      role: user.role,
+      position: user.position,
+      scope_campus: user.scope_campus || null,
+      scope_college: user.scope_college || null,
+    },
+  };
 }
 
 /**
@@ -74,15 +102,13 @@ const verifyToken = async (req, res, next) => {
   }
 
   try {
-    const user = await loadUser(payload.id);
+    const session = await validateSessionPayload(payload);
 
-    if (!user || user.deleted_at || !user.is_active) {
+    if (!session.ok && session.reason === 'inactive') {
       res.clearCookie('token');
       return res.status(401).json({ error: 'This account is no longer active. Please contact an administrator.' });
     }
-
-    // Tokens issued before the last revocation are dead.
-    if (Number(payload.tv ?? 0) !== Number(user.token_version)) {
+    if (!session.ok) {
       res.clearCookie('token');
       return res.status(401).json({ error: 'Your session has ended. Please log in again.' });
     }
@@ -90,10 +116,10 @@ const verifyToken = async (req, res, next) => {
     // Role and position come from the database, not the token, so a role change
     // applies on the very next request instead of at the next login.
     // Organisational scope (migration 085) is read live for the same reason.
-    req.user = {
-      ...payload, role: user.role, position: user.position,
-      scope_campus: user.scope_campus || null, scope_college: user.scope_college || null,
-    };
+    if (session.user.role === 'monitoring_viewer' && !allowOfficerRequest(req)) {
+      return res.status(403).json({ error: 'This action is outside the M&E Officer workspace.' });
+    }
+    req.user = session.user;
     next();
   } catch (err) {
     next(err);
@@ -114,4 +140,5 @@ module.exports = {
   revokeSessions,
   invalidateUser,
   USER_CACHE_TTL_MS,
+  validateSessionPayload,
 };

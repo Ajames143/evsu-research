@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { facultyApi } from '../../api/facultyApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import PasswordRequirements, { passwordProblem } from '../../components/ui/PasswordRequirements.jsx';
-import { ACADEMIC_RANKS } from '../../utils/constants.js';
+import { ACADEMIC_RANKS, HIGHEST_DEGREES } from '../../utils/constants.js';
 
 export default function FacultyCreate() {
   const navigate = useNavigate();
@@ -35,7 +35,6 @@ export default function FacultyCreate() {
     } finally { setSaving(false); }
   };
 
-  const DEGREES = ['Bachelor\'s Degree','Master\'s Degree','Doctor of Philosophy (PhD)','Doctor of Education (EdD)'];
 
   return (
     <div className="content animate-in">
@@ -89,10 +88,10 @@ export default function FacultyCreate() {
                   {ACADEMIC_RANKS.map(r => <option key={r} value={r}>{r}</option>)}
                 </select>
               </div>
-              <div className="form-group"><label className="form-label">Highest Degree</label>
-                <select className="form-input" value={form.highest_degree} onChange={upd('highest_degree')}>
+              <div className="form-group"><label className="form-label" htmlFor="faculty-highest-degree">Highest Degree</label>
+                <select id="faculty-highest-degree" className="form-input" value={form.highest_degree} onChange={upd('highest_degree')}>
                   <option value="">Select…</option>
-                  {DEGREES.map(d => <option key={d} value={d}>{d}</option>)}
+                  {HIGHEST_DEGREES.map(degree => <option key={degree} value={degree}>{degree}</option>)}
                 </select>
               </div>
               <div className="form-group"><label className="form-label">Specialization</label><input className="form-input" value={form.specialization} onChange={upd('specialization')} /></div>

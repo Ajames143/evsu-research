@@ -36,10 +36,10 @@ class ResearchLinkRepository extends BaseRepository {
   findPublications(researchIds) {
     if (!researchIds.length) return Promise.resolve([]);
     return this.rows(
-      `SELECT id, proposal_id, title, publication_type, journal_name, publication_date, verification_status
-         FROM publications
-        WHERE deleted_at IS NULL AND proposal_id IN (${researchIds.map(() => '?').join(',')})
-        ORDER BY publication_date DESC, id DESC`,
+      `SELECT p.id, p.proposal_id, p.title, p.publication_type, p.journal_name, p.publication_date, p.verification_status
+         FROM publications p JOIN research_proposals rp ON rp.id = p.proposal_id AND rp.instructor_id = p.instructor_id
+        WHERE p.deleted_at IS NULL AND rp.deleted_at IS NULL AND p.proposal_id IN (${researchIds.map(() => '?').join(',')})
+        ORDER BY p.publication_date DESC, p.id DESC`,
       researchIds
     );
   }
@@ -76,7 +76,8 @@ class ResearchLinkRepository extends BaseRepository {
   findLifecycleResearch(id) {
     return this.row(
       `SELECT id, instructor_id, submission_type, parent_proposal_id, title, reference_code, stage,
-              progress_percent, DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date, is_published_study, updated_at
+              progress_percent, DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date,
+              is_ongoing_study, is_published_study, updated_at
          FROM research_proposals WHERE id = ? AND deleted_at IS NULL`,
       [id]
     );
@@ -84,7 +85,7 @@ class ResearchLinkRepository extends BaseRepository {
 
   findLifecyclePapers(proposalId) {
     return this.rows(
-      `SELECT id, title, reference_code, stage, is_published_study, updated_at FROM research_proposals
+      `SELECT id, title, reference_code, stage, is_ongoing_study, is_published_study, updated_at FROM research_proposals
         WHERE parent_proposal_id = ? AND deleted_at IS NULL ORDER BY id`,
       [proposalId]
     );
@@ -93,23 +94,25 @@ class ResearchLinkRepository extends BaseRepository {
   /** The project's outputs across every one of its research ids. */
   async findLifecycleOutputs(ids) {
     const marks = ids.map(() => '?').join(',');
+    const ownedResearch = `EXISTS (SELECT 1 FROM research_proposals rp
+      WHERE rp.id = output.proposal_id AND rp.instructor_id = output.instructor_id AND rp.deleted_at IS NULL)`;
     const [conferences, publications, transfers, commercialization, policies, policyUtilizations] = await Promise.all([
       this.rows(
         `SELECT id, title, venue_or_outlet, conference_status, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, verification_status, updated_at
-           FROM dissemination_records
-          WHERE deleted_at IS NULL AND type = 'conference_presentation' AND proposal_id IN (${marks})
+           FROM dissemination_records output
+          WHERE deleted_at IS NULL AND type = 'conference_presentation' AND proposal_id IN (${marks}) AND ${ownedResearch}
           ORDER BY event_date DESC, id DESC`, ids),
       this.rows(
         `SELECT id, title, journal_name, publication_year, publication_status, verification_status, updated_at
-           FROM publications WHERE deleted_at IS NULL AND proposal_id IN (${marks})
+           FROM publications output WHERE deleted_at IS NULL AND proposal_id IN (${marks}) AND ${ownedResearch}
           ORDER BY publication_year DESC, id DESC`, ids),
       this.rows(
         `SELECT id, title, stage, status, ip_type, ip_status, ip_filing_date, ip_grant_date, verification_status, updated_at
-           FROM tech_transfers WHERE deleted_at IS NULL AND proposal_id IN (${marks})
+           FROM tech_transfers output WHERE deleted_at IS NULL AND proposal_id IN (${marks}) AND ${ownedResearch}
           ORDER BY updated_at DESC, id DESC`, ids),
       this.rows(
         `SELECT id, product_name, stage, verification_status, updated_at
-           FROM commercialization_records WHERE deleted_at IS NULL AND proposal_id IN (${marks})
+           FROM commercialization_records output WHERE deleted_at IS NULL AND proposal_id IN (${marks}) AND ${ownedResearch}
           ORDER BY updated_at DESC, id DESC`, ids),
       this.rows(
         `SELECT id, title, status, updated_at FROM policies

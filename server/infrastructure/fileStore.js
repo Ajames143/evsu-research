@@ -9,10 +9,32 @@ const path = require('path');
  * the layers above never touch `fs` directly.
  */
 const SERVER_ROOT = path.resolve(__dirname, '..');
+const configuredUploadPath = process.env.UPLOAD_PATH || 'uploads';
+const UPLOAD_ROOT = path.resolve(SERVER_ROOT, configuredUploadPath);
+
+function isInside(parent, candidate) {
+  const relative = path.relative(parent, candidate);
+  return relative === '' || (relative && !relative.startsWith('..') && !path.isAbsolute(relative));
+}
 
 /** Absolute path of a stored file, from the relative path kept in its row. */
 function resolveStored(storedPath) {
-  return path.resolve(SERVER_ROOT, storedPath);
+  if (!storedPath) return null;
+  if (path.isAbsolute(storedPath)) {
+    const absolute = path.resolve(storedPath);
+    if (!isInside(UPLOAD_ROOT, absolute)) throw new Error('Stored file path escapes the upload directory.');
+    return absolute;
+  }
+
+  // Database rows historically contain either `uploads/<area>/file` or
+  // `<area>/file`. Both forms refer to the configured upload volume.
+  const normalized = String(storedPath).replaceAll('\\', '/').replace(/^\/+/, '');
+  const relative = normalized === 'uploads' || normalized.startsWith('uploads/')
+    ? normalized.slice('uploads'.length).replace(/^\/+/, '')
+    : normalized;
+  const resolved = path.resolve(UPLOAD_ROOT, relative);
+  if (!isInside(UPLOAD_ROOT, resolved)) throw new Error('Stored file path escapes the upload directory.');
+  return resolved;
 }
 
 /** Removes a stored file. Missing files are not an error — the row is the record. */
@@ -32,4 +54,4 @@ function ensureDir(dir) {
   return dir;
 }
 
-module.exports = { SERVER_ROOT, resolveStored, removeStored, removeFile, ensureDir };
+module.exports = { SERVER_ROOT, UPLOAD_ROOT, resolveStored, removeStored, removeFile, ensureDir };

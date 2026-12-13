@@ -64,7 +64,7 @@ export default function Modal({ open, onClose, title, children, footer, size = '
         {/* Header */}
         <div className="modal__header">
           <h3 className="modal__title" id={titleId}>{title}</h3>
-          <button className="modal__close" onClick={onClose} aria-label="Close modal">
+          <button type="button" className="modal__close" onClick={onClose} aria-label="Close modal">
             <i className="fas fa-times" />
           </button>
         </div>

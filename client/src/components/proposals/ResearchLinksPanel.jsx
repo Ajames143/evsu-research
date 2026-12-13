@@ -43,7 +43,6 @@ export default function ResearchLinksPanel({ proposalId }) {
     <div className="card" style={{ padding: 'var(--space-6)' }}>
       <div style={{ marginBottom: 'var(--space-4)' }}>
         <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>
-          <i className="fas fa-link" style={{ marginRight: 8, color: 'var(--color-primary)' }} />
           Linked Research
         </div>
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>

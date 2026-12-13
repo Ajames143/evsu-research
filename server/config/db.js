@@ -2,6 +2,7 @@ const mysql = require('mysql2/promise');
 
 const pool = mysql.createPool({
   host:              process.env.DB_HOST     || 'localhost',
+  port:              parseInt(process.env.DB_PORT, 10) || 3306,
   user:              process.env.DB_USER     || 'root',
   password:          process.env.DB_PASSWORD || '',
   database:          process.env.DB_NAME     || 'EVSU_RMEIMS_DB',
@@ -35,13 +36,16 @@ async function checkAuditLogPrivilegeHardening(conn) {
       if (err.errno === 1142) {
         console.log('✅ audit_log privilege hardening confirmed (DELETE denied at the grant level).');
       } else if (err.sqlState === '45000') {
-        console.warn('⚠️  audit_log privilege hardening (migration 019) not applied — only the append-only trigger is protecting this table. See server/migrations/019_audit_log_append_only.sql for the manual REVOKE.');
+        const message = 'audit_log privilege hardening (migration 019) not applied — only the append-only trigger is protecting this table.';
+        if (process.env.AUDIT_LOG_PRIVILEGE_STRICT === 'true') throw new Error(message);
+        console.warn(`⚠️  ${message}`);
       } else {
         throw err;
       }
     }
-  } catch (err) {
-    console.warn('⚠️  Could not verify audit_log privilege hardening:', err.message);
+    } catch (err) {
+      if (process.env.AUDIT_LOG_PRIVILEGE_STRICT === 'true') throw err;
+      console.warn('⚠️  Could not verify audit_log privilege hardening:', err.message);
   } finally {
     await conn.query('ROLLBACK').catch(() => {});
   }
@@ -58,7 +62,7 @@ if (process.env.NODE_ENV !== 'test') {
     } catch (err) {
       console.error('❌ MySQL connection failed:', err.message);
       console.error('   → Make sure XAMPP MySQL is running and the DB user has permissions.');
-      console.error('   → Try running: GRANT ALL ON EVSU_RMEIMS_DB.* TO \'root\'@\'127.0.0.1\';');
+      console.error('   → Verify the dedicated application DB account, password, and grants; do not run the API as root.');
       process.exit(1);
     }
   })();

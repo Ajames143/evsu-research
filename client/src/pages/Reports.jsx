@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import SummaryCard from '../components/ui/SummaryCard.jsx';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   STAGE_LABELS, TECH_TRANSFER_STAGES, COMMERCIALIZATION_STAGES,
   FUNDING_SOURCE_LABELS,
@@ -8,7 +9,7 @@ import { getInitials, avatarColor } from '../utils/helpers.js';
 import { useOrgUnits } from '../hooks/useOrgUnits.js';
 import { useFilters } from '../hooks/useFilters.js';
 import FilterBar from '../components/ui/FilterBar.jsx';
-import ResearchTrackDropdown, { TRACK_OPTIONS } from '../components/ui/ResearchTrackDropdown.jsx';
+import { TRACK_OPTIONS } from '../components/ui/ResearchTrackDropdown.jsx';
 import QuarterYearFilter from '../components/ui/QuarterYearFilter.jsx';
 import DateRangeFilter from '../components/ui/DateRangeFilter.jsx';
 import {
@@ -107,38 +108,8 @@ const PALETTE = [C.info, C.success, C.primary, C.accent, C.warning, '#7C6DAB', '
 
 /* ─────────────────── sub-components ─────────────────── */
 
-function KpiCard({ label, value, icon, accentColor, loading }) {
-  return (
-    <div style={{
-      background: 'var(--bg-card)',
-      border: '1px solid var(--border-color)',
-      borderRadius: 14,
-      padding: '18px 20px',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: 12,
-      boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-      position: 'relative',
-      overflow: 'hidden',
-      transition: 'box-shadow 0.2s, transform 0.2s',
-    }}
-    onMouseEnter={e => { e.currentTarget.style.boxShadow = '0 4px 16px rgba(0,0,0,0.10)'; e.currentTarget.style.transform = 'translateY(-1px)'; }}
-    onMouseLeave={e => { e.currentTarget.style.boxShadow = '0 1px 3px rgba(0,0,0,0.06)'; e.currentTarget.style.transform = 'translateY(0)'; }}
-    >
-      {/* Accent stripe */}
-      <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: 3, background: accentColor }} />
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</span>
-        <div style={{ width: 34, height: 34, borderRadius: 9, background: `${accentColor}18`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <i className={icon} style={{ color: accentColor, fontSize: '0.875rem' }} />
-        </div>
-      </div>
-      {/* Long values (₱205,500) step down a size rather than wrapping onto two lines. */}
-      <div style={{ fontFamily: 'var(--font-heading)', fontSize: String(value ?? '').length > 7 ? '1.375rem' : '1.625rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1, whiteSpace: 'nowrap' }}>
-        {loading ? <span style={{ display: 'inline-block', width: 80, height: 28, borderRadius: 6, background: 'var(--border-color-subtle)', animation: 'pulse 1.4s ease infinite' }} /> : value}
-      </div>
-    </div>
-  );
+function KpiCard({ label, value, icon, loading }) {
+  return <SummaryCard label={label} value={value} icon={icon} loading={loading} />;
 }
 
 function SectionHeader({ id, title, subtitle, icon }) {
@@ -647,7 +618,7 @@ const RANK_ORDER = [
 ];
 
 const REPORT_FILTER_FIELDS = {
-  section: 'value',
+  research: 'value',
   track: 'value',
   quarter: 'value',
   date_from: 'text',
@@ -655,24 +626,19 @@ const REPORT_FILTER_FIELDS = {
   year: 'value',
   department: 'value',
   campus: 'value',
-  stage: 'value',
 };
 
-const REPORT_STAGES = [
-  'draft', 'submitted', 'research_hearing', 'in_house_review', 'review_completed',
-  'revision', 'deferred', 'approved', 'ongoing', 'suspended', 'completed', 'terminated', 'rejected',
+const RESEARCH_REPORT_OPTIONS = [
+  { value: 'publications', label: 'Publications' },
+  { value: 'proposals', label: 'Proposals' },
+  { value: 'complete_papers', label: 'Complete Papers' },
+  { value: 'ongoing', label: 'Ongoing' },
 ];
 
-const REPORT_SECTIONS = [
-  { id: 'sec-overview', label: 'Overview' },
-  { id: 'sec-colleges', label: 'Colleges' },
-  { id: 'sec-campuses', label: 'Campuses' },
-  { id: 'sec-ranks', label: 'Academic Ranks' },
-  { id: 'sec-publications', label: 'Publications' },
-  { id: 'sec-stalled', label: 'Stalled' },
-  { id: 'sec-outcomes', label: 'Outcomes' },
-  { id: 'sec-funding', label: 'Funding' },
-];
+const PROPOSAL_REPORT_SECTIONS = new Set([
+  'sec-overview', 'sec-colleges', 'sec-campuses', 'sec-ranks',
+  'sec-stalled', 'sec-funding',
+]);
 
 export default function Reports() {
   const currentYear = new Date().getFullYear();
@@ -681,10 +647,9 @@ export default function Reports() {
   /* ── filters (kept in the URL, like the other list pages) ── */
   const filters = useFilters(REPORT_FILTER_FIELDS);
   const {
-    section,
+    research,
     year,
     department,
-    stage,
     campus,
     track: rawTrack,
     quarter: rawQuarter,
@@ -696,9 +661,22 @@ export default function Reports() {
   const quarter = rawQuarter || 'all';
   const dateFrom = rawDateFrom || '';
   const dateTo = rawDateTo || '';
+  const hasOutputFilter = track && track !== 'all';
+  const hasAnyReportFilter = Boolean(
+    research || (year && year !== 'all') || department || campus || hasOutputFilter
+    || (quarter && quarter !== 'all') || dateFrom || dateTo
+  );
 
-  // Which report section to show; unset stacks every section.
-  const showSection = id => !section || section === id;
+  // Research category controls the relevant report sections without exposing
+  // overlapping Section and Stage filters.
+  const showSection = id => {
+    if (id === 'sec-outcomes' && hasAnyReportFilter) return false;
+    if (!research) return !(id === 'sec-publications' && hasOutputFilter);
+    if (research === 'publications') return id === 'sec-publications';
+    if (research === 'ongoing' && id === 'sec-stalled') return false;
+    return PROPOSAL_REPORT_SECTIONS.has(id);
+  };
+  const showPublicationComparisons = !research && !hasOutputFilter;
 
   const handleQuarterChange = (q) => {
     const yr = year && year !== 'all' ? year : currentYear;
@@ -751,32 +729,37 @@ export default function Reports() {
   const [error, setError]             = useState('');
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
-  const fetchAll = useCallback(() => {
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     setLoading(true); setError('');
     const q = new URLSearchParams();
     if (year && year !== 'all')             q.set('year', year);
     if (department && department !== 'all') q.set('department', department);
-    if (stage && stage !== 'all')           q.set('stage', stage);
     if (campus && campus !== 'all')         q.set('campus', campus);
-    if (track && track !== 'all')           q.set('track', track);
+    if (research === 'proposals')           q.set('submission_type', 'proposal');
+    if (research === 'complete_papers')     q.set('submission_type', 'complete_paper');
+    if (research === 'ongoing')             q.set('track', 'ongoing');
+    else if (track && track !== 'all')       q.set('track', track);
     if (quarter && quarter !== 'all')       q.set('quarter', quarter);
     if (dateFrom)                           q.set('date_from', dateFrom);
     if (dateTo)                             q.set('date_to', dateTo);
     const p = Object.fromEntries(q);
 
     Promise.all([
-      reportsApi.stats(p),
-      reportsApi.byDepartment(p),
-      reportsApi.monthlyTrend(year ? { year } : {}),
-      reportsApi.budgetDistribution(),
-      reportsApi.turnaround(p),
-      reportsApi.byCampus(p),
-      reportsApi.byRank(p),
-      reportsApi.byCollege(p),
-      reportsApi.publicationStats(p),
-      reportsApi.outcomesMonitoring(),
-      reportsApi.byFundingSource(),
+      reportsApi.stats(p, signal),
+      reportsApi.byDepartment(p, signal),
+      reportsApi.monthlyTrend(p, signal),
+      reportsApi.budgetDistribution(p, signal),
+      reportsApi.turnaround(p, signal),
+      reportsApi.byCampus(p, signal),
+      reportsApi.byRank(p, signal),
+      reportsApi.byCollege(p, signal),
+      reportsApi.publicationStats(p, signal),
+      reportsApi.outcomesMonitoring(signal),
+      reportsApi.byFundingSource(p, signal),
     ]).then(([s, d, t, b, ta, camp, rank, col, pub, outc, fund]) => {
+      if (signal.aborted) return;
       setStats(s.data);
       setDepts(d.data);
       setTrend(t.data);
@@ -788,30 +771,35 @@ export default function Reports() {
       setPubStats(pub.data);
       setOutcomes(outc.data);
       setFundingSourceRows(fund.data);
-    }).catch(e => setError(e.response?.data?.error || 'Failed to load reports.'))
-      .finally(() => setLoading(false));
-  }, [year, department, stage, campus, track, quarter, dateFrom, dateTo]);
+    }).catch(e => {
+      if (!signal.aborted) setError(e.response?.data?.error || 'Failed to load reports.');
+    }).finally(() => {
+      if (!signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [research, year, department, campus, track, quarter, dateFrom, dateTo]);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
   useEffect(() => { document.title = 'Reports & Analytics | EVSU RMEIMS'; }, []);
 
   const proposals   = stats?.proposals  || {};
   const years       = stats?.years      || [];
   const departments = stats?.departments || [];
+  const researchLabel = RESEARCH_REPORT_OPTIONS.find(option => option.value === research)?.label || 'All Research';
+  const reportSubject = research === 'complete_papers'
+    ? { singular: 'Complete Paper', plural: 'Complete Papers' }
+    : research === 'ongoing'
+      ? { singular: 'Ongoing Research', plural: 'Ongoing Research' }
+      : { singular: 'Proposal', plural: 'Proposals' };
 
   const filterFields = [
     // ── Primary row (always visible) ────────────────────────────────────────
-    { key: 'section', type: 'select', label: 'Section', allLabel: 'All Sections', options: REPORT_SECTIONS.map(s => ({ value: s.id, label: s.label })) },
     {
-      key: 'track',
-      type: 'custom',
-      label: 'Pathway',
-      render: () => (
-        <ResearchTrackDropdown
-          value={track}
-          onChange={val => filters.set('track', val)}
-        />
-      ),
+      key: 'research',
+      type: 'select',
+      label: 'Research',
+      allLabel: 'All Research',
+      options: RESEARCH_REPORT_OPTIONS,
+      onChange: value => filters.setMany({ research: value, track: '' }),
     },
     {
       key: 'quarter_year',
@@ -843,7 +831,15 @@ export default function Reports() {
     // ── Secondary row (behind "More filters") ───────────────────────────────
     { key: 'department', type: 'select', label: 'Department', allLabel: 'All Departments', options: departments.map(d => ({ value: d })) },
     { key: 'campus',     type: 'select', label: 'Campus',     allLabel: 'All Campuses',     options: campusNames.map(c => ({ value: c })) },
-    { key: 'stage',      type: 'select', label: 'Stage',      allLabel: 'All Stages',       options: REPORT_STAGES.map(s => ({ value: s, label: STAGE_LABELS[s] || s })) },
+    ...(!['publications', 'ongoing'].includes(research) ? [{
+      key: 'track',
+      type: 'select',
+      label: 'Output Type',
+      allLabel: 'All Output Types',
+      options: TRACK_OPTIONS
+        .filter(option => !['all', 'ongoing', 'publication'].includes(option.key))
+        .map(option => ({ value: option.key, label: option.label })),
+    }] : []),
   ];
 
   /* ── export handlers ── */
@@ -853,10 +849,13 @@ export default function Reports() {
       const q = new URLSearchParams();
       if (year)       q.set('year', year);
       if (department) q.set('department', department);
-      if (stage)      q.set('stage', stage);
       if (campus)     q.set('campus', campus);
+      if (research === 'proposals')       q.set('submission_type', 'proposal');
+      if (research === 'complete_papers') q.set('submission_type', 'complete_paper');
+      if (research === 'ongoing')         q.set('track', 'ongoing');
+      else if (track && track !== 'all')   q.set('track', track);
       const res = await reportsApi.exportExcelBlob(Object.fromEntries(q));
-      saveBlobResponse(res, `evsu-proposals-report-${todayStamp()}.xlsx`);
+      saveBlobResponse(res, `evsu-${research || 'research'}-report-${todayStamp()}.xlsx`);
     } catch {
       setError('Could not export Excel spreadsheet. Please try again.');
     } finally {
@@ -1086,30 +1085,27 @@ export default function Reports() {
           <div style={{ textAlign: 'right', fontSize: '0.72rem', color: '#6b6b6b', lineHeight: 1.6 }}>
             <div><strong>Generated:</strong> {new Date().toLocaleDateString('en-PH', { dateStyle: 'long' })}</div>
             <div><strong>Year:</strong> {year || 'All'} · <strong>Campus:</strong> {campus || 'All'}</div>
-            <div><strong>Department:</strong> {department || 'All'} · <strong>Stage:</strong> {stage ? (STAGE_LABELS[stage] || stage) : 'All'}</div>
+            <div><strong>Department:</strong> {department || 'All'} · <strong>Research:</strong> {researchLabel}</div>
           </div>
         </div>
       )}
 
       {/* ── Page Header ── */}
       <div className="content__header" style={{ marginBottom: 'var(--space-5)' }} data-html2canvas-ignore="true">
-        <div>
-          <h1 className="content__title">Reports &amp; Analytics</h1>
-          <p className="content__subtitle">
-            Institutional research overview across departments, colleges, campuses, and academic ranks.
-          </p>
-        </div>
+        <h1 className="content__title">Analytics</h1>
         <div className="content__actions">
-          <button className="btn btn--ghost" onClick={handleExportPdf} disabled={exportingPdf}>
+          <button className="btn btn--ghost" onClick={handleExportPdf} disabled={exportingPdf || loading || Boolean(error)}>
             {exportingPdf
               ? <><i className="fas fa-spinner fa-spin" /> Exporting…</>
               : <><i className="fas fa-file-pdf" /> Export PDF</>}
           </button>
-          <button className="btn btn--primary" onClick={handleExportExcel} disabled={exportingExcel}>
-            {exportingExcel
-              ? <><i className="fas fa-spinner fa-spin" /> Exporting…</>
-              : <><i className="fas fa-file-excel" /> Export Excel</>}
-          </button>
+          {research !== 'publications' && (
+            <button className="btn btn--primary" onClick={handleExportExcel} disabled={exportingExcel}>
+              {exportingExcel
+                ? <><i className="fas fa-spinner fa-spin" /> Exporting…</>
+                : <><i className="fas fa-file-excel" /> Export Excel</>}
+            </button>
+          )}
         </div>
       </div>
 
@@ -1121,19 +1117,19 @@ export default function Reports() {
 
       {/* ── Filters ── */}
       <div data-html2canvas-ignore="true">
-        <FilterBar fields={filterFields} filters={filters} primaryCount={4} />
+        <FilterBar fields={filterFields} filters={filters} primaryCount={3} />
       </div>
 
       {showSection('sec-overview') && (<>
       {/* ════════════════════════════════════════════════
           § 1 — PROPOSAL OVERVIEW
           ════════════════════════════════════════════════ */}
-      <SectionHeader id="sec-overview" title="Proposal Overview" subtitle="Filtered by the selections above" icon="fas fa-file-alt" />
+      <SectionHeader id="sec-overview" title={`${reportSubject.singular} Overview`} subtitle="Filtered by the selections above" icon="fas fa-file-alt" />
 
       {/* KPI row — 6 cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 14, marginBottom: 20 }}>
+      <div className="summary-cards" style={{ marginBottom: 20 }}>
         {[
-          { label: 'Total Proposals',   value: fmt(proposals.total, '', '', '0'),                 icon: 'fas fa-file-alt',       accentColor: C.info },
+          { label: `Total ${reportSubject.plural}`, value: fmt(proposals.total, '', '', '0'),     icon: 'fas fa-file-alt',       accentColor: C.info },
           { label: 'Approval Rate',     value: proposals.approval_rate != null ? `${proposals.approval_rate}%` : '—', icon: 'fas fa-percent', accentColor: C.success },
           { label: 'Avg. Budget',       value: fmtBudget(proposals.avg_budget),                   icon: 'fas fa-coins',          accentColor: C.accent },
           { label: 'Avg. Duration',     value: fmtDays(proposals.avg_duration_days),              icon: 'fas fa-calendar-check', accentColor: C.warning },
@@ -1144,7 +1140,7 @@ export default function Reports() {
 
       {/* Charts row 1: dept bar + monthly trend */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 16, marginBottom: 16 }}>
-        <ChartCard title="Proposals by Department" subtitle="Total vs completed per department">
+        <ChartCard title={`${reportSubject.plural} by Department`} subtitle="Total vs completed per department">
           {loading
             ? <SpinnerBox />
             : depts.filter(d => Number(d.total) > 0).length === 0
@@ -1162,7 +1158,7 @@ export default function Reports() {
 
       {/* Charts row 2: budget donut + dept table */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, marginBottom: 0 }}>
-        <ChartCard title="Budget Distribution" subtitle="Proposals by budget range">
+        <ChartCard title="Budget Distribution" subtitle={`${reportSubject.plural} by budget range`}>
           {loading
             ? <SpinnerBox h={260} />
             : <div style={{ height: 260 }}><Doughnut data={budgetData} options={DONUT_OPTS} /></div>}
@@ -1201,13 +1197,15 @@ export default function Reports() {
               ? <EmptyChart text="No college data for the selected filters." />
               : <div style={{ height: 260 }}><Bar data={collegeChartData} options={baseBar()} /></div>}
         </ChartCard>
-        <ChartCard title="Publications by College" subtitle="Published works per college (same year filter)">
-          {loading
-            ? <SpinnerBox />
-            : pubByCollegeRows.length === 0
-              ? <EmptyChart text="No publication data for the selected filters." />
-              : <div style={{ height: 260 }}><Bar data={pubByCollegeChartData} options={baseBar()} /></div>}
-        </ChartCard>
+        {showPublicationComparisons && (
+          <ChartCard title="Publications by College" subtitle="Published works per college (same filters)">
+            {loading
+              ? <SpinnerBox />
+              : pubByCollegeRows.length === 0
+                ? <EmptyChart text="No publication data for the selected filters." />
+                : <div style={{ height: 260 }}><Bar data={pubByCollegeChartData} options={baseBar()} /></div>}
+          </ChartCard>
+        )}
       </div>
 
       <ChartCard title="College Summary" subtitle="Department to college aggregated performance">
@@ -1242,13 +1240,15 @@ export default function Reports() {
               ? <EmptyChart text="No campus data for the selected filters." />
               : <div style={{ height: 260 }}><Bar data={campusChartData} options={baseBar()} /></div>}
         </ChartCard>
-        <ChartCard title="Publications by Campus" subtitle="Published works per campus (same year filter)">
-          {loading
-            ? <SpinnerBox />
-            : pubByCampusRows.length === 0
-              ? <EmptyChart text="No publication data for the selected filters." />
-              : <div style={{ height: 260 }}><Bar data={pubByCampusChartData} options={baseBar()} /></div>}
-        </ChartCard>
+        {showPublicationComparisons && (
+          <ChartCard title="Publications by Campus" subtitle="Published works per campus (same filters)">
+            {loading
+              ? <SpinnerBox />
+              : pubByCampusRows.length === 0
+                ? <EmptyChart text="No publication data for the selected filters." />
+                : <div style={{ height: 260 }}><Bar data={pubByCampusChartData} options={baseBar()} /></div>}
+          </ChartCard>
+        )}
       </div>
 
       <ChartCard title="Campus Summary" subtitle="Performance breakdown across all 6 EVSU campuses">
@@ -1283,13 +1283,15 @@ export default function Reports() {
               ? <EmptyChart h={300} text="No rank data for the selected filters." />
               : <div style={{ height: 300 }}><Bar data={rankChartData} options={baseBar(true)} /></div>}
         </ChartCard>
-        <ChartCard title="Publications by Rank" subtitle="Published works per academic rank (same year filter)">
-          {loading
-            ? <SpinnerBox h={300} />
-            : pubByRankSorted.length === 0
-              ? <EmptyChart h={300} text="No publication data for the selected filters." />
-              : <div style={{ height: 300 }}><Bar data={pubByRankChartData} options={baseBar(true)} /></div>}
-        </ChartCard>
+        {showPublicationComparisons && (
+          <ChartCard title="Publications by Rank" subtitle="Published works per academic rank (same filters)">
+            {loading
+              ? <SpinnerBox h={300} />
+              : pubByRankSorted.length === 0
+                ? <EmptyChart h={300} text="No publication data for the selected filters." />
+                : <div style={{ height: 300 }}><Bar data={pubByRankChartData} options={baseBar(true)} /></div>}
+          </ChartCard>
+        )}
       </div>
 
       <ChartCard title="Rank Summary" subtitle="Distribution of faculty ranks actively producing research">
@@ -1369,12 +1371,12 @@ export default function Reports() {
           ════════════════════════════════════════════════ */}
       <SectionHeader
         id="sec-stalled"
-        title="Stalled Proposals"
+        title={`Stalled ${reportSubject.plural}`}
         subtitle={`Pending review for more than ${turnaround?.stalled_threshold_days ?? 14} days`}
         icon="fas fa-triangle-exclamation"
       />
 
-      <ChartCard title="Proposals requiring attention" style={{ marginBottom: 0 }}>
+      <ChartCard title={`${reportSubject.plural} requiring attention`} style={{ marginBottom: 0 }}>
         <DataTable
           loading={loading}
           columns={[
@@ -1404,11 +1406,11 @@ export default function Reports() {
         icon="fas fa-arrow-up-right-dots"
       />
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 14, marginBottom: 20 }}>
+      <div className="summary-cards" style={{ marginBottom: 20 }}>
         {[
           { label: 'Overdue Studies',   value: fmt(outcomes?.overdue, '', '', '0'),      icon: 'fas fa-clock',          accentColor: C.warning },
           { label: 'Completed',         value: fmt(outcomes?.completed, '', '', '0'),    icon: 'fas fa-flag-checkered', accentColor: C.success },
-          { label: 'Published',         value: fmt(outcomes?.published, '', '', '0'),    icon: 'fas fa-book-open',      accentColor: C.info },
+          { label: 'Verified Publications', value: fmt(outcomes?.published, '', '', '0'), icon: 'fas fa-book-open', accentColor: C.info },
           { label: 'Policy-Linked',     value: fmt(outcomes?.policy_linked, '', '', '0'), icon: 'fas fa-landmark',       accentColor: C.primary },
         ].map(card => <KpiCard key={card.label} {...card} loading={loading} />)}
       </div>

@@ -21,6 +21,8 @@ import CertificateSettingsModal from '../../components/certificates/CertificateS
 import RequestCertificateModal from '../../components/certificates/RequestCertificateModal.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import LoadError from '../../components/ui/LoadError.jsx';
+import SummaryCard from '../../components/ui/SummaryCard.jsx';
+import './ResearchCertificates.css';
 
 const STATUS_TABS = [
   { key: 'all', label: 'All Requests' },
@@ -47,7 +49,7 @@ function loadCertifiableRecords(type) {
 }
 
 const NO_RECORDS = {
-  published: 'No published papers on record yet. Add one under Plans → Publication first.',
+  published: 'No published papers on record yet. Add one from a completed record in All Research.',
   completed: 'None of your research projects is marked completed yet.',
   ongoing: 'None of your research projects is on-going right now.',
   ip_products: 'No IP filing on record. Set the IP status to "Filed" or "Registered/Granted" under Technology Transfer first.',
@@ -293,56 +295,10 @@ export default function ResearchCertificates() {
         )}
       </div>
 
-      {/* Metrics Banner */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: 'var(--space-4)',
-          marginBottom: 'var(--space-6)',
-        }}
-      >
-        <div className="card" style={{ padding: 'var(--space-4)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-          <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(217, 119, 6, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#D97706', fontSize: '1.2rem' }}>
-            <i className="fas fa-clock" />
-          </div>
-          <div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1 }}>
-              {pendingCount}
-            </div>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginTop: 4 }}>
-              Pending Approval
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: 'var(--space-4)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-          <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(22, 163, 74, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#16A34A', fontSize: '1.2rem' }}>
-            <i className="fas fa-building-circle-check" />
-          </div>
-          <div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1 }}>
-              {readyCount}
-            </div>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginTop: 4 }}>
-              Ready for Pickup
-            </div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: 'var(--space-4)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-          <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(37, 99, 235, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#2563EB', fontSize: '1.2rem' }}>
-            <i className="fas fa-certificate" />
-          </div>
-          <div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1 }}>
-              {certificates.length}
-            </div>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginTop: 4 }}>
-              Total Processed
-            </div>
-          </div>
-        </div>
+      <div className="summary-cards certificate-metrics">
+        <SummaryCard label="Pending Approval" value={pendingCount} icon="fa-clock" className="certificate-metric--warning" />
+        <SummaryCard label="Ready for Pickup" value={readyCount} icon="fa-building-circle-check" className="certificate-metric--success" />
+        <SummaryCard label="Total Processed" value={certificates.length} icon="fa-certificate" className="certificate-metric--info" />
       </div>
 
       {/* Main Card Shell */}
@@ -447,7 +403,7 @@ export default function ResearchCertificates() {
             </p>
           </div>
         ) : (
-          <div className="table-scroll" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
+          <div className="table-scroll" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', overflowX: 'auto', overflowY: 'hidden' }}>
             <table className="table" style={{ margin: 0 }}>
               <thead style={{ background: 'var(--bg-body)' }}>
                 <tr>
@@ -834,7 +790,7 @@ export default function ResearchCertificates() {
         )}
       >
         {!pickerTypeInfo ? (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-3)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 'var(--space-3)' }}>
             {CERTIFICATE_TYPES.map((t) => (
               <button
                 key={t.key}

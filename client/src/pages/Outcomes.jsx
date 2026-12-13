@@ -400,7 +400,7 @@ export default function Outcomes() {
                           {canWrite && (
                             <td style={{ paddingRight: 24, whiteSpace: 'nowrap' }}>
                               <button
-                                className="btn btn--ghost btn--icon btn--sm"
+                                className="btn btn--warning btn--icon btn--sm"
                                 title="Edit indicator"
                                 onClick={() => setEditingIndicator({
                                   id: ind.id,
@@ -414,7 +414,7 @@ export default function Outcomes() {
                                 <i className="fas fa-pencil-alt" />
                               </button>
                               <button
-                                className="btn btn--ghost btn--icon btn--sm"
+                                className="btn btn--danger btn--icon btn--sm"
                                 title="Delete indicator"
                                 style={{ color: 'var(--color-danger)', marginLeft: 2 }}
                                 onClick={() => handleDeleteIndicator(ind)}
@@ -508,7 +508,7 @@ export default function Outcomes() {
                           {canWrite && (
                             <td style={{ paddingRight: 24, whiteSpace: 'nowrap' }}>
                               <button
-                                className="btn btn--ghost btn--icon btn--sm"
+                                className="btn btn--warning btn--icon btn--sm"
                                 title="Edit milestone"
                                 onClick={() => setEditingMilestone({
                                   id: m.id,
@@ -519,7 +519,7 @@ export default function Outcomes() {
                                 <i className="fas fa-pencil-alt" />
                               </button>
                               <button
-                                className="btn btn--ghost btn--icon btn--sm"
+                                className="btn btn--danger btn--icon btn--sm"
                                 title="Delete milestone"
                                 style={{ color: 'var(--color-danger)', marginLeft: 2 }}
                                 onClick={() => handleDeleteMilestone(m)}

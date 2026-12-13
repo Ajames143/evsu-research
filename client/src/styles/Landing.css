@@ -162,8 +162,10 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
+
+.evsu-masthead__container > nav { min-width: 0; }
 
 .evsu-nav__link {
   font-size: 0.825rem;

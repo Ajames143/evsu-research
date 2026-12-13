@@ -1,22 +1,36 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { authApi } from '../api/authApi';
+import TurnstileWidget, { resetTurnstile } from '../components/ui/TurnstileWidget.jsx';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
+  const [captcha, setCaptcha] = useState({ enabled: false, siteKey: null });
+  const [captchaToken, setCaptchaToken] = useState('');
+
+  useEffect(() => {
+    authApi.captchaConfig()
+      .then(res => setCaptcha(res.data))
+      .catch(() => setCaptcha({ enabled: false, siteKey: null }));
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (captcha.enabled && !captchaToken) {
+      setError('Please complete the human verification check.');
+      return;
+    }
     setError('');
     setLoading(true);
     try {
-      await authApi.forgotPassword(email);
+      await authApi.forgotPassword(email, captchaToken);
       setSent(true);
     } catch (err) {
       setError(err.response?.data?.error || 'Something went wrong. Please try again.');
+      if (captcha.enabled) { setCaptchaToken(''); resetTurnstile(); }
     } finally { setLoading(false); }
   };
 
@@ -79,10 +93,16 @@ export default function ForgotPassword() {
               </div>
             </div>
 
+            {captcha.enabled && (
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 'var(--space-4)' }}>
+                <TurnstileWidget siteKey={captcha.siteKey} onVerify={setCaptchaToken} onError={setError} />
+              </div>
+            )}
+
             <button
               type="submit"
               className="btn btn--primary btn--full btn--lg"
-              disabled={loading}
+              disabled={loading || (captcha.enabled && !captchaToken)}
               style={{ marginTop: 'var(--space-2)' }}
             >
               {loading

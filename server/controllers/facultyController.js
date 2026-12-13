@@ -12,7 +12,12 @@ const FacultyController = {
   }),
 
   profile: handle(async (req, res) => {
-    res.json(await FacultyService.profile(toId(req.params.id)));
+    const result = await FacultyService.profile(toId(req.params.id));
+    if (req.user.role === 'monitoring_viewer') {
+      delete result.faculty.phone;
+      delete result.faculty.employee_id;
+    }
+    res.json(result);
   }),
 
   create: handle(async (req, res) => {

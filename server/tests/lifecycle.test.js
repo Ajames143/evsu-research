@@ -32,6 +32,36 @@ describe('research lifecycle profile', () => {
     expect(stateOf(r, 'in_house_review').text).toBe('For In-House Review');
   });
 
+  it('keeps a draft paper from marking implementation complete', () => {
+    const result = buildLifecycle({ papers: [{ id: 5, stage: 'draft' }] }, TODAY);
+    expect(stateOf(result, 'implementation')).toMatchObject({ state: 'not_started', text: 'No implementation status recorded' });
+    expect(stateOf(result, 'in_house_review')).toMatchObject({ state: 'not_started', text: 'Complete Paper draft — not submitted' });
+    expect(result.follow_ups).toEqual([]);
+  });
+
+  it('shows reported ongoing work separately from a draft paper or proposal', () => {
+    const paper = buildLifecycle({ papers: [{ id: 5, stage: 'draft', is_ongoing_study: 1 }] }, TODAY);
+    expect(stateOf(paper, 'implementation').state).toBe('in_progress');
+    expect(stateOf(paper, 'in_house_review').state).toBe('not_started');
+
+    const proposal = buildLifecycle({ proposal: { id: 1, stage: 'draft' } }, TODAY);
+    expect(stateOf(proposal, 'hearing')).toMatchObject({ state: 'not_started', text: 'Proposal draft — not submitted' });
+  });
+
+  it('keeps filed ongoing studies in progress and respects a recorded suspension', () => {
+    const papers = [{ id: 5, stage: 'submitted', is_ongoing_study: 1 }];
+    expect(stateOf(buildLifecycle({ papers }, TODAY), 'implementation').state).toBe('in_progress');
+    const proposal = { id: 1, stage: 'suspended' };
+    expect(stateOf(buildLifecycle({ proposal, papers }, TODAY), 'implementation'))
+      .toMatchObject({ state: 'attention', text: 'Suspended' });
+  });
+
+  it('uses the paper currently in review ahead of an older rejected paper', () => {
+    const papers = [{ id: 2, stage: 'rejected' }, { id: 3, stage: 'in_house_review' }];
+    expect(stateOf(buildLifecycle({ papers }, TODAY), 'in_house_review'))
+      .toMatchObject({ state: 'in_progress', record_id: 3 });
+  });
+
   it('counts evidenced outputs as done only once verified', () => {
     const reported = buildLifecycle({ publications: [{ id: 1, verification_status: 'for_verification' }] }, TODAY);
     expect(stateOf(reported, 'publication')).toMatchObject({ state: 'in_progress', text: 'Reported — awaiting verification' });
@@ -77,6 +107,20 @@ describe('research lifecycle profile', () => {
 
     const granted = buildLifecycle({ transfers: [{ id: 1, stage: 'utilized', ip_status: 'granted', status: 'active', verification_status: 'verified' }] }, TODAY);
     expect(stateOf(granted, 'ip')).toMatchObject({ state: 'done', text: 'Registered/Granted' });
+  });
+
+  it('tags returned outputs as needing attention and unsubmitted outputs as not started', () => {
+    const result = buildLifecycle({
+      publications: [{ publication_status: 'not_submitted' }],
+      conferences: [{ conference_status: 'submitted', verification_status: 'returned' }],
+      transfers: [{ stage: 'for_assessment', ip_status: 'granted', status: 'active', verification_status: 'returned' }],
+      commercialization: [{ stage: 'commercialized', verification_status: 'returned' }],
+      policyUtilizations: [{ stage: 'submitted_to_stakeholder', verification_status: 'returned' }],
+    }, TODAY);
+    expect(stateOf(result, 'publication')).toMatchObject({ state: 'not_started', text: 'Not Submitted' });
+    for (const key of ['conference', 'ip', 'tech_transfer', 'commercialization', 'policy']) {
+      expect(stateOf(result, key)).toMatchObject({ state: 'attention', text: 'Returned for correction' });
+    }
   });
 
   it('lists what finished research has not progressed to', () => {

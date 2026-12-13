@@ -2,6 +2,8 @@ const path = require('path');
 const fileAccessRepository = require('../repositories/fileAccessRepository');
 const proposalRepository   = require('../repositories/proposalRepository');
 const chatRepository       = require('../repositories/chatRepository');
+const reviewRepository     = require('../repositories/reviewRepository');
+const OrgScopeService      = require('../services/orgScopeService');
 
 /**
  * Authorization for /uploads/*.
@@ -41,14 +43,23 @@ function isManager(role) {
   return MANAGER_ROLES.includes(role);
 }
 
+function mayReadResearchEvidence(role) {
+  return isManager(role) || role === 'monitoring_viewer';
+}
+
 async function canReadProposalDocument(user, storedPath) {
   const doc = await fileAccessRepository.findProposalDocumentOwner(storedPath);
   if (!doc) return false;
-  if (isManager(user.role)) return true;
+  if (mayReadResearchEvidence(user.role)) return OrgScopeService.covers(user, doc.instructor_id);
+
+  if (user.instructor_id && doc.instructor_id === user.instructor_id) return true;
+
+  // A reviewer needs the paper's evidence to score it, but only while an
+  // explicit assignment links this account to this submission.
+  if (await reviewRepository.findOwnAssignment(doc.proposal_id, user.id)) return true;
 
   // Faculty: owner, or a named author on the submission.
   if (!user.instructor_id) return false;
-  if (doc.instructor_id === user.instructor_id) return true;
 
   const authored = await proposalRepository.findAuthorship(doc.proposal_id, user.instructor_id);
   return !!authored;
@@ -82,7 +93,7 @@ async function canReadPolicyDocument(user, storedPath) {
 async function canReadPresentationDocument(user, storedPath) {
   const row = await fileAccessRepository.findPresentationDocumentOwner(storedPath);
   if (!row) return false;
-  if (isManager(user.role)) return true;
+  if (mayReadResearchEvidence(user.role)) return OrgScopeService.covers(user, row.instructor_id);
   return !!user.instructor_id && row.instructor_id === user.instructor_id;
 }
 
@@ -94,7 +105,7 @@ async function canReadPresentationDocument(user, storedPath) {
 async function canReadPublicationFile(user, storedPath) {
   const row = await fileAccessRepository.findPublicationFileOwner(storedPath);
   if (!row) return false;
-  if (isManager(user.role)) return true;
+  if (mayReadResearchEvidence(user.role)) return OrgScopeService.covers(user, row.instructor_id);
   if (!user.instructor_id) return false;
   if (row.instructor_id === user.instructor_id) return true;
 

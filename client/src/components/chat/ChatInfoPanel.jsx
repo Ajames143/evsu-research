@@ -225,7 +225,7 @@ export default function ChatInfoPanel({ conversation, participants, onClose, onA
                         {u.first_name} {u.last_name}
                       </div>
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textTransform: 'capitalize' }}>
-                        {u.role}
+                        {ROLE_LABELS[u.role] || u.role}
                       </div>
                     </div>
                     {/* Checkbox */}

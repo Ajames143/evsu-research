@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import ResearchOutputBackLink from '../proposals/ResearchOutputBackLink.jsx';
 import Sidebar from './Sidebar.jsx';
 import Topbar  from './Topbar.jsx';
 import { useToast } from '../ui/Toast.jsx';
@@ -27,13 +28,14 @@ const FALLBACK_TITLES = [
   ['/progress',             'Progress Reports'],
   ['/compliance',           'Compliance'],
   ['/outcomes',             'Outcomes'],
-  ['/plans',                'Accomplishment'],
   ['/presentations',        'Presentations'],
   ['/commercialization',    'Commercialization'],
-  ['/certificates',         'Certificates'],
+  ['/certificates',         'Certifications'],
   ['/notifications',        'Notifications'],
   ['/audit',                'Audit Log'],
-  ['/monitoring',           'Monitoring & Evaluation'],
+  ['/monitoring/dashboard', 'M&E Officer Dashboard'],
+  ['/monitoring/projects/', 'Research Details'],
+  ['/monitoring',           'All Research'],
   ['/403',                  'Access Denied'],
 ];
 
@@ -122,7 +124,7 @@ export default function AppLayout() {
   }, []);
 
   return (
-    <div className="app">
+    <div className="app app--control-panel">
       {/* Keyboard users land on the sidebar's ~20 links before reaching content
           on every navigation; this lets them jump straight past it. */}
       <a href="#main-content" className="sr-only sr-only--focusable">Skip to main content</a>
@@ -141,6 +143,7 @@ export default function AppLayout() {
       <div className="main">
         <Topbar collapsed={collapsed} onToggle={toggleSidebar} />
         <main className="content" id="main-content" tabIndex={-1}>
+          <ResearchOutputBackLink />
           <Outlet />
         </main>
         <IdleWarning />
