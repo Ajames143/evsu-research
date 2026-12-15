@@ -61,8 +61,9 @@ function orgScopeOf(user) {
   if (!ORG_SCOPED_ROLES.includes(user?.role)) return null;
   const campus = user.scope_campus || null;
   const college = user.scope_college || null;
-  if (!campus && !college) return user.role === 'coordinator' ? { none: true } : null;
-  return { campus, college };
+  const departmentId = user.scope_department_id ? Number(user.scope_department_id) : null;
+  if (!campus && !college && !departmentId) return user.role === 'coordinator' ? { none: true } : null;
+  return { campus, college, departmentId };
 }
 
 /** True when the user sees only part of the university. */
@@ -73,7 +74,8 @@ function isOrgScoped(user) {
 /**
  * SQL limiting rows to the user's scope, by the faculty id that owns each row.
  * A record belongs to its researcher's campus (their profile's, else their
- * department's) and their department's college. `facultyIdExpr` is a column
+ * department's), their department's college and, when the scope names one, their
+ * department (migration 115). `facultyIdExpr` is a column
  * reference from server code, never request input.
  *
  * @returns {{ sql: string, params: any[] }} — `1 = 1` when unrestricted
@@ -87,6 +89,7 @@ function orgScopeSql(user, facultyIdExpr) {
   const params = [];
   if (scope.campus)  { conds.push("COALESCE(NULLIF(scope_f.campus, ''), scope_d.campus) = ?"); params.push(scope.campus); }
   if (scope.college) { conds.push('scope_d.college = ?'); params.push(scope.college); }
+  if (scope.departmentId) { conds.push('scope_f.department_id = ?'); params.push(scope.departmentId); }
   return {
     sql: `EXISTS (SELECT 1 FROM faculty scope_f
                    LEFT JOIN departments scope_d ON scope_d.id = scope_f.department_id

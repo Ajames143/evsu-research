@@ -1,5 +1,6 @@
 const { BaseRepository } = require('../data/BaseRepository');
 const { VERIFIABLE_TYPES, VERIFICATION_STATUS } = require('../domain/verification');
+const { buildPatch } = require('../core/sqlPatch');
 
 /**
  * The verification queue: one row shape across every verifiable table.
@@ -9,7 +10,7 @@ function queueSelect(type) {
   const { table, titleColumn, dateColumn, linkIdColumn } = VERIFIABLE_TYPES[type];
   return `
     SELECT '${type}' AS record_type, r.id, r.${titleColumn} AS title,
-           r.${dateColumn} AS record_date, r.instructor_id,
+           r.${dateColumn} AS record_date, ${type === 'publication' ? 'r.publication_year' : 'NULL'} AS record_year, r.instructor_id,
            ${linkIdColumn ? `r.${linkIdColumn}` : 'NULL'} AS link_id,
            r.verification_status, r.verification_remarks, r.verified_at,
            r.updated_at, f.first_name, f.last_name, d.name AS department,
@@ -58,13 +59,85 @@ class VerificationRepository extends BaseRepository {
     return this.value(`SELECT COUNT(*) AS total FROM (${sql}) q`, params);
   }
 
-  findPage(filters, { perPage, offset }) {
+  /**
+   * Newest (most recently submitted or changed) first, so a new record leads
+   * the table. Verify All passes oldestFirst so long waiters are cleared first.
+   */
+  findQueueRows(filters, pagination, { oldestFirst = false } = {}) {
     const { sql, params } = this.union(filters);
-    // Oldest first while waiting, so nothing sits at the bottom of the pile.
-    return this.rows(
-      `SELECT * FROM (${sql}) q ORDER BY q.updated_at ASC, q.id ASC LIMIT ? OFFSET ?`,
-      [...params, perPage, offset]
-    );
+    const dir = oldestFirst ? 'ASC' : 'DESC';
+    const ordered = `SELECT * FROM (${sql}) q ORDER BY q.updated_at ${dir}, q.id ${dir}, q.record_type ASC`;
+    if (!pagination) return this.rows(ordered, params);
+    return this.rows(`${ordered} LIMIT ? OFFSET ?`, [...params, pagination.perPage, pagination.offset]);
+  }
+
+  findImportFaculty() {
+    return this.rows(`SELECT f.id, f.first_name, f.middle_name, f.last_name, f.orcid, f.department_id
+      FROM faculty f JOIN users u ON u.id = f.user_id WHERE u.deleted_at IS NULL`);
+  }
+
+  async lockImportFaculty(ids, conn) {
+    const rows = await this.rows('SELECT id FROM faculty WHERE id IN (?) ORDER BY id FOR UPDATE', [ids], conn);
+    return new Set(rows.map(row => row.id));
+  }
+
+  findImportedRecord(type, body, year, conn) {
+    const { table, titleColumn } = VERIFIABLE_TYPES[type];
+    const identity = [`${titleColumn} = ?`];
+    const identityParams = [body.title];
+    if (type === 'tech_transfer' && body.ip_application_no) {
+      identity.push('ip_application_no = ?');
+      identityParams.push(body.ip_application_no);
+    }
+    if (type === 'publication' && /^https?:\/\/(?:dx\.)?doi\.org\/10\./i.test(body.url)) {
+      identity.push('url = ?');
+      identityParams.push(body.url);
+    }
+    const params = [body.instructor_id, ...identityParams];
+    const conditions = ['instructor_id = ?', `(${identity.join(' OR ')})`, 'deleted_at IS NULL'];
+    let exact = 'TRUE';
+    let exactParams = [];
+    if (type === 'publication') {
+      conditions.push('publication_type = ?');
+      params.push(body.publication_type);
+      exact = 'publication_year <=> ?';
+      exactParams = [year];
+    }
+    if (type === 'dissemination') {
+      conditions.push('type = ?');
+      params.push(body.type);
+      exact = '(venue_or_outlet <=> ? AND event_date <=> ?)';
+      exactParams = [body.venue_or_outlet, body.event_date];
+    }
+    return this.rows(`SELECT id, ${exact} AS exact_match FROM ${table} WHERE ${conditions.join(' AND ')} FOR UPDATE`, [...exactParams, ...params], conn);
+  }
+
+  importDepartments(conn) {
+    return this.rows('SELECT id, name, college, campus FROM departments', [], conn);
+  }
+
+  importCampuses(conn) {
+    return this.rows('SELECT name FROM campuses WHERE is_active = 1', [], conn);
+  }
+
+  patchImportFaculty(id, fields, conn) {
+    return this.patchImportRow('faculty', id, fields, {}, conn);
+  }
+
+  patchImportedRecord(type, id, fields, coAuthorsChanged, conn) {
+    return this.patchImportRow(VERIFIABLE_TYPES[type].table, id, fields, {
+      verification_status: VERIFICATION_STATUS.FOR_VERIFICATION, verified_by: null, verified_at: null,
+    }, conn, coAuthorsChanged);
+  }
+
+  async patchImportRow(table, id, fields, reset, conn, force = false) {
+    const entries = Object.entries(fields).filter(([, value]) => value !== undefined);
+    if (!entries.length && !force) return false;
+    const patch = buildPatch({ ...fields, ...reset });
+    const differences = force ? '' : ` AND NOT (${entries.map(([column]) => `BINARY ${column} <=> BINARY ?`).join(' AND ')})`;
+    const values = force ? [] : entries.map(([, value]) => value);
+    const result = await this.run(`UPDATE ${table} SET ${patch.clause} WHERE id = ?${differences}`, [...patch.params, id, ...values], conn);
+    return result.affectedRows > 0;
   }
 
   /** Records per status across every verifiable table. */
@@ -131,6 +204,21 @@ class VerificationRepository extends BaseRepository {
         WHERE id = ? AND deleted_at IS NULL
           AND verification_status = ? AND updated_at <=> ?`,
       [status, remarks, userId, id, previousStatus, updatedAt]
+    );
+  }
+
+  /**
+   * Takes a verified record back to the waiting queue, clearing who verified it
+   * and the verifier's note. Matches only the still-verified, unchanged row.
+   */
+  unverify(type, id, { updatedAt }) {
+    const { table } = VERIFIABLE_TYPES[type];
+    return this.run(
+      `UPDATE ${table}
+          SET verification_status = ?, verification_remarks = NULL, verified_by = NULL, verified_at = NULL
+        WHERE id = ? AND deleted_at IS NULL
+          AND verification_status = ? AND updated_at <=> ?`,
+      [VERIFICATION_STATUS.FOR_VERIFICATION, id, VERIFICATION_STATUS.VERIFIED, updatedAt]
     );
   }
 

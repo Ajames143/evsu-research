@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import LoadError from '../ui/LoadError.jsx';
+import Pagination, { DEFAULT_TABLE_PAGE_SIZE, TABLE_PAGE_SIZES } from '../ui/Pagination.jsx';
 import { CONFERENCE_STATUSES, PUBLICATION_STATUSES } from '../../utils/constants.js';
 import { formatDate, humanize } from '../../utils/helpers.js';
 import './ResearchOutputResults.css';
@@ -15,6 +16,7 @@ const OUTPUT_VIEWS = {
 export default function ResearchOutputResults({ result, track = 'publication' }) {
   const { pathname, search } = useLocation();
   const { rows, total, loading, error, page, lastPage, setPage, refetch } = result;
+  const { publicationRowsPerPage, setPublicationRowsPerPage } = result;
   if (error) return <LoadError message={error} onRetry={refetch} />;
   const { label, path } = OUTPUT_VIEWS[track];
   const recordsLink = (id) => ({
@@ -22,10 +24,11 @@ export default function ResearchOutputResults({ result, track = 'publication' })
     search: `?${new URLSearchParams({ research_return: `${pathname}${search}`, ...(id ? { view: id } : {}) })}`,
   });
   const isPublication = track === 'publication';
+  const showPublicationPagination = isPublication && !loading && total > DEFAULT_TABLE_PAGE_SIZE;
   const statusLabels = isPublication ? PUBLICATION_STATUSES : track === 'presentation' ? CONFERENCE_STATUSES : {};
 
   return (
-    <section className="card" aria-label={label} aria-busy={loading}>
+    <section className={showPublicationPagination ? 'card research-output--paginated' : 'card'} aria-label={label} aria-busy={loading}>
       <div className="research-output__actions">
         <Link
           to={recordsLink()}
@@ -60,7 +63,15 @@ export default function ResearchOutputResults({ result, track = 'publication' })
           </table>
         </div>
       )}
-      {!loading && lastPage > 1 && (
+      {showPublicationPagination && (
+        <Pagination
+          meta={{ page, last_page: lastPage, per_page: publicationRowsPerPage }}
+          onPageChange={setPage}
+          pageSizeOptions={TABLE_PAGE_SIZES}
+          onPageSizeChange={setPublicationRowsPerPage}
+        />
+      )}
+      {!isPublication && !loading && lastPage > 1 && (
         <nav className="cluster" aria-label={`${label} pages`}>
           <button className="btn btn--ghost btn--sm" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
           <span>Page {page} of {lastPage} · {total} {label.toLowerCase()}</span>

@@ -1,5 +1,9 @@
 const { BaseRepository } = require('../data/BaseRepository');
 
+const FROM_RECORDS = `FROM dissemination_records d
+  JOIN faculty i ON d.instructor_id = i.id
+  LEFT JOIN research_proposals rp ON rp.id = d.proposal_id AND rp.instructor_id = d.instructor_id AND rp.deleted_at IS NULL`;
+
 /** Dissemination records and the documents attached to a presentation. */
 class DisseminationRepository extends BaseRepository {
   constructor() {
@@ -7,15 +11,13 @@ class DisseminationRepository extends BaseRepository {
   }
 
   count(where, params) {
-    return this.value(`SELECT COUNT(*) AS total FROM dissemination_records d ${where}`, params);
+    return this.value(`SELECT COUNT(*) AS total ${FROM_RECORDS} ${where}`, params);
   }
 
   findPage(where, params, { perPage, offset }) {
     return this.rows(
       `SELECT d.*, i.first_name, i.last_name, rp.title AS proposal_title
-       FROM dissemination_records d
-       JOIN faculty i ON d.instructor_id = i.id
-       LEFT JOIN research_proposals rp ON rp.id = d.proposal_id AND rp.instructor_id = d.instructor_id AND rp.deleted_at IS NULL
+       ${FROM_RECORDS}
        ${where}
        ORDER BY d.event_date DESC, d.created_at DESC
        LIMIT ? OFFSET ?`,
@@ -32,7 +34,7 @@ class DisseminationRepository extends BaseRepository {
     );
   }
 
-  async create(values) {
+  async create(values, conn) {
     const result = await this.run(
       `INSERT INTO dissemination_records
          (proposal_id, publication_id, instructor_id, type, presentation_type, conference_status, title, venue_or_outlet, organizer, event_date, url, description, created_at, updated_at)
@@ -41,7 +43,7 @@ class DisseminationRepository extends BaseRepository {
         values.proposalId, values.publicationId, values.instructorId, values.type,
         values.presentationType, values.conferenceStatus ?? null, values.title, values.venueOrOutlet, values.organizer,
         values.eventDate, values.url, values.description,
-      ]
+      ], conn
     );
     return result.insertId;
   }

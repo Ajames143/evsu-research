@@ -348,7 +348,7 @@ class ReportRepository extends BaseRepository {
     `, params);
   }
 
-  /** Publication counts broken down by index type (Scopus, WoS, ACI, Non-indexed). */
+  /** Publication counts grouped by their primary indexing classification. */
   publicationsByIndex(query, scope = UNSCOPED) {
     const { where, params } = publicationFilters(query, scope);
     return this.rows(`
@@ -358,6 +358,7 @@ class ReportRepository extends BaseRepository {
           WHEN p.index_type LIKE '%web_of_science%' THEN 'Web of Science'
           WHEN p.index_type LIKE '%scopus%'         THEN 'Scopus'
           WHEN p.index_type LIKE '%aci%'            THEN 'ACI'
+          WHEN FIND_IN_SET('peer_reviewed_journal', p.index_type) > 0 THEN 'Peer Reviewed Journal'
           ELSE 'Non-indexed'
         END AS index_label,
         COUNT(*) AS count

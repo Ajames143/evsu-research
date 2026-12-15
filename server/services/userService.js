@@ -16,6 +16,12 @@ const NotificationService = require('./notificationService');
 const { currentRound } = require('../utils/reviewPanel');
 
 const BCRYPT_ROUNDS = 12;
+
+function employmentStatusFor(value) {
+  if (value == null || value === '') return null;
+  if (value === 'Permanent' || value === 'Temporary') return value;
+  throw new BadRequestError('Invalid employment status.');
+}
 /**
  * Academic rank and campus are optional, but when given they must be values the
  * pickers actually offer — this writes straight into the faculty profile that
@@ -72,6 +78,27 @@ function ethicsProfileFrom(body, userId) {
   };
 }
 
+const MAX_NAME_LENGTH = 100;
+
+/** The M&E Officer's name, kept on monitoring_officer_profiles (migration 108). */
+function officerProfileFrom(body, userId) {
+  return {
+    userId,
+    firstName: String(body.first_name || '').trim(),
+    lastName: String(body.last_name || '').trim(),
+  };
+}
+
+function assertOfficerName(body) {
+  const { firstName, lastName } = officerProfileFrom(body);
+  if (!firstName || !lastName) {
+    throw new BadRequestError('First name and last name are required for the M&E Officer.');
+  }
+  if (firstName.length > MAX_NAME_LENGTH || lastName.length > MAX_NAME_LENGTH) {
+    throw new BadRequestError(`Name fields must be ${MAX_NAME_LENGTH} characters or less.`);
+  }
+}
+
 function externalAssignmentIds(body) {
   if (!Array.isArray(body.assigned_proposal_ids)) return [];
   return [...new Set(body.assigned_proposal_ids.map(Number).filter(Number.isInteger))];
@@ -85,8 +112,8 @@ const UserService = {
     const params = [];
 
     if (query.search) {
-      conds.push('(u.email LIKE ? OR i.first_name LIKE ? OR i.last_name LIKE ? OR erp.first_name LIKE ? OR erp.last_name LIKE ? OR erp.institution LIKE ? OR ercp.first_name LIKE ? OR ercp.last_name LIKE ? OR ercp.institution LIKE ?)');
-      params.push(...Array(9).fill(`%${query.search}%`));
+      conds.push('(u.email LIKE ? OR i.first_name LIKE ? OR i.last_name LIKE ? OR erp.first_name LIKE ? OR erp.last_name LIKE ? OR erp.institution LIKE ? OR ercp.first_name LIKE ? OR ercp.last_name LIKE ? OR ercp.institution LIKE ? OR mop.first_name LIKE ? OR mop.last_name LIKE ? OR ap.first_name LIKE ? OR ap.last_name LIKE ?)');
+      params.push(...Array(13).fill(`%${query.search}%`));
     }
     if (query.role) { conds.push('u.role = ?'); params.push(query.role); }
 
@@ -112,6 +139,7 @@ const UserService = {
 
   async create(body, actor) {
     const { email, password, password_confirm, role, position, first_name, last_name, department_id } = body;
+    const employmentStatus = employmentStatusFor(body.employment_status);
 
     if (!email || !password || !role) throw new BadRequestError('Email, password, and role are required.');
     if (!ROLES.includes(role)) throw new BadRequestError('Invalid role.');
@@ -129,6 +157,7 @@ const UserService = {
         throw new BadRequestError('First name and last name are required for a reviewer.');
       }
     }
+    if (role === 'monitoring_viewer') assertOfficerName(body);
     if (role === 'external_reviewer' && !String(body.external_institution || '').trim()) {
         throw new BadRequestError('Institution is required for an external reviewer.');
     }
@@ -154,8 +183,10 @@ const UserService = {
         passwordHash,
         role,
         position: positionFor(role, position),
+        employmentStatus,
         scopeCampus: scope.scope_campus,
         scopeCollege: scope.scope_college,
+        scopeDepartmentId: scope.scope_department_id,
       }, conn);
 
       if (role === 'faculty' && first_name && last_name && department_id) {
@@ -167,6 +198,9 @@ const UserService = {
       if (role === 'ethics_reviewer') {
         await users.createEthicsReviewerProfile(ethicsProfileFrom(body, userId), conn);
       }
+      if (role === 'monitoring_viewer') {
+        await users.saveOfficerProfile(officerProfileFrom(body, userId), conn);
+      }
     });
 
     // Non-blocking: a mail failure must not fail the account creation.
@@ -176,7 +210,7 @@ const UserService = {
       role,
     }).catch(() => {});
 
-    return { id: userId, audit: { email, role, department_id, assigned_proposal_ids: assignmentIds } };
+    return { id: userId, audit: { email, role, department_id, employment_status: employmentStatus, assigned_proposal_ids: assignmentIds } };
   },
 
   async assignExternalReviewer(userId, body, actor) {
@@ -232,7 +266,7 @@ const UserService = {
         title: 'Review assignment',
         message: `You have been assigned to review "${proposal.title}".`,
         icon: 'fa-clipboard-check',
-        link: '/reviews',
+        link: '/reviews?tab=mine',
         category: 'proposal_updates',
       }).catch(() => {});
     }
@@ -259,6 +293,7 @@ const UserService = {
         throw new BadRequestError('First name and last name are required for a reviewer.');
       }
     }
+    if (role === 'monitoring_viewer') assertOfficerName(body);
     if (role === 'external_reviewer' && !String(body.external_institution || '').trim()) {
         throw new BadRequestError('Institution is required for an external reviewer.');
     }
@@ -276,9 +311,18 @@ const UserService = {
     const before = await users.findRoleAndEmail(userId);
     if (!before) throw new NotFoundError('User not found.');
 
+    const employmentStatus = body.employment_status === undefined
+      ? before.employment_status
+      : employmentStatusFor(body.employment_status);
+
     const scope = await OrgScopeService.resolveScope(role, body);
-    const sets   = ['email = ?', 'role = ?', 'position = ?', 'scope_campus = ?', 'scope_college = ?', 'updated_at = NOW()'];
-    const params = [email, role, positionFor(role, position), scope.scope_campus, scope.scope_college];
+    const sets   = ['email = ?', 'role = ?', 'position = ?', 'scope_campus = ?', 'scope_college = ?', 'scope_department_id = ?', 'updated_at = NOW()'];
+    const params = [email, role, positionFor(role, position), scope.scope_campus, scope.scope_college, scope.scope_department_id];
+
+    if (body.employment_status !== undefined) {
+      sets.push('employment_status = ?');
+      params.push(employmentStatus);
+    }
 
     if (password) {
       sets.push('password = ?');
@@ -301,6 +345,13 @@ const UserService = {
     if (role === 'ethics_reviewer') {
       await users.updateEthicsReviewerProfile(ethicsProfileFrom(body, userId));
     }
+    if (role === 'monitoring_viewer') {
+      // An officer drawn from the faculty roster keeps their name on the
+      // faculty row, which sign-in reads first.
+      const officer = officerProfileFrom(body, userId);
+      const onFaculty = await users.updateFacultyName(officer);
+      if (!onFaculty.affectedRows) await users.saveOfficerProfile(officer);
+    }
     // NOTE: when a user moves off the faculty role their `faculty` row is
     // deliberately left in place. It is the anchor for every piece of research
     // they own — research_proposals, publications, submission_authors,
@@ -319,8 +370,8 @@ const UserService = {
     }
 
     return {
-      oldValues: { email: before.email, role: before.role },
-      newValues: { email, role, department_id, ...scope },
+      oldValues: { email: before.email, role: before.role, employment_status: before.employment_status },
+      newValues: { email, role, department_id, employment_status: employmentStatus, ...scope },
     };
   },
 

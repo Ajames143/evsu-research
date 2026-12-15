@@ -1,0 +1,65 @@
+BEM
+Abucot|Cecil|B.|Instructor I|Permanent
+Amida|Daniel Jr.|G.|Associate Professor III|Permanent
+Ayo|Sheena Mae|S.|Instructor I|Temporary
+Barbosa|Reynalyn|O.|Assistant Professor I|Permanent
+Cabo|Yolanda|C.|Assistant Professor I|Permanent
+Dela Cruz|Melissa|A.|Instructor I|Temporary
+Dumrigue|Grace|N.|Associate Professor V|Permanent
+Estember|Rebecca|C.|Instructor I|Permanent
+Garnica|Bryan Dino Lester|M.|Assistant Professor III|Permanent
+Gultian|Erap|M.|Instructor I|Permanent
+Juntilla|Vanessa||Instructor I|Temporary
+Malate|Zosilyn|M.|Instructor I|Permanent
+Meniano|Aiza|P.|Instructor I|Permanent
+Negros|Jeffrey|B.|Assistant Professor I|Permanent
+Nobe|Hannah Mae|A.|Instructor I|Temporary
+Odtuhan|Nico|S.|Instructor I|Temporary
+Perez|Marilou|G.|Instructor III|Permanent
+Refuerzo|Rose Anna|L.|Associate Professor V|Permanent
+Villero|Meg Anne|M.|Assistant Professor I|Permanent
+Education
+Albasin-Lacaba|Ira Gem|G.|Instructor III|Permanent
+Avenir|Medeliza|P.|Instructor I|Permanent
+Balagasay|Mary Ann|A.|Instructor I|Permanent
+Basas|Belinda|R.|Assistant Professor I|Permanent
+Caminoc|Sofio Rocky|T.|Instructor I|Permanent
+Catan|Angelica|Basas|Instructor I|Temporary
+Cornillez|Eduardo Edu Jr.|C.|Instructor I|Permanent
+Eguillos|Emelita|Y.|Instructor III|Permanent
+Fabre|Ma. Chona|P.|Instructor I|Permanent
+Militante|Mary Grace|M.|Instructor I|Temporary
+Pedrera|James|R.|Instructor I|Permanent
+Picson|Teodora|S.|Assistant Professor II|Permanent
+Regis|Mia Rica|Modesto|Instructor I|Permanent
+Sucre|Dallo||Instructor I|Temporary
+Tilana|Jerome|L.|Instructor I|Permanent
+Tismo-Parangan|Annie Orlene|B.|Instructor I|Permanent
+Valenzuela|Lovely|B.|Instructor I|Temporary
+Engineering
+Abines|Aljon|L.|Instructor I|Permanent
+Badajos|Jude Michael||Instructor I|Permanent
+Batan|Michael|B.|Assistant Professor IV|Permanent
+Campos|Greg|S.|Assistant Professor I|Permanent
+Carillo|Vicente Jr.|D.|Associate Professor V|Permanent
+Catindoy|Catherine|B.|Instructor I|Permanent
+Cordero|Darlene|C.|Instructor I|Temporary
+Donila|Daniel Joseph|S.|Instructor I|Temporary
+Sudario|Samuel|S.|Instructor I|Permanent
+Treceñe|Jasten Kenneth|D.|Instructor I|Permanent
+Villanueva|John Paul||Instructor I|Permanent
+Technology
+Abides|Ralph Jerico|P.|Instructor I|Temporary
+Aniñon|Doretta Cleofe|D.|Associate Professor I|Permanent
+Del Pilar|Egbert|G.|Associate Professor I|Permanent
+Enderio|Rex Vincent|F.|Instructor I|Temporary
+Labita|Mc Bern||Instructor I|Temporary
+Legaspi|Deolito|V.|Assistant Professor I|Permanent
+Lopez|Shaina Mae|A.|Instructor I|Temporary
+Malquisto|Nikki|J.|Instructor I|Temporary
+Margate|Jessa||Instructor I|Temporary
+Mendros|Melchor||Instructor I|Temporary
+Paler|Ramelito|R.|Professor I|Permanent
+Pedrosa|Cathy Faye|P.|Instructor I|Permanent
+Tano|Jason|C.|Instructor I|Temporary
+Tajos|Jasper Jim|P.|Instructor I|Temporary

@@ -2,7 +2,7 @@ const dissemination = require('../repositories/disseminationRepository');
 const verifications = require('../repositories/verificationRepository');
 const notificationService = require('./notificationService');
 const { parsePagination, buildMeta } = require('../core/pagination');
-const { BadRequestError, ForbiddenError, NotFoundError, ConflictError } = require('../core/AppError');
+const { AppError, BadRequestError, ForbiddenError, NotFoundError, ConflictError } = require('../core/AppError');
 const {
   VERIFICATION_STATUS,
   VALID_VERIFICATION_STATUSES,
@@ -10,21 +10,29 @@ const {
   VERIFIABLE_TYPES,
   isVerifiableType,
   isVerifier,
+  canUnverify,
+  ownFacultyIds,
   validateDecision,
 } = require('../domain/verification');
+
+function queueFilters(query) {
+  const status = query.status === 'all' ? null
+    : (VALID_VERIFICATION_STATUSES.includes(query.status) ? query.status : VERIFICATION_STATUS.FOR_VERIFICATION);
+  const types = isVerifiableType(query.type) ? [query.type] : Object.keys(VERIFIABLE_TYPES);
+  const search = typeof query.search === 'string' ? query.search.trim() || null : null;
+  return { types, status, search };
+}
+
+/** The most records one Verify All handles; the rest stay for another click. */
+const VERIFY_ALL_LIMIT = 500;
 
 const VerificationService = {
   /** The queue, defaulting to what is waiting for a decision. */
   async list(query) {
     const pagination = parsePagination(query);
-    const status = query.status === 'all' ? null
-      : (VALID_VERIFICATION_STATUSES.includes(query.status) ? query.status : VERIFICATION_STATUS.FOR_VERIFICATION);
-    const types = isVerifiableType(query.type) ? [query.type] : Object.keys(VERIFIABLE_TYPES);
-    const search = typeof query.search === 'string' && query.search.trim() ? query.search.trim() : null;
-
-    const filters = { types, status, search };
+    const filters = queueFilters(query);
     const total = Number(await verifications.count(filters));
-    const rows = await verifications.findPage(filters, pagination);
+    const rows = await verifications.findQueueRows(filters, pagination);
 
     // A record that belongs to a research project opens that project.
     const data = rows.map(r => {
@@ -32,6 +40,10 @@ const VerificationService = {
       return { ...r, link: r.link_id ? `${link}/${r.link_id}` : link };
     });
     return { data, meta: buildMeta(total, pagination) };
+  },
+
+  exportRows(query) {
+    return verifications.findQueueRows(queueFilters(query));
   },
 
   async evidence(type, id) {
@@ -66,10 +78,15 @@ const VerificationService = {
     const record = await verifications.findRecord(type, id);
     if (!record) throw new NotFoundError('Record not found.');
 
-    const ownsIt = record.owner_user_id === user.id || (user.instructor_id && (
-      record.instructor_id === user.instructor_id
-      || (type === 'publication' && await verifications.isPublicationCoAuthor(id, user.instructor_id))
-    ));
+    // "Own" covers the person, not just the login: an admin login split from
+    // its holder's faculty login is linked to that profile (migration 113).
+    const facultyIds = ownFacultyIds(user);
+    let ownsIt = record.owner_user_id === user.id || facultyIds.includes(Number(record.instructor_id));
+    if (!ownsIt && type === 'publication') {
+      for (const facultyId of facultyIds) {
+        if (await verifications.isPublicationCoAuthor(id, facultyId)) { ownsIt = true; break; }
+      }
+    }
     if (ownsIt) throw new ForbiddenError('You cannot verify a record you are an author of.');
 
     const status = VERIFICATION_ACTIONS[body.action];
@@ -106,6 +123,69 @@ const VerificationService = {
       oldValues: { verification_status: record.verification_status },
       newValues: { verification_status: status, remarks },
     };
+  },
+
+  /**
+   * Admin only: send a verified record back to the waiting queue. It stops
+   * counting in reports until it is verified again. Only a verified record can
+   * be unverified, and a record changed meanwhile is refused (409) so the admin
+   * acts on what they saw.
+   */
+  async unverify(type, id, user) {
+    if (!canUnverify(user)) throw new ForbiddenError('Only an administrator can mark a record as unverified.');
+    if (!isVerifiableType(type)) throw new BadRequestError('Unknown record type.');
+
+    const record = await verifications.findRecord(type, id);
+    if (!record) throw new NotFoundError('Record not found.');
+    if (record.verification_status !== VERIFICATION_STATUS.VERIFIED) {
+      throw new ConflictError('Only a verified record can be marked as unverified.');
+    }
+
+    const { affectedRows } = await verifications.unverify(type, id, { updatedAt: record.updated_at });
+    if (!affectedRows) throw new ConflictError('This record changed. Refresh the list and try again.');
+
+    if (record.owner_user_id) {
+      const { label, link } = VERIFIABLE_TYPES[type];
+      await notificationService.notify({
+        userId:  record.owner_user_id,
+        title:   `${label} marked as unverified`,
+        message: `"${record.title}" was marked as unverified by ORME and no longer counts in official reports until it is verified again.`,
+        icon:    'fa-circle-exclamation',
+        link,
+      });
+    }
+
+    return {
+      oldValues: { verification_status: VERIFICATION_STATUS.VERIFIED },
+      newValues: { verification_status: VERIFICATION_STATUS.FOR_VERIFICATION },
+    };
+  },
+
+  /**
+   * Verify every record waiting for verification that matches the queue's Type
+   * and Search filters. Each record goes through decide(), so the same rules
+   * hold as for a single verify: ORME only, never one's own record, and a
+   * record that changed meanwhile is left for a fresh review. Those are skipped
+   * and reported, not fatal. Capped so one click cannot run unbounded.
+   */
+  async verifyAll(query, user) {
+    if (!isVerifier(user)) throw new ForbiddenError('Only ORME can verify records.');
+    const filters = { ...queueFilters({ type: query?.type, search: query?.search }), status: VERIFICATION_STATUS.FOR_VERIFICATION };
+    const rows = await verifications.findQueueRows(filters, { perPage: VERIFY_ALL_LIMIT, offset: 0 }, { oldestFirst: true });
+
+    let verified = 0;
+    const skipped = [];
+    for (const row of rows) {
+      try {
+        await this.decide(row.record_type, row.id, { action: 'verify' }, user);
+        verified += 1;
+      } catch (err) {
+        if (!(err instanceof AppError)) throw err;
+        skipped.push({ type: row.record_type, id: row.id, title: row.title, reason: err.message });
+      }
+    }
+    const remaining = Number(await verifications.count(filters));
+    return { verified, skipped, remaining };
   },
 
   /**

@@ -11,15 +11,17 @@ import {
 } from 'chart.js';
 import { Doughnut, Bar } from 'react-chartjs-2';
 import { useAuth } from '../contexts/AuthContext.jsx';
+import { useOptionalSocket } from '../contexts/SocketContext.jsx';
 import { useDashboardStats } from '../hooks/useDashboardStats.js';
 import { useDashboardAnalytics } from '../hooks/useDashboardAnalytics.js';
 import AnalyticsSection from '../components/dashboard/AnalyticsSection.jsx';
 import { STAGE_LABELS, STAGE_COLORS, ROLE_LABELS } from '../utils/constants.js';
-import { timeAgo, getInitials, avatarColor } from '../utils/helpers.js';
+import { timeAgo } from '../utils/helpers.js';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
 import { DashboardSkeleton } from '../components/ui/Skeleton.jsx';
 import { researchRequirementsApi } from '../api/researchRequirementsApi';
 import { clearanceApi } from '../api/clearanceApi';
+import ResearchProgress from '../components/dashboard/ResearchProgressCard.jsx';
 import LoadError from '../components/ui/LoadError.jsx';
 
 ChartJS.register(
@@ -29,6 +31,22 @@ ChartJS.register(
 );
 
 /* ── Stat Card ── */
+/**
+ * "Live · Updated 4:18 PM": tells the viewer the figures follow other
+ * accounts' changes on their own, and when they last did. Without a socket
+ * the page re-checks on a timer instead (useLiveRefresh), so it says that.
+ */
+function LiveStatus({ updatedAt }) {
+  const live = useOptionalSocket()?.connected;
+  const time = updatedAt?.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return (
+    <span className={`dashboard-live${live ? ' dashboard-live--on' : ''}`} role="status" aria-live="polite">
+      <span className="dashboard-live__dot" aria-hidden="true" />
+      {live ? 'Live' : 'Auto-refresh'}{time && <> &middot; Updated {time}</>}
+    </span>
+  );
+}
+
 function StatCard({ icon, label, value, to }) { return <SummaryCard icon={icon} label={label} value={value} to={to} />; }
 
 /**
@@ -315,8 +333,8 @@ function FacultyClearanceCard() {
 export default function Dashboard() {
   const { user } = useAuth();
   const {
-    loading, error,
-    stats, stage_chart, recent_proposals, displayYear,
+    loading, error, updatedAt,
+    stats, stage_chart, recent_proposals, research_progress, displayYear,
     barData, barOptions, doughnutData, doughnutOptions,
     yearMode, setYearMode,
     exporting, handleExport,
@@ -335,7 +353,7 @@ export default function Dashboard() {
     <div className="research-control-panel">
 
       {/* A coordinator sees nothing until the ORME Head assigns an area (migration 085). */}
-      {user?.role === 'coordinator' && !user?.scope_campus && !user?.scope_college && (
+      {user?.role === 'coordinator' && !user?.scope_campus && !user?.scope_college && !user?.scope_department_id && (
         <div className="alert alert--warning" style={{ marginBottom: 'var(--space-5)' }}>
           <strong>No campus or college assigned.</strong> Your account shows no research until the ORME Head
           assigns your area in User Management.
@@ -356,8 +374,8 @@ export default function Dashboard() {
         />
         <StatCard
           icon="fa-file-lines"
-          label="Research Proposals" value={stats.total_proposals}
-          to="/research"
+          label="Research Proposals" value={stats.proposals}
+          to="/research?type=proposal"
         />
         <StatCard
           icon="fa-clock-rotate-left"
@@ -367,17 +385,22 @@ export default function Dashboard() {
 
         <StatCard
           icon="fa-circle-check"
-          label="Completed Papers" value={stats.completed}
-          to="/research?status=completed"
+          label="Completed Papers" value={stats.complete_papers}
+          to="/research?type=complete_paper"
         />
       </div>
 
       <div className="dashboard-tools">
         <span><ControlPanelIcon className="fas fa-circle-info" aria-hidden="true" /> Select a tile to view its records.</span>
-        <button className="btn btn--ghost btn--sm" onClick={handleExport} disabled={exporting}>
-          <ControlPanelIcon className={exporting ? 'fas fa-spinner fa-spin' : 'fas fa-file-excel'} aria-hidden="true" /> {exporting ? 'Exporting...' : 'Export Excel'}
-        </button>
+        <div className="dashboard-tools__end">
+          <LiveStatus updatedAt={updatedAt} />
+          <button className="btn btn--ghost btn--sm" onClick={handleExport} disabled={exporting}>
+            <ControlPanelIcon className={exporting ? 'fas fa-spinner fa-spin' : 'fas fa-file-excel'} aria-hidden="true" /> {exporting ? 'Exporting...' : 'Export Excel'}
+          </button>
+        </div>
       </div>
+      <ResearchProgress progress={research_progress} />
+
       {/* Charts Row */}
       <div className="split" style={{ marginBottom: 'var(--space-5)' }}>
 
@@ -453,7 +476,7 @@ export default function Dashboard() {
             <thead>
               <tr>
                 <th style={{ paddingLeft: 'var(--space-6)' }}>Proposal</th>
-                <th>Instructor</th>
+                <th>Co-Author</th>
                 <th>Department</th>
                 <th>Status</th>
                 <th>Submitted</th>
@@ -469,9 +492,6 @@ export default function Dashboard() {
                   </td>
                 </tr>
               ) : recent_proposals.map((p) => {
-                const initials = getInitials(p.first_name, p.last_name);
-                const bgColor = avatarColor(p.first_name + p.last_name);
-                const name = [p.first_name, p.last_name].filter(Boolean).join(' ');
                 const titleText = p.title?.length > 55 ? p.title.substring(0, 55) + '…' : p.title;
                 const dateVal = p.submitted_at || p.created_at;
 
@@ -483,19 +503,7 @@ export default function Dashboard() {
                       </Link>
                     </td>
                     <td>
-                      <div className="table__user">
-                        {p.photo ? (
-                          <img src={`/uploads/photos/${p.photo}`} alt={name} className="table__user-avatar" />
-                        ) : (
-                          <div
-                            className="table__user-avatar table__user-avatar--placeholder"
-                            style={{ background: bgColor, color: '#fff', fontWeight: 700, fontSize: '0.6875rem' }}
-                          >
-                            {initials}
-                          </div>
-                        )}
-                        <span className="table__user-name">{name}</span>
-                      </div>
+                      {p.co_authors || <span style={{ color: 'var(--text-muted)' }}>None</span>}
                     </td>
                     <td style={{ color: 'var(--text-secondary)' }}>{p.department}</td>
                     <td><StatusBadge kind="stage" status={p.stage} submissionType={p.submission_type} /></td>

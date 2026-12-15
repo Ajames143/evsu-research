@@ -3,13 +3,12 @@ import { useParams, Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import { timeAgo, rowNumber, formatDate } from '../../utils/helpers.js';
-import { QUARTERS, FUNDING_SOURCE_LABELS } from '../../utils/constants.js';
+import { QUARTERS, FUNDING_SOURCE_LABELS, cycleYearOptions } from '../../utils/constants.js';
 import DateRangeFilter from '../../components/ui/DateRangeFilter.jsx';
 import { proposalsApi } from '../../api/proposalsApi';
 import LoadError from '../../components/ui/LoadError.jsx';
 
-const currentYear = new Date().getFullYear();
-const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => currentYear - i);
+const YEAR_OPTIONS = cycleYearOptions();
 
 // Every filter dropdown on this page wears the same chevron.
 const SELECT_STYLE = { paddingRight: 36, appearance: 'none', cursor: 'pointer' };

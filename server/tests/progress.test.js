@@ -158,23 +158,16 @@ describe('ProgressService co-author access', () => {
     );
   });
 
-  test('100 percent records the milestone and completes ongoing research atomically', async () => {
+  test('100 percent records the milestone but leaves the proposal to its In-House Review', async () => {
     await ProgressService.add({
       proposal_id: activeProposal.id,
       milestone: 'All deliverables completed',
       percentage: 100,
     }, coAuthor);
 
-    expect(proposalRepository.applyStageChange).toHaveBeenCalledWith(
-      activeProposal.id,
-      expect.objectContaining({ status: 'completed', stage: 'completed' }),
-      'test-connection'
-    );
-    expect(NotificationService.emitToMonitors).toHaveBeenCalledWith('proposal_updated', {
-      id: activeProposal.id,
-      status: 'completed',
-      stage: 'completed',
-    });
+    expect(progressRepository.raiseProposalProgress).toHaveBeenCalledWith(activeProposal.id, 100, 'test-connection');
+    // Only an accepted complete paper completes the study.
+    expect(proposalRepository.applyStageChange).not.toHaveBeenCalled();
   });
 
   test('the faculty progress list includes proposals linked through authorship', async () => {

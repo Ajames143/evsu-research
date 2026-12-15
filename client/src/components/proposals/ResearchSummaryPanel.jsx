@@ -18,6 +18,7 @@ export default function ResearchSummaryPanel({ proposal, authors, documents, edi
     .map(doc => doc.file_name);
   const fields = [
     { label: 'Submission type', value: SUBMISSION_LABELS[proposal.submission_type] },
+    { label: 'Cycle Year', value: proposal.cycle_year ? String(proposal.cycle_year) : null },
     { label: 'Quarter', value: QUARTERS[proposal.quarter] },
     { label: 'Title', value: proposal.title?.trim() },
     { label: 'Author', value: leadAuthor?.name?.trim() || [proposal.first_name, proposal.last_name].filter(Boolean).join(' ').trim() },
@@ -31,8 +32,8 @@ export default function ResearchSummaryPanel({ proposal, authors, documents, edi
   const emptyFields = fields.filter(field => !field.value).map(field => field.label);
 
   return (
-    <section className="card" style={CARD} aria-label="Summary Form">
-      <PanelHeader title="Summary Form" />
+    <section className="card" style={CARD} aria-label="Short Form">
+      <PanelHeader title="Short Form" />
       {showMissingFields && emptyFields.length > 0 && (
         <p className="alert alert--warning" style={{ color: 'var(--text-primary)', marginBottom: 'var(--space-4)' }}>
           <span><strong>Fields left blank</strong> · {emptyFields.join(', ')}</span>

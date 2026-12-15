@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { researchRequirementsApi } from '../../api/researchRequirementsApi';
 import { useToast } from '../../components/ui/Toast.jsx';
+import { reportRefreshError } from '../../utils/backgroundRefresh.js';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 
 /**
@@ -20,12 +21,17 @@ export default function ResearchRequirements() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const fetchRows = useCallback(() => {
-    setLoading(true);
-    setError('');
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const fetchRows = useCallback(({ background = false } = {}) => {
+    if (!background) { setLoading(true); setError(''); }
     researchRequirementsApi.list()
       .then(r => setRows(r.data))
-      .catch(e => setError(e.response?.data?.error || 'Failed to load research requirements.'))
+      .catch(e => {
+        // A refresh after a save keeps the rows on screen and reports the failure.
+        if (background) reportRefreshError(toastRef.current, e);
+        else setError(e.response?.data?.error || 'Failed to load research requirements.');
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -48,7 +54,7 @@ export default function ResearchRequirements() {
       }));
       await researchRequirementsApi.upsertAll(payload);
       toast.success('Research requirements updated.');
-      fetchRows();
+      fetchRows({ background: true });
     } catch (e) {
       setError(e.response?.data?.error || 'Failed to save research requirements.');
     } finally {

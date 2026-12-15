@@ -1,9 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useFetch } from './useFetch.js';
+import { useLiveRefresh } from './useLiveRefresh.js';
 import { useToast } from '../components/ui/Toast.jsx';
 import { dashboardApi } from '../api/dashboardApi.js';
 import { saveBlobResponse, todayStamp } from '../utils/download.js';
 import { STAGE_COLORS, STAGE_LABELS } from '../utils/constants.js';
+
+/** Every kind of record a dashboard figure counts (server/middleware/liveChanges.js). */
+export const DASHBOARD_ENTITIES = [
+  'research', 'faculty', 'verification', 'publication', 'presentation',
+  'tech_transfer', 'commercialization', 'policy', 'outcome',
+];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -19,12 +26,19 @@ export function useDashboardStats() {
 
   const thisYear = new Date().getFullYear();
   const fetchYear = yearMode === 'last' ? thisYear - 1 : thisYear;
-  const { data, loading, error } = useFetch(`/dashboard/stats?year=${fetchYear}`);
+  const { data, loading, error, refresh } = useFetch(`/dashboard/stats?year=${fetchYear}`);
+
+  // Re-fetch quietly when anyone submits or changes a record, so the tiles
+  // follow along without a reload; the current figures stay on screen meanwhile.
+  useLiveRefresh(DASHBOARD_ENTITIES, refresh);
+  const [updatedAt, setUpdatedAt] = useState(null);
+  useEffect(() => { if (data) setUpdatedAt(new Date()); }, [data]);
 
   const {
     stats = {},
     stage_chart = [],
     recent_proposals = [],
+    research_progress = null,
     monthly_trend = [],
     year: displayYear = thisYear,
   } = data || {};
@@ -130,9 +144,9 @@ export function useDashboardStats() {
 
   return {
     // fetch state
-    loading, error,
+    loading, error, updatedAt,
     // data
-    stats, stage_chart, recent_proposals, displayYear,
+    stats, stage_chart, recent_proposals, research_progress, displayYear,
     // trends
     proposalTrend, thisMonthData, prevMonthData,
     // chart configs

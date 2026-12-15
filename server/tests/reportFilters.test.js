@@ -48,7 +48,9 @@ describe('ReportService shared research filters', () => {
 
     for (const method of [reports.budgetDistribution, reports.fundingBySource]) {
       const [where, params] = method.mock.calls[0];
-      expect(where).toContain('rp.stage IN ("approved", "ongoing")');
+      // Ongoing means marked Ongoing: an approved proposal is not in it yet.
+      expect(where).toContain('rp.stage = "ongoing"');
+      expect(where).not.toContain('"approved"');
       expect(where).toContain('d.name');
       expect(params).toEqual(expect.arrayContaining(['Engineering', 'Main']));
     }

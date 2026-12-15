@@ -1,5 +1,5 @@
 /**
- * Monitoring & Evaluation — admin-only oversight page.
+ * Monitoring & Evaluation oversight for administrators and M&E officers.
  *
  * Shows a summary banner (total, in-review, ongoing, completed, stale)
  * and a paginated, filterable table of every submission — both Proposals
@@ -7,25 +7,37 @@
  * progress percentage so the admin can answer "where is everything, and
  * what is stalled?" without visiting each record individually.
  *
- * All write actions (seating a panel, recording a decision, advancing a
- * stage) still happen on their own pages; this is deliberately read-only.
+ * The workbook import is available alongside the oversight filters.
  */
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFetch }      from '../hooks/useFetch.js';
 import { useFilters }    from '../hooks/useFilters.js';
 import FilterBar         from '../components/ui/FilterBar.jsx';
+import { TRACK_OPTIONS } from '../components/ui/ResearchTrackDropdown.jsx';
 import { formatDate }    from '../utils/helpers.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import StatusBadge       from '../components/ui/StatusBadge.jsx';
 import SummaryCard       from '../components/ui/SummaryCard.jsx';
+import Pagination, { DEFAULT_TABLE_PAGE_SIZE, TABLE_PAGE_SIZES } from '../components/ui/Pagination.jsx';
 import WaysForwardBadges from '../components/proposals/WaysForwardBadges.jsx';
+import AccomplishmentImportModal from '../components/proposals/AccomplishmentImportModal.jsx';
+import { FINDINGS, FindingBadge, FollowUpBadge } from '../components/proposals/EvaluationHistory.jsx';
 import { FEATURES } from '../config/features.js';
-import { ACADEMIC_RANKS, WAYS_FORWARD_OPTIONS } from '../utils/constants.js';
+import { ACADEMIC_RANKS, WAYS_FORWARD_OPTIONS, researchStatusOf } from '../utils/constants.js';
 
 const TABLE_HEADERS = [
-  'Ref Code', 'Title / Researcher', 'Type', 'Stage', 'Progress',
+  'ID', 'Title / Researcher', 'Type', 'Stage',
   ...(FEATURES.evaluatorScoring ? ['Score'] : []),
   'Days in Stage', 'Last Progress', 'Campus', 'Planned Ways Forward',
+];
+
+/** Type tabs above the filters, as on the Research page. `count` reads the summary totals. */
+const TYPE_TABS = [
+  { key: 'all',            label: 'All Research',    icon: 'fa-layer-group',       count: t => t.total },
+  { key: 'proposal',       label: 'Proposals',       icon: 'fa-file-lines',        count: t => t.proposals },
+  { key: 'complete_paper', label: 'Complete Papers', icon: 'fa-file-circle-check', count: t => t.complete_papers },
+  { key: 'ongoing',        label: 'Ongoing',         icon: 'fa-spinner',           count: t => t.ongoing },
 ];
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -33,6 +45,8 @@ const TABLE_HEADERS = [
 const STAGE_ORDER = [
   'draft', 'submitted', 'research_hearing', 'in_house_review', 'review_completed',
   'revision', 'deferred', 'approved', 'ongoing', 'suspended', 'completed', 'terminated', 'rejected',
+  // Shown for complete papers that were presented or published (server DISPLAY_STAGE_EXPR).
+  'presented', 'published',
 ];
 
 const STAGE_LABELS = {
@@ -46,7 +60,7 @@ const STAGE_LABELS = {
   rejected:         'Not Approved',
   suspended:        'Suspended',
   terminated:       'Terminated',
-  approved:         'Approved – For Implementation',
+  approved:         'Approved – For In-House Review',
   ongoing:          'Ongoing',
   completed:        'Completed',
 };
@@ -74,19 +88,6 @@ function SubmissionTypeBadge({ type }) {
   );
 }
 
-function ProgressMini({ pct }) {
-  const p = Number(pct) || 0;
-  const color = p === 100 ? 'var(--color-success)' : p >= 50 ? 'var(--color-primary)' : '#F59E0B';
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 90 }}>
-      <div style={{ flex: 1, height: 6, borderRadius: 3, background: 'var(--border-color)', overflow: 'hidden' }}>
-        <div style={{ height: '100%', width: `${p}%`, background: color, borderRadius: 3, transition: 'width 0.3s' }} />
-      </div>
-      <span style={{ fontSize: '0.78rem', fontWeight: 600, color, minWidth: 32, textAlign: 'right' }}>{p}%</span>
-    </div>
-  );
-}
-
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 /** Query keys this page filters on — a subset of server/domain/proposalFilters.js. */
@@ -103,7 +104,10 @@ const MONITORING_FIELDS = {
   date_to: 'value',
   deadline: 'value',
   evaluation: 'value',
+  finding: 'value',
+  follow_up: 'value',
   planned_pathway: 'value',
+  track: 'value',
   stale: 'value',
 };
 
@@ -112,7 +116,14 @@ export default function Monitoring() {
   const isAdmin = user?.role === 'admin';
   const isOfficer = user?.role === 'monitoring_viewer';
   const canOpenRecords = isAdmin || isOfficer;
-  const headers = canOpenRecords ? [...TABLE_HEADERS, 'Actions'] : TABLE_HEADERS;
+  const [importOpen, setImportOpen] = useState(false);
+  const [perPage, setPerPage] = useState(DEFAULT_TABLE_PAGE_SIZE);
+  const headers = [
+    ...TABLE_HEADERS,
+    // The officer's own work: the latest evaluation and where its follow-up stands.
+    ...(isOfficer ? ['Latest Finding'] : []),
+    ...(canOpenRecords ? ['Actions'] : []),
+  ];
 
   // Filters live in the URL (server/domain/proposalFilters.js — the same spec
   // as the Research list), so the page is bookmarkable and back/forward works.
@@ -120,18 +131,24 @@ export default function Monitoring() {
   const { values, params, filterParams } = filters;
 
   const { data: listData, loading: listLoading, error: listError, refetch: refetchList }
-    = useFetch('/monitoring', { ...params, per_page: 20 });
+    = useFetch('/monitoring', { ...params, per_page: perPage });
   const { data: summaryData, loading: summaryLoading, error: summaryError, refetch: refetchSummary }
     = useFetch('/monitoring/summary', filterParams);
-  const refresh = () => Promise.all([refetchList(), refetchSummary()]);
+  // Faceted counts: the stage dropdown counts every filter but stage, and the
+  // type tabs every filter but type and stage (the Ongoing tab is a stage).
+  const without = (...keys) => Object.fromEntries(Object.entries(filterParams).filter(([key]) => !keys.includes(key)));
+  const { data: stageFacet, refetch: refetchStageFacet } = useFetch('/monitoring/summary', without('stage'));
+  const { data: typeFacet, refetch: refetchTypeFacet } = useFetch('/monitoring/summary', without('submission_type', 'stage'));
+  const refresh = () => Promise.all([refetchList(), refetchSummary(), refetchStageFacet(), refetchTypeFacet()]);
   const { data: categories } = useFetch(isOfficer ? '/categories' : null);
   const exportParams = new URLSearchParams();
   for (const [key, value] of Object.entries(filterParams)) {
     for (const item of [value].flat()) exportParams.append(key, item);
   }
 
-  const rows    = listData?.data   || [];
+  const rows    = listError ? [] : listData?.data || [];
   const meta    = listData?.meta   || {};
+  const rowOffset = ((meta.page ?? 1) - 1) * (meta.per_page ?? perPage);
   const totals  = summaryData?.totals   || {};
   const cycles  = summaryData?.cycle_years || [];
   const campuses = summaryData?.campuses || [];
@@ -141,25 +158,63 @@ export default function Monitoring() {
   const setPage = filters.setPage;
   const staleActive = values.stale === 'true';
 
-  const fields = [
-    { key: 'search', type: 'search', placeholder: 'Search title, ref code, researcher…' },
-    { key: 'submission_type', type: 'select', label: 'Type', allLabel: 'All Types', options: [
-      { value: 'proposal', label: 'Proposals' }, { value: 'complete_paper', label: 'Complete Papers' },
-    ] },
-    { key: 'stage', type: 'select', label: 'Stage', allLabel: 'All Stages', options: STAGE_ORDER.map(st => ({ value: st, label: STAGE_LABELS[st] })) },
-    { key: 'planned_pathway', type: 'select', label: 'Planned Way Forward', allLabel: 'All Planned Ways Forward', options: WAYS_FORWARD_OPTIONS },
-    { key: 'cycle_year', type: 'select', label: 'Cycle', allLabel: 'All Cycles', options: cycles.map(y => ({ value: String(y), label: String(y) })) },
-    { key: 'campus', type: 'multi', label: 'Campus', options: campuses.map(name => ({ value: name, label: name })) },
-    { key: 'department', type: 'multi', label: 'Department', options: departments.map(name => ({ value: name, label: name })) },
+  const stageCounts = {};
+  for (const row of stageFacet?.by_stage || []) stageCounts[row.stage] = (stageCounts[row.stage] || 0) + row.count;
+  const stageTotal = stageFacet?.totals?.total;
+  const tabTotals = typeFacet?.totals || {};
+  const activeTab = values.stage === 'ongoing' && !values.submission_type ? 'ongoing' : (values.submission_type || 'all');
+  const selectTab = (key) => {
+    const stage = values.stage === 'ongoing' ? '' : (values.stage || '');
+    if (key === 'ongoing') filters.setMany({ submission_type: '', stage: 'ongoing' });
+    else filters.setMany({ submission_type: key === 'all' ? '' : key, stage });
+  };
+
+  // The Research page's order: search, status, output, rank, campus, department,
+  // year, date. The officer's evaluation filters follow behind "More filters".
+  const primaryFields = [
+    { key: 'search', type: 'search', placeholder: values.track === 'presentation'
+      ? 'Search presentation or paper title, ref code, researcher…'
+      : 'Search title, ref code, researcher…' },
+    { key: 'stage', type: 'select', label: 'Stage', icon: 'fa-flag',
+      allLabel: stageTotal == null ? 'All Stages' : `All Stages (${stageTotal})`,
+      options: STAGE_ORDER.map(st => ({ value: st, label: STAGE_LABELS[st] || st, count: stageFacet ? (stageCounts[st] || 0) : undefined })) },
     ...(isOfficer ? [
-      { key: 'academic_rank', type: 'select', label: 'Academic rank', allLabel: 'All Ranks', options: ACADEMIC_RANKS.map(rank => ({ value: rank, label: rank })) },
-      { key: 'category', type: 'select', label: 'Research category', allLabel: 'All Categories', options: (categories?.data?.categories || []).map(category => ({ value: category.id, label: category.name })) },
-      { key: 'date_from', from: 'date_from', to: 'date_to', type: 'dateRange', label: 'Filing date' },
-      { key: 'deadline', type: 'select', label: 'Deadline', allLabel: 'All Deadlines', options: [{ value: 'overdue', label: 'Overdue' }] },
-      { key: 'evaluation', type: 'select', label: 'Officer evaluation', allLabel: 'All Evaluation States', options: [{ value: 'pending', label: 'Awaiting officer evaluation' }] },
+      // Research Output: the same tracks as the Research page's dropdown (domain/proposalFilters `track`).
+      { key: 'track', type: 'select', label: 'Research Output', icon: 'fa-diagram-project', allLabel: 'All Research Outputs',
+        options: TRACK_OPTIONS.filter(option => option.key !== 'all').map(option => ({ value: option.key, label: option.label })) },
+      { key: 'academic_rank', type: 'select', label: 'Academic rank', icon: 'fa-user-graduate', allLabel: 'All Academic Ranks', options: ACADEMIC_RANKS.map(rank => ({ value: rank, label: rank })) },
     ] : []),
+    { key: 'campus', type: 'multi', label: 'Campus', icon: 'fa-building-columns', options: campuses.map(name => ({ value: name, label: name })) },
+    { key: 'department', type: 'multi', label: 'Department', icon: 'fa-sitemap', options: departments.map(name => ({ value: name, label: name })) },
+    { key: 'cycle_year', type: 'select', label: 'Year', icon: 'fa-calendar', allLabel: 'All Years', options: cycles.map(y => ({ value: String(y), label: String(y) })) },
+    ...(isOfficer ? [
+      { key: 'date_from', from: 'date_from', to: 'date_to', type: 'dateRange', label: 'Filing date' },
+    ] : []),
+    { key: 'planned_pathway', type: 'select', label: 'Planned Way Forward', icon: 'fa-route', allLabel: 'All Planned Ways Forward', options: WAYS_FORWARD_OPTIONS },
+  ];
+  const moreFields = isOfficer ? [
+    { key: 'category', type: 'select', label: 'Research category', icon: 'fa-tags', allLabel: 'All Categories', options: (categories?.data?.categories || []).map(category => ({ value: category.id, label: category.name })) },
+    { key: 'deadline', type: 'select', label: 'Deadline', icon: 'fa-hourglass-end', allLabel: 'All Deadlines', options: [{ value: 'overdue', label: 'Overdue' }] },
+    { key: 'evaluation', type: 'select', label: 'Officer evaluation', icon: 'fa-clipboard-check', allLabel: 'All Evaluation States', options: [{ value: 'pending', label: 'Awaiting officer evaluation' }] },
+    { key: 'finding', type: 'select', label: 'Latest finding', icon: 'fa-magnifying-glass-chart', allLabel: 'All Findings', options: Object.entries(FINDINGS).map(([value, label]) => ({ value, label })) },
+    { key: 'follow_up', type: 'select', label: 'Follow-up', icon: 'fa-reply', allLabel: 'All Follow-ups', options: [
+      { value: 'unresolved', label: 'All open follow-ups' },
+      { value: 'responded', label: 'Researcher responded' },
+      { value: 'overdue', label: 'Overdue' },
+      { value: 'open', label: 'Awaiting response' },
+      { value: 'resolved', label: 'Resolved' },
+    ] },
+  ] : [];
+  // Chip fields render no control (the tabs and the Show Stale button set them),
+  // so they lead the list rather than counting as "More filters".
+  const chipFields = [
+    { key: 'submission_type', type: 'chip', label: 'Type', hideChip: true },
     { key: 'stale', type: 'chip', label: `Stale (> ${staleDays} days)` },
   ];
+  const fields = [...chipFields, ...primaryFields, ...moreFields];
+  const recordCount = !listLoading && !listError && meta.total != null
+    ? `${meta.total} record${meta.total === 1 ? '' : 's'}`
+    : null;
 
   return (
     <div className="content animate-in">
@@ -168,13 +223,16 @@ export default function Monitoring() {
         <div>
           <h1 className="content__title">
             <i className="fas fa-chart-line" style={{ color: 'var(--color-primary)', marginRight: 'var(--space-2)' }} />
-            {isAdmin ? 'Monitoring' : 'All Research'}
+            {isAdmin ? 'Monitoring' : 'Research Records'}
           </h1>
           <p className="content__subtitle">
             Track all Proposals and Complete Papers across every stage.
           </p>
         </div>
         <div className="content__actions">
+          {isAdmin && <button type="button" className="btn btn--secondary" onClick={() => setImportOpen(true)}>
+            <i className="fas fa-file-import" aria-hidden="true" /> Import Excel
+          </button>}
           {isOfficer && <a className="btn btn--secondary" href={`/api/monitoring/export?${exportParams}`}>Export Excel</a>}
           <button
             className={`btn ${staleActive ? 'btn--warning' : 'btn--ghost'}`}
@@ -197,6 +255,38 @@ export default function Monitoring() {
         </div>
       </div>
 
+      {importOpen && <AccomplishmentImportModal onClose={() => setImportOpen(false)} onImported={refresh} />}
+
+      {/* ── Type tabs (All Research / Proposals / Complete Papers / Ongoing) ── */}
+      <div className="filter-chips" style={{ marginBottom: 'var(--space-4)' }}>
+        {TYPE_TABS.map(tab => {
+          const isActive = activeTab === tab.key;
+          const count = typeFacet ? tab.count(tabTotals) ?? 0 : null;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              className={`filter-chip${isActive ? ' filter-chip--active' : ''}`}
+              aria-pressed={isActive}
+              onClick={() => selectTab(tab.key)}
+            >
+              <i className={`fas ${tab.icon}`} aria-hidden="true" style={{ marginRight: 6 }} />
+              {tab.label}
+              {count != null && <span className="filter-chip__count">{count}</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ── Filters ───────────────────────────────────────────────────── */}
+      <FilterBar
+        fields={fields}
+        filters={filters}
+        variant="pills"
+        primaryCount={chipFields.length + primaryFields.length}
+        actions={recordCount && <span aria-live="polite">{recordCount}</span>}
+      />
+
       {/* ── Summary tiles ─────────────────────────────────────────────── */}
       {summaryError && <div className="alert alert--danger" role="alert">Unable to load the monitoring summary. {summaryError}</div>}
       <div className="summary-cards">
@@ -209,9 +299,6 @@ export default function Monitoring() {
         <SummaryCard icon="fa-triangle-exclamation" label="Stale" value={totals.stale} caption={`> ${staleDays} days`} loading={summaryLoading} />
         <SummaryCard icon="fa-list-check" label="Avg Progress" value={totals.avg_progress == null ? null : `${totals.avg_progress}%`} loading={summaryLoading} />
       </div>
-
-      {/* ── Filters ───────────────────────────────────────────────────── */}
-      <FilterBar fields={fields} filters={filters} />
 
       {/* ── Error ─────────────────────────────────────────────────────── */}
       {listError && (
@@ -249,7 +336,7 @@ export default function Monitoring() {
                 ))
               )}
 
-              {!listLoading && rows.length === 0 && (
+              {!listLoading && !listError && rows.length === 0 && (
                 <tr>
                   <td colSpan={headers.length} style={{ padding: '48px 20px', textAlign: 'center' }}>
                     <i className="fas fa-search" style={{ fontSize: '2rem', color: 'var(--text-muted)', display: 'block', marginBottom: 12 }} />
@@ -258,9 +345,10 @@ export default function Monitoring() {
                 </tr>
               )}
 
-              {!listLoading && rows.map(row => {
+              {!listLoading && rows.map((row, index) => {
                 const isStale = row.is_stale;
                 const researcher = `${row.first_name} ${row.last_name}`;
+                const presentationTitle = values.track === 'presentation' ? row.presentation_title : null;
                 return (
                   <tr
                     key={row.id}
@@ -272,16 +360,20 @@ export default function Monitoring() {
                     onMouseEnter={e => e.currentTarget.style.background = isStale ? '#EF444415' : 'var(--sidebar-bg)'}
                     onMouseLeave={e => e.currentTarget.style.background = isStale ? '#EF444408' : 'transparent'}
                   >
-                    {/* Ref Code */}
-                    <td style={{ padding: '12px 14px', fontFamily: 'monospace', fontSize: '0.78rem', whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
-                      {row.reference_code || <span style={{ fontStyle: 'italic' }}>—</span>}
+                    <td title={`Record ID: ${row.id}`} style={{ padding: '12px 14px', fontFamily: 'monospace', fontSize: '0.78rem', whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
+                      {rowOffset + index + 1}
                     </td>
 
                     {/* Title + Researcher */}
-                    <td style={{ padding: '12px 14px', maxWidth: 320 }}>
+                    <td style={{ padding: '12px 14px', maxWidth: 320, minWidth: presentationTitle ? 'min(280px, 65vw)' : undefined }}>
                       <div style={{ fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.3, marginBottom: 3 }}>
-                        {row.title || <span style={{ fontStyle: 'italic', color: 'var(--text-muted)' }}>Untitled</span>}
+                        {presentationTitle || row.title || <span style={{ fontStyle: 'italic', color: 'var(--text-muted)' }}>Untitled</span>}
                       </div>
+                      {presentationTitle && row.title && row.title !== presentationTitle && (
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: 4 }}>
+                          {row.submission_type === 'complete_paper' ? 'Complete paper' : 'Submission'}: {row.title}
+                        </div>
+                      )}
                       {canOpenRecords ? (
                         <Link
                           to={`/faculty/${row.faculty_id}`}
@@ -304,18 +396,13 @@ export default function Monitoring() {
                     {/* Stage */}
                     <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <StatusBadge kind="stage" status={row.stage} submissionType={row.submission_type} />
+                        <StatusBadge kind="stage" status={researchStatusOf(row)} submissionType={row.submission_type} />
                         {isStale && (
                           <span title={`Stale: no movement in ${row.days_in_stage} days`}>
                             <i className="fas fa-exclamation-triangle" style={{ color: '#EF4444', fontSize: '0.78rem' }} />
                           </span>
                         )}
                       </div>
-                    </td>
-
-                    {/* Progress */}
-                    <td style={{ padding: '12px 14px' }}>
-                      <ProgressMini pct={row.progress_percent} />
                     </td>
 
                     {/* Score */}
@@ -368,6 +455,18 @@ export default function Monitoring() {
                       <WaysForwardBadges value={row.future_plan_pathways} />
                     </td>
 
+                    {isOfficer && <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                      {row.latest_finding ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                          <FindingBadge result={row.latest_finding} />
+                          <FollowUpBadge state={row.follow_up_state} />
+                          {row.follow_up_due && ['open', 'overdue'].includes(row.follow_up_state) && (
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Due {formatDate(row.follow_up_due)}</span>
+                          )}
+                        </div>
+                      ) : <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Not evaluated</span>}
+                    </td>}
+
                     {/* Actions */}
                     {canOpenRecords && <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
                       <Link
@@ -388,60 +487,16 @@ export default function Monitoring() {
         </div>
 
         {/* ── Pagination ───────────────────────────────────────────────── */}
-        {!listLoading && meta.last_page > 1 && (
-          <div style={{
-            display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-            padding: '12px 20px', borderTop: '1px solid var(--border-color)',
-            fontSize: '0.83rem', color: 'var(--text-muted)',
-          }}>
-            <span>
-              Showing {((meta.page - 1) * meta.per_page) + 1}–{Math.min(meta.page * meta.per_page, meta.total)} of {meta.total}
-            </span>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              <button
-                className="btn btn--ghost"
-                style={{ padding: '4px 10px' }}
-                disabled={meta.page <= 1}
-                onClick={() => setPage(meta.page - 1)}
-                aria-label="Previous page"
-                title="Previous page"
-              >
-                <i className="fas fa-chevron-left" />
-              </button>
-              {Array.from({ length: meta.last_page }, (_, i) => i + 1)
-                .filter(p => Math.abs(p - meta.page) <= 2 || p === 1 || p === meta.last_page)
-                .reduce((acc, p, idx, arr) => {
-                  if (idx > 0 && p - arr[idx - 1] > 1) acc.push('…');
-                  acc.push(p);
-                  return acc;
-                }, [])
-                .map((p, i) =>
-                  p === '…'
-                    ? <span key={`e${i}`} style={{ padding: '4px 6px' }}>…</span>
-                    : (
-                      <button
-                        key={p}
-                        className={`btn ${p === meta.page ? 'btn--primary' : 'btn--ghost'}`}
-                        style={{ padding: '4px 10px', minWidth: 34 }}
-                        onClick={() => setPage(p)}
-                      >
-                        {p}
-                      </button>
-                    )
-                )
-              }
-              <button
-                className="btn btn--ghost"
-                style={{ padding: '4px 10px' }}
-                disabled={meta.page >= meta.last_page}
-                onClick={() => setPage(meta.page + 1)}
-                aria-label="Next page"
-                title="Next page"
-              >
-                <i className="fas fa-chevron-right" />
-              </button>
-            </div>
-          </div>
+        {/* Same rule as the Research and Verification tables: the footer appears
+            past 25 records; page buttons follow whenever the rows outgrow the
+            chosen page size (so past 100, even at 100 per page). */}
+        {!listLoading && !listError && meta.total > DEFAULT_TABLE_PAGE_SIZE && (
+          <Pagination
+            meta={{ ...meta, per_page: meta.per_page ?? perPage }}
+            onPageChange={setPage}
+            pageSizeOptions={TABLE_PAGE_SIZES}
+            onPageSizeChange={size => { setPerPage(size); setPage(1); }}
+          />
         )}
       </div>
     </div>

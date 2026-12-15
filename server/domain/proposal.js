@@ -38,6 +38,14 @@ const MAX_TITLE_LENGTH = 500;
 /** Statuses from which a researcher may submit or resubmit for review. */
 const EDITABLE_STATUSES = ['draft', 'revision'];
 
+/**
+ * Stages in which faculty may not change a record's details: from submission
+ * until ORME records a decision, and once the record is closed. Accepted and
+ * ongoing records stay editable so the Research Update cycle can correct them.
+ * Keep in step with FACULTY_LOCKED_STAGES in client/src/utils/constants.js.
+ */
+const FACULTY_LOCKED_STAGES = ['submitted', 'research_hearing', 'in_house_review', 'review_completed', 'deferred', 'rejected', 'terminated'];
+
 /** Stage changes that are recorded as a decision in the proposal's history. */
 const DECISION_ACTIONS = ['approve', 'revise', 'defer', 'reject', 'reopen', 'complete_review', 'suspend', 'resume', 'terminate'];
 
@@ -172,6 +180,7 @@ module.exports = {
   VALID_FUNDING_SOURCES,
   MAX_TITLE_LENGTH,
   EDITABLE_STATUSES,
+  FACULTY_LOCKED_STAGES,
   DECISION_ACTIONS,
   sanitize,
   yesNo,

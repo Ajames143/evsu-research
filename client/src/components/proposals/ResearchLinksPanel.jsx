@@ -58,8 +58,11 @@ export default function ResearchLinksPanel({ proposalId }) {
           {data.parent ? (
             <div className="cluster" style={{ gap: 'var(--space-2)', alignItems: 'center' }}>
               <Link to={`/research/${data.parent.id}`} style={{ fontWeight: 600 }}>{data.parent.title}</Link>
-              <StatusBadge status={data.parent.stage} />
-              {data.can_link && (
+              {/* An accepted paper finishes its proposal: one study, Completed,
+                  and the link stays (the server refuses to change it). */}
+              <StatusBadge status={data.paper_accepted ? 'completed' : data.parent.stage} />
+              {data.paper_accepted && <span className="form-hint" style={{ margin: 0 }}>Completed by this accepted paper</span>}
+              {data.can_link && !data.paper_accepted && (
                 <button className="btn btn--ghost btn--sm" disabled={busy}
                         onClick={() => run(() => proposalsApi.setLinkParent(proposalId, null), 'Proposal link removed.')}>
                   Unlink

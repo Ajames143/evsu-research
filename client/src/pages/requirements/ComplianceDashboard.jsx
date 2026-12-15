@@ -1,15 +1,17 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { researchRequirementsApi } from '../../api/researchRequirementsApi';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { authApi } from '../../api/authApi';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import DateRangeFilter from '../../components/ui/DateRangeFilter.jsx';
-import { ACADEMIC_RANKS } from '../../utils/constants.js';
+import { ACADEMIC_RANKS, cycleYearOptions } from '../../utils/constants.js';
+import { useOptionalToast } from '../../components/ui/Toast.jsx';
+import { reportRefreshError } from '../../utils/backgroundRefresh.js';
 import { ExemptionModal, ExemptionList } from '../../components/requirements/ComplianceExemptions.jsx';
 
 const CURRENT_YEAR = new Date().getFullYear();
-const YEAR_OPTIONS = Array.from({ length: 6 }, (_, i) => CURRENT_YEAR - i);
+const YEAR_OPTIONS = cycleYearOptions();
 
 /** The compliance results in the order the summary shows them. */
 const RESULTS = [
@@ -94,9 +96,11 @@ export default function ComplianceDashboard() {
   const to = prettyDate(period?.to || dateTo);
   const periodLabel = from && to ? `${from} – ${to}` : (from ? `on or after ${from}` : `on or before ${to}`);
 
-  const fetchRows = useCallback(() => {
-    setLoading(true);
-    setError('');
+  const toast = useOptionalToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const fetchRows = useCallback(({ background = false } = {}) => {
+    if (!background) { setLoading(true); setError(''); }
     const params = dateFrom || dateTo ? {} : { year };
     if (dateFrom) params.date_from = dateFrom;
     if (dateTo) params.date_to = dateTo;
@@ -114,7 +118,11 @@ export default function ComplianceDashboard() {
         setCounts(r.data.counts || {});
         setPeriodOpen(r.data.period_open !== false);
       })
-      .catch(e => setError(e.response?.data?.error || 'Failed to load the compliance dashboard.'))
+      .catch(e => {
+        // A refresh after a save keeps the rows on screen and reports the failure.
+        if (background) reportRefreshError(toastRef.current, e);
+        else setError(e.response?.data?.error || 'Failed to load the compliance dashboard.');
+      })
       .finally(() => setLoading(false));
   }, [year, dateFrom, dateTo, rank, department, college, campus, status]);
 
@@ -126,7 +134,7 @@ export default function ComplianceDashboard() {
   const exemptionSaved = () => {
     setExemptRow(null);
     setExemptionsKey(k => k + 1);
-    fetchRows();
+    fetchRows({ background: true });
   };
 
   useEffect(() => { fetchRows(); }, [fetchRows]);

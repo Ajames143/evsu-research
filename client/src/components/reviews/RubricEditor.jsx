@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { rubricsApi } from '../../api/rubricsApi';
 import { useToast } from '../ui/Toast.jsx';
 import ConfirmDialog from '../ui/ConfirmDialog.jsx';
+import { reportRefreshError } from '../../utils/backgroundRefresh.js';
 import { SUBMISSION_TYPES } from '../../utils/constants.js';
 
 /**
@@ -24,15 +25,23 @@ export default function RubricEditor() {
   const [saving, setSaving] = useState(false);
   const [confirmActivate, setConfirmActivate] = useState(null);
 
-  const load = useCallback(() => {
-    setLoading(true);
+  // A ref, not a dependency: the toast API is rebuilt whenever a toast shows,
+  // which would otherwise re-run the effect below and reload the list.
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const load = useCallback(({ background = false } = {}) => {
+    if (!background) setLoading(true);
     rubricsApi.list(type)
       .then(r => setRubrics(r.data.rubrics || []))
-      .catch(() => toast.error('Could not load the rubrics.'))
+      .catch(e => {
+        // A refresh after a save keeps the rubrics on screen.
+        if (background) reportRefreshError(toastRef.current, e);
+        else toastRef.current.error('Could not load the rubrics.');
+      })
       .finally(() => setLoading(false));
-  }, [type, toast]);
+  }, [type]);
 
-  useEffect(load, [load]);
+  useEffect(() => { load(); }, [load]);
 
   const sum = editing
     ? Math.round(editing.criteria.reduce((s, c) => s + (Number(c.weight) || 0), 0) * 100) / 100
@@ -74,7 +83,7 @@ export default function RubricEditor() {
       else            await rubricsApi.create(payload);
       toast.success('Rubric saved as a draft.');
       setEditing(null);
-      load();
+      load({ background: true });
     } catch (e) {
       toast.error(e.response?.data?.error || 'Could not save the rubric.');
     } finally { setSaving(false); }
@@ -84,7 +93,7 @@ export default function RubricEditor() {
     try {
       await rubricsApi.activate(id);
       toast.success('Rubric activated.');
-      load();
+      load({ background: true });
     } catch (e) {
       toast.error(e.response?.data?.error || 'Could not activate the rubric.');
     }
@@ -94,7 +103,7 @@ export default function RubricEditor() {
     try {
       await rubricsApi.deactivate(id);
       toast.success('Rubric deactivated. This submission type now has no score sheet.');
-      load();
+      load({ background: true });
     } catch (e) {
       toast.error(e.response?.data?.error || 'Could not deactivate the rubric.');
     }
@@ -104,7 +113,7 @@ export default function RubricEditor() {
     try {
       const { data } = await rubricsApi.clone(id);
       toast.success(data.message);
-      load();
+      load({ background: true });
     } catch (e) {
       toast.error(e.response?.data?.error || 'Could not clone the rubric.');
     }

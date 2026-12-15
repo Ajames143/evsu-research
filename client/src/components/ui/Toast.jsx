@@ -40,6 +40,11 @@ export function ToastProvider({ children }) {
   );
 }
 
+/** The toast API, or null outside a ToastProvider (e.g. a hook under test). */
+export function useOptionalToast() {
+  return useContext(ToastContext);
+}
+
 export function useToast() {
   const ctx = useContext(ToastContext);
   if (!ctx) throw new Error('useToast must be used within ToastProvider');

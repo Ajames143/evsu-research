@@ -156,6 +156,7 @@ const INDEX_LABELS = {
   web_of_science: 'Web of Science',
   scopus: 'Scopus',
   aci: 'ACI',
+  peer_reviewed_journal: 'Peer Reviewed Journal',
   non_indexed: 'Non-indexed',
 };
 

@@ -7,7 +7,7 @@ export const STATUS_LABELS = {
   draft: 'Draft',
   submitted: 'Submitted',
   under_review: 'Under Review',
-  approved: 'Approved',
+  approved: 'Approved – For In-House Review',
   revision: 'Revision',
   ongoing: 'Ongoing',
   completed: 'Completed',
@@ -24,15 +24,16 @@ export const STATUS_COLORS = {
 };
 
 /**
- * The three shapes a publication can take. Each carries its own
- * bibliographic fields — journal name / volume / issue for an article,
- * publisher for a chapter, publisher + ISBN for a book; the form and the API
- * agree on these keys.
+ * The shapes a publication can take. Each carries its own bibliographic
+ * fields — journal name / volume / issue for an article, publisher for a
+ * chapter, publisher + ISBN for a book, conference name / date / location +
+ * publisher for proceedings; the form and the API agree on these keys.
  */
 export const PUBLICATION_TYPES = {
   journal_article: 'Journal Article',
   book_chapter: 'Edited Book Chapter',
   book: 'Book',
+  conference_proceedings: 'Conference Proceedings',
 };
 
 /**
@@ -43,11 +44,11 @@ export const PUBLICATION_TYPES = {
 // Where a paper is on its way to publication; only Published counts (migration 090).
 export const PUBLICATION_STATUSES = {
   not_submitted: 'Not Submitted',
-  submitted:     'Submitted',
-  under_review:  'Under Review',
-  revision:      'Revision',
-  accepted:      'Accepted',
-  published:     'Published',
+  submitted: 'Submitted',
+  under_review: 'Under Review',
+  revision: 'Revision',
+  accepted: 'Accepted',
+  published: 'Published',
 };
 
 export const PUBLICATION_UTILIZATIONS = {
@@ -60,14 +61,16 @@ export const PUBLICATION_INDEX_TYPES = {
   web_of_science: 'Web of Science',
   scopus: 'Scopus',
   aci: 'ASEAN Citation Index',
+  peer_reviewed_journal: 'Peer Reviewed Journal',
   non_indexed: 'Non-indexed',
 };
 
 export const PUBLICATION_INDEX_COLORS = {
-  web_of_science: { bg: 'var(--color-info-light)',    color: 'var(--color-info)' },
-  scopus:         { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
-  aci:            { bg: 'var(--color-accent-light)',  color: 'var(--color-accent)' },
-  non_indexed:    { bg: 'var(--border-color-subtle)', color: 'var(--text-muted)' },
+  web_of_science: { bg: 'var(--color-info-light)', color: 'var(--color-info)' },
+  scopus: { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  aci: { bg: 'var(--color-accent-light)', color: 'var(--color-accent)' },
+  peer_reviewed_journal: { bg: 'var(--color-info-light)', color: 'var(--color-info)' },
+  non_indexed: { bg: 'var(--border-color-subtle)', color: 'var(--text-muted)' },
 };
 
 /**
@@ -79,6 +82,18 @@ export const PUBLICATION_INDEX_COLORS = {
 export function parseIndexTypes(value) {
   if (Array.isArray(value)) return value.filter(Boolean);
   return String(value || '').split(',').map(v => v.trim()).filter(Boolean);
+}
+
+/**
+ * Tick or untick one index. Indexes combine, except Non-indexed: it stands
+ * alone, so picking it clears the rest and picking a real index clears it.
+ * Unticking the last index falls back to Non-indexed rather than nothing.
+ */
+export function toggleIndexType(selected, key) {
+  if (key === 'non_indexed') return ['non_indexed'];
+  const next = (selected.includes(key) ? selected.filter(t => t !== key) : [...selected, key])
+    .filter(t => t !== 'non_indexed');
+  return next.length ? next : ['non_indexed'];
 }
 
 /**
@@ -149,6 +164,29 @@ export const SUBMISSION_TYPES = {
   complete_paper: 'In-House Review',
 };
 
+/** What a single record is called (breadcrumbs); SUBMISSION_TYPES names its review track. */
+// Stages in which faculty may not edit a record's details: from submission until
+// ORME decides, and once it is closed. Mirrors FACULTY_LOCKED_STAGES in server/domain/proposal.js.
+export const FACULTY_LOCKED_STAGES = ['submitted', 'research_hearing', 'in_house_review', 'review_completed', 'deferred', 'rejected', 'terminated'];
+export const isFacultyEditLocked = (user, record) =>
+  user?.role === 'faculty' && FACULTY_LOCKED_STAGES.includes(record?.stage);
+
+export const recordTypeLabel = (type) => (type === 'complete_paper' ? SUBMISSION_TYPES.complete_paper : 'Proposal');
+
+/**
+ * Cycle years offered on every submission form and on Call for Proposals:
+ * next year back to 2020. A saved year outside that range is kept as an
+ * option so editing never drops it.
+ */
+const FIRST_CYCLE_YEAR = 2020;
+
+export function cycleYearOptions(savedYear) {
+  const next = new Date().getFullYear() + 1;
+  const years = Array.from({ length: next - FIRST_CYCLE_YEAR + 1 }, (_, i) => next - i);
+  const saved = Number(savedYear);
+  return saved && !years.includes(saved) ? [saved, ...years] : years;
+}
+
 export const QUARTERS = {
   1: '1st Quarter',
   2: '2nd Quarter',
@@ -169,11 +207,14 @@ export const STAGE_LABELS = {
   draft: 'Draft',
   submitted: 'Submitted',
   research_hearing: 'For Research Hearing',
-  in_house_review: 'For In-House Review',
+  in_house_review: 'In-House Review',
   review_completed: 'Hearing Completed',
+  presented: 'Presented',
+  published: 'Published',
+  presented_published: 'Presented & Published',
   revision: 'For Revision',
   deferred: 'Deferred',
-  approved: 'Approved – For Implementation',
+  approved: 'Approved – For In-House Review',
   ongoing: 'Ongoing',
   completed: 'Completed',
   rejected: 'Not Approved',
@@ -183,21 +224,66 @@ export const STAGE_LABELS = {
 
 // Implementation status of approved research (server/domain/implementationStatus.js).
 export const IMPLEMENTATION_STATUS = {
-  not_started: { label: 'Not Started',          tone: 'muted' },
+  not_started: { label: 'Not Started', tone: 'muted' },
   on_schedule: { label: 'Ongoing – On Schedule', tone: 'success' },
-  delayed:     { label: 'Ongoing – Delayed',     tone: 'warning' },
-  due_soon:    { label: 'Due Soon',              tone: 'warning' },
-  past_due:    { label: 'Past Due',              tone: 'danger' },
-  completed:   { label: 'Completed',             tone: 'success' },
-  suspended:   { label: 'Suspended',             tone: 'warning' },
-  terminated:  { label: 'Terminated',            tone: 'danger' },
+  delayed: { label: 'Ongoing – Delayed', tone: 'warning' },
+  due_soon: { label: 'Due Soon', tone: 'warning' },
+  past_due: { label: 'Past Due', tone: 'danger' },
+  completed: { label: 'Completed', tone: 'success' },
+  suspended: { label: 'Suspended', tone: 'warning' },
+  terminated: { label: 'Terminated', tone: 'danger' },
 };
 
 const PAPER_STAGE_LABELS = {
+  // Saved but not yet accepted by ORME, so not finished research yet.
+  draft: 'Saved',
   review_completed: 'Review Completed',
   completed: 'Accepted as Completed Research',
   rejected: 'Not Accepted',
 };
+
+// The research Status filter's buckets (ResearchStatusDropdown, OngoingResearch).
+// A complete paper's Status badge names its bucket, so the badge and the filter
+// that finds it always read the same.
+export const RESEARCH_STATUS_LABELS = {
+  draft: 'Draft',
+  submitted: 'Submitted',
+  under_review: 'Under Hearing / Review',
+  approved: 'Approved – For In-House Review',
+  ongoing: 'Ongoing',
+  completed: 'Completed',
+  rejected: 'Not Approved',
+  presented: 'Presented',
+  published: 'Published',
+  presented_published: 'Presented & Published',
+};
+
+const RESEARCH_STATUS_BUCKET = {
+  research_hearing: 'under_review', in_house_review: 'under_review', review_completed: 'under_review',
+  deferred: 'under_review', revision: 'under_review',
+  // Approved stays Approved: a proposal is Ongoing once it is marked Ongoing.
+  suspended: 'ongoing',
+  terminated: 'rejected',
+};
+
+/** The Status a research row shows: research_status from the server, else its display stage. */
+export function researchStatusOf(row) {
+  return row?.research_status ?? row?.display_stage ?? row?.stage;
+}
+
+/**
+ * A complete paper still with ORME (submitted, at hearing or review, deferred or
+ * returned). It is not accepted yet, so it shows no Presented or Published tag.
+ * Mirrors PAPER_IN_REVIEW_STAGES in server/domain/proposalFilters.js.
+ */
+export const PAPER_IN_REVIEW_STAGES = ['submitted', 'research_hearing', 'in_house_review', 'review_completed', 'deferred', 'revision'];
+export function isPaperInReview(row) {
+  return row?.submission_type === 'complete_paper' && PAPER_IN_REVIEW_STAGES.includes(row.stage);
+}
+
+export function researchStatusLabel(stage) {
+  return RESEARCH_STATUS_LABELS[RESEARCH_STATUS_BUCKET[stage] || stage] || stageLabel(stage);
+}
 
 export function stageLabel(stage, submissionType) {
   if (submissionType === 'complete_paper' && PAPER_STAGE_LABELS[stage]) return PAPER_STAGE_LABELS[stage];
@@ -306,8 +392,8 @@ export const HIGHEST_DEGREES = [
 // Academic ranks — mirrors server/constants/workflow.js ACADEMIC_RANKS.
 export const ACADEMIC_RANKS = [
   'Instructor I', 'Instructor II', 'Instructor III',
-  'Assistant Professor I', 'Assistant Professor II', 'Assistant Professor III',
-  'Associate Professor I', 'Associate Professor II',
+  'Assistant Professor I', 'Assistant Professor II', 'Assistant Professor III', 'Assistant Professor IV',
+  'Associate Professor I', 'Associate Professor II', 'Associate Professor III', 'Associate Professor IV', 'Associate Professor V',
   'Professor I', 'Professor II',
 ];
 
@@ -358,10 +444,10 @@ export const SOCIOECONOMIC_OBJECTIVE_OPTIONS = [
  * funding_amount_<key> column holding the PHP figure.
  */
 export const FUNDING_SOURCE_LABELS = {
-  institution:   "Institution's Own Funds",
-  other_gov:     'Other Government Funds',
-  private:       'Private Funds',
-  foreign:       'Foreign Funds',
+  institution: "Institution's Own Funds",
+  other_gov: 'Other Government Funds',
+  private: 'Private Funds',
+  foreign: 'Foreign Funds',
   other_sources: 'Other Sources',
 };
 
@@ -380,16 +466,16 @@ export const REVIEW_DECISIONS = [
 // labelFor overrides the label on a complete paper.
 export const STATUS_ACTIONS = [
   { key: 'complete_review', label: 'Mark Hearing Completed', paperLabel: 'Mark Review Completed', icon: 'fa-clipboard-check', className: 'btn--ghost' },
-  { key: 'approve',  label: 'Approve',          paperLabel: 'Accept as Completed Research', icon: 'fa-check', className: 'btn--success' },
-  { key: 'revise',   label: 'For Revision',      icon: 'fa-rotate-left',    className: 'btn--warning' },
-  { key: 'defer',    label: 'Defer',             icon: 'fa-clock',          className: 'btn--ghost' },
-  { key: 'reject',   label: 'Not Approved',      paperLabel: 'Not Accepted', icon: 'fa-xmark', className: 'btn--danger' },
-  { key: 'reopen',   label: 'Reopen for Revision', icon: 'fa-folder-open',  className: 'btn--ghost' },
-  { key: 'suspend',  label: 'Suspend',           icon: 'fa-circle-pause',   className: 'btn--warning' },
-  { key: 'resume',   label: 'Resume',            icon: 'fa-circle-play',    className: 'btn--primary' },
-  { key: 'terminate', label: 'Terminate',        icon: 'fa-circle-stop',    className: 'btn--danger' },
-  { key: 'ongoing',  label: 'Mark Ongoing',      icon: 'fa-spinner',        className: 'btn--primary' },
-  { key: 'completed',label: 'Mark Completed',    icon: 'fa-flag-checkered', className: 'btn--success' },
+  { key: 'approve', label: 'Approve', paperLabel: 'Accept as Completed Research', icon: 'fa-check', className: 'btn--success' },
+  { key: 'revise', label: 'For Revision', icon: 'fa-rotate-left', className: 'btn--warning' },
+  { key: 'defer', label: 'Defer', icon: 'fa-clock', className: 'btn--ghost' },
+  { key: 'reject', label: 'Not Approved', paperLabel: 'Not Accepted', icon: 'fa-xmark', className: 'btn--danger' },
+  { key: 'reopen', label: 'Reopen for Revision', icon: 'fa-folder-open', className: 'btn--ghost' },
+  { key: 'suspend', label: 'Suspend', icon: 'fa-circle-pause', className: 'btn--warning' },
+  { key: 'resume', label: 'Resume', icon: 'fa-circle-play', className: 'btn--primary' },
+  { key: 'terminate', label: 'Terminate', icon: 'fa-circle-stop', className: 'btn--danger' },
+  { key: 'ongoing', label: 'Mark Ongoing', icon: 'fa-spinner', className: 'btn--primary' },
+  { key: 'completed', label: 'Mark Completed', icon: 'fa-flag-checkered', className: 'btn--success' },
 ];
 
 // Advisory recommendation an individual reviewer records on a score sheet.
@@ -403,6 +489,8 @@ export const ASSIGNMENT_STATUS = {
   pending: { label: 'Awaiting your review', color: 'var(--color-warning)' },
   submitted: { label: 'Submitted', color: 'var(--color-success)' },
   declined: { label: 'Declined', color: 'var(--text-muted)' },
+  // A pending seat on a submission ORME already decided (server reviewService).
+  concluded: { label: 'Concluded', color: 'var(--text-muted)' },
 };
 
 export const PERMISSIONS = {
@@ -435,37 +523,37 @@ export const PERMISSIONS = {
 // Keys must stay in step with DOC_TYPES / STATUSES there — the API rejects
 // anything outside those lists and silently falls back to the default.
 export const POLICY_TYPES = {
-  policy:     'Policy',
-  guideline:  'Guideline',
+  policy: 'Policy',
+  guideline: 'Guideline',
   memorandum: 'Memorandum',
-  circular:   'Circular',
-  manual:     'Manual',
+  circular: 'Circular',
+  manual: 'Manual',
 };
 
 export const POLICY_STATUS_LABELS = {
-  draft:      'Draft',
-  active:     'In Effect',
+  draft: 'Draft',
+  active: 'In Effect',
   superseded: 'Superseded',
-  archived:   'Archived',
+  archived: 'Archived',
 };
 
 export const POLICY_STATUS_COLORS = {
-  draft:      { bg: 'var(--bg-tertiary)',        color: 'var(--text-muted)' },
-  active:     { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  draft: { bg: 'var(--bg-tertiary)', color: 'var(--text-muted)' },
+  active: { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
   superseded: { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
-  archived:   { bg: 'var(--bg-tertiary)',        color: 'var(--text-muted)' },
+  archived: { bg: 'var(--bg-tertiary)', color: 'var(--text-muted)' },
 };
 
 // ── Technology transfer (server/routes/techTransfer.js) ──────────────────────
 // The API rejects anything outside these lists rather than defaulting, so keys
 // must stay in step with VALID_STAGES / VALID_IP_TYPES / VALID_MODES there.
 export const TECH_TRANSFER_STAGES = {
-  potential:          'Potential',
-  for_assessment:     'For Assessment',
+  potential: 'Potential',
+  for_assessment: 'For Assessment',
   ready_for_transfer: 'Ready for Transfer',
   partner_identified: 'Partner Identified',
-  transferred:        'Transferred',
-  utilized:           'Utilized',
+  transferred: 'Transferred',
+  utilized: 'Utilized',
 };
 
 // Ordered as the pipeline runs, for the stage tracker on the card.
@@ -475,70 +563,70 @@ export const TECH_TRANSFER_STAGE_ORDER = [
 
 // The IP pipeline, tracked alongside the transfer (tech_transfers.ip_status).
 export const IP_STATUSES = {
-  none:                 'Not applicable / none yet',
-  potential:            'Potential IP Identified',
-  referred:             'Referred to Innovation Office',
-  assessment:           'IP Assessment',
+  none: 'Not applicable / none yet',
+  potential: 'Potential IP Identified',
+  referred: 'Referred to Innovation Office',
+  assessment: 'IP Assessment',
   application_prepared: 'Application Prepared',
-  filed:                'Filed',
-  granted:              'Registered/Granted',
+  filed: 'Filed',
+  granted: 'Registered/Granted',
 };
 
 export const IP_TYPES = {
-  patent:            'Patent',
-  utility_model:     'Utility Model',
+  patent: 'Patent',
+  utility_model: 'Utility Model',
   industrial_design: 'Industrial Design',
-  copyright:         'Copyright',
-  trademark:         'Trademark',
-  trade_secret:      'Trade Secret',
+  copyright: 'Copyright',
+  trademark: 'Trademark',
+  trade_secret: 'Trade Secret',
 };
 
 export const TRANSFER_MODES = {
-  license:                'License',
-  assignment:             'Assignment',
-  joint_venture:          'Joint Venture',
-  mou:                    'MOU',
+  license: 'License',
+  assignment: 'Assignment',
+  joint_venture: 'Joint Venture',
+  mou: 'MOU',
   non_commercial_adoption: 'Non-commercial Adoption',
 };
 
 export const PARTNER_TYPES = {
-  industry:    'Industry',
-  lgu:         'LGU',
-  ngo:         'NGO',
-  academic:    'Academic',
-  government:  'Government',
+  industry: 'Industry',
+  lgu: 'LGU',
+  ngo: 'NGO',
+  academic: 'Academic',
+  government: 'Government',
   cooperative: 'Cooperative',
 };
 
 export const TECH_TRANSFER_STATUS = {
-  active:     'Active',
-  completed:  'Completed',
+  active: 'Active',
+  completed: 'Completed',
   terminated: 'Terminated',
 };
 
 export const TECH_TRANSFER_STATUS_COLORS = {
-  active:     { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
-  completed:  { bg: 'var(--bg-tertiary)',         color: 'var(--text-muted)' },
-  terminated: { bg: 'var(--color-danger-light)',  color: 'var(--color-danger)' },
+  active: { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  completed: { bg: 'var(--bg-tertiary)', color: 'var(--text-muted)' },
+  terminated: { bg: 'var(--color-danger-light)', color: 'var(--color-danger)' },
 };
 
 // ── Commercialization (server/routes/commercialization.js) ───────────────────
 export const COMMERCIALIZATION_STAGES = {
-  potential:         'Potential',
-  under_assessment:  'Under Assessment',
+  potential: 'Potential',
+  under_assessment: 'Under Assessment',
   market_validation: 'Business/Market Validation',
-  licensed:          'Licensed',
-  commercialized:    'Commercialized',
-  discontinued:      'Discontinued',
+  licensed: 'Licensed',
+  commercialized: 'Commercialized',
+  discontinued: 'Discontinued',
 };
 
 export const COMMERCIALIZATION_STAGE_COLORS = {
-  potential:         { bg: 'var(--bg-tertiary)',         color: 'var(--text-muted)' },
-  under_assessment:  { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
+  potential: { bg: 'var(--bg-tertiary)', color: 'var(--text-muted)' },
+  under_assessment: { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
   market_validation: { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
-  licensed:          { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
-  commercialized:    { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
-  discontinued:      { bg: 'var(--color-danger-light)',  color: 'var(--color-danger)' },
+  licensed: { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  commercialized: { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
+  discontinued: { bg: 'var(--color-danger-light)', color: 'var(--color-danger)' },
 };
 
 // ── Conference presentations (server/routes/dissemination.js) ───────────────
@@ -546,39 +634,39 @@ export const COMMERCIALIZATION_STAGE_COLORS = {
 // alphabetical, so the select reads as a ladder.
 // Where a conference paper is; only Presented or later counts (migration 090).
 export const CONFERENCE_STATUSES = {
-  not_submitted:            'Not Submitted',
-  submitted:                'Submitted',
-  accepted:                 'Accepted',
-  presented:                'Presented',
+  not_submitted: 'Not Submitted',
+  submitted: 'Submitted',
+  accepted: 'Accepted',
+  presented: 'Presented',
   published_in_proceedings: 'Published in Proceedings',
 };
 
 export const PRESENTATION_TYPES = {
-  regional:      'Regional',
-  national:      'National',
+  regional: 'Regional',
+  national: 'National',
   international: 'International',
 };
 
 export const PRESENTATION_TYPE_COLORS = {
-  regional:      { bg: 'var(--bg-tertiary)',         color: 'var(--text-muted)' },
-  national:      { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
+  regional: { bg: 'var(--bg-tertiary)', color: 'var(--text-muted)' },
+  national: { bg: 'var(--color-warning-light)', color: 'var(--color-warning)' },
   international: { bg: 'var(--color-success-light)', color: 'var(--color-success)' },
 };
 
 // The four documents a presented paper carries, in the order they are filed.
 // The keys are the multipart field names the upload endpoint expects.
 export const PRESENTATION_DOC_TYPES = {
-  abstract:         'Abstract',
-  acceptance:       'Acceptance',
+  abstract: 'Abstract',
+  acceptance: 'Acceptance',
   travel_authority: 'Authority to Travel / Approval',
-  certificate:      'Certificate of Presentation',
+  certificate: 'Certificate of Presentation',
 };
 
 // Not everyone files the four separately — a scanned packet is often one PDF.
 // This is that alternative: a single file standing in for all four, kept out of
 // PRESENTATION_DOC_TYPES so the four slots stay four.
 export const PRESENTATION_COMBINED_DOC = {
-  key:   'combined',
+  key: 'combined',
   label: 'All Documents (Single PDF)',
 };
 

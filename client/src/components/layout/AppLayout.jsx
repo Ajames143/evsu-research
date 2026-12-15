@@ -5,6 +5,7 @@ import Sidebar from './Sidebar.jsx';
 import Topbar  from './Topbar.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import IdleWarning from '../ui/IdleWarning.jsx';
+import { rememberPage } from '../../utils/previousPage.js';
 
 // Width at or below which the sidebar is a drawer rather than a fixed column.
 // Must stay in step with the `max-width: 1024px` block in styles/responsive.css —
@@ -57,6 +58,9 @@ export default function AppLayout() {
   // A page that sets its own document.title does so in an effect that runs
   // before this one in the same commit; comparing against the title seen at
   // render time tells us whether to leave it alone.
+  // Remember the list a record is opened from, for the record's Back link.
+  useEffect(() => { rememberPage(location.pathname, location.search); }, [location.pathname, location.search]);
+
   const titleAtRender = useRef('');
   titleAtRender.current = document.title;
 

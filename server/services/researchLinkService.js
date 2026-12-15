@@ -18,6 +18,16 @@ async function loadResearch(id) {
   return research;
 }
 
+/**
+ * An accepted complete paper (In-House Review passed) is the finish of its
+ * proposal: the two are one study, and the proposal is hidden from the lists
+ * because of that link (HAS_ACCEPTED_PAPER). So the link is fixed from then on.
+ */
+function isAcceptedPaper(research) {
+  return research.submission_type === 'complete_paper'
+    && (research.stage === 'completed' || research.status === 'completed');
+}
+
 function mayLink(user, research) {
   return isManager(user) || research.instructor_id === user.instructor_id;
 }
@@ -55,7 +65,10 @@ const ResearchLinkService = {
       publications: await links.findUnlinkedPublications(research.instructor_id),
     } : null;
 
-    return { submission_type: research.submission_type, parent, papers, publications, can_link: canLink, options };
+    return {
+      submission_type: research.submission_type, paper_accepted: isAcceptedPaper(research),
+      parent, papers, publications, can_link: canLink, options,
+    };
   },
 
   /** Sets (or clears, with null) the proposal a complete paper completes. */
@@ -64,6 +77,9 @@ const ResearchLinkService = {
     await assertMayLink(user, research);
     if (research.submission_type !== 'complete_paper') {
       throw new BadRequestError('Only a complete paper is linked to the proposal it completes.');
+    }
+    if (isAcceptedPaper(research) && research.parent_proposal_id) {
+      throw new BadRequestError('This paper has been accepted, so it stays linked to the proposal it completes.');
     }
 
     const raw = body.parent_proposal_id;
@@ -113,7 +129,9 @@ const ResearchLinkService = {
 
     return {
       project: {
-        proposal: proposal ? { id: proposal.id, title: proposal.title, reference_code: proposal.reference_code } : null,
+        proposal: proposal ? { id: proposal.id, title: proposal.title, reference_code: proposal.reference_code, stage: proposal.stage,
+          // A draft proposal already presented reads Ongoing (domain/proposalFilters.js).
+          presented: Number(proposal.is_presented_draft) === 1 } : null,
         papers: papers.map(p => ({ id: p.id, title: p.title, reference_code: p.reference_code })),
       },
       tracks,

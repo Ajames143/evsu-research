@@ -23,6 +23,21 @@ async function assertMayEditRoster(proposalId, user, conn) {
   if (user.role !== 'faculty' || proposal.user_id !== user.id) throw new ForbiddenError('Forbidden');
 }
 
+/**
+ * Renumbers the roster with the lead first and the co-authors after it in
+ * their current order, so the lead is always author 1 wherever it is listed.
+ */
+async function pinLeadFirst(proposalId, conn) {
+  const roster = await authors.findOrderForUpdate(proposalId, conn);
+  const ordered = [
+    ...roster.filter(a => a.author_role === 'lead'),
+    ...roster.filter(a => a.author_role !== 'lead'),
+  ];
+  for (let i = 0; i < ordered.length; i++) {
+    await authors.setSortOrder(ordered[i].id, proposalId, i, conn);
+  }
+}
+
 const AuthorService = {
   async listForProposal(proposalId, user) {
     await assertMayReadProposal(user, await loadProposal(proposalId));
@@ -90,6 +105,7 @@ const AuthorService = {
       if (author_role !== undefined) { sets.push('author_role=?'); params.push(author_role); }
       if (sort_order !== undefined)  { sets.push('sort_order=?');  params.push(sort_order); }
       if (sets.length) await authors.patch(authorId, sets, params, conn);
+      await pinLeadFirst(author.proposal_id, conn);
     });
   },
 
@@ -104,6 +120,8 @@ const AuthorService = {
       for (let i = 0; i < order.length; i++) {
         await authors.setSortOrder(order[i], proposalId, i, conn);
       }
+      // The lead stays author 1 whatever order was sent.
+      await pinLeadFirst(proposalId, conn);
     });
   },
 

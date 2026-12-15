@@ -2,7 +2,9 @@ const router = require('express').Router();
 const { verifyToken } = require('../middleware/auth');
 const { requireRole } = require('../middleware/roles');
 const { auditLog } = require('../middleware/auditLog');
-const { getProject, addEvaluation, dashboard, exportProjects } = require('../controllers/meOfficerController');
+const {
+  getProject, addEvaluation, editEvaluation, resolveFollowUp, requestUpdate, dashboard, exportProjects,
+} = require('../controllers/meOfficerController');
 const { exportLimiter } = require('../middleware/rateLimiter');
 const MonitoringController = require('../controllers/monitoringController');
 
@@ -28,5 +30,11 @@ router.get('/export', requireRole('monitoring_viewer'), exportLimiter, exportPro
 router.get('/projects/:id', requireRole('admin', 'monitoring_viewer'), getProject);
 router.post('/projects/:id/evaluations', requireRole('monitoring_viewer'),
   auditLog('evaluate', 'proposal'), addEvaluation);
+router.patch('/projects/:id/evaluations/:evaluationId', requireRole('monitoring_viewer'),
+  auditLog('edit_evaluation', 'proposal'), editEvaluation);
+router.post('/projects/:id/request-update', requireRole('monitoring_viewer'),
+  auditLog('request_progress_update', 'proposal'), requestUpdate);
+router.patch('/projects/:id/evaluations/:evaluationId/resolve', requireRole('monitoring_viewer'),
+  auditLog('resolve_evaluation', 'proposal'), resolveFollowUp);
 
 module.exports = router;

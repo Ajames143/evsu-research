@@ -95,22 +95,10 @@ const ProgressService = {
         percentage: pct,
         remarks: typeof remarks === 'string' ? remarks.trim() || null : null,
       }, conn);
+      // 100% means the implementation is done, not the study: a proposal is
+      // completed only when its complete paper passes the In-House Review.
       await progress.raiseProposalProgress(proposal_id, pct, conn);
-
-      if (pct === 100) {
-        await proposals.applyStageChange(proposal_id, {
-          status: 'completed',
-          stage: 'completed',
-          completedAt: new Date(),
-        }, conn);
-      }
     });
-
-    if (pct === 100) {
-      NotificationService.emitToMonitors('proposal_updated', {
-        id: proposal_id, status: 'completed', stage: 'completed',
-      });
-    }
 
     const authorName = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.name || 'Author';
     if (typeof NotificationService.notifyAdminProgressUpdate === 'function') {

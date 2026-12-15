@@ -315,8 +315,11 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
   --button-hover-background: var(--color-primary-hover);
 }
 
+/* A deeper rose than the maroon primary, so Save as Draft reads as a second
+   action rather than a disabled one. #C08F91 looked greyed out and gave white
+   text only ~2.9:1 contrast; #9C5B5F gives ~5.2:1 (WCAG AA). */
 .btn--draft {
-  --button-background: #C08F91;
+  --button-background: #9C5B5F;
 }
 
 .btn--secondary,
@@ -1395,6 +1398,61 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
   gap: var(--space-1);
   justify-content: center;
   padding: var(--space-6) 0;
+}
+
+.pagination--table {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  min-height: 4rem;
+  padding: var(--space-3) 1.125rem;
+  border-top: 1px solid var(--border-color);
+  font-size: var(--text-base);
+  color: var(--text-muted);
+}
+
+.pagination--standalone {
+  margin-top: var(--space-6);
+  padding: 0;
+}
+
+.pagination__settings,
+.pagination__settings label,
+.pagination__buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pagination__settings,
+.pagination__buttons {
+  flex-wrap: wrap;
+}
+
+.pagination--standalone .pagination__buttons {
+  gap: var(--space-1);
+}
+
+.pagination__settings .form-select {
+  width: auto;
+  height: 1.75rem;
+  padding: 0 1.75rem 0 0.625rem;
+  font-size: inherit;
+}
+
+.pagination--table .pagination__buttons {
+  gap: 0.375rem;
+}
+
+.pagination--table .btn {
+  min-height: 2.25rem;
+  gap: var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+
+.pagination--table .btn--ghost {
+  border: 1px solid var(--border-color);
 }
 
 .pagination__item {
@@ -4016,6 +4074,76 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
   margin-left: auto;
 }
 
+/* A filter with an icon inside its control (FilterBar field.icon). */
+.filter-bar__field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 11rem;
+  min-width: 9rem;
+}
+
+.filter-bar__field > .filter-bar__select,
+.filter-bar__field > .filter-multi {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.filter-bar__field > .filter-bar__select,
+.filter-bar__field .filter-multi__trigger {
+  padding-left: 32px;
+}
+
+.filter-bar__field-icon {
+  position: absolute;
+  left: 12px;
+  z-index: 1;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  pointer-events: none;
+}
+
+/* FilterBar variant="pills": rounded controls, as on the Research page. */
+.filter-bar--pills .filter-bar__row {
+  gap: 10px;
+}
+
+.filter-bar--pills .filter-bar__search {
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+
+.filter-bar--pills .filter-bar__search .form-input,
+.filter-bar--pills .filter-bar__select,
+.filter-bar--pills .filter-multi__trigger {
+  box-sizing: border-box;
+  height: 38px;
+  border-radius: var(--radius-full, 9999px);
+  font-size: 0.82rem;
+}
+
+.filter-bar--pills .filter-bar__select,
+.filter-bar--pills .filter-multi__trigger {
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 36px;
+}
+
+.filter-bar--pills .filter-bar__field {
+  flex-basis: 12.5rem;
+}
+
+.filter-bar--pills .filter-bar__more {
+  border-radius: var(--radius-full, 9999px);
+}
+
+.filter-bar--pills .filter-bar__actions {
+  align-items: center;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
 .filter-bar__active {
   display: flex;
   flex-wrap: wrap;
@@ -4300,7 +4428,8 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
 @media (max-width: 640px) {
   .filter-bar__select,
   .filter-multi,
-  .filter-range {
+  .filter-range,
+  .filter-bar__field {
     flex: 1 1 100%;
   }
 

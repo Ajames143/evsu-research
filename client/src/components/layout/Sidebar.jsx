@@ -4,19 +4,11 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
 import { FEATURES } from '../../config/features.js';
+import { OFFICER_HOME, OFFICER_NAV } from '../../config/officerWorkspace.js';
 
-const OFFICER_NAV = [
-  ['Overview', [['Dashboard', '/monitoring/dashboard', 'fa-th-large']]],
-  ['Research Monitoring', [
-    ['Faculty Researchers', '/faculty', 'fa-users'],
-    ['Research Records', '/monitoring', 'fa-chart-line'],
-  ]],
-  ['Monitoring and Evaluation', [
-    ['Accomplishments & Verification', '/verification', 'fa-clipboard-check'],
-    ['Compliance', '/research-requirements/compliance', 'fa-list-check'],
-  ]],
-  ['Account', [['Notifications', '/notifications', 'fa-bell'], ['Profile Settings', '/settings', 'fa-cog']]],
-];
+// Counts can arrive as strings (MySQL SUM/COUNT through some paths). Adding
+// "0" to 1 gives "10", so every badge count is made a number when read.
+const toCount = value => Number(value) || 0;
 
 export default function Sidebar({ collapsed, mobileOpen }) {
   const { user } = useAuth();
@@ -80,15 +72,17 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   const onSubmissions = location.pathname.startsWith('/reviews') && (searchView === 'submissions' || (!searchView && !searchTab));
   const onReviewers = location.pathname.startsWith('/reviews') && (searchView === 'assign' || searchView === 'reviewers' || searchTab === 'panel');
   const onResults = location.pathname.startsWith('/reviews') && searchView === 'results';
+  const onMyAssignments = location.pathname.startsWith('/reviews') && searchTab === 'mine';
 
   const canViewReports = isManager || role === 'staff' || role === 'director' || role === 'executive';
 
-  // ORME Head (admin) and ORME Staff verify faculty-reported outputs.
+  // ORME Head (admin) and ORME Staff verify faculty-reported outputs. The M&E
+  // Officer only reads them (server/domain/verification.js).
   const isVerifier = isAdmin || role === 'staff';
 
   // Fetch unread notification count for badge
   const { data: notifData, refetch: refetchNotifs } = useFetch('/notifications?page=1&per_page=1');
-  const unreadCount = notifData?.unread_count || 0;
+  const unreadCount = toCount(notifData?.unread);
 
   // Pending-review count, surfaced directly in nav so admins/coordinators can
   // see at a glance whether anything needs their attention without opening
@@ -97,26 +91,27 @@ export default function Sidebar({ collapsed, mobileOpen }) {
 
   // A director or mentor is not a manager but can still be seated on a panel,
   // so the link has to follow the assignment rather than the role.
-  // With evaluator scoring hidden (config/features.js) nobody holds assignments.
-  const { data: myAssignmentData } = useFetch(isManager || isOfficer || !FEATURES.evaluatorScoring ? null : '/reviews/my-assignments?status=pending');
-  const myPendingReviews = myAssignmentData?.meta?.total || 0;
+  // Panel seats show even with scoring hidden (config/features.js): the member
+  // needs to know which hearings they sit on, though they score outside the system.
+  const { data: myAssignmentData, refetch: refetchMyAssignments } = useFetch(isOfficer ? null : '/reviews/my-assignments?status=pending');
+  const myPendingReviews = toCount(myAssignmentData?.meta?.total);
 
-  const pendingReviewCount = isManager ? (reviewData?.counts?.all_count || 0) : myPendingReviews;
+  const pendingReviewCount = isManager ? toCount(reviewData?.counts?.all_count) : myPendingReviews;
   const showReviewsLink = isManager || isExternalReviewer || myPendingReviews > 0;
 
   // Pending ethics protocols, same idea as the Reviews badge above.
   const { data: ethicsData, refetch: refetchEthics } = useFetch(
     FEATURES.ethics && (isManager || isEthicsReviewer) ? '/ethics?status=pending&per_page=1' : null
   );
-  const pendingEthicsCount = ethicsData?.meta?.total || 0;
+  const pendingEthicsCount = toCount(ethicsData?.meta?.total);
 
   // Faculty-reported outputs waiting for ORME's evidence check.
   const { data: verificationCounts, refetch: refetchVerification } = useFetch(isVerifier ? '/verifications/counts' : null);
-  const pendingVerificationCount = verificationCounts?.for_verification || 0;
+  const pendingVerificationCount = toCount(verificationCounts?.for_verification);
 
   // Records the Monitoring Queue flags for follow-up.
   const { data: queueSummary, refetch: refetchQueue } = useFetch(isVerifier ? '/monitoring/queue/summary' : null);
-  const needsAttentionCount = queueSummary?.total || 0;
+  const needsAttentionCount = toCount(queueSummary?.total);
 
   // An open research update this faculty member has not submitted yet.
   const { data: myUpdate, refetch: refetchMyUpdate } = useFetch(isFaculty ? '/update-cycles/mine' : null);
@@ -130,12 +125,12 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   const pendingUpdateCount = (() => {
     if (!isVerifier) return 0;
     const activeCycle = cycleAdminData?.data?.find(c => c.status === 'open');
-    return activeCycle ? (activeCycle.faculty_count || 0) - (activeCycle.submitted_count || 0) : 0;
+    return activeCycle ? toCount(activeCycle.faculty_count) - toCount(activeCycle.submitted_count) : 0;
   })();
 
   // Pending research certificates count
   const { data: certCountData, refetch: refetchCertCount } = useFetch(isExternalReviewer || isOfficer ? null : '/certificates/pending-count');
-  const pendingCertCount = certCountData?.count || 0;
+  const pendingCertCount = toCount(certCountData?.count);
 
   // Keep badges live when a notification arrives over the socket (new
   // submissions and status changes both fire one)
@@ -146,10 +141,28 @@ export default function Sidebar({ collapsed, mobileOpen }) {
       if (isManager) { refetchReviews(); refetchEthics(); }
       if (isVerifier) { refetchVerification(); refetchQueue(); refetchCycleAdmin(); }
       if (isFaculty) refetchMyUpdate();
+      if (!isOfficer) refetchMyAssignments();
     };
     window.addEventListener('rmeims:notification', handler);
     return () => window.removeEventListener('rmeims:notification', handler);
-  }, [refetchNotifs, refetchCertCount, refetchReviews, refetchEthics, refetchVerification, refetchQueue, refetchMyUpdate, refetchCycleAdmin, isManager, isVerifier, isFaculty]);
+  }, [refetchNotifs, refetchCertCount, refetchReviews, refetchEthics, refetchVerification, refetchQueue, refetchMyUpdate, refetchCycleAdmin, isManager, isVerifier, isFaculty, refetchMyAssignments, isOfficer]);
+
+  // The pending-review badge follows the queue: a status change anywhere (the
+  // server pushes proposal_updated to managers, the acting admin included) and
+  // opening the Hearing & In-House page both re-count it, so it never shows a
+  // submission someone has already decided.
+  useEffect(() => {
+    if (!isManager) return undefined;
+    const onProposalUpdated = () => refetchReviews();
+    window.addEventListener('rmeims:proposal_updated', onProposalUpdated);
+    return () => window.removeEventListener('rmeims:proposal_updated', onProposalUpdated);
+  }, [isManager, refetchReviews]);
+
+  useEffect(() => {
+    if (isManager && location.pathname.startsWith('/reviews')) refetchReviews();
+    // Re-count on each visit to the page, not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isManager, location.pathname, location.search]);
 
   // ── Dropdown open/close state ────────────────────────────────────────────
   const [researchOpen, setResearchOpen] = useState(onResearchSection);
@@ -177,7 +190,9 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   ), []);
 
   /** Reusable toggle button for any sidebar group. */
-  function GroupToggle({ active, open, onToggle, fallbackHref, icon, label }) {
+  // badge: the total of the group's own link badges, so a closed (or open)
+  // group shows there is something waiting inside, as Monitoring & Evaluation does.
+  function GroupToggle({ active, open, onToggle, fallbackHref, icon, label, badge = 0, badgeTitle }) {
     return (
       <button
         type="button"
@@ -188,6 +203,9 @@ export default function Sidebar({ collapsed, mobileOpen }) {
       >
         <span className="sidebar__link-icon"><ControlPanelIcon className={`fas ${icon}`} /></span>
         <span className="sidebar__link-text">{label}</span>
+        {badge > 0 && (
+          <span className="sidebar__link-badge" title={badgeTitle}>{badge > 99 ? '99+' : badge}</span>
+        )}
         <Chevron open={open} />
       </button>
     );
@@ -196,7 +214,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
   return (
     <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`} id="sidebar">
       {/* Brand */}
-      <Link to={isOfficer ? '/monitoring/dashboard' : '/dashboard'} className="sidebar__brand" style={{ textDecoration: 'none' }}>
+      <Link to={isOfficer ? OFFICER_HOME : '/dashboard'} className="sidebar__brand" style={{ textDecoration: 'none' }}>
         <div className="sidebar__brand-seals">
           <img
             src="/evsu-logo.png"
@@ -346,6 +364,8 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                 fallbackHref="/compliance"
                 icon="fa-shield-halved"
                 label="Compliance"
+                badge={FEATURES.ethics && isManager ? pendingEthicsCount : 0}
+                badgeTitle={`${pendingEthicsCount} protocol${pendingEthicsCount === 1 ? '' : 's'} awaiting review`}
               />
               {complianceOpen && !collapsed && (
                 <div className="sidebar__subnav" role="group" aria-label="Compliance sub-navigation">
@@ -395,7 +415,7 @@ export default function Sidebar({ collapsed, mobileOpen }) {
 
             {showReviewsLink && !isManager && (
               <NavLink
-                to="/reviews"
+                to="/reviews?tab=mine"
                 className={() => `sidebar__link${onHearingSection ? ' active' : ''}`}
                 title={collapsed ? 'My Review Assignments' : undefined}
               >
@@ -414,6 +434,8 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                   fallbackHref="/reviews?view=submissions"
                   icon="fa-clipboard-check"
                   label="Hearing & In-House"
+                  badge={pendingReviewCount + myPendingReviews}
+                  badgeTitle={`${pendingReviewCount + myPendingReviews} item${pendingReviewCount + myPendingReviews === 1 ? '' : 's'} awaiting review`}
                 />
                 {hearingOpen && !collapsed && (
                   <div className="sidebar__subnav" role="group" aria-label="Hearing and in-house sub-navigation">
@@ -456,6 +478,19 @@ export default function Sidebar({ collapsed, mobileOpen }) {
                       <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-square-poll-vertical" /></span>
                       <span className="sidebar__link-text">Results</span>
                     </NavLink>
+                    {myPendingReviews > 0 && (
+                      <NavLink
+                        to="/reviews?tab=mine"
+                        className={() => `sidebar__link sidebar__link--sub${onMyAssignments ? ' active' : ''}`}
+                        title="My Panel Assignments"
+                      >
+                        <span className="sidebar__link-icon"><ControlPanelIcon className="fas fa-user-tie" /></span>
+                        <span className="sidebar__link-text">My Panel Assignments</span>
+                        <span className="sidebar__link-badge" title={`${myPendingReviews} panel assignment${myPendingReviews === 1 ? '' : 's'} pending`}>
+                          {myPendingReviews > 99 ? '99+' : myPendingReviews}
+                        </span>
+                      </NavLink>
+                    )}
                   </div>
                 )}
               </div>

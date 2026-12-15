@@ -109,7 +109,11 @@ const AuthService = {
     logger.info('Login successful', { userId: user.id, email, role: user.role });
     // Organisational scope (migration 085) is not in the token — verifyToken reads it
     // live — but the client needs it straight away, before its first /auth/me.
-    const scope = { scope_campus: user.scope_campus || null, scope_college: user.scope_college || null };
+    const scope = {
+      scope_campus: user.scope_campus || null,
+      scope_college: user.scope_college || null,
+      scope_department_id: user.scope_department_id || null,
+    };
     return { claims, token, scope };
   },
 

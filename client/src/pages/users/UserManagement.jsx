@@ -1,5 +1,5 @@
 import SummaryCard from '../../components/ui/SummaryCard.jsx';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { usersApi } from '../../api/usersApi';
@@ -18,6 +18,8 @@ import PasswordRequirements, { passwordProblem } from '../../components/ui/Passw
 import { rowNumber } from '../../utils/helpers.js';
 import { ACADEMIC_RANKS, ADMIN_POSITION_LABELS, ROLE_LABELS } from '../../utils/constants.js';
 import { useOrgUnits } from '../../hooks/useOrgUnits.js';
+import { useOptionalToast } from '../../components/ui/Toast.jsx';
+import { reportRefreshError } from '../../utils/backgroundRefresh.js';
 import LoadError from '../../components/ui/LoadError.jsx';
 
 /* ── helpers ── */
@@ -62,9 +64,11 @@ const emptyUserForm = {
   department_id: '',
   program_id: '',
   academic_rank: '',
+  employment_status: '',
   campus: '',
   scope_campus: '',
   scope_college: '',
+  scope_department_id: '',
   external_institution: '',
   assigned_proposal_ids: [],
   review_due_date: '',
@@ -96,7 +100,7 @@ const SCOPED_ROLES = ['coordinator', 'executive'];
 /** A coordinator's or executive's area, as shown under their role. */
 function scopeText(u) {
   if (!SCOPED_ROLES.includes(u.role)) return null;
-  const parts = [u.scope_campus, u.scope_college].filter(Boolean);
+  const parts = [u.scope_campus, u.scope_college, u.scope_department].filter(Boolean);
   if (parts.length) return parts.join(' · ');
   return u.role === 'executive' ? 'University-wide' : 'No area assigned — sees nothing';
 }
@@ -282,8 +286,11 @@ export default function UserManagement() {
   };
 
   // ── fetchUsers declared FIRST so it can be called by handleSubmitForm ────
-  const fetchUsers = useCallback(() => {
-    setLoading(true); setError('');
+  const toast = useOptionalToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const fetchUsers = useCallback(({ background = false } = {}) => {
+    if (!background) { setLoading(true); setError(''); }
     const params = { page, per_page: perPage };
     if (debSearch) params.search = debSearch;
     if (role)      params.role = role;
@@ -291,7 +298,11 @@ export default function UserManagement() {
 
     usersApi.list(params)
       .then(r => setData(r.data))
-      .catch(e => setError(e.response?.data?.error || 'Failed to load users.'))
+      .catch(e => {
+        // A refresh after a save keeps the rows on screen and reports the failure.
+        if (background) reportRefreshError(toastRef.current, e);
+        else setError(e.response?.data?.error || 'Failed to load users.');
+      })
       .finally(() => setLoading(false));
   }, [page, perPage, debSearch, role, status]);
 
@@ -357,9 +368,11 @@ export default function UserManagement() {
       department_id: u.department_id || '',
       program_id:    u.program_id    || '',
       academic_rank: u.academic_rank || '',
+      employment_status: u.employment_status || '',
       campus:        u.campus        || '',
       scope_campus:  u.scope_campus  || '',
       scope_college: u.scope_college || '',
+      scope_department_id: u.scope_department_id || '',
       external_institution: u.external_institution || '',
       assigned_proposal_ids: [],
       review_due_date: '',
@@ -392,8 +405,33 @@ export default function UserManagement() {
   };
 
   const handleFormChange = (key) => (e) => {
-    setForm(f => ({ ...f, [key]: e.target.value }));
+    const value = e.target.value;
+    setForm(f => {
+      const next = { ...f, [key]: value };
+      // A department outside a newly chosen campus or college no longer fits.
+      if ((key === 'scope_college' || key === 'scope_campus') && f.scope_department_id) {
+        const dept = departments.find(d => String(d.id) === String(f.scope_department_id));
+        if (dept && ((next.scope_college && dept.college !== next.scope_college) ||
+            (next.scope_campus && dept.campus && dept.campus !== next.scope_campus))) {
+          next.scope_department_id = '';
+        }
+      }
+      return next;
+    });
   };
+
+  // Departments the scope can narrow to: those in the chosen campus and college.
+  const scopeDepartmentOptions = departments.filter(d =>
+    (!form.scope_college || d.college === form.scope_college) &&
+    (!form.scope_campus || !d.campus || d.campus === form.scope_campus));
+  // The person's own department, from their faculty profile, offered as a one-click scope.
+  const ownDepartment = departments.find(d => String(d.id) === String(form.department_id)) || null;
+  const applyOwnDepartment = () => setForm(f => ({
+    ...f,
+    scope_department_id: ownDepartment.id,
+    scope_college: ownDepartment.college || f.scope_college,
+    scope_campus: ownDepartment.campus || f.scope_campus,
+  }));
 
   const handleFormCheckboxChange = (key) => (e) => {
     setForm(f => ({ ...f, [key]: e.target.checked }));
@@ -447,6 +485,8 @@ export default function UserManagement() {
         if (!form.department_id)
           throw new Error('Department is required for faculty.');
       }
+      if (form.role === 'monitoring_viewer' && (!form.first_name.trim() || !form.last_name.trim()))
+        throw new Error('First name and last name are required for the M&E Officer.');
       if (REVIEWER_ROLES.includes(form.role)) {
         if (!form.first_name.trim() || !form.last_name.trim())
           throw new Error('First name and last name are required for a reviewer.');
@@ -466,10 +506,12 @@ export default function UserManagement() {
         program_id:    form.role === 'faculty' ? form.program_id || null : undefined,
         // Both live on the faculty profile, so they only travel with that role.
         academic_rank: ['faculty', 'external_reviewer'].includes(form.role) ? form.academic_rank || null : undefined,
+        employment_status: form.employment_status || null,
         campus:        form.role === 'faculty' ? form.campus        || null : undefined,
         // A coordinator's or executive's area; blank for an executive means university-wide.
         scope_campus:  SCOPED_ROLES.includes(form.role) ? form.scope_campus  || null : undefined,
         scope_college: SCOPED_ROLES.includes(form.role) ? form.scope_college || null : undefined,
+        scope_department_id: SCOPED_ROLES.includes(form.role) ? form.scope_department_id || null : undefined,
         external_institution: REVIEWER_ROLES.includes(form.role) ? form.external_institution.trim() || null : undefined,
       };
 
@@ -499,7 +541,7 @@ export default function UserManagement() {
         await usersApi.update(selectedUser.id, payload);
         setFormSuccess('User updated successfully.');
       }
-      fetchUsers();
+      fetchUsers({ background: true });
       if (form.role !== 'external_reviewer' || modalMode !== 'create') setTimeout(closeModal, 700);
     } catch (err) {
       setFormError(err.response?.data?.error || err.message || 'Failed to save user.');
@@ -518,7 +560,7 @@ export default function UserManagement() {
         setConfirm(null);
         try {
           await usersApi.toggleActive(u.id);
-          fetchUsers();
+          fetchUsers({ background: true });
         } catch (e) {
           setActionError(e.response?.data?.error || 'Failed to update user status.');
         }
@@ -535,7 +577,7 @@ export default function UserManagement() {
         setConfirm(null);
         try {
           await usersApi.remove(u.id);
-          fetchUsers();
+          fetchUsers({ background: true });
         } catch (e) {
           setActionError(e.response?.data?.error || 'Failed to delete user.');
         }
@@ -647,11 +689,11 @@ export default function UserManagement() {
       {tab === 'users' && (
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-scroll">
-          <table className="table" style={{ minWidth: 860 }}>
+          <table className="table" style={{ minWidth: 1220 }}>
             <thead>
               <tr>
                 <th className="table__rownum" style={{ paddingLeft: 24, paddingRight: 16 }}>#</th>
-                {['User', 'Email', 'Role', 'Status', 'Last Login', 'Created', 'Actions'].map(h => (
+                {['User', 'Email', 'Role', 'Academic Rank', 'Department', 'Campus', 'Employment Status', 'Account Status', 'Last Login', 'Created', 'Actions'].map(h => (
                   <th key={h} style={{ paddingLeft: 16, paddingRight: 16 }}>{h}</th>
                 ))}
               </tr>
@@ -659,13 +701,13 @@ export default function UserManagement() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: 40, textAlign: 'center' }}>
+                  <td colSpan={12} style={{ padding: 40, textAlign: 'center' }}>
                     <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
                   </td>
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
+                  <td colSpan={12} style={{ padding: 48, textAlign: 'center', color: '#9CA3AF' }}>
                     <i className="fas fa-users" style={{ fontSize: '2rem', display: 'block', marginBottom: 8, opacity: 0.3 }} />
                     No users found
                   </td>
@@ -740,7 +782,12 @@ export default function UserManagement() {
                       )}
                     </td>
 
-                    {/* Status */}
+                    <td>{u.academic_rank || '—'}</td>
+                    <td>{u.department || '—'}</td>
+                    <td>{u.campus || '—'}</td>
+                    <td>{u.employment_status || '—'}</td>
+
+                    {/* Account status */}
                     <td><StatusBadge active={u.is_active} /></td>
 
                     {/* Last Login */}
@@ -1175,6 +1222,22 @@ export default function UserManagement() {
             />
           </div>}
 
+          {!['external_reviewer', 'ethics_reviewer'].includes(form.role) && (
+            <div className="form-group">
+              <label className="form-label" htmlFor="user-employment-status">Employment Status</label>
+              <select
+                id="user-employment-status"
+                className="form-input"
+                value={form.employment_status}
+                onChange={handleFormChange('employment_status')}
+              >
+                <option value="">Unspecified</option>
+                <option value="Permanent">Permanent</option>
+                <option value="Temporary">Temporary</option>
+              </select>
+            </div>
+          )}
+
           {form.role === 'admin' && (
             <div className="form-group">
               <label className="form-label">Position</label>
@@ -1207,9 +1270,25 @@ export default function UserManagement() {
                   ))}
                 </select>
               </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="scope_department_id">Area — Department</label>
+                <select id="scope_department_id" className="form-input" value={form.scope_department_id}
+                  onChange={handleFormChange('scope_department_id')}>
+                  <option value="">Whole {form.scope_college ? 'college' : 'area'}</option>
+                  {scopeDepartmentOptions.map(d => (
+                    <option key={d.id} value={d.id}>{d.name}{d.campus ? ` (${d.campus})` : ''}</option>
+                  ))}
+                </select>
+                {ownDepartment && String(form.scope_department_id) !== String(ownDepartment.id) && (
+                  <button type="button" className="btn btn--ghost btn--sm" style={{ marginTop: 'var(--space-2)' }}
+                    onClick={applyOwnDepartment}>
+                    <i className="fas fa-building-user" /> Use their own department ({ownDepartment.name})
+                  </button>
+                )}
+              </div>
               <span className="form-hint" style={{ flexBasis: '100%' }}>
                 {form.role === 'coordinator'
-                  ? 'A coordinator sees and acts on research from this campus or college only, and sees nothing until one is set.'
+                  ? 'A coordinator sees and acts on research from this area only, and sees nothing until one is set. A department narrows the campus or college to that department.'
                   : 'Leave both blank for university-wide access, e.g. the President or a Vice President.'}
               </span>
             </div>
@@ -1289,6 +1368,21 @@ export default function UserManagement() {
                 </>
               )}
             </>
+          )}
+
+          {form.role === 'monitoring_viewer' && (
+            <div className="form-row">
+              <div className="form-group">
+                <label className="form-label" htmlFor="officer-first-name">First Name *</label>
+                <input id="officer-first-name" className="form-input" value={form.first_name}
+                  onChange={handleFormChange('first_name')} required maxLength={100} placeholder="First name" />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="officer-last-name">Last Name *</label>
+                <input id="officer-last-name" className="form-input" value={form.last_name}
+                  onChange={handleFormChange('last_name')} required maxLength={100} placeholder="Last name" />
+              </div>
+            </div>
           )}
 
           {form.role === 'faculty' && (

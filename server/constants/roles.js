@@ -16,6 +16,10 @@ const ROLE_LABELS = {
   // Read-only university management (migration 085); may be scoped to a campus or college.
   executive:   'Executive',
   ethics_reviewer: 'Ethics Committee Reviewer',
+  // The M&E Officer. Monitors and evaluates: records evaluations and their
+  // follow-ups (domain/evaluationFollowUp.js) and exports, but never verifies
+  // or imports accomplishments (that is ORME: admin and staff). Its allowed API calls are listed in
+  // domain/meOfficerAccess.js. Keep the key; it is stored in users.role.
   monitoring_viewer: 'Monitoring and Evaluation Officer',
 };
 

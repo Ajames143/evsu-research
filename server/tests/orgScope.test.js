@@ -4,6 +4,7 @@ jest.mock('../repositories/orgScopeRepository', () => ({
   campusExists:   jest.fn(),
   collegeExists:  jest.fn(),
   colleges:       jest.fn(),
+  findDepartment: jest.fn(),
 }));
 
 const repo = require('../repositories/orgScopeRepository');
@@ -78,13 +79,60 @@ describe('OrgScopeService.resolveScope', () => {
     repo.campusExists.mockResolvedValue(true);
     repo.collegeExists.mockResolvedValue(false);
     expect(await OrgScopeService.resolveScope('coordinator', { scope_campus: 'Main' }))
-      .toEqual({ scope_campus: 'Main', scope_college: null });
+      .toEqual({ scope_campus: 'Main', scope_college: null, scope_department_id: null });
     await expect(OrgScopeService.resolveScope('executive', { scope_college: 'Nowhere' })).rejects.toMatchObject({ status: 400 });
   });
 
   it('clears the scope for every other role', async () => {
     expect(await OrgScopeService.resolveScope('faculty', { scope_campus: 'Main' }))
-      .toEqual({ scope_campus: null, scope_college: null });
+      .toEqual({ scope_campus: null, scope_college: null, scope_department_id: null });
     expect(repo.campusExists).not.toHaveBeenCalled();
+  });
+});
+
+describe('Department scope (migration 115)', () => {
+  const ENGINEERING = { id: 5, name: 'Engineering Department', college: 'College of Engineering', campus: 'Tanauan' };
+  const COORD_DEPT = { id: 41, role: 'coordinator', scope_campus: 'Tanauan', scope_college: 'College of Engineering', scope_department_id: 5 };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    repo.campusExists.mockResolvedValue(true);
+    repo.collegeExists.mockResolvedValue(true);
+    repo.findDepartment.mockResolvedValue(ENGINEERING);
+  });
+
+  it('saves a department and fills a blank college from it', async () => {
+    expect(await OrgScopeService.resolveScope('coordinator', { scope_campus: 'Tanauan', scope_department_id: '5' }))
+      .toEqual({ scope_campus: 'Tanauan', scope_college: 'College of Engineering', scope_department_id: 5 });
+  });
+
+  it('refuses a department outside the chosen college or campus, or one that does not exist', async () => {
+    await expect(OrgScopeService.resolveScope('coordinator', { scope_college: 'College of Education', scope_department_id: 5 }))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(OrgScopeService.resolveScope('coordinator', { scope_campus: 'Main', scope_department_id: 5 }))
+      .rejects.toMatchObject({ status: 400 });
+    repo.findDepartment.mockResolvedValue(null);
+    await expect(OrgScopeService.resolveScope('coordinator', { scope_department_id: 99 }))
+      .rejects.toMatchObject({ status: 400 });
+  });
+
+  it('keeps a blank department as the whole campus/college', async () => {
+    expect(await OrgScopeService.resolveScope('coordinator', { scope_college: 'College of Engineering', scope_department_id: '' }))
+      .toEqual({ scope_campus: null, scope_college: 'College of Engineering', scope_department_id: null });
+    expect(repo.findDepartment).not.toHaveBeenCalled();
+  });
+
+  it('covers only records from that department', async () => {
+    repo.findFacultyOrg.mockResolvedValue({ id: 60, campus: 'Tanauan', college: 'College of Engineering', department_id: 5 });
+    expect(await OrgScopeService.covers(COORD_DEPT, 60)).toBe(true);
+    repo.findFacultyOrg.mockResolvedValue({ id: 61, campus: 'Tanauan', college: 'College of Engineering', department_id: 6 });
+    expect(await OrgScopeService.covers(COORD_DEPT, 61)).toBe(false);
+  });
+
+  it('narrows list queries to the department', () => {
+    expect(orgScopeOf(COORD_DEPT)).toEqual({ campus: 'Tanauan', college: 'College of Engineering', departmentId: 5 });
+    const { sql, params } = orgScopeSql(COORD_DEPT, 'rp.instructor_id');
+    expect(sql).toContain('scope_f.department_id = ?');
+    expect(params).toEqual(['Tanauan', 'College of Engineering', 5]);
   });
 });

@@ -13,9 +13,12 @@ import {
   CONFERENCE_STATUSES,
   IP_STATUSES,
   IP_TYPES,
+  isPaperInReview,
   PARTNER_TYPES,
   PRESENTATION_TYPES,
   PUBLICATION_INDEX_TYPES,
+  parseIndexTypes,
+  toggleIndexType,
   PUBLICATION_TYPES,
   TECH_TRANSFER_STAGES,
   TRANSFER_MODES,
@@ -190,12 +193,15 @@ const newPublicationForm = (proposal) => ({
   title: proposal?.title || '',
   publication_type: 'journal_article',
   publication_date: '',
-  index_type: 'non_indexed',
+  index_types: ['non_indexed'],
   journal_name: '',
   volume_no: '',
   issue_no: '',
   publisher: '',
   isbn: '',
+  conference_name: '',
+  conference_date: '',
+  conference_location: '',
   url: '',
 });
 
@@ -227,17 +233,42 @@ const newOutputForm = (key, proposal) => {
   return { status: 'eligible' };
 };
 
+/**
+ * Research whose outputs may be recorded: completed research, or a complete
+ * paper already presented or published. The server shows such a paper as
+ * Presented/Published at 100% even while its stored stage is still draft.
+ */
+export function isFinishedResearch(proposal) {
+  if (!proposal) return false;
+  if (proposal.stage === 'completed' || proposal.status === 'completed' || Number(proposal.progress_percent) >= 100) return true;
+  // A paper still under hearing or review waits for ORME's decision first.
+  if (isPaperInReview(proposal)) return false;
+  return proposal.submission_type === 'complete_paper' && ['presented', 'published'].includes(proposal.display_stage);
+}
+
+/**
+ * A complete paper saved as a draft and not yet accepted by ORME. Its author
+ * may record where it was presented or published before ORME accepts it.
+ */
+export function isSavedPaper(proposal) {
+  return proposal?.submission_type === 'complete_paper' && proposal.stage === 'draft';
+}
+
+/** The pathways open to a saved paper: the two that show it is finished. */
+const SAVED_PAPER_PATHWAYS = ['presentation', 'publication'];
+
 export default function FuturePlansActionMenu({
   proposal,
   onUpdated,
   canCreateOutput = true,
 }) {
-  const isCompleted = proposal?.stage === 'completed' ||
-    proposal?.status === 'completed' ||
-    Number(proposal?.progress_percent) >= 100;
+  const isCompleted = isFinishedResearch(proposal);
+  // A saved paper with no presentation or publication yet: only those two.
+  const savedOnly = !isCompleted && isSavedPaper(proposal);
 
   // Downstream outputs belong to completed research. A draft/submitted paper
-  // must finish the Complete Paper workflow before these actions are exposed.
+  // must finish the Complete Paper workflow before these actions are exposed;
+  // a presented or published paper has finished it (see isFinishedResearch).
   let toast;
   try {
     toast = useToast();
@@ -352,7 +383,7 @@ export default function FuturePlansActionMenu({
   const handleCreatePublication = async (event) => {
     event.preventDefault();
     const title = publicationForm.title.trim();
-    if (!title || !publicationForm.publication_date || !publicationForm.index_type) {
+    if (!title || !publicationForm.publication_date || !publicationForm.index_types.length) {
       setPublicationError('Please complete all required publication fields.');
       return;
     }
@@ -362,7 +393,8 @@ export default function FuturePlansActionMenu({
     try {
       const isJournal = publicationForm.publication_type === 'journal_article';
       const isBook = publicationForm.publication_type === 'book';
-      const usesPublisher = publicationForm.publication_type === 'book_chapter' || isBook;
+      const isProceedings = publicationForm.publication_type === 'conference_proceedings';
+      const usesPublisher = publicationForm.publication_type === 'book_chapter' || isBook || isProceedings;
       const payload = {
         proposal_id: Number(proposal.id),
         instructor_id: Number(proposal.instructor_id),
@@ -370,13 +402,16 @@ export default function FuturePlansActionMenu({
         publication_type: publicationForm.publication_type,
         publication_status: 'published',
         publication_date: publicationForm.publication_date,
-        index_type: [publicationForm.index_type],
+        index_type: publicationForm.index_types,
         utilization: 'none',
         journal_name: isJournal ? publicationForm.journal_name.trim() || null : null,
         volume_no: isJournal ? publicationForm.volume_no.trim() || null : null,
         issue_no: isJournal ? publicationForm.issue_no.trim() || null : null,
         publisher: usesPublisher ? publicationForm.publisher.trim() || null : null,
         isbn: isBook ? publicationForm.isbn.trim() || null : null,
+        conference_name: isProceedings ? publicationForm.conference_name.trim() || null : null,
+        conference_date: isProceedings ? publicationForm.conference_date || null : null,
+        conference_location: isProceedings ? publicationForm.conference_location.trim() || null : null,
         url: publicationForm.url.trim() || null,
       };
       if (publicationEditing?.id) await publicationsApi.update(publicationEditing.id, payload);
@@ -464,7 +499,7 @@ export default function FuturePlansActionMenu({
 
       toast.success(editingOutput
         ? `${createPathway.label} updated successfully.`
-        : `${createPathway.label} recorded and linked to this completed research.`);
+        : `${createPathway.label} recorded and linked to this ${savedOnly ? 'paper' : 'completed research'}.`);
       setCreatePathway(null);
       setEditingOutput(null);
       await onUpdated?.();
@@ -478,16 +513,16 @@ export default function FuturePlansActionMenu({
   const handleEditOutput = (pathway, record) => {
     setOutputDetail(null);
     if (pathway.key === 'publication') {
-      const indexType = Array.isArray(record.index_type)
-        ? record.index_type[0]
-        : String(record.index_type || 'non_indexed').split(',')[0].trim();
       setPublicationForm({
         ...newPublicationForm(proposal),
         ...record,
         publication_date: record.publication_date ? String(record.publication_date).slice(0, 10) : '',
-        index_type: indexType || 'non_indexed',
+        index_types: parseIndexTypes(record.index_type).length ? parseIndexTypes(record.index_type) : ['non_indexed'],
         journal_name: record.journal_name || '', volume_no: record.volume_no || '', issue_no: record.issue_no || '',
         publisher: record.publisher || '', isbn: record.isbn || '', url: record.url || '',
+        conference_name: record.conference_name || '',
+        conference_date: record.conference_date ? String(record.conference_date).slice(0, 10) : '',
+        conference_location: record.conference_location || '',
       });
       setPublicationEditing(record);
       setPublicationError('');
@@ -555,9 +590,11 @@ export default function FuturePlansActionMenu({
     }
   };
 
-  if (!isCompleted) return null;
+  if (!isCompleted && !savedOnly) return null;
 
-  const visiblePathways = PATHWAYS.filter(pathway => canCreateOutput || pathway.viewRoute?.(proposal));
+  const visiblePathways = PATHWAYS
+    .filter(pathway => !savedOnly || SAVED_PAPER_PATHWAYS.includes(pathway.key))
+    .filter(pathway => canCreateOutput || pathway.viewRoute?.(proposal));
   if (!visiblePathways.length) return null;
 
   return (
@@ -796,6 +833,29 @@ export default function FuturePlansActionMenu({
             </>
           )}
 
+          {publicationForm.publication_type === 'conference_proceedings' && (
+            <>
+              <div className="form-group">
+                <label className="form-label" htmlFor={`conference-name-${proposal.id}`}>Conference Name</label>
+                <input id={`conference-name-${proposal.id}`} className="form-input" type="text" value={publicationForm.conference_name} onChange={handlePublicationChange('conference_name')} />
+              </div>
+              <div className="form-row">
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label" htmlFor={`conference-date-${proposal.id}`}>Date of Conference</label>
+                  <input id={`conference-date-${proposal.id}`} className="form-input" type="date" value={publicationForm.conference_date} onChange={handlePublicationChange('conference_date')} />
+                </div>
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label" htmlFor={`proceedings-publisher-${proposal.id}`}>Publisher</label>
+                  <input id={`proceedings-publisher-${proposal.id}`} className="form-input" type="text" value={publicationForm.publisher} onChange={handlePublicationChange('publisher')} />
+                </div>
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor={`conference-location-${proposal.id}`}>Conference Location</label>
+                <input id={`conference-location-${proposal.id}`} className="form-input" type="text" value={publicationForm.conference_location} onChange={handlePublicationChange('conference_location')} />
+              </div>
+            </>
+          )}
+
           {(publicationForm.publication_type === 'book_chapter' || publicationForm.publication_type === 'book') && (
             <div className="form-group">
               <label className="form-label" htmlFor={`publisher-${proposal.id}`}>Publisher</label>
@@ -810,20 +870,26 @@ export default function FuturePlansActionMenu({
             </div>
           )}
 
-          <div className="form-group">
-            <label className="form-label" htmlFor={`index-type-${proposal.id}`}>Indexing *</label>
-            <select
-              id={`index-type-${proposal.id}`}
-              className="form-input"
-              value={publicationForm.index_type}
-              onChange={handlePublicationChange('index_type')}
-              required
-            >
+          <fieldset className="form-group" style={{ border: 0, padding: 0, margin: 0 }}>
+            <legend className="form-label">Indexing *</legend>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '4px 0' }}>
               {Object.entries(PUBLICATION_INDEX_TYPES).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
+                <label key={value} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.875rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={publicationForm.index_types.includes(value)}
+                    onChange={() => setPublicationForm(current => ({
+                      ...current, index_types: toggleIndexType(current.index_types, value),
+                    }))}
+                  />
+                  {label}
+                </label>
               ))}
-            </select>
-          </div>
+            </div>
+            <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: 2 }}>
+              Select all that apply. Non-indexed can only be chosen on its own.
+            </div>
+          </fieldset>
 
           <div className="form-group">
             <label className="form-label" htmlFor={`publication-url-${proposal.id}`}>Publication URL</label>

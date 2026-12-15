@@ -1,11 +1,15 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { disseminationApi } from '../../api/disseminationApi';
 import { proposalsApi } from '../../api/proposalsApi';
+import { useFetch } from '../../hooks/useFetch.js';
+import { useFilters } from '../../hooks/useFilters.js';
+import FilterBar from '../ui/FilterBar.jsx';
 import Modal from '../ui/Modal.jsx';
 import VerificationBadge from '../ui/VerificationBadge.jsx';
 import ConfirmDialog from '../ui/ConfirmDialog.jsx';
 import { formatDate } from '../../utils/helpers.js';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh.js';
 import {
   PRESENTATION_TYPES, PRESENTATION_TYPE_COLORS, PRESENTATION_DOC_TYPES, CONFERENCE_STATUSES,
   PRESENTATION_COMBINED_DOC, presentationDocLabel,
@@ -21,6 +25,10 @@ const DOC_TYPE_ICONS = {
   certificate:      'fa-award',
   [PRESENTATION_COMBINED_DOC.key]: 'fa-file-zipper',
 };
+
+const PRESENTATION_FILTERS = [
+  { key: 'search', type: 'search', label: 'Search presentations', placeholder: 'Search by title, presenter, conference, or organizer' },
+];
 
 /**
  * Conference presentations — the "Presentation" leg of Publication,
@@ -145,10 +153,19 @@ export default function PresentationsSection({ user }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedProposalId = searchParams.get('proposal_id');
 
-  const [records, setRecords] = useState([]);
+  const filters = useFilters({ search: 'text' });
+  const searchTerm = filters.values.search;
+  const { data, loading, error, refetch: fetchRecords, refresh: refreshRecords } = useFetch('/dissemination', {
+    type: 'conference_presentation',
+    per_page: 100,
+    ...(requestedProposalId ? { proposal_id: requestedProposalId } : {}),
+    ...filters.filterParams,
+  });
+  const records = data?.data ?? [];
+  // Another account added, edited, verified or returned a presentation.
+  useLiveRefresh(['presentation', 'verification'], () => refreshRecords?.());
   const [proposals, setProposals] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -161,20 +178,6 @@ export default function PresentationsSection({ user }) {
 
   const [confirmTarget, setConfirmTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
-
-  const fetchRecords = useCallback(() => {
-    setLoading(true);
-    disseminationApi.list({
-      type: 'conference_presentation',
-      per_page: 100,
-      ...(requestedProposalId ? { proposal_id: requestedProposalId } : {}),
-    })
-      .then(r => setRecords(r.data.data || []))
-      .catch(e => setError(e.response?.data?.error || 'Failed to load conference presentations.'))
-      .finally(() => setLoading(false));
-  }, [requestedProposalId]);
-
-  useEffect(() => { fetchRecords(); }, [fetchRecords]);
 
   useEffect(() => {
     if (!canWrite) return;
@@ -235,7 +238,7 @@ export default function PresentationsSection({ user }) {
     setForm({
       title: rec.title || '',
       proposal_id: rec.proposal_id ?? '',
-      presentation_type: rec.presentation_type || 'regional',
+      presentation_type: rec.presentation_type || '',
       conference_status: rec.conference_status || 'presented',
       venue_or_outlet: rec.venue_or_outlet || '',
       organizer: rec.organizer || '',
@@ -340,7 +343,7 @@ export default function PresentationsSection({ user }) {
       setConfirmTarget(null);
       fetchRecords();
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to delete presentation.');
+      setActionError(err.response?.data?.error || 'Failed to delete presentation.');
     } finally { setDeleting(false); }
   };
 
@@ -372,17 +375,19 @@ export default function PresentationsSection({ user }) {
         </div>
       )}
 
-      {error && <div className="alert alert--danger" style={{ marginBottom: 20 }}>{error}</div>}
+      {(error || actionError) && <div className="alert alert--danger" role="alert" style={{ marginBottom: 20 }}>{error || actionError}</div>}
 
-      {canWrite && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
-          <button className="btn btn--primary" onClick={openCreate}>
+      <FilterBar
+        fields={PRESENTATION_FILTERS}
+        filters={filters}
+        actions={canWrite && (
+          <button type="button" className="btn btn--primary" onClick={openCreate}>
             <i className="fas fa-plus" /> Add Presentation
           </button>
-        </div>
-      )}
+        )}
+      />
 
-      {loading ? (
+      {error ? null : loading ? (
         <div className="card" style={{ padding: 'var(--space-8)', textAlign: 'center' }}>
           <div className="spinner spinner--md" style={{ margin: '0 auto' }} />
         </div>
@@ -390,10 +395,11 @@ export default function PresentationsSection({ user }) {
         <div className="card">
           <div className="empty-state">
             <i className="fas fa-microphone-lines empty-state__icon" />
-            <h3 className="empty-state__title">No conference presentations</h3>
+            <h3 className="empty-state__title">{searchTerm ? 'No matching presentations' : 'No conference presentations'}</h3>
             <p className="empty-state__body">
-              Record a paper once it has been presented, and file the abstract,
-              acceptance, travel authority and certificate against it.
+              {searchTerm
+                ? 'Try a different search term or clear the search.'
+                : 'Record a paper once it has been presented, and file the abstract, acceptance, travel authority and certificate against it.'}
             </p>
           </div>
         </div>
@@ -553,6 +559,7 @@ export default function PresentationsSection({ user }) {
             <div className="form-group" style={{ flex: 1 }}>
               <label className="form-label">Type *</label>
               <select className="form-select" value={form.presentation_type} onChange={upd('presentation_type')}>
+                <option value="">Select a type</option>
                 {Object.entries(PRESENTATION_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
             </div>

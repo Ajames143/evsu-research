@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useFetch }   from '../hooks/useFetch.js';
 import { useAuth }    from '../contexts/AuthContext.jsx';
 import { reviewsApi } from '../api/reviewsApi';
+import { proposalsApi } from '../api/proposalsApi.js';
 import StatusBadge    from '../components/ui/StatusBadge.jsx';
 import Modal          from '../components/ui/Modal.jsx';
 import FlashMessage   from '../components/ui/FlashMessage.jsx';
@@ -16,12 +17,30 @@ import { SUBMISSION_TYPES, STAGE_LABELS, ASSIGNMENT_STATUS, stageLabel } from '.
 import { rowNumber, formatDate } from '../utils/helpers.js';
 import { FEATURES } from '../config/features.js';
 import LoadError from '../components/ui/LoadError.jsx';
+import { useOptionalToast } from '../components/ui/Toast.jsx';
+import { decisionDestination } from '../utils/reviewDecision.js';
 
+// The queue's steps, named as on the stage stepper and the Research Lifecycle.
 const FILTERS = [
-  { key: 'all',          label: 'All Pending' },
-  { key: 'submitted',    label: 'Submitted' },
-  { key: 'under_review', label: 'Under Review' },
+  { key: 'all',       label: 'All Pending',      count: 'all_count' },
+  { key: 'submitted', label: 'Submitted',        count: 'submitted_count' },
+  { key: 'hearing',   label: 'Proposal Hearing', count: 'hearing_count' },
+  { key: 'in_house',  label: 'In-House Review',  count: 'in_house_count' },
+  { key: 'saved',     label: 'Saved Papers',     count: 'saved_count' },
 ];
+
+/** A complete paper saved but never submitted here; ORME may accept it directly. */
+const isSavedPaper = p => p.stage === 'draft' && p.submission_type === 'complete_paper';
+
+/** A queued submission's step, as the stepper names it, with what the chair needs to know. */
+function queueStepLabel(p) {
+  if (isSavedPaper(p)) return 'Saved';
+  if (p.stage === 'submitted') return 'Submitted';
+  const step = p.submission_type === 'complete_paper' ? 'In-House Review' : 'Proposal Hearing';
+  if (p.stage === 'review_completed') return `${step} — outcome pending`;
+  if (p.stage === 'deferred') return `${step} — deferred`;
+  return p.submission_type === 'complete_paper' ? 'For In-House Review' : step;
+}
 
 const DECISION_COLORS = { approve: 'btn--success', revise: 'btn--warning', defer: 'btn--warning', reject: 'btn--danger' };
 
@@ -32,8 +51,14 @@ export default function Reviews() {
   const isChair = user?.role === 'admin' || user?.role === 'coordinator';
   const isAdmin = user?.role === 'admin';
 
-  // Anyone may hold assignments — a director or a mentor is not a chair.
-  const [tab, setTab] = useState(isChair || !FEATURES.evaluatorScoring ? 'panel' : 'mine');
+  // Anyone may hold assignments — a director or a mentor is not a chair. A chair
+  // reaches their own seats through ?tab=mine (sidebar and assignment notifications).
+  const tabParam = searchParams.get('tab');
+  const [tab, setTab] = useState(tabParam === 'mine' || !isChair ? 'mine' : 'panel');
+  useEffect(() => {
+    if (tabParam === 'mine') setTab('mine');
+    else if (isChair) setTab('panel');
+  }, [tabParam, isChair]);
   const [flash, setFlash] = useState(null);
   const [reviewerWizardOpen, setReviewerWizardOpen] = useState(false);
   const [panelRefreshKey, setPanelRefreshKey] = useState(0);
@@ -53,7 +78,13 @@ export default function Reviews() {
     },
   };
 
-  const header = viewHeaders[view] || {
+  const mineHeader = {
+    title: 'My Panel Assignments',
+    subtitle: FEATURES.evaluatorScoring
+      ? 'Submissions you are seated on a panel to review and score.'
+      : 'Hearings and in-house reviews you sit on as a panel member. The hearing is held outside the system; ORME records the outcome.',
+  };
+  const header = tab === 'mine' || !isChair ? mineHeader : viewHeaders[view] || {
     title: 'Reviews',
     subtitle: isChair
       ? (FEATURES.evaluatorScoring
@@ -69,7 +100,7 @@ export default function Reviews() {
           <h1 className="content__title">{header.title}</h1>
           <p className="content__subtitle">{header.subtitle}</p>
         </div>
-        {isAdmin && view === 'assign' && (
+        {isAdmin && view === 'assign' && tab !== 'mine' && (
           <button className="btn btn--primary" onClick={() => setReviewerWizardOpen(true)}>
             <i className="fas fa-user-plus" /> Add External Reviewer
           </button>
@@ -168,7 +199,11 @@ function MyAssignments({ onFlash }) {
         <div className="empty-state">
           <i className="fas fa-clipboard-check empty-state__icon empty-state__icon--success" />
           <h3 className="empty-state__title">Nothing assigned to you</h3>
-          <p className="empty-state__body">Reviews you are asked to score will appear here.</p>
+          <p className="empty-state__body">
+            {FEATURES.evaluatorScoring
+              ? 'Reviews you are asked to score will appear here.'
+              : 'Hearings and in-house reviews you are seated on will appear here.'}
+          </p>
         </div>
       </div>
     );
@@ -228,9 +263,15 @@ function MyAssignments({ onFlash }) {
                             <i className="fas fa-user-slash" /> Decline
                           </button>
                         )}
-                        <button className="btn btn--primary btn--sm" onClick={() => openSheet(a.id)}>
-                          <i className="fas fa-file-pdf" /> {a.status === 'submitted' ? 'View Review & PDF' : 'Review PDF & Score'}
-                        </button>
+                        {FEATURES.evaluatorScoring ? (
+                          <button className="btn btn--primary btn--sm" onClick={() => openSheet(a.id)}>
+                            <i className="fas fa-file-pdf" /> {a.status === 'submitted' ? 'View Review & PDF' : 'Review PDF & Score'}
+                          </button>
+                        ) : (
+                          <Link to={`/research/${a.proposal_id}`} className="btn btn--primary btn--sm">
+                            <i className="fas fa-eye" /> View research
+                          </Link>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -324,6 +365,23 @@ function MyAssignments({ onFlash }) {
 /* ─────────────────── Panel Management ─────────────────── */
 
 function PanelManagement({ onFlash, view }) {
+  const { user } = useAuth();
+  // Accepting a saved paper directly is ORME's (admin) call, as on the server.
+  const canAcceptSaved = user?.role === 'admin';
+  const navigate = useNavigate();
+  const toast = useOptionalToast();
+  // After a decision, follow the record: stay on the queue when it is still
+  // handled here, otherwise go to where it now lives (the toast survives the move).
+  const followDecision = (destination) => {
+    if (destination.to.startsWith('/reviews')) {
+      onFlash({ type: 'success', msg: destination.message });
+      refetch();
+      return;
+    }
+    if (toast) toast.success(destination.message);
+    else onFlash({ type: 'success', msg: destination.message });
+    navigate(destination.to);
+  };
   const [filter, setFilter] = useState('all');
   const [page, setPage]     = useState(1);
   const { data, loading, error, refetch } = useFetch('/reviews', { filter, page });
@@ -344,6 +402,20 @@ function PanelManagement({ onFlash, view }) {
   const [overrideReason, setOverrideReason] = useState('');
   const [needsOverride, setNeedsOverride] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [acceptFor, setAcceptFor] = useState(null);
+  const [acceptComments, setAcceptComments] = useState('');
+  const [accepting, setAccepting] = useState(false);
+
+  const submitAccept = async () => {
+    setAccepting(true);
+    try {
+      await proposalsApi.changeStatus(acceptFor.id, 'approve', acceptComments.trim() || undefined);
+      setAcceptFor(null);
+      followDecision(decisionDestination('approve', 'complete_paper'));
+    } catch (err) {
+      onFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to accept the paper.' });
+    } finally { setAccepting(false); }
+  };
 
   const loadPanel = useCallback(async (proposalId) => {
     try {
@@ -383,9 +455,10 @@ function PanelManagement({ onFlash, view }) {
         comments,
         override_reason: overrideReason.trim() || undefined,
       });
-      onFlash({ type: 'success', msg: 'Decision recorded.' });
+      const destination = decisionDestination(decision, decisionFor.submission_type);
       setDecisionFor(null);
-      refetch();
+      if (destination) followDecision(destination);
+      else { onFlash({ type: 'success', msg: 'Decision recorded.' }); refetch(); }
     } catch (err) {
       const body = err.response?.data;
       if (body?.reason === 'quorum') {
@@ -406,9 +479,7 @@ function PanelManagement({ onFlash, view }) {
     <>
       <div className="filter-chips">
         {FILTERS.map(f => {
-          const count = f.key === 'all' ? counts.all_count
-            : f.key === 'submitted' ? counts.submitted_count
-            : counts.under_review_count;
+          const count = Number(counts[f.count]) || 0;
           return (
             <button
               key={f.key}
@@ -467,9 +538,9 @@ function PanelManagement({ onFlash, view }) {
                         <span style={{ display: 'block', fontSize: 'var(--text-xs)' }}>{p.department}</span>
                       </td>
                       <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
-                        {formatDate(p.submitted_at)}
+                        {isSavedPaper(p) ? <span title="Saved, not submitted here">—</span> : formatDate(p.submitted_at)}
                       </td>
-                      <td><StatusBadge kind="stage" status={p.stage} submissionType={p.submission_type} /></td>
+                      <td><StatusBadge kind="stage" status={p.stage} submissionType={p.submission_type} label={queueStepLabel(p)} /></td>
                       {(FEATURES.evaluatorScoring || view === 'assign') && <td style={{ whiteSpace: 'nowrap' }}>
                         {inReview ? (
                           <span style={{
@@ -501,9 +572,15 @@ function PanelManagement({ onFlash, view }) {
                               <i className="fas fa-user-plus" /> Assign Panel
                             </button>
                           )}
-                          <button className={`btn ${view === 'results' ? 'btn--primary' : (view === 'assign' ? 'btn--ghost' : 'btn--primary')} btn--sm`} onClick={() => openDecision(p)}>
-                            <i className="fas fa-gavel" /> {view === 'results' ? 'Record Outcome' : 'Decide'}
-                          </button>
+                          {isSavedPaper(p) ? (canAcceptSaved && (
+                            <button className="btn btn--success btn--sm" onClick={() => { setAcceptFor(p); setAcceptComments(''); }}>
+                              <i className="fas fa-circle-check" /> Accept as Completed Research
+                            </button>
+                          )) : (
+                            <button className={`btn ${view === 'results' ? 'btn--primary' : (view === 'assign' ? 'btn--ghost' : 'btn--primary')} btn--sm`} onClick={() => openDecision(p)}>
+                              <i className="fas fa-gavel" /> {view === 'results' ? 'Record Outcome' : 'Decide'}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -516,6 +593,46 @@ function PanelManagement({ onFlash, view }) {
       )}
 
       <Pagination meta={meta} onPageChange={setPage} />
+
+      <Modal
+        open={!!acceptFor}
+        onClose={() => setAcceptFor(null)}
+        title="Accept as Completed Research"
+        footer={<>
+          <button className="btn btn--ghost" onClick={() => setAcceptFor(null)} disabled={accepting}>Cancel</button>
+          <button className="btn btn--success" onClick={submitAccept} disabled={accepting}>
+            {accepting ? <><i className="fas fa-spinner fa-spin" /> Accepting…</> : 'Accept'}
+          </button>
+        </>}
+      >
+        {acceptFor && (
+          <>
+            <p style={{
+              marginBottom: 'var(--space-4)', padding: 'var(--space-3)',
+              background: 'var(--bg-card-hover)', borderRadius: 'var(--radius-md)',
+              fontSize: 'var(--text-sm)', color: 'var(--text-secondary)',
+            }}>
+              <strong>{acceptFor.title}</strong><br />
+              {acceptFor.first_name} {acceptFor.last_name} · {acceptFor.department}
+            </p>
+            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginBottom: 'var(--space-4)' }}>
+              This paper was saved but never submitted for In-House Review here. Accepting it records it as
+              completed research and moves it to Complete Papers.
+            </p>
+            <div className="form-group">
+              <label className="form-label" htmlFor="accept-comments">Comments (optional)</label>
+              <textarea
+                id="accept-comments"
+                className="form-input form-textarea" rows={3}
+                value={acceptComments}
+                onChange={e => setAcceptComments(e.target.value)}
+                placeholder="Accepted directly by ORME as completed research."
+                style={{ width: '100%', resize: 'vertical' }}
+              />
+            </div>
+          </>
+        )}
+      </Modal>
 
       <AssignPanelModal
         open={!!assignFor}
@@ -556,7 +673,7 @@ function PanelManagement({ onFlash, view }) {
                 <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 'var(--space-3)', textTransform: 'uppercase', letterSpacing: '.05em' }}>
                   Panel
                 </h4>
-                <PanelSummary panel={panel} />
+                <PanelSummary panel={panel} showScores={FEATURES.evaluatorScoring} />
               </div>
             )}
 

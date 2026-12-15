@@ -1,11 +1,12 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { clearanceApi } from '../../api/clearanceApi';
 import { authApi } from '../../api/authApi';
 import { useToast } from '../../components/ui/Toast.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import Modal from '../../components/ui/Modal.jsx';
-import { ACADEMIC_RANKS } from '../../utils/constants.js';
+import { reportRefreshError } from '../../utils/backgroundRefresh.js';
+import { ACADEMIC_RANKS, cycleYearOptions } from '../../utils/constants.js';
 
 /**
  * Faculty research clearance for one period.
@@ -92,17 +93,22 @@ export default function Clearance() {
 
   useEffect(() => { fetchPeriods(); }, [fetchPeriods]);
 
-  const fetchRoster = useCallback(() => {
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const fetchRoster = useCallback(({ background = false } = {}) => {
     if (!periodId) { setData(null); setLoading(false); return; }
-    setLoading(true);
-    setError('');
+    if (!background) { setLoading(true); setError(''); }
     const params = {};
     if (rank) params.rank = rank;
     if (department) params.department = department;
 
     clearanceApi.roster(periodId, params)
       .then(r => setData(r.data))
-      .catch(e => setError(e.response?.data?.error || 'Failed to load the clearance roster.'))
+      .catch(e => {
+        // A refresh after a save keeps the rows on screen and reports the failure.
+        if (background) reportRefreshError(toastRef.current, e);
+        else setError(e.response?.data?.error || 'Failed to load the clearance roster.');
+      })
       .finally(() => setLoading(false));
   }, [periodId, rank, department]);
 
@@ -124,7 +130,7 @@ export default function Clearance() {
     try {
       const r = await clearanceApi.run(periodId);
       toast.success(r.data.message);
-      fetchRoster();
+      fetchRoster({ background: true });
       fetchPeriods();
     } catch (e) {
       setError(e.response?.data?.error || 'Failed to run the clearance period.');
@@ -175,7 +181,7 @@ export default function Clearance() {
       });
       toast.success(lift ? 'Override lifted.' : 'Verdict overridden.');
       setOverrideRow(null);
-      fetchRoster();
+      fetchRoster({ background: true });
     } catch (e) {
       setOverrideError(e.response?.data?.error || 'Failed to save the override.');
     } finally {
@@ -400,14 +406,15 @@ export default function Clearance() {
 
           <div className="form-group">
             <label className="form-label">Cycle Year</label>
-            <input
-              type="number"
+            <select
               className="form-input"
-              value={periodForm.cycle_year}
+              value={periodForm.cycle_year ?? ''}
               onChange={e => setPeriodForm(f => ({ ...f, cycle_year: e.target.value }))}
-              placeholder="Defaults to the cutoff's year"
-              style={{ width: 200 }}
-            />
+              style={{ width: 240 }}
+            >
+              <option value="">Same as the cutoff's year</option>
+              {cycleYearOptions(periodForm.cycle_year).map(y => <option key={y} value={String(y)}>{y}</option>)}
+            </select>
           </div>
         </form>
       </Modal>

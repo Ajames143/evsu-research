@@ -4,9 +4,9 @@ import { describe, it, expect, vi } from 'vitest';
 import ResearchTrackDropdown, { TRACK_OPTIONS } from './ResearchTrackDropdown';
 
 describe('ResearchTrackDropdown', () => {
-  it('renders with default "Research Output" selected', () => {
+  it('renders with default "All Pathways" selected', () => {
     render(<ResearchTrackDropdown value="all" onChange={vi.fn()} />);
-    expect(screen.getByText('Research Output')).toBeInTheDocument();
+    expect(screen.getByText('All Pathways')).toBeInTheDocument();
   });
 
   it('renders count badge when counts are provided', () => {
@@ -17,7 +17,7 @@ describe('ResearchTrackDropdown', () => {
 
   it('opens popover when clicked and shows all pathway options', () => {
     render(<ResearchTrackDropdown value="all" onChange={vi.fn()} />);
-    const trigger = screen.getByRole('button', { name: /research output/i });
+    const trigger = screen.getByRole('button', { name: /all pathways/i });
     fireEvent.click(trigger);
 
     expect(screen.getByRole('listbox')).toBeInTheDocument();
@@ -33,7 +33,7 @@ describe('ResearchTrackDropdown', () => {
   it('calls onChange with selected key when an option is clicked', () => {
     const handleChange = vi.fn();
     render(<ResearchTrackDropdown value="all" onChange={handleChange} />);
-    const trigger = screen.getByRole('button', { name: /research output/i });
+    const trigger = screen.getByRole('button', { name: /all pathways/i });
     fireEvent.click(trigger);
 
     const techTransferOption = screen.getByRole('option', { name: /^technology transfer$/i });

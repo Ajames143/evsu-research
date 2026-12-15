@@ -1,11 +1,21 @@
 const { BaseRepository } = require('../data/BaseRepository');
 const { countsAsDisseminated } = require('../domain/dissemination');
+const { PRESENTED_DRAFT_PROPOSAL, notHearingPresentation, HAS_ACCEPTED_PAPER, COUNTED_ONCE } = require('../domain/proposalFilters');
+const { HEARING_REACHED_STAGES, acceptedPaperOfProposalSql } = require('../domain/researchProgress');
 
 /**
  * `scope` is (facultyIdExpr) => ({ sql, params }) from utils/scope orgScopeSql,
  * limiting a coordinator or executive to their campus or college (migration 085).
  */
 const UNSCOPED = () => ({ sql: '1 = 1', params: [] });
+
+/**
+ * A faculty profile still on the roster: no login, or a login not deleted.
+ * The same rule as the Faculty list (facultyService) and User Management, so
+ * the dashboard's headcount matches both. Research rankings deliberately keep
+ * a deleted account's past work, so they do not use this.
+ */
+const ON_ROSTER = `NOT EXISTS (SELECT 1 FROM users u WHERE u.id = f.user_id AND u.deleted_at IS NOT NULL)`;
 
 /**
  * Dashboard reads.
@@ -22,12 +32,73 @@ class DashboardRepository extends BaseRepository {
   // ── Personal / scoped stats ───────────────────────────────────────────────
 
   countProposals(scopeWhere, params) {
-    return this.value(`SELECT COUNT(*) AS total FROM research_proposals rp ${scopeWhere}`, params);
+    // One study, counted once: a proposal whose paper is accepted counts as that paper.
+    return this.value(`SELECT COUNT(*) AS total FROM research_proposals rp ${scopeWhere} AND ${COUNTED_ONCE}`, params);
+  }
+
+  /**
+   * Research Progress counts (domain/researchProgress.js), scoped like the rest
+   * of the dashboard. The hearing proposals are gathered first as `h`, so the
+   * paper subqueries can use the usual `rp` alias.
+   */
+  researchProgress(scopeWhere, params) {
+    const stages = HEARING_REACHED_STAGES.map(() => '?').join(', ');
+    // Only papers ORME accepted count, as on the Complete Papers tab.
+    const paperOfHearing = acceptedPaperOfProposalSql('rp', 'h');
+    return this.row(`
+      SELECT
+        COUNT(*) AS presented_at_hearing,
+        COALESCE(SUM(EXISTS (
+          SELECT 1 FROM research_proposals rp
+           WHERE rp.deleted_at IS NULL AND ${paperOfHearing}
+        )), 0) AS completed,
+        COALESCE(SUM(EXISTS (
+          SELECT 1 FROM dissemination_records dr
+           WHERE dr.type = 'conference_presentation' AND dr.deleted_at IS NULL
+             AND ${countsAsDisseminated('dr')}
+             AND ${notHearingPresentation('dr')}
+             AND (dr.proposal_id = h.id OR dr.proposal_id IN (
+               SELECT rp.id FROM research_proposals rp
+                WHERE rp.deleted_at IS NULL AND ${paperOfHearing}
+             ))
+        )), 0) AS presented_at_conference
+      FROM (
+        SELECT rp.id, rp.presenter_name FROM research_proposals rp
+        ${scopeWhere}
+          AND COALESCE(rp.submission_type, 'proposal') = 'proposal'
+          AND rp.stage IN (${stages})
+      ) h
+    `, [...params, ...HEARING_REACHED_STAGES]);
+  }
+
+  /**
+   * Proposals vs complete papers, split the way the Research list's type tabs
+   * split them (client OngoingResearch.jsx): a proposal that is finished counts
+   * as a complete paper, so each dashboard tile matches the tab it opens. A
+   * complete paper counts once ORME accepts it; until then it is in neither
+   * tile (it waits under Hearing & In-House Submissions).
+   */
+  countBySubmissionType(scopeWhere, params) {
+    const accepted = "(rp.stage = 'completed' OR rp.status = 'completed')";
+    const isPaper = "COALESCE(rp.submission_type, 'proposal') = 'complete_paper'";
+    // A proposal is not complete until its In-House Review is finished: it stays
+    // a proposal until its paper is accepted, and then that paper stands for it.
+    return this.row(`
+      SELECT COALESCE(SUM(${isPaper} AND ${accepted}), 0) AS complete_papers,
+             COALESCE(SUM(NOT ${isPaper} AND NOT ${HAS_ACCEPTED_PAPER}), 0) AS proposals
+        FROM research_proposals rp ${scopeWhere}
+    `, params);
   }
 
   countByStage(scopeWhere, params) {
     return this.rows(
-      `SELECT stage, COUNT(*) AS count FROM research_proposals rp ${scopeWhere} GROUP BY stage`,
+      // A presented draft proposal is ongoing research (domain/proposalFilters.js).
+      // A proposal whose own paper is accepted is one study with that paper:
+      // counted once, as the paper, like the Research list (HAS_ACCEPTED_PAPER).
+      `SELECT CASE WHEN ${PRESENTED_DRAFT_PROPOSAL} THEN 'ongoing' ELSE rp.stage END AS stage, COUNT(*) AS count
+         FROM research_proposals rp ${scopeWhere}
+          AND ${COUNTED_ONCE}
+        GROUP BY 1`,
       params
     );
   }
@@ -36,7 +107,10 @@ class DashboardRepository extends BaseRepository {
     return this.rows(`
       SELECT rp.id, rp.title, rp.stage, rp.submitted_at, rp.created_at,
              i.id AS instructor_id, i.first_name, i.last_name, i.photo,
-             d.name AS department
+             d.name AS department,
+             (SELECT GROUP_CONCAT(sa.name ORDER BY sa.sort_order, sa.id SEPARATOR ', ')
+                FROM submission_authors sa
+               WHERE sa.proposal_id = rp.id AND sa.author_role = 'co') AS co_authors
       FROM research_proposals rp
       JOIN faculty i ON rp.instructor_id = i.id
       JOIN departments d ON i.department_id  = d.id
@@ -69,7 +143,7 @@ class DashboardRepository extends BaseRepository {
 
   countFaculty(scope = UNSCOPED) {
     const s = scope('f.id');
-    return this.value(`SELECT COUNT(*) AS count FROM faculty f WHERE ${s.sql}`, s.params);
+    return this.value(`SELECT COUNT(*) AS count FROM faculty f WHERE ${ON_ROSTER} AND ${s.sql}`, s.params);
   }
 
   // ── Institution-wide analytics ────────────────────────────────────────────
@@ -89,8 +163,8 @@ class DashboardRepository extends BaseRepository {
         SUM(stage IN ('ongoing','completed')) AS ongoing,
         SUM(stage = 'completed') AS completed,
         SUM(stage = 'rejected') AS rejected
-      FROM research_proposals
-      WHERE deleted_at IS NULL AND ${s.sql}
+      FROM research_proposals rp
+      WHERE deleted_at IS NULL AND ${COUNTED_ONCE} AND ${s.sql}
     `, s.params);
   }
 
@@ -139,7 +213,7 @@ class DashboardRepository extends BaseRepository {
     const sr = scope('instructor_id');
     return this.row(`
       SELECT
-        (SELECT COUNT(*) FROM faculty f WHERE ${sf.sql}) AS total_faculty,
+        (SELECT COUNT(*) FROM faculty f WHERE ${ON_ROSTER} AND ${sf.sql}) AS total_faculty,
         (SELECT COUNT(DISTINCT instructor_id)
            FROM research_proposals
           WHERE deleted_at IS NULL AND stage <> 'draft' AND ${sr.sql}) AS active_faculty
@@ -172,7 +246,7 @@ class DashboardRepository extends BaseRepository {
       FROM departments d
       JOIN faculty f ON f.department_id = d.id
       LEFT JOIN research_proposals rp
-             ON rp.instructor_id = f.id AND rp.deleted_at IS NULL AND rp.stage <> 'draft'
+             ON rp.instructor_id = f.id AND rp.deleted_at IS NULL AND rp.stage <> 'draft' AND ${COUNTED_ONCE}
       WHERE ${s.sql}
       GROUP BY d.id, d.name, d.code
       HAVING proposals > 0
@@ -227,7 +301,7 @@ class DashboardRepository extends BaseRepository {
       FROM faculty f
       JOIN departments d ON d.id = f.department_id
       LEFT JOIN research_proposals rp
-             ON rp.instructor_id = f.id AND rp.deleted_at IS NULL AND rp.stage <> 'draft'
+             ON rp.instructor_id = f.id AND rp.deleted_at IS NULL AND rp.stage <> 'draft' AND ${COUNTED_ONCE}
       WHERE ${s.sql}
       GROUP BY f.id, f.first_name, f.last_name, f.photo, d.name
       HAVING proposals > 0 OR publications > 0

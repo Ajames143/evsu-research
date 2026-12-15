@@ -21,6 +21,7 @@ export const proposalsApi = {
   update: (id, body) => api.put(`/proposals/${id}`, body),
   submit: (id) => api.patch(`/proposals/${id}/submit`),
   updateFlags: (id, body) => api.patch(`/proposals/${id}/flags`, body),
+  startPaper: (id) => api.post(`/proposals/${id}/start-paper`),
   changeStatus: (id, action, comments) => api.patch(`/proposals/${id}/status`, { action, comments }),
   requestUpdate: (id, body) => api.post(`/proposals/${id}/request-update`, body),
   remove: (id) => api.delete(`/proposals/${id}`),

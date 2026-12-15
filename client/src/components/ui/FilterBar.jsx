@@ -19,6 +19,10 @@ import DateRangeFilter from './DateRangeFilter.jsx';
  *   chip       { key, label }                          no control (the page has its own); only its chip
  *
  * `options` are [{ value, label?, count? }]; a count renders beside the label.
+ * A select or multi field may name an `icon` (a Font Awesome class, e.g.
+ * 'fa-building-columns') shown inside the control.
+ *
+ * `variant="pills"` draws the controls as rounded pills, as on the Research page.
  */
 
 const optionLabel = (field, value) => {
@@ -207,6 +211,18 @@ function FieldControl({ field, filters }) {
   }
 }
 
+/** The control, with its icon drawn inside it when the field names one. */
+function FieldSlot({ field, filters }) {
+  const control = <FieldControl field={field} filters={filters} />;
+  if (!field.icon || !['select', 'multi', 'tristate'].includes(field.type)) return control;
+  return (
+    <span className="filter-bar__field">
+      <i className={`fas ${field.icon} filter-bar__field-icon`} aria-hidden="true" />
+      {control}
+    </span>
+  );
+}
+
 /** One removable chip per applied value. */
 function activeChips(fields, filters) {
   const { values, set, toggle } = filters;
@@ -244,7 +260,7 @@ function activeChips(fields, filters) {
   return chips;
 }
 
-export default function FilterBar({ fields, filters, primaryCount = fields.length, actions = null }) {
+export default function FilterBar({ fields, filters, primaryCount = fields.length, actions = null, variant }) {
   const primary = fields.slice(0, primaryCount);
   const secondary = fields.slice(primaryCount);
   const chips = activeChips(fields, filters);
@@ -252,9 +268,9 @@ export default function FilterBar({ fields, filters, primaryCount = fields.lengt
   const [showMore, setShowMore] = useState(secondaryActive);
 
   return (
-    <div className="filter-bar">
+    <div className={`filter-bar${variant === 'pills' ? ' filter-bar--pills' : ''}`}>
       <div className="filter-bar__row">
-        {primary.map(f => <FieldControl key={f.key ?? f.label} field={f} filters={filters} />)}
+        {primary.map(f => <FieldSlot key={f.key ?? f.label} field={f} filters={filters} />)}
         {secondary.length > 0 && (
           <button
             type="button"
@@ -271,7 +287,7 @@ export default function FilterBar({ fields, filters, primaryCount = fields.lengt
 
       {showMore && secondary.length > 0 && (
         <div className="filter-bar__row filter-bar__row--secondary">
-          {secondary.map(f => <FieldControl key={f.key ?? f.label} field={f} filters={filters} />)}
+          {secondary.map(f => <FieldSlot key={f.key ?? f.label} field={f} filters={filters} />)}
         </div>
       )}
 

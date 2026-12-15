@@ -1,6 +1,6 @@
 import { useFetch } from '../../hooks/useFetch.js';
 import LoadError from '../ui/LoadError.jsx';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { commercializationApi } from '../../api/commercializationApi';
 import VerificationBadge from '../ui/VerificationBadge.jsx';
@@ -9,6 +9,9 @@ import { techTransferApi } from '../../api/techTransferApi';
 import Modal from '../ui/Modal.jsx';
 import ConfirmDialog from '../ui/ConfirmDialog.jsx';
 import { formatDate, formatBudget } from '../../utils/helpers.js';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh.js';
+import { useOptionalToast } from '../../components/ui/Toast.jsx';
+import { reportRefreshError } from '../../utils/backgroundRefresh.js';
 import {
   COMMERCIALIZATION_STAGES, COMMERCIALIZATION_STAGE_COLORS, PARTNER_TYPES,
 } from '../../utils/constants.js';
@@ -65,20 +68,30 @@ export default function CommercializationSection({ user, recordEditor }) {
   const [confirmTarget, setConfirmTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const fetchRecords = useCallback(() => {
-    setLoading(true);
+  const toast = useOptionalToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const fetchRecords = useCallback(({ silent = false, background = false } = {}) => {
+    if (!silent && !background) setLoading(true);
     commercializationApi.list({
       per_page: 100,
       ...(requestedProposalId ? { proposal_id: requestedProposalId } : {}),
     })
       .then(r => setRecords(r.data.data || []))
-      .catch(e => setError(e.response?.data?.error || 'Failed to load commercialization records.'))
+      .catch(e => {
+        // A live (silent) or after-save (background) refresh keeps the rows on
+        // screen; only the after-save one reports the failure.
+        if (background) reportRefreshError(toastRef.current, e);
+        else if (!silent) setError(e.response?.data?.error || 'Failed to load commercialization records.');
+      })
       .finally(() => setLoading(false));
   }, [requestedProposalId]);
 
   useEffect(() => {
     if (!recordEditor) fetchRecords();
   }, [fetchRecords, recordEditor]);
+  // Another account added, edited, verified or returned a record.
+  useLiveRefresh(['commercialization', 'verification'], () => { if (!recordEditor) fetchRecords({ silent: true }); });
 
   // Both only feed dropdowns in the form.
   useEffect(() => {
@@ -184,7 +197,7 @@ export default function CommercializationSection({ user, recordEditor }) {
         recordEditor.onSaved();
       } else {
         setModalOpen(false);
-        fetchRecords();
+        fetchRecords({ background: true });
       }
     } catch (err) {
       setFormError(err.response?.data?.error || 'Failed to save record.');
@@ -196,7 +209,7 @@ export default function CommercializationSection({ user, recordEditor }) {
     try {
       await commercializationApi.remove(confirmTarget.id);
       setConfirmTarget(null);
-      fetchRecords();
+      fetchRecords({ background: true });
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to delete record.');
     } finally { setDeleting(false); }

@@ -10,6 +10,7 @@ import ProposalComboBox from '../components/ui/ProposalComboBox.jsx';
 import { FEATURES } from '../config/features.js';
 import { useConfirm } from '../components/ui/ConfirmDialog.jsx';
 import LoadError from '../components/ui/LoadError.jsx';
+import { useLiveRefresh } from '../hooks/useLiveRefresh.js';
 
 const emptyIndicatorForm = { proposal_id: '', name: '', unit: '', baseline_value: '', target_value: '', target_date: '' };
 const emptyMilestoneForm = { proposal_id: '', title: '', due_date: '' };
@@ -34,10 +35,12 @@ export default function Outcomes() {
   const [indicatorPage, setIndicatorPage] = useState(1);
   const [milestonePage, setMilestonePage] = useState(1);
 
-  const { data: indicatorData, loading: loadingIndicators, error: indicatorError, refetch: refetchIndicators } =
+  const { data: indicatorData, loading: loadingIndicators, error: indicatorError, refetch: refetchIndicators, refresh: refreshIndicators } =
     useFetch(FEATURES.outcomeIndicators ? '/outcomes/indicators' : null, { page: indicatorPage, per_page: 20 });
-  const { data: milestoneData, loading: loadingMilestones, error: milestoneError, refetch: refetchMilestones } =
+  const { data: milestoneData, loading: loadingMilestones, error: milestoneError, refetch: refetchMilestones, refresh: refreshMilestones } =
     useFetch('/outcomes/milestones', { page: milestonePage, per_page: 20 });
+  // Another account changed an indicator or milestone.
+  useLiveRefresh(['outcome', 'research'], () => { refreshIndicators?.(); refreshMilestones?.(); });
   // ProposalComboBox fetches server-side with search — no row cap.
 
   const indicators   = indicatorData?.data || [];

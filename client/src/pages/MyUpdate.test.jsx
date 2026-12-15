@@ -9,7 +9,7 @@ vi.mock('../api/axios.js', () => ({ default: { get: vi.fn(), patch: vi.fn(), pos
 vi.mock('../contexts/AuthContext.jsx', () => ({
   useAuth: () => ({ user: { role: 'faculty', instructor_id: 7 } }),
 }));
-vi.mock('../components/ui/Toast.jsx', () => ({ useToast: () => ({ success: vi.fn() }) }));
+vi.mock('../components/ui/Toast.jsx', () => ({ useToast: () => ({ success: vi.fn() }), useOptionalToast: () => null }));
 
 let transferTitle;
 let response;

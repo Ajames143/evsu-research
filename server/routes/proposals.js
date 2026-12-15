@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const { verifyToken } = require('../middleware/auth');
-const { requireRole } = require('../middleware/roles');
+const { requireRole, requireResearchFiler } = require('../middleware/roles');
 const { auditLog } = require('../middleware/auditLog');
 const { strictLimiter, exportLimiter } = require('../middleware/rateLimiter');
 const upload = require('../middleware/upload');
@@ -9,6 +9,7 @@ const ProposalController = require('../controllers/proposalController');
 const ResearchLinkController = require('../controllers/researchLinkController');
 const OpportunityController = require('../controllers/opportunityController');
 const PolicyUtilizationController = require('../controllers/policyUtilizationController');
+const ResearchEvaluationController = require('../controllers/researchEvaluationController');
 
 /** Proposal and complete-paper submission routes. */
 router.use(verifyToken);
@@ -45,6 +46,12 @@ router.put('/:id/links/parent', linkers, auditLog('link', 'proposal'), ResearchL
 router.put('/:id/links/publications/:publicationId', linkers, auditLog('link', 'publication'), ResearchLinkController.linkPublication);
 router.delete('/:id/links/publications/:publicationId', linkers, auditLog('unlink', 'publication'), ResearchLinkController.unlinkPublication);
 
+// The M&E Officer's evaluations (migration 109). Anyone who may read the
+// research sees them; only an author answers a follow-up (checked in the service).
+router.get('/:id/evaluations', ResearchEvaluationController.list);
+router.post('/:id/evaluations/:evaluationId/response',
+  auditLog('respond_evaluation', 'proposal'), ResearchEvaluationController.respond);
+
 // Policy utilization of the research (migration 091). Owner or manager writes.
 router.get('/:id/policy-utilizations', PolicyUtilizationController.list);
 router.post('/:id/policy-utilizations', linkers, auditLog('create', 'policy_utilization'), PolicyUtilizationController.create);
@@ -57,24 +64,34 @@ router.put('/:id/opportunities/:dimension/suggestion', requireRole('faculty'),
   auditLog('suggest_opportunity', 'proposal'), OpportunityController.suggest);
 
 /**
+ * Filing — starting, saving and submitting a draft — is for faculty, and for an
+ * admin or coordinator who also has a faculty profile (domain/researchFiling.js).
+ *
  * Save a summary draft with an optional quarter. No open call required.
  */
 router.post('/quick',
-  requireRole('faculty'),
+  requireResearchFiler,
   strictLimiter,
   uploadSubmissionFiles,
   auditLog('quick_create', 'proposal'),
   ProposalController.quickCreate);
 
+/** Start the complete paper for the owner's approved, ongoing or completed proposal. */
+router.post('/:id/start-paper',
+  requireResearchFiler,
+  strictLimiter,
+  auditLog('start_complete_paper', 'proposal'),
+  ProposalController.startCompletePaper);
+
 router.put('/:id/draft-form',
-  requireRole('faculty'),
+  requireResearchFiler,
   strictLimiter,
   uploadSubmissionFiles,
   auditLog('update', 'proposal'),
   ProposalController.updateDraftForm);
 
 router.post('/',
-  requireRole('faculty'),
+  requireResearchFiler,
   strictLimiter,
   uploadSubmissionFiles,
   auditLog('create', 'proposal'),
@@ -90,7 +107,7 @@ router.put('/:id',
   ProposalController.update);
 
 router.patch('/:id/submit',
-  requireRole('faculty'),
+  requireResearchFiler,
   auditLog('submit', 'proposal'),
   ProposalController.submit);
 
@@ -103,8 +120,10 @@ router.patch('/:id/flags',
   auditLog('update_flags', 'proposal'),
   ProposalController.updateFlags);
 
+// Faculty get through only to mark their own approved proposal as ongoing;
+// the service refuses them every other action and every other proposal.
 router.patch('/:id/status',
-  requireRole('admin', 'coordinator'),
+  requireRole('admin', 'coordinator', 'faculty'),
   auditLog('status_change', 'proposal'),
   ProposalController.changeStage);
 

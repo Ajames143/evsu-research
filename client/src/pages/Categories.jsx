@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { categoriesApi } from '../api/categoriesApi';
 import { useToast } from '../components/ui/Toast.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
+import { reportRefreshError } from '../utils/backgroundRefresh.js';
 import { rowNumber } from '../utils/helpers.js';
 
 const emptyForm = { name: '', description: '', color: '#8B1218', icon: 'fa-folder', sort_order: 0 };
@@ -20,11 +21,17 @@ export default function Categories() {
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const fetchCategories = useCallback(() => {
-    setLoading(true);
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const fetchCategories = useCallback(({ background = false } = {}) => {
+    if (!background) setLoading(true);
     categoriesApi.list(true)
       .then(r => setCategories(r.data.data?.categories || []))
-      .catch(e => setError(e.response?.data?.error || 'Failed to load categories.'))
+      .catch(e => {
+        // A refresh after a save keeps the rows on screen and reports the failure.
+        if (background) reportRefreshError(toastRef.current, e);
+        else setError(e.response?.data?.error || 'Failed to load categories.');
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -67,7 +74,7 @@ export default function Categories() {
         toast.success('Category updated.');
       }
       setModalOpen(false);
-      fetchCategories();
+      fetchCategories({ background: true });
     } catch (err) {
       setFormError(err.response?.data?.error || 'Failed to save category.');
     } finally { setSaving(false); }
@@ -77,7 +84,7 @@ export default function Categories() {
     try {
       await categoriesApi.toggleActive(cat);
       toast.success(cat.is_active ? 'Category disabled.' : 'Category enabled.');
-      fetchCategories();
+      fetchCategories({ background: true });
     } catch {
       toast.error('Failed to update category.');
     }

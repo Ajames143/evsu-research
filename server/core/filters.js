@@ -89,9 +89,11 @@ const builders = {
     if (!term) return null;
     if (term.length > MAX_VALUE_LENGTH) throw new BadRequestError(`${key} is too long.`);
     const like = `%${escapeLike(term)}%`;
+    // Each additional predicate consumes one copy of the same LIKE pattern.
+    const predicates = [...field.columns.map(column => `${column} LIKE ?`), ...(field.additionalPredicates?.(query) ?? [])];
     return {
-      sql: `(${field.columns.map(c => `${c} LIKE ?`).join(' OR ')})`,
-      params: field.columns.map(() => like),
+      sql: `(${predicates.join(' OR ')})`,
+      params: predicates.map(() => like),
     };
   },
 

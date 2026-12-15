@@ -2,8 +2,10 @@ const outputs = require('../repositories/researchOutputRepository');
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { isScoped, scopedInstructorId, isOrgScoped, orgScopeSql, isManager } = require('../utils/scope');
 const { PUBLIC_STATUSES } = require('../domain/policy');
+const { notHearingPresentation } = require('../domain/proposalFilters');
 
 const TRACKS = ['presentation', 'tech_transfer', 'commercialization', 'policy'];
+
 
 async function list(user, query) {
   const sources = [];
@@ -25,7 +27,8 @@ async function list(user, query) {
 
   addSource(`SELECT 'presentation' AS track, 'presentation' AS record_type, d.id, d.title, d.instructor_id,
       d.conference_status AS status, COALESCE(d.event_date, DATE(d.created_at)) AS output_date
-    FROM dissemination_records d WHERE d.deleted_at IS NULL AND d.type = 'conference_presentation'`, 'd.instructor_id');
+    FROM dissemination_records d WHERE d.deleted_at IS NULL AND d.type = 'conference_presentation'
+      AND ${notHearingPresentation('d')}`, 'd.instructor_id');
   addSource(`SELECT 'tech_transfer', 'tech_transfer', t.id, t.title, t.instructor_id, t.stage,
       COALESCE(t.agreement_date, t.ip_grant_date, t.ip_filing_date, DATE(t.created_at))
     FROM tech_transfers t WHERE t.deleted_at IS NULL`, 't.instructor_id');

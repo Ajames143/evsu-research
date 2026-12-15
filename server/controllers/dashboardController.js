@@ -6,6 +6,10 @@ const DashboardController = {
     res.json(await DashboardService.stats(req.user, req.query));
   }),
 
+  researchProgress: handle(async (req, res) => {
+    res.json(await DashboardService.researchProgress(req.user));
+  }),
+
   exportRecent: handle(async (req, res) => {
     const { filename, workbook } = await DashboardService.exportRecent(req.user);
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);

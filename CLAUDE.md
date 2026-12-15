@@ -67,7 +67,7 @@ There are no shared default credentials. The generic `admin@evsu.edu.ph`,
 
 | Role | Account |
 |---|---|
-| Admin | jastenkenneth.trecene@evsu.edu.ph |
+| Admin | administrator@evsu.edu.ph (Jasten Kenneth Treceñe's admin login; his research is on his faculty account, jastenkenneth.trecene@evsu.edu.ph, split by `scripts/split-faculty-account.js`) |
 | Coordinator | james.pedrera@evsu.edu.ph, jeffrey.negros@evsu.edu.ph |
 | Director | roseanna.refuerzo@evsu.edu.ph |
 | Faculty | `<given-name>.<surname>@evsu.edu.ph` (46 roster accounts) |
@@ -85,6 +85,14 @@ User Management. Accounts created by `migrations/seed_faculty_from_presenters.js
 start on the temporary password named in that file and are expected to change it.
 
 Note that the role column is `faculty`, not `instructor`.
+
+The M&E Officer is the role `monitoring_viewer`. The officer monitors and
+evaluates only: they record evaluations and run the follow-up loop
+(`server/domain/evaluationFollowUp.js`), see accomplishments read-only, and
+never verify or import them; ORME (admin, staff) verifies. Create one from User Management.
+The officer works in a restricted workspace: its pages are listed in
+`client/src/config/officerWorkspace.js` and its allowed API calls in
+`server/domain/meOfficerAccess.js`. Keep the two in step.
 
 ## Claude Code configuration
 

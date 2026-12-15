@@ -63,10 +63,10 @@ const TechTransferService = {
     return row;
   },
 
-  async create(body, user) {
+  async create(body, user, { conn, importFacultyId } = {}) {
     if (!body.title || !String(body.title).trim()) throw new BadRequestError('Title is required.');
 
-    const instructorId = resolveOwnerInstructorId(user, body);
+    const instructorId = importFacultyId ?? resolveOwnerInstructorId(user, body);
     await OrgScopeService.assertCovers(user, instructorId);
 
     const values = schema.normalizeAll(WRITABLE, body);
@@ -80,7 +80,7 @@ const TechTransferService = {
       await assertOwnsProposal(user, values.proposal_id, OWNERSHIP_MESSAGE, instructorId);
     }
 
-    const id = await techTransfers.create(instructorId, WRITABLE, values);
+    const id = await techTransfers.create(instructorId, WRITABLE, values, conn);
     return { id, audit: { title: values.title, stage: values.stage } };
   },
 

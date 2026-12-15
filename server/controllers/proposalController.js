@@ -56,6 +56,13 @@ const ProposalController = {
     res.status(201).json({ message, id });
   }),
 
+  startCompletePaper: handle(async (req, res) => {
+    const { id, existing, message, audit } = await ProposalService.startCompletePaper(proposalId(req), req.user);
+    res.locals.auditEntityId  = id;
+    res.locals.auditNewValues = audit;
+    res.status(existing ? 200 : 201).json({ message, id, existing });
+  }),
+
   updateDraftForm: handle(async (req, res) => {
     const { id, audit } = await ProposalService.updateDraftForm(req.params.id, req.body, req.files, req.user);
     res.locals.auditEntityId = id;
@@ -101,8 +108,13 @@ const ProposalController = {
   }),
 
   remove: handle(async (req, res) => {
-    await ProposalService.remove(proposalId(req), req.user);
-    res.json({ message: 'Proposal deleted.' });
+    const { alsoDeletedIds, submissionType } = await ProposalService.remove(proposalId(req), req.user);
+    if (alsoDeletedIds.length) res.locals.auditNewValues = { also_deleted_ids: alsoDeletedIds };
+    const isPaper = submissionType === 'complete_paper';
+    const message = alsoDeletedIds.length
+      ? `Study deleted: the proposal and its complete paper${!isPaper && alsoDeletedIds.length > 1 ? 's' : ''} were removed.`
+      : (isPaper ? 'Complete paper deleted.' : 'Proposal deleted.');
+    res.json({ message, also_deleted_ids: alsoDeletedIds });
   }),
 
   requestUpdate: handle(async (req, res) => {

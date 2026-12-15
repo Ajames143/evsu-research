@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
 import { useFetch } from './useFetch.js';
+import { useLiveRefresh } from './useLiveRefresh.js';
+import { DASHBOARD_ENTITIES } from './useDashboardStats.js';
 import { OVERSIGHT_ROLES } from '../utils/constants.js';
 
 /**
@@ -11,9 +13,11 @@ import { OVERSIGHT_ROLES } from '../utils/constants.js';
  */
 export function useDashboardAnalytics(user, year) {
   const allowed = OVERSIGHT_ROLES.includes(user?.role);
-  const { data, loading, error } = useFetch(
+  const { data, loading, error, refresh } = useFetch(
     allowed ? `/dashboard/analytics?year=${year}` : ''
   );
+  // Follow other accounts' changes quietly, like the tiles above it.
+  useLiveRefresh(allowed ? DASHBOARD_ENTITIES : [], refresh);
 
   const derived = useMemo(() => {
     const {

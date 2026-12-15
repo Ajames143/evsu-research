@@ -4,7 +4,7 @@ import { useFetch } from '../hooks/useFetch.js';
 import { useToast } from '../components/ui/Toast.jsx';
 import { getInitials, avatarColor, formatDate } from '../utils/helpers.js';
 import { settingsApi } from '../api/settingsApi';
-import { ACADEMIC_RANKS, HIGHEST_DEGREES } from '../utils/constants.js';
+import { ACADEMIC_RANKS, HIGHEST_DEGREES, ROLE_LABELS } from '../utils/constants.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import RubricEditor from '../components/reviews/RubricEditor.jsx';
 import { FEATURES } from '../config/features.js';
@@ -31,8 +31,11 @@ const LEGACY_TABS = {
   instructions: { key: 'instructions', label: 'Form Instructions', icon: 'fa-file-lines' },
 };
 
-const Input = ({ value, onChange, disabled, readOnly, type = 'text', placeholder, style }) => (
+const Input = ({ id, value, onChange, disabled, readOnly, required, maxLength, type = 'text', placeholder, style }) => (
   <input
+    id={id}
+    required={required}
+    maxLength={maxLength}
     type={type}
     value={value}
     onChange={onChange}
@@ -136,7 +139,10 @@ export default function Settings() {
   const [prefilled, setPrefilled] = useState(false);
   useEffect(() => {
     if (data && !prefilled) {
-      const instr = data.faculty;
+      // An M&E Officer from the faculty roster keeps their name on faculty;
+      // any other officer keeps it on the officer profile.
+      // An account with no faculty row keeps its name on account_profile.
+      const instr = data.faculty || data.officer || data.account_profile;
       if (instr) {
         setProfile({
           first_name: instr.first_name || '',
@@ -165,10 +171,15 @@ export default function Settings() {
     }
   }, [data, prefilled]);
 
-  useEffect(() => { document.title = 'Settings | EVSU RMEIMS'; }, []);
-
   const user = data?.user;
   const instr = data?.faculty;
+  // The ORME admin login and ORME staff have no faculty row: their profile is
+  // an account profile, and this page is their My Profile.
+  const isAccountOnly = Boolean(data?.account_profile);
+  const pageTitle = isAccountOnly && activeTab === 'profile' ? 'My Profile' : 'Settings';
+
+  useEffect(() => { document.title = `${pageTitle} | EVSU RMEIMS`; }, [pageTitle]);
+
 
   /* Profile save */
   const handleProfileSave = async (e) => {
@@ -183,6 +194,19 @@ export default function Settings() {
         citation_count: citation_count === '' ? null : citation_count,
       });
       toast.success('Profile updated successfully.');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to update profile.');
+    } finally { setSavingP(false); }
+  };
+
+  /* M&E Officer profile save — the officer edits only their name. */
+  const handleOfficerProfileSave = async (e) => {
+    e.preventDefault();
+    setSavingP(true);
+    try {
+      await settingsApi.updateProfile({ first_name: profile.first_name, last_name: profile.last_name });
+      toast.success('Profile updated. Your new name shows in the menu the next time you sign in.');
+      refetch();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to update profile.');
     } finally { setSavingP(false); }
@@ -262,8 +286,10 @@ export default function Settings() {
       {/* Header */}
       <div className="content__header">
         <div>
-          <h1 className="content__title">Settings</h1>
-          <p className="content__subtitle">Manage your account and preferences.</p>
+          <h1 className="content__title">{pageTitle}</h1>
+          <p className="content__subtitle">
+            {pageTitle === 'My Profile' ? 'Your name, photo and account details.' : 'Manage your account and preferences.'}
+          </p>
         </div>
       </div>
 
@@ -309,10 +335,41 @@ export default function Settings() {
 
           {/* ── PROFILE TAB ── */}
           {activeTab === 'profile' && isOfficer && (
-            <Section title="Profile Information" icon="fa-user">
+            <Section title="Profile Information" icon="fa-user" iconBg="var(--color-primary-light)" iconColor="var(--color-primary)">
               {loading ? <p role="status">Loading profile…</p>
                 : loadError ? <LoadError compact message={loadError} onRetry={refetch} />
-                : <dl><dt>Role</dt><dd>Monitoring and Evaluation Officer</dd><dt>Email</dt><dd>{user?.email}</dd></dl>}
+                : (
+                  <form onSubmit={handleOfficerProfileSave}>
+                    <div className="form-row" style={{ marginBottom: 'var(--space-4)' }}>
+                      <div className="form-group">
+                        <label className="form-label" htmlFor="officer-first-name">First Name <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                        <Input id="officer-first-name" value={profile.first_name} maxLength={100} required
+                          onChange={e => setProfile(p => ({ ...p, first_name: e.target.value }))} />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label" htmlFor="officer-last-name">Last Name <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+                        <Input id="officer-last-name" value={profile.last_name} maxLength={100} required
+                          onChange={e => setProfile(p => ({ ...p, last_name: e.target.value }))} />
+                      </div>
+                    </div>
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label className="form-label" htmlFor="officer-role">Role</label>
+                        <Input id="officer-role" value="Monitoring and Evaluation Officer" readOnly />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label" htmlFor="officer-email">Email</label>
+                        <Input id="officer-email" value={user?.email || ''} readOnly />
+                        <p className="form-hint">Contact admin to change your email address.</p>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button type="submit" className="btn btn--primary" disabled={savingP}>
+                        {savingP ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : <><i className="fas fa-save" /> Save Profile</>}
+                      </button>
+                    </div>
+                  </form>
+                )}
             </Section>
           )}
           {activeTab === 'profile' && !isOfficer && (<>
@@ -373,7 +430,43 @@ export default function Settings() {
               </div>
             </Section>
 
+            {/* Account profile — an account with no faculty row (the ORME
+                admin login, ORME staff). Rank, degree and research metrics
+                belong to a faculty profile it does not have. */}
+            {isAccountOnly && (
+              <Section title="Account Information" icon="fa-user-shield" iconBg="var(--color-primary-light)" iconColor="var(--color-primary)">
+                <div>
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="account-role">Role</label>
+                      <Input id="account-role" value={ROLE_LABELS[user?.role] || user?.role || ''} readOnly />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="account-position">Position</label>
+                      <Input id="account-position" value={user?.position || '—'} readOnly />
+                    </div>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="account-email">Email</label>
+                    <Input id="account-email" value={user?.email || ''} readOnly />
+                    <p className="form-hint">Role, position and email are changed from User Management.</p>
+                  </div>
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="account-last-login">Last Sign-in</label>
+                      <Input id="account-last-login" value={user?.last_login ? formatDate(user.last_login) : '—'} readOnly />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="account-created">Account Created</label>
+                      <Input id="account-created" value={user?.created_at ? formatDate(user.created_at) : '—'} readOnly />
+                    </div>
+                  </div>
+                </div>
+              </Section>
+            )}
+
             {/* Profile info card */}
+            {!isAccountOnly && (
             <Section title="Profile Information" icon="fa-user" iconBg="var(--color-primary-light)" iconColor="var(--color-primary)">
               {loading ? (
                 <div style={{ padding: '32px 0', textAlign: 'center' }}>
@@ -523,6 +616,7 @@ export default function Settings() {
                 </form>
               )}
             </Section>
+            )}
           </>)}
 
           {/* ── SECURITY TAB ── */}

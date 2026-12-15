@@ -9,11 +9,16 @@ class OrgScopeRepository extends BaseRepository {
   /** The campus and college a faculty member's records belong to. */
   findFacultyOrg(facultyId) {
     return this.row(
-      `SELECT f.id, COALESCE(NULLIF(f.campus, ''), d.campus) AS campus, d.college
+      `SELECT f.id, COALESCE(NULLIF(f.campus, ''), d.campus) AS campus, d.college, f.department_id
          FROM faculty f LEFT JOIN departments d ON d.id = f.department_id
         WHERE f.id = ?`,
       [facultyId]
     );
+  }
+
+  /** A department a scope can be narrowed to. */
+  findDepartment(id) {
+    return this.row('SELECT id, name, college, campus FROM departments WHERE id = ?', [id]);
   }
 
   campusExists(name) {

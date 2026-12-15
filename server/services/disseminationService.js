@@ -5,6 +5,7 @@ const { removeStored } = require('../infrastructure/fileStore');
 const { storedPathFor } = require('../middleware/presentationUpload');
 const { validateMagicBytes } = require('../middleware/upload');
 const { parsePagination, buildMeta } = require('../core/pagination');
+const { escapeLike } = require('../core/filters');
 const { buildPatch, raw } = require('../core/sqlPatch');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { isScoped, scopedInstructorId, isManager, isOrgScoped, orgScopeSql } = require('../utils/scope');
@@ -105,7 +106,11 @@ const DisseminationService = {
       where += ' AND d.type <> ?';
       params.push(query.exclude_type);
     }
-    if (query.search) {
+    if (query.search && query.type === PRESENTATION) {
+      where += ` AND (d.title LIKE ? OR d.venue_or_outlet LIKE ? OR d.organizer LIKE ?
+        OR CONCAT_WS(' ', i.first_name, i.last_name) LIKE ? OR rp.title LIKE ?)`;
+      params.push(...Array(5).fill(`%${escapeLike(query.search)}%`));
+    } else if (query.search) {
       where += ' AND d.title LIKE ?';
       params.push(`%${query.search}%`);
     }
@@ -116,7 +121,7 @@ const DisseminationService = {
     return { data: await attachDocuments(rows), meta: buildMeta(total, pagination) };
   },
 
-  async create(body, user) {
+  async create(body, user, { conn, allowUnknownReach = false, importFacultyId } = {}) {
     const { proposal_id, publication_id, type, title, venue_or_outlet,
             organizer, presentation_type, event_date, url, description } = body;
 
@@ -125,7 +130,7 @@ const DisseminationService = {
 
     // Reach is required of a presentation and meaningless on anything else.
     const isPresentation = type === PRESENTATION;
-    if (isPresentation && !PRESENTATION_TYPES.includes(presentation_type)) {
+    if (isPresentation && !PRESENTATION_TYPES.includes(presentation_type) && !(allowUnknownReach && !presentation_type)) {
       throw new BadRequestError('Select a presentation type: Regional, National or International.');
     }
     const conferenceStatus = isPresentation ? (body.conference_status || 'presented') : null;
@@ -133,7 +138,7 @@ const DisseminationService = {
       throw new BadRequestError('Invalid conference status.');
     }
 
-    const ownerInstructorId = resolveOwnerInstructorId(user, body);
+    const ownerInstructorId = importFacultyId ?? resolveOwnerInstructorId(user, body);
     if (isManager(user)) await OrgScopeService.assertCovers(user, ownerInstructorId);
     if (proposal_id) {
       await assertOwnsProposal(user, proposal_id, 'The output and research must belong to the same researcher.', ownerInstructorId);
@@ -145,7 +150,7 @@ const DisseminationService = {
       publicationId:    publication_id || null,
       instructorId:     ownerInstructorId,
       type,
-      presentationType: isPresentation ? presentation_type : null,
+      presentationType: isPresentation ? (presentation_type || null) : null,
       conferenceStatus,
       title:            title.trim(),
       venueOrOutlet:    venue_or_outlet || null,
@@ -153,7 +158,7 @@ const DisseminationService = {
       eventDate:        event_date || null,
       url:              safeExternalUrl(url, 'External URL'),
       description:      description || null,
-    });
+    }, conn);
 
     return { id, audit: { type, title } };
   },

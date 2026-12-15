@@ -19,7 +19,7 @@ const { parsePagination, buildMeta } = require('../core/pagination');
 const { toId } = require('../core/ids');
 const { toWhere, exportFilterLabels } = require('../core/filters');
 const { parseTrendGroup, num, round1, percent, toBuckets } = require('../core/analytics');
-const { proposalConditions } = require('../domain/proposalFilters');
+const { proposalConditions, RESEARCH_STATUS_EXPR, PRESENTED_DRAFT_PROPOSAL, notHearingPresentation, notPaperInReview, HAS_ACCEPTED_PAPER } = require('../domain/proposalFilters');
 const { buildProposalsWorkbook, buildProposalsCsv } = require('../infrastructure/reportWorkbook');
 const { AppError, BadRequestError, ForbiddenError, NotFoundError } = require('../core/AppError');
 const { presenterProfile, resolveSchoolName, fullName } = require('../domain/presenter');
@@ -33,7 +33,7 @@ const { SUBMISSION_TYPES, STAGE_STATUS, resolveTarget, canTransition } = require
 const { implementationStatus } = require('../domain/implementationStatus');
 const { reviewSettings, currentRound } = require('../utils/reviewPanel');
 const {
-  MAX_TITLE_LENGTH, EDITABLE_STATUSES, DECISION_ACTIONS,
+  MAX_TITLE_LENGTH, EDITABLE_STATUSES, FACULTY_LOCKED_STAGES, DECISION_ACTIONS,
   sanitize, yesNo, normalizeAuthors, parseList,
 } = require('../domain/proposal');
 
@@ -91,6 +91,9 @@ function dateBound(value, field) {
 }
 
 /** The review stages a revision can re-enter directly. */
+/** A proposal's complete paper can be started once the proposal is approved. */
+const PAPER_START_STAGES = ['approved', 'ongoing', 'completed'];
+
 const RESUMABLE_STAGES = ['research_hearing', 'in_house_review'];
 /** A revision sent back after the hearing was marked completed resumes at the hearing itself. */
 const resumeStageOf = (stage, submissionType) => (stage === 'review_completed'
@@ -209,6 +212,17 @@ async function appendDraftAuthors(proposalId, instructorId, rawAuthors, conn) {
 }
 
 /** A closed or unpublished call window blocks the submission. */
+/** A cycle year from a form: blank means none; otherwise a year from 2000 to 2100. */
+function parseCycleYear(value) {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const year = Number(value);
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+    throw new BadRequestError('Cycle year must be a year between 2000 and 2100.');
+  }
+  return year;
+}
+
 async function assertWindowOpen(cycleYear, quarter, submissionType, conn) {
   const inactive = await findInactiveWindow(cycleYear, quarter, submissionType, conn);
   if (inactive) {
@@ -369,6 +383,14 @@ const ProposalService = {
       proposals.findPage(where, params, pagination),
     ]);
 
+    // Drafts carry how much of the Submit gate they already pass, so the
+    // research table can show their progress toward submission. It reuses
+    // checkSubmissionReadiness() so the bar and the gate never disagree.
+    await Promise.all(rows.filter(row => row.status === 'draft').map(async row => {
+      const { missingFields, total: checks } = await checkSubmissionReadiness(undefined, row.id);
+      if (checks > 0) row.submission_readiness = { completed: checks - missingFields.length, total: checks };
+    }));
+
     return { data: rows, meta: buildMeta(total, pagination) };
   },
 
@@ -496,6 +518,9 @@ const ProposalService = {
       ? {
         faculty_id: self.id,
         name: fullName(self),
+        // The roster entry for this person, as the Presenter list spells it, so
+        // the form can name the author as presenter until someone else is picked.
+        presenter_name: presenters.find(p => p.faculty_id === self.id)?.name || null,
         campus: self.campus || null,
         college: resolveSchoolName(self.college, schoolNames),
       }
@@ -517,15 +542,16 @@ const ProposalService = {
 
     const pagination = parsePagination(query);
 
-    const conditions = ['rp.deleted_at IS NULL'];
+    // A proposal whose own paper is accepted is listed as that paper alone (as on the Research page).
+    const conditions = ['rp.deleted_at IS NULL', `NOT (COALESCE(rp.submission_type, 'proposal') = 'proposal' AND ${HAS_ACCEPTED_PAPER})`];
     const params = [];
 
     if (docType === 'proposal') {
       conditions.push('(pd.doc_type = ? OR (pd.doc_type IS NULL AND (rp.submission_type = "proposal" OR rp.submission_type IS NULL)))');
-      conditions.push("rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100");
+      // A proposal is not complete until its In-House Review is finished.
       params.push('proposal');
     } else if (docType === 'complete_paper') {
-      conditions.push("(pd.doc_type = 'complete_paper' OR (pd.doc_type = 'proposal' AND (rp.stage = 'completed' OR rp.status = 'completed' OR rp.progress_percent >= 100)) OR (pd.doc_type IS NULL AND (rp.submission_type = 'complete_paper' OR rp.stage = 'completed' OR rp.status = 'completed' OR rp.progress_percent >= 100)))");
+      conditions.push("(pd.doc_type = 'complete_paper' OR (pd.doc_type IS NULL AND rp.submission_type = 'complete_paper'))");
     }
 
     if (isScoped(user)) {
@@ -581,13 +607,16 @@ const ProposalService = {
     if (query.track && query.track !== 'all') {
       const trackVal = String(query.track).trim();
       const TRACK_MAP = {
-        ongoing: '((rp.stage IN ("approved", "ongoing") OR rp.is_ongoing_study = 1) AND rp.stage <> "completed" AND rp.status <> "completed" AND COALESCE(rp.progress_percent, 0) < 100)',
+        // A complete paper is finished research, never ongoing. An approved
+        // proposal is not ongoing yet: it joins once it is marked Ongoing.
+        ongoing: `((rp.stage = "ongoing" OR rp.is_ongoing_study = 1 OR ${PRESENTED_DRAFT_PROPOSAL}) AND COALESCE(rp.submission_type, "proposal") <> "complete_paper" AND rp.stage <> "completed" AND rp.status <> "completed" AND COALESCE(rp.progress_percent, 0) < 100 AND NOT ${HAS_ACCEPTED_PAPER})`,
         tech_transfer: '(EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL))',
         policy: '(EXISTS (SELECT 1 FROM research_policy_utilizations rpu WHERE rpu.proposal_id = rp.id AND rpu.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM policies pol WHERE pol.source_proposal_id = rp.id))',
         funding: 'rp.funding_eligible = 1',
         commercialization: '(EXISTS (SELECT 1 FROM commercialization_records cr WHERE cr.proposal_id = rp.id AND cr.deleted_at IS NULL))',
-        publication: '(EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id AND pub.deleted_at IS NULL))',
-        presentation: '(EXISTS (SELECT 1 FROM dissemination_records dr WHERE dr.proposal_id = rp.id AND dr.type = "conference_presentation" AND dr.deleted_at IS NULL))',
+        // A complete paper still in review shows neither pathway yet.
+        publication: `(EXISTS (SELECT 1 FROM publications pub WHERE pub.proposal_id = rp.id AND pub.deleted_at IS NULL) AND ${notPaperInReview()})`,
+        presentation: `(EXISTS (SELECT 1 FROM dissemination_records dr WHERE dr.proposal_id = rp.id AND dr.type = 'conference_presentation' AND dr.deleted_at IS NULL AND ${notHearingPresentation('dr')}) AND ${notPaperInReview()})`,
       };
       if (TRACK_MAP[trackVal]) {
         conditions.push(TRACK_MAP[trackVal]);
@@ -597,15 +626,23 @@ const ProposalService = {
     // Workflow status bucket filter
     if (query.status && query.status !== 'all') {
       const statusVal = String(query.status).trim();
+      // The Status the list shows (RESEARCH_STATUS_EXPR) keeps each record in
+      // one bucket: a complete paper is Completed, Presented, Published or both, and
+      // never also sits under draft, review or not approved.
+      const researchStatus = RESEARCH_STATUS_EXPR;
       const STATUS_BUCKET_MAP = {
-        draft: 'rp.stage = "draft"',
-        submitted: 'rp.stage = "submitted"',
-        under_review: 'rp.stage IN ("research_hearing", "in_house_review", "review_completed", "deferred", "revision")',
-        ongoing: 'rp.stage IN ("approved", "ongoing", "suspended")',
-        completed: 'rp.stage = "completed"',
-        rejected: 'rp.stage IN ("rejected", "terminated")',
+        draft: `${researchStatus} = 'draft'`,
+        submitted: `${researchStatus} = 'submitted'`,
+        under_review: `${researchStatus} IN ('research_hearing', 'in_house_review', 'review_completed', 'deferred', 'revision')`,
+        approved: `${researchStatus} = 'approved'`,
+        ongoing: `${researchStatus} IN ('ongoing', 'suspended')`,
+        completed: `${researchStatus} = 'completed'`,
+        rejected: `${researchStatus} IN ('rejected', 'terminated')`,
       };
-      if (STATUS_BUCKET_MAP[statusVal]) {
+      if (['presented', 'published', 'presented_published'].includes(statusVal)) {
+        conditions.push(`${researchStatus} = ?`);
+        params.push(statusVal);
+      } else if (STATUS_BUCKET_MAP[statusVal]) {
         conditions.push(STATUS_BUCKET_MAP[statusVal]);
       } else {
         conditions.push('(rp.stage = ? OR rp.status = ?)');
@@ -667,9 +704,16 @@ const ProposalService = {
       commercializationRepository.findLatestByProposal(proposalId),
       isPaper || includeMissingFields ? checkSubmissionReadiness(undefined, proposalId) : undefined,
     ]);
+    // A panel member may read research outside their scope; the page uses this
+    // to hide the actions the server would refuse them (outcomes, update requests).
+    const inScope = await OrgScopeService.covers(user, proposal.instructor_id);
+    // The complete paper started from this proposal: once it is submitted, the
+    // proposal's stepper follows its In-House Review.
+    const linkedPaper = isPaper ? null : await proposals.findLinkedPaper(proposalId);
 
     return {
       proposal: { ...proposal, implementation_status: implementationStatus(proposal) },
+      linked_paper: linkedPaper || null,
       missing_fields: includeMissingFields ? readiness.missingFields : undefined,
       submission_readiness: isPaper && readiness.total > 0
         ? { completed: readiness.total - readiness.missingFields.length, total: readiness.total }
@@ -680,6 +724,7 @@ const ProposalService = {
       form_options: optionRows,
       presenter_entries: dostRows.filter(r => r.entry_role === 'presenter'),
       co_author_entries: dostRows.filter(r => r.entry_role === 'co_author'),
+      viewer: { in_scope: inScope },
       indicators, milestones, budget_lines: budgetLines, expenditures,
       ethics: ethicsRows[0] || { proposal_id: proposalId, status: 'not_submitted' },
       dissemination,
@@ -711,7 +756,7 @@ const ProposalService = {
   /**
    * Simplified proposal submission — no open call required.
    *
-   * Accepts: title, submission_type, quarter, start_date, end_date, venue, host, co_authors (JSON array of
+   * Accepts: title, submission_type, cycle_year, quarter, start_date, end_date, venue, host, co_authors (JSON array of
    * { name, instructor_id? } objects), and multipart files under
    * the `documents` field.
    *
@@ -743,13 +788,15 @@ const ProposalService = {
         }
       }
 
+      const cycleYear = parseCycleYear(body.cycle_year) ?? null;
+
       assertFilesMatchType(documentFiles);
 
       const result = await withTransaction(async (conn) => {
         const proposalId = await proposals.create({
           instructorId,
           submissionType,
-          cycleYear:   null,
+          cycleYear,
           quarter,
           presenterName: null, presenterCampus: null, presenterCollege: null, proponents: null,
           title,
@@ -805,6 +852,85 @@ const ProposalService = {
     }
   },
 
+  /**
+   * Start the complete paper for the faculty member's own approved, ongoing or
+   * completed proposal: a saved complete-paper draft carrying the proposal's
+   * title, cycle, dates and authors, linked to it as its parent. Starting it a
+   * second time opens the paper that already exists instead of a duplicate.
+   */
+  async startCompletePaper(id, user) {
+    const proposalId = toId(id, 'proposal');
+    const proposal = await proposals.findLive(proposalId,
+      'id, instructor_id, submission_type, stage, title, cycle_year, quarter, start_date, end_date');
+    if (!proposal) throw new NotFoundError('Proposal not found.');
+    if (!user.instructor_id || user.instructor_id !== proposal.instructor_id) {
+      throw new ForbiddenError('Only the proposal\'s owner can start its complete paper.');
+    }
+    if (proposal.submission_type !== 'proposal') {
+      throw new BadRequestError('A complete paper can only be started from a proposal.');
+    }
+    if (!PAPER_START_STAGES.includes(proposal.stage)) {
+      throw new AppError('A complete paper can be started once the proposal is approved.', 409);
+    }
+
+    const existing = await proposals.findLinkedPaper(proposalId);
+    if (existing) {
+      return { id: existing.id, existing: true, message: 'This proposal already has a complete paper.' };
+    }
+
+    const result = await withTransaction(async (conn) => {
+      // Re-checked under the transaction so a double click cannot make two papers.
+      const again = await proposals.findLinkedPaper(proposalId, conn);
+      if (again) return { paperId: again.id, existing: true };
+
+      const paperId = await proposals.create({
+        instructorId: proposal.instructor_id,
+        submissionType: 'complete_paper',
+        cycleYear: proposal.cycle_year ?? null,
+        quarter: proposal.quarter ?? null,
+        presenterName: null, presenterCampus: null, presenterCollege: null, proponents: null,
+        title: proposal.title,
+        budget: 0,
+        fundingSource: null,
+        startDate: proposal.start_date || null,
+        endDate: proposal.end_date || null,
+        venue: null, host: null,
+        researchCluster: null, priorityAgenda: null, socioeconomicObjective: null,
+        typeOfResearch: null, urdeaAgenda: null, urdeaTarget: null, urdeaIndicator: null,
+        isOngoingStudy: null, isPublishedStudy: null,
+        fundingEligible: 0,
+        futurePlanPathways: null, futurePlans: null,
+      }, conn);
+      await proposals.setParentProposal(paperId, proposalId, conn);
+
+      const authors = await proposals.findAuthors(proposalId, conn);
+      let sortOrder = 0;
+      for (const a of authors) {
+        await proposals.insertAuthor(paperId, {
+          instructor_id: a.instructor_id ?? null,
+          name: a.name,
+          email: a.email ?? null,
+          author_role: a.author_role,
+          affiliation: a.affiliation ?? null,
+          sort_order: sortOrder++,
+          is_external: a.is_external ? 1 : 0,
+        }, conn);
+      }
+      return { paperId, existing: false };
+    });
+
+    if (result.existing) {
+      return { id: result.paperId, existing: true, message: 'This proposal already has a complete paper.' };
+    }
+    await notifyTaggedCoAuthors(result.paperId, user.id, proposal.title);
+    return {
+      id: result.paperId,
+      existing: false,
+      message: 'Complete paper started.',
+      audit: { parent_proposal_id: proposalId, title: proposal.title, status: 'draft', submission_type: 'complete_paper' },
+    };
+  },
+
   async updateDraftForm(rawId, body = {}, files, user) {
     const documents = files?.documents || [];
     const endorsement = files?.endorsement?.[0];
@@ -820,7 +946,7 @@ const ProposalService = {
       assertFilesMatchType(uploaded);
       const summary = body.form_mode === 'summary';
       if (summary && endorsement) throw new BadRequestError('Upload endorsements in the R&D Proposal form.');
-      const summaryFields = ['title', 'quarter', 'start_date', 'end_date', 'venue', 'host', 'authors'];
+      const summaryFields = ['title', 'cycle_year', 'quarter', 'start_date', 'end_date', 'venue', 'host', 'authors'];
       const changes = summary
         ? Object.fromEntries(summaryFields.filter(field => body[field] !== undefined).map(field => [field, body[field]]))
         : body;
@@ -868,8 +994,10 @@ const ProposalService = {
       const venue = cleanEventField(body.venue, 'Venue');
       const host = cleanEventField(body.host, 'Host');
 
-      // An unscheduled draft can be prepared before a call opens.
-      if (body.action !== 'draft' || cycleYear !== null || quarter !== null) {
+      // A draft can be saved under any cycle — an old paper in its own year, or
+      // ahead of a call. Only handing it in needs the call open, and every
+      // submit path checks that again.
+      if (body.action !== 'draft') {
         await assertWindowOpen(cycleYear, quarter, submissionType);
       }
       assertFilesMatchType(allFiles);
@@ -1041,6 +1169,11 @@ const ProposalService = {
       if (!isLead && !authorship) {
         throw new ForbiddenError('You can only edit your own proposals.');
       }
+      if (FACULTY_LOCKED_STAGES.includes(existing.stage)) {
+        throw new AppError(['rejected', 'terminated'].includes(existing.stage)
+          ? 'This research is closed and can no longer be edited.'
+          : 'This research is with ORME for review and can no longer be edited. Ask ORME to return it for revision if something needs to change.', 409);
+      }
     }
 
     const {
@@ -1061,7 +1194,7 @@ const ProposalService = {
     }
 
     // Cycle/quarter are optional here — editing them doesn't require re-submission.
-    const cycleYear = body.cycle_year !== undefined ? (body.cycle_year ? parseInt(body.cycle_year, 10) : null) : undefined;
+    const cycleYear = parseCycleYear(body.cycle_year);
     const quarter = body.quarter !== undefined ? (body.quarter === '' || body.quarter == null ? null : Number(body.quarter)) : undefined;
     if (quarter != null && (!Number.isInteger(quarter) || quarter < 1 || quarter > 4)) {
       throw new BadRequestError('Quarter must be between 1 and 4.');
@@ -1088,7 +1221,7 @@ const ProposalService = {
       addIfPresent('start_date', 'start_date', start_date || null);
       addIfPresent('end_date', 'end_date', end_date || null);
     }
-    if (cycleYear !== undefined) { setClauses.push('cycle_year=?'); setParams.push(cycleYear); }
+    addIfPresent('cycle_year', 'cycle_year', cycleYear);
     addIfPresent('quarter', 'quarter', quarter);
 
     addIfPresent('presenter_name',    'presenter_name',    presenter_name?.trim() || null);
@@ -1179,6 +1312,10 @@ const ProposalService = {
       Number(proposal.progress_percent) >= 100;
     if (isCompleted) {
       throw new BadRequestError('This research is already complete. Update requests are only for active research proposals.');
+    }
+    // A draft may be asked (a presented draft is Ongoing); a closed proposal may not.
+    if (['rejected', 'terminated'].includes(proposal.stage)) {
+      throw new BadRequestError('This proposal is closed. Update requests are only for active research proposals.');
     }
 
     const authorUsers = await proposals.findAuthorUserIds(proposalId);
@@ -1326,15 +1463,37 @@ const ProposalService = {
    * proposal's submission_type.
    */
   async changeStage(proposalId, { action, comments }, user) {
+    // A proponent may start their own approved project — nothing else. Every
+    // review decision stays with the coordinator / admin.
+    const byProponent = user.role === 'faculty';
+    if (byProponent && action !== 'ongoing') {
+      throw new ForbiddenError('Only a coordinator or admin can make this change.');
+    }
+
     const outcome = await withTransaction(async (conn) => {
       const proposal = await proposals.findStage(proposalId, conn);
       if (!proposal) throw new NotFoundError('Proposal not found.');
+      if (byProponent && (!user.instructor_id || Number(user.instructor_id) !== Number(proposal.instructor_id))) {
+        throw new ForbiddenError('Only the lead author can mark this proposal as ongoing.');
+      }
       await OrgScopeService.assertCovers(user, proposal.instructor_id);
 
       const targetStage = resolveTarget(action, proposal.submission_type);
       if (!targetStage) throw new BadRequestError('Invalid action.');
-      if (!canTransition(proposal.submission_type, proposal.stage, targetStage)) {
+      // ORME may accept a saved complete paper as completed research without a
+      // call or an in-house review in the system: research already reviewed
+      // outside it. Only admin (ORME) may skip the review this way.
+      const directAccept = action === 'approve' && proposal.submission_type === 'complete_paper' && proposal.stage === 'draft';
+      if (directAccept && user.role !== 'admin') {
+        throw new ForbiddenError('Only ORME can accept a saved complete paper directly.');
+      }
+      if (!directAccept && !canTransition(proposal.submission_type, proposal.stage, targetStage)) {
         throw new AppError(`Cannot move from "${proposal.stage}" to "${targetStage}".`, 409);
+      }
+      // A proposal is not complete until its In-House Review is finished: its
+      // accepted complete paper completes the study, never a status change here.
+      if (targetStage === 'completed' && (proposal.submission_type || 'proposal') === 'proposal') {
+        throw new AppError('A proposal is completed when its complete paper passes the In-House Review.', 409);
       }
 
       // Quorum: mirror the gate that POST /reviews/:id/decision enforces.
@@ -1371,7 +1530,7 @@ const ProposalService = {
           reviewerId: user.id,
           action,
           stage: proposal.stage,
-          comments: comments || `${action} by coordinator`,
+          comments: comments || (directAccept ? 'Accepted directly by ORME as completed research.' : `${action} by coordinator`),
         }, conn);
       }
 
@@ -1388,7 +1547,8 @@ const ProposalService = {
     });
 
     const proponent = await proposals.findProponentContact(proposalId);
-    if (proponent) {
+    // No need to tell the proponent about a change they just made themselves.
+    if (proponent && Number(proponent.user_id) !== Number(user.id)) {
       // In-app notification (respects the instructor's notification prefs).
       await NotificationService.notifyProposalStatusChange(proposalId, action);
       // Email is non-blocking: a mail failure must not fail the stage change.
@@ -1404,14 +1564,43 @@ const ProposalService = {
     return { ...outcome, action };
   },
 
+  /**
+   * Delete a record. A proposal and the complete paper started from it are one
+   * study once ORME accepts the paper, so one delete removes both:
+   *  - deleting a proposal also deletes its linked complete papers;
+   *  - deleting an accepted paper also deletes the proposal it completes.
+   * A paper not yet accepted (a saved draft) is deleted alone, so an ongoing
+   * project is not lost with it.
+   */
   async remove(proposalId, user) {
-    const existing = await proposals.findEditable(proposalId);
+    const existing = await proposals.findLive(proposalId, 'id, instructor_id, submission_type, stage, status, parent_proposal_id');
     if (!existing) throw new NotFoundError('Proposal not found.');
     await OrgScopeService.assertCovers(user, existing.instructor_id);
-    return proposals.softDelete(proposalId);
+
+    const alsoDelete = [];
+    if (existing.submission_type === 'complete_paper') {
+      const accepted = existing.stage === 'completed' || existing.status === 'completed';
+      if (accepted && existing.parent_proposal_id) {
+        const parent = await proposals.findLive(existing.parent_proposal_id, 'id, instructor_id, submission_type');
+        if (parent && parent.submission_type === 'proposal') alsoDelete.push(parent);
+      }
+    } else {
+      alsoDelete.push(...await proposals.findLinkedPaperIds(proposalId));
+    }
+    for (const record of alsoDelete) await OrgScopeService.assertCovers(user, record.instructor_id);
+
+    // The study's research outputs go with it, or they would linger in the output lists.
+    await withTransaction(async (conn) => {
+      for (const id of [proposalId, ...alsoDelete.map(record => record.id)]) {
+        await proposals.softDelete(id, conn);
+        await proposals.softDeleteOutputs(id, conn);
+      }
+    });
+    return { alsoDeletedIds: alsoDelete.map(record => record.id), submissionType: existing.submission_type };
   },
 
   findMissingForSubmission,
+  checkSubmissionReadiness,
 };
 
 module.exports = ProposalService;

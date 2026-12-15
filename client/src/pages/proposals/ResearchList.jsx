@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import { canFileResearch } from '../../utils/researchFiling.js';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
+import { researchStatusOf, isPaperInReview } from '../../utils/constants.js';
 import { formatDate } from '../../utils/helpers.js';
 import { isProposalEndingSoon } from '../../utils/proposalDeadline.js';
 import { proposalsApi } from '../../api/proposalsApi';
@@ -12,6 +14,10 @@ import DateRangeFilter from '../../components/ui/DateRangeFilter.jsx';
 import ResearchTrackDropdown from '../../components/ui/ResearchTrackDropdown.jsx';
 import ResearchStatusDropdown from '../../components/ui/ResearchStatusDropdown.jsx';
 import QuarterYearFilter from '../../components/ui/QuarterYearFilter.jsx';
+
+// A complete paper, or a proposal whose research is finished.
+const isPaperRow = (row) => row.submission_type === 'complete_paper' ||
+  row.stage === 'completed' || row.status === 'completed' || Number(row.progress_percent) >= 100;
 
 /**
  * Focused list view for Research Proposals and Complete Papers shown inside
@@ -33,7 +39,7 @@ const TYPE_META = {
 };
 
 const TRACK_FILTERS = [
-  { key: 'all', label: 'Research Output' },
+  { key: 'all', label: 'All Pathways' },
   { key: 'ongoing', label: 'Ongoing' },
   { key: 'publication', label: 'Publication' },
   { key: 'policy', label: 'Policies' },
@@ -48,8 +54,8 @@ function hasFinalOutcome(row) {
     row.has_tech_transfer ||
     row.has_policy ||
     row.has_commercialization ||
-    row.has_publication ||
-    row.has_presentation ||
+    (row.has_publication && !isPaperInReview(row)) ||
+    (row.has_presentation && isPaperRow(row) && !isPaperInReview(row)) ||
     row.funding_eligible
   );
 }
@@ -58,9 +64,12 @@ function TrackBadges({ row }) {
   const hasTechTransfer = Boolean(row.has_tech_transfer);
   const hasPolicy = Boolean(row.has_policy);
   const hasCommercialization = Boolean(row.has_commercialization);
-  const hasPublication = Boolean(row.has_publication);
+  // A complete paper still in review shows neither Published nor Presented yet.
+  const inReview = isPaperInReview(row);
+  const hasPublication = Boolean(row.has_publication) && !inReview;
   const hasFunding = Boolean(row.funding_eligible);
-  const hasPresentation = Boolean(row.has_presentation);
+  // Presented is a complete-paper output; a proposal's presentation is its hearing.
+  const hasPresentation = Boolean(row.has_presentation) && isPaperRow(row) && !inReview;
 
   if (!hasTechTransfer && !hasPolicy && !hasCommercialization && !hasPublication && !hasFunding && !hasPresentation) {
     return null;
@@ -321,8 +330,8 @@ export default function ResearchList({ type }) {
           </p>
         </div>
 
-        {/* Only faculty can submit new entries */}
-        {user?.role === 'faculty' && type === 'proposal' && (
+        {/* Only research filers (faculty, or an admin or coordinator with a faculty profile) start new entries */}
+        {canFileResearch(user) && type === 'proposal' && (
           <button
             className="btn btn--primary"
             onClick={() => navigate('/research/hub?view=new')}
@@ -332,7 +341,7 @@ export default function ResearchList({ type }) {
             New Proposal
           </button>
         )}
-        {user?.role === 'faculty' && type === 'complete_paper' && (
+        {canFileResearch(user) && type === 'complete_paper' && (
           <button
             className="btn btn--primary"
             onClick={() => navigate('/research/hub?view=new-paper')}
@@ -364,6 +373,9 @@ export default function ResearchList({ type }) {
         {!showingOutputs && <ResearchStatusDropdown
           value={status}
           onChange={s => { setStatus(s); setPage(1); }}
+          showPaperStatuses={type === 'complete_paper'}
+          paperStatusesOnly={type === 'complete_paper'}
+          paperReviewOnly={type === 'complete_paper'}
         />}
 
         <ResearchTrackDropdown
@@ -439,7 +451,7 @@ export default function ResearchList({ type }) {
                   (user?.instructor_id && coAuthorIds.includes(Number(user.instructor_id))) ||
                   (myNameLower && coAuthorNames.some(name => name && (name === myNameLower || name.includes(myNameLower) || myNameLower.includes(name))))
                 );
-                const isPaper = row.submission_type === 'complete_paper' || (row.stage === 'completed' || row.status === 'completed' || Number(row.progress_percent) >= 100);
+                const isPaper = isPaperRow(row);
                 const endingSoon = type === 'proposal' && !isPaper && isProposalEndingSoon(row);
                 return (
                   <tr
@@ -535,7 +547,7 @@ export default function ResearchList({ type }) {
                     {/* Stage */}
                     <td style={{ minWidth: 210 }}>
                       {!hasFinalOutcome(row) && (
-                        <StatusBadge kind="stage" status={row.stage} submissionType={isPaper ? 'complete_paper' : 'proposal'} />
+                        <StatusBadge kind="stage" status={researchStatusOf(row)} submissionType={isPaper ? 'complete_paper' : 'proposal'} />
                       )}
                       <TrackBadges row={row} />
                     </td>

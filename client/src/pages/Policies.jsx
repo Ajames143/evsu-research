@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { policiesApi } from '../api/policiesApi';
 import { useAuth } from '../contexts/AuthContext.jsx';
@@ -10,6 +10,8 @@ import Pagination from '../components/ui/Pagination.jsx';
 import { formatDate } from '../utils/helpers.js';
 import { POLICY_TYPES, POLICY_STATUS_LABELS, POLICY_STATUS_COLORS } from '../utils/constants.js';
 import EmptyState from '../components/ui/EmptyState.jsx';
+import { reportRefreshError } from '../utils/backgroundRefresh.js';
+import { useLiveRefresh } from '../hooks/useLiveRefresh.js';
 
 const emptyForm = {
   title: '', policy_number: '', doc_type: 'policy', description: '',
@@ -57,8 +59,10 @@ export default function Policies() {
   const [confirmTarget, setConfirmTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const fetchPolicies = useCallback(() => {
-    setLoading(true);
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const fetchPolicies = useCallback(({ silent = false, background = false } = {}) => {
+    if (!silent && !background) setLoading(true);
     const params = { page, per_page: 20 };
     if (search) params.q = search;
     if (typeFilter) params.doc_type = typeFilter;
@@ -69,11 +73,18 @@ export default function Policies() {
         setPolicies(r.data.data?.policies || []);
         setMeta(r.data.meta || null);
       })
-      .catch(e => setError(e.response?.data?.error || 'Failed to load policies.'))
+      .catch(e => {
+        // A live (silent) or after-save (background) refresh keeps the rows on
+        // screen; only the after-save one reports the failure.
+        if (background) reportRefreshError(toastRef.current, e);
+        else if (!silent) setError(e.response?.data?.error || 'Failed to load policies.');
+      })
       .finally(() => setLoading(false));
   }, [page, search, typeFilter, statusFilter]);
 
   useEffect(() => { fetchPolicies(); }, [fetchPolicies]);
+  // Another account changed a policy or its verification.
+  useLiveRefresh(['policy', 'verification'], () => fetchPolicies({ silent: true }));
   useEffect(() => { document.title = 'Policies | EVSU RMEIMS'; }, []);
 
   // Typing in the search box should land the user back on the first page —
@@ -152,7 +163,7 @@ export default function Policies() {
         toast.success('Policy updated.');
       }
       setModalOpen(false);
-      fetchPolicies();
+      fetchPolicies({ background: true });
     } catch (err) {
       setFormError(err.response?.data?.error || 'Failed to save policy.');
     } finally { setSaving(false); }
@@ -164,7 +175,7 @@ export default function Policies() {
       await policiesApi.remove(confirmTarget.id);
       toast.success('Policy deleted.');
       setConfirmTarget(null);
-      fetchPolicies();
+      fetchPolicies({ background: true });
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to delete policy.');
     } finally { setDeleting(false); }

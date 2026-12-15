@@ -6,7 +6,7 @@ const stateOf = (result, key) => result.tracks.find(t => t.key === key);
 describe('research lifecycle profile', () => {
   it('reads the hearing and implementation from the proposal', () => {
     const ongoing = buildLifecycle({ proposal: { id: 1, stage: 'ongoing', progress_percent: 70, end_date: '2026-12-31' } }, TODAY);
-    expect(stateOf(ongoing, 'hearing')).toMatchObject({ state: 'done', text: 'Completed — Approved' });
+    expect(stateOf(ongoing, 'hearing')).toMatchObject({ state: 'done', label: 'Proposal Hearing', text: 'Accepted' });
     expect(stateOf(ongoing, 'implementation')).toMatchObject({ state: 'in_progress', text: 'Ongoing – On Schedule — 70%' });
 
     const overdue = buildLifecycle({ proposal: { id: 1, stage: 'ongoing', end_date: '2026-01-31' } }, TODAY);
@@ -16,14 +16,23 @@ describe('research lifecycle profile', () => {
     expect(stateOf(suspended, 'implementation')).toMatchObject({ state: 'attention', text: 'Suspended' });
 
     const hearing = buildLifecycle({ proposal: { id: 1, stage: 'research_hearing' } }, TODAY);
-    expect(stateOf(hearing, 'hearing')).toMatchObject({ state: 'in_progress', text: 'For Research Hearing' });
+    expect(stateOf(hearing, 'hearing')).toMatchObject({ state: 'in_progress', text: 'Proposal Hearing' });
   });
 
-  it('marks proposal tracks not applicable for a paper with no proposal, and counts the paper as implemented', () => {
-    const r = buildLifecycle({ papers: [{ id: 5, stage: 'approved' }] }, TODAY);
-    expect(stateOf(r, 'hearing').state).toBe('na');
-    expect(stateOf(r, 'implementation').state).toBe('done');
-    expect(stateOf(r, 'in_house_review')).toMatchObject({ state: 'done', text: 'Accepted as Completed Research' });
+  it('starts a paper with no proposal at In-House Review, reading Completed, then its outputs', () => {
+    const r = buildLifecycle({ papers: [{ id: 5, stage: 'completed' }] }, TODAY);
+    expect(r.tracks.map(t => t.key)).toEqual([
+      'in_house_review', 'conference', 'publication', 'ip', 'tech_transfer', 'commercialization', 'policy',
+    ]);
+    expect(stateOf(r, 'in_house_review')).toMatchObject({ state: 'done', text: 'Completed' });
+    // The project still counts as complete for the follow-up prompt.
+    expect(r.follow_ups).toEqual(['Conference Presentation', 'Publication', 'Intellectual Property', 'Technology Transfer', 'Policy Utilization']);
+  });
+
+  it('reads an accepted complete paper as Completed on a project with a proposal too', () => {
+    const r = buildLifecycle({ proposal: { id: 1, stage: 'ongoing' }, papers: [{ id: 5, stage: 'approved' }] }, TODAY);
+    expect(r.tracks.map(t => t.key).slice(0, 3)).toEqual(['hearing', 'implementation', 'in_house_review']);
+    expect(stateOf(r, 'in_house_review')).toMatchObject({ state: 'done', text: 'Completed' });
   });
 
   it('treats a filed complete paper as finished implementation even if the proposal was left behind', () => {
@@ -34,7 +43,7 @@ describe('research lifecycle profile', () => {
 
   it('keeps a draft paper from marking implementation complete', () => {
     const result = buildLifecycle({ papers: [{ id: 5, stage: 'draft' }] }, TODAY);
-    expect(stateOf(result, 'implementation')).toMatchObject({ state: 'not_started', text: 'No implementation status recorded' });
+    expect(stateOf(result, 'implementation')).toBeUndefined();
     expect(stateOf(result, 'in_house_review')).toMatchObject({ state: 'not_started', text: 'Complete Paper draft — not submitted' });
     expect(result.follow_ups).toEqual([]);
   });
@@ -45,7 +54,7 @@ describe('research lifecycle profile', () => {
     expect(stateOf(paper, 'in_house_review').state).toBe('not_started');
 
     const proposal = buildLifecycle({ proposal: { id: 1, stage: 'draft' } }, TODAY);
-    expect(stateOf(proposal, 'hearing')).toMatchObject({ state: 'not_started', text: 'Proposal draft — not submitted' });
+    expect(stateOf(proposal, 'hearing')).toMatchObject({ state: 'not_started', text: 'Draft - not Submitted' });
   });
 
   it('keeps filed ongoing studies in progress and respects a recorded suspension', () => {
@@ -133,5 +142,36 @@ describe('research lifecycle profile', () => {
     expect(stateOf(r, 'policy')).toMatchObject({ state: 'done', text: 'Adopted: Memo 12' });
 
     expect(buildLifecycle({ proposal: { id: 1, stage: 'ongoing' } }, TODAY).follow_ups).toEqual([]);
+  });
+});
+
+describe('proposal track', () => {
+  const proposalText = stage => stateOf(buildLifecycle({ proposal: { id: 1, stage } }, TODAY), 'hearing');
+
+  it.each([
+    ['draft', 'not_started', 'Draft - not Submitted'],
+    ['submitted', 'in_progress', 'Submitted'],
+    ['research_hearing', 'in_progress', 'Proposal Hearing'],
+    ['review_completed', 'in_progress', 'Proposal Hearing'],
+    ['deferred', 'in_progress', 'Proposal Hearing'],
+    ['revision', 'attention', 'Revision'],
+    ['approved', 'done', 'Accepted'],
+    ['ongoing', 'done', 'Accepted'],
+    ['completed', 'done', 'Accepted'],
+    ['rejected', 'attention', 'Not Approved'],
+  ])('reads %s as %s "%s"', (stage, state, text) => {
+    expect(proposalText(stage)).toMatchObject({ label: 'Proposal Hearing', state, text });
+  });
+});
+
+describe('proposal track: presented draft', () => {
+  it('reads a draft proposal already presented as Ongoing', () => {
+    const r = buildLifecycle({ proposal: { id: 1, stage: 'draft', is_presented_draft: 1 } }, TODAY);
+    expect(stateOf(r, 'hearing')).toMatchObject({ state: 'in_progress', text: 'Ongoing' });
+  });
+
+  it('keeps an approved proposal under way on Accepted', () => {
+    const r = buildLifecycle({ proposal: { id: 1, stage: 'ongoing', is_presented_draft: 0 } }, TODAY);
+    expect(stateOf(r, 'hearing')).toMatchObject({ state: 'done', text: 'Accepted' });
   });
 });

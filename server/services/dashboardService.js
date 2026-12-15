@@ -2,6 +2,7 @@ const dashboard = require('../repositories/dashboardRepository');
 const { isScoped, scopedInstructorId, isOrgScoped, orgScopeSql } = require('../utils/scope');
 const { buildRecentProposalsWorkbook } = require('../infrastructure/reportWorkbook');
 const cache = require('../utils/cache');
+const { summarizeResearchProgress } = require('../domain/researchProgress');
 
 
 /**
@@ -44,6 +45,15 @@ function proposalScope(user) {
 const scopeFor = (user) => (expr) => orgScopeSql(user, expr);
 
 const DashboardService = {
+  /**
+   * Research Progress (domain/researchProgress.js), scoped like the dashboard.
+   * Shown on the dashboard and on the Complete Papers view of the research list.
+   */
+  async researchProgress(user) {
+    const { scopeWhere, scopeParams } = proposalScope(user);
+    return summarizeResearchProgress(await dashboard.researchProgress(scopeWhere, scopeParams));
+  },
+
   /** The dashboard's recent proposals as a styled workbook, scoped like the dashboard itself. */
   async exportRecent(user) {
     const { scopeWhere, scopeParams } = proposalScope(user);
@@ -67,6 +77,7 @@ const DashboardService = {
 
     const total      = await dashboard.countProposals(scopeWhere, scopeParams);
     const stageRows  = await dashboard.countByStage(scopeWhere, scopeParams);
+    const typeCounts = await dashboard.countBySubmissionType(scopeWhere, scopeParams);
     const recentRows = await dashboard.findRecent(scopeWhere, scopeParams);
 
     const year = resolveYear(query.year);
@@ -103,6 +114,9 @@ const DashboardService = {
     return {
       stats: {
         total_proposals: Number(total),
+        // The dashboard tiles: counted like the Research list's type tabs.
+        proposals:       num(typeCounts?.proposals),
+        complete_papers: num(typeCounts?.complete_papers),
         pending_reviews: pendingReviews,
         total_faculty:   totalFaculty,
         approved:  stageMap.approved  || 0,
@@ -117,6 +131,7 @@ const DashboardService = {
         research_hearing: stageMap.research_hearing || 0,
         in_house_review:  stageMap.in_house_review  || 0,
       },
+      research_progress: await DashboardService.researchProgress(user),
       stage_chart:      stageRows.map(r => ({ ...r, count: Number(r.count) })),
       recent_proposals: recentRows,
       monthly_trend,

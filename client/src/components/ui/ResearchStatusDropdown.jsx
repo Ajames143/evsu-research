@@ -1,13 +1,38 @@
 import { useState, useRef, useEffect } from 'react';
+import { RESEARCH_STATUS_LABELS as L } from '../../utils/constants.js';
 
 export const STATUS_OPTIONS = [
   { key: 'all',          label: 'All Statuses',           icon: 'fa-list-check',      color: '#64748b' },
-  { key: 'draft',        label: 'Draft',                  icon: 'fa-file-pen',        color: '#64748b' },
-  { key: 'submitted',    label: 'Submitted',              icon: 'fa-paper-plane',     color: '#3b82f6' },
-  { key: 'under_review', label: 'Under Hearing / Review', icon: 'fa-gavel',           color: '#f59e0b' },
-  { key: 'ongoing',      label: 'Ongoing',                icon: 'fa-spinner',         color: '#06b6d4' },
-  { key: 'completed',    label: 'Completed',              icon: 'fa-flag-checkered',  color: '#10b981' },
-  { key: 'rejected',     label: 'Not Approved',           icon: 'fa-circle-xmark',    color: '#ef4444' },
+  { key: 'draft',        label: L.draft,                  icon: 'fa-file-pen',        color: '#64748b' },
+  { key: 'submitted',    label: L.submitted,              icon: 'fa-paper-plane',     color: '#3b82f6' },
+  { key: 'under_review', label: L.under_review,           icon: 'fa-gavel',           color: '#f59e0b' },
+  { key: 'approved',     label: L.approved,               icon: 'fa-circle-check',    color: '#10b981' },
+  { key: 'ongoing',      label: L.ongoing,                icon: 'fa-spinner',         color: '#06b6d4' },
+  { key: 'completed',    label: L.completed,              icon: 'fa-flag-checkered',  color: '#10b981' },
+  { key: 'rejected',     label: L.rejected,               icon: 'fa-circle-xmark',    color: '#ef4444' },
+];
+
+const PAPER_STATUS_OPTIONS = [
+  { key: 'presented', label: L.presented },
+  { key: 'published', label: L.published },
+  { key: 'presented_published', label: L.presented_published },
+];
+
+const optionOf = key => STATUS_OPTIONS.find(s => s.key === key);
+/** The Complete Papers tab: papers ORME accepted. Completed / Presented / Published / both. */
+const PAPER_ONLY_OPTIONS = [
+  optionOf('all'),
+  optionOf('completed'),
+  ...PAPER_STATUS_OPTIONS,
+];
+
+/** The Complete Paper for In-House Review tab: papers ORME has not accepted yet. */
+const PAPER_REVIEW_OPTIONS = [
+  optionOf('all'),
+  { ...optionOf('draft'), label: 'Saved' },
+  optionOf('submitted'),
+  optionOf('under_review'),
+  { ...optionOf('rejected'), label: 'Not Accepted' },
 ];
 
 /**
@@ -16,6 +41,7 @@ export const STATUS_OPTIONS = [
  *   - Draft
  *   - Submitted
  *   - Under Hearing / Review
+ *   - Approved – For In-House Review
  *   - Ongoing
  *   - Completed
  *   - Not Approved
@@ -24,13 +50,27 @@ export default function ResearchStatusDropdown({
   value = 'all',
   onChange,
   counts,
+  showPaperStatuses = false,
+  hideDraft = false,
+  paperStatusesOnly = false,
+  paperReviewOnly = false,
   className = '',
   style,
 }) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
 
-  const selected = STATUS_OPTIONS.find(s => s.key === value) || STATUS_OPTIONS[0];
+  // Complete papers and ongoing research have no Draft filter.
+  const baseOptions = hideDraft ? STATUS_OPTIONS.filter(s => s.key !== 'draft') : STATUS_OPTIONS;
+  const fullOptions = showPaperStatuses ? [...baseOptions, ...PAPER_STATUS_OPTIONS] : baseOptions;
+  // A complete paper waits in the In-House Review list (Saved, Submitted, in
+  // review, Not Accepted) until ORME accepts it; then it is Completed,
+  // Presented, Published or both. It never goes Ongoing.
+  // Both together: a list of every complete paper, accepted or not.
+  const options = paperReviewOnly && paperStatusesOnly ? [...PAPER_REVIEW_OPTIONS, ...PAPER_ONLY_OPTIONS.slice(1)]
+    : paperReviewOnly ? PAPER_REVIEW_OPTIONS
+      : paperStatusesOnly ? PAPER_ONLY_OPTIONS : fullOptions;
+  const selected = options.find(s => s.key === value) || STATUS_OPTIONS[0];
   const isFiltered = value && value !== 'all';
   const selectedCount = counts ? counts[selected.key] : null;
 
@@ -182,11 +222,11 @@ export default function ResearchStatusDropdown({
               marginBottom: 4,
             }}
           >
-            Workflow Status
+            Status
           </div>
 
           {/* Options */}
-          {STATUS_OPTIONS.map(opt => {
+          {options.map(opt => {
             const isSelected = opt.key === value;
             const count = counts ? counts[opt.key] : null;
 

@@ -10,7 +10,7 @@ const SettingsController = {
   }),
 
   updateProfile: handle(async (req, res) => {
-    await SettingsService.updateProfile(req.user.id, req.body);
+    await SettingsService.updateProfile(req.user.id, req.body, req.user.role);
     res.json({ message: 'Profile updated successfully.' });
   }),
 

@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 
 export const TRACK_OPTIONS = [
-  { key: 'all',               label: 'Research Output',      icon: 'fa-layer-group',         color: '#64748b' },
+  { key: 'all',               label: 'All Pathways',         icon: 'fa-layer-group',         color: '#64748b' },
   { key: 'ongoing',           label: 'Ongoing',              icon: 'fa-spinner',             color: '#06b6d4' },
   { key: 'publication',       label: 'Publication',          icon: 'fa-book',                color: '#10b981' },
   { key: 'policy',            label: 'Policies',             icon: 'fa-gavel',               color: '#3b82f6' },
@@ -13,7 +13,7 @@ export const TRACK_OPTIONS = [
 
 /**
  * Dropdown selector for filtering research by Translation / Output Pathway:
- *   - Research Output
+ *   - All Pathways (no filter)
  *   - Ongoing
  *   - Publication
  *   - Policies
@@ -22,18 +22,37 @@ export const TRACK_OPTIONS = [
  *   - Commercialization
  *   - Presentation
  */
+/**
+ * Complete papers listed with their lead author. Only the Research page can
+ * filter by it, so it is opt-in (withCompletePaper) and not in TRACK_OPTIONS,
+ * which Monitoring, Reports and the dashboard also read.
+ */
+export const COMPLETE_PAPER_TRACK = {
+  key: 'complete_paper', label: 'Complete Paper', icon: 'fa-file-circle-check', color: '#7c3aed',
+};
+
+/** Pathways that are not a research output, hidden where only outputs are listed. */
+export const NON_OUTPUT_TRACKS = ['ongoing', 'funding'];
+
 export default function ResearchTrackDropdown({
   value = 'all',
   onChange,
   counts,
   allLabel,
+  withCompletePaper = false,
+  outputsOnly = false,
   className = '',
   style,
 }) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
 
-  const options = TRACK_OPTIONS.map(opt =>
+  const baseOptions = withCompletePaper
+    ? [TRACK_OPTIONS[0], COMPLETE_PAPER_TRACK, ...TRACK_OPTIONS.slice(1)]
+    : TRACK_OPTIONS;
+  const options = baseOptions
+    .filter(opt => !outputsOnly || !NON_OUTPUT_TRACKS.includes(opt.key))
+    .map(opt =>
     opt.key === 'all' && allLabel ? { ...opt, label: allLabel } : opt
   );
   const selected = options.find(t => t.key === value) || options[0];

@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh.js';
 import { certificatesApi } from '../../api/certificatesApi';
 import { publicationsApi } from '../../api/publicationsApi';
 import { proposalsApi } from '../../api/proposalsApi';
@@ -116,7 +117,9 @@ export default function ResearchCertificates() {
     return params.toString();
   }, [page, activeTab, typeFilter, search]);
 
-  const { data: certResponse, loading, error: certError, refetch } = useFetch(`/certificates?${queryParam}`);
+  const { data: certResponse, loading, error: certError, refetch, refresh } = useFetch(`/certificates?${queryParam}`);
+  // Only verified outputs earn certificates; refresh when verification changes elsewhere.
+  useLiveRefresh(['verification', 'publication', 'presentation'], () => refresh?.());
   const certificates = certResponse?.data || [];
   const meta = certResponse?.meta || {};
 

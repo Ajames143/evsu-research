@@ -50,6 +50,92 @@
   text-wrap: balance;
 }
 
+.research-detail__breadcrumb,
+.research-detail__badges,
+.research-detail__metadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.research-detail__breadcrumb {
+  margin-bottom: var(--space-4);
+}
+
+.research-detail__breadcrumb > i {
+  color: var(--text-disabled);
+  font-size: 0.62rem;
+}
+
+.research-detail__breadcrumb a,
+.research-detail__metadata > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.research-detail__breadcrumb a {
+  color: inherit;
+  font-weight: 500;
+}
+
+.research-detail__breadcrumb a:hover,
+.research-detail__metadata a:hover,
+.research-detail__metadata .fa-user-circle {
+  color: var(--research-accent);
+}
+
+.research-detail__badges {
+  margin-bottom: var(--space-3);
+}
+
+.research-detail__reference {
+  padding: 3px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  font: 600 var(--text-xs) var(--font-mono);
+}
+
+.research-detail__metadata {
+  gap: var(--space-4);
+}
+
+.research-detail__metadata a {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.research-detail__section-title {
+  margin-bottom: var(--space-4);
+  color: var(--text-secondary);
+  font: 700 var(--text-xs)/1.5 var(--font-primary);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.research-detail__record + .research-detail__record {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-color);
+}
+
+.research-detail__record {
+  scroll-margin-top: calc(var(--topbar-height) + 6rem);
+  overflow-wrap: anywhere;
+}
+
+.research-detail__record h3 {
+  font-size: var(--text-sm);
+}
+
+.research-detail__records {
+  padding-inline-start: var(--space-5);
+}
+
 .research-detail__actions {
   display: flex;
   flex: 0 0 auto;
@@ -199,7 +285,7 @@ button.research-detail__summary-item:hover {
   --tab-accent: var(--color-accent);
 }
 
-:is(#research-tab-policy-utilization, #research-tab-reviews) {
+:is(#research-tab-policy-utilization, #research-tab-reviews, #research-tab-evaluations) {
   --tab-accent: var(--color-primary);
 }
 
@@ -257,6 +343,9 @@ button.research-detail__summary-item:hover {
 
 @media (max-width: 600px) {
   .research-detail__hero {
+    --stage-step-width: 76px;
+    --stage-segment-width: 84px;
+    --stage-label-white-space: normal;
     margin-right: calc(-1 * var(--content-pad-x));
     margin-left: calc(-1 * var(--content-pad-x));
     padding-right: var(--content-pad-x);

@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { authApi } from '../api/authApi';
 import TurnstileWidget, { resetTurnstile } from '../components/ui/TurnstileWidget.jsx';
 import { useCapsLock, CapsLockHint } from '../components/ui/PasswordRequirements.jsx';
+import { OFFICER_HOME } from '../config/officerWorkspace.js';
 
 export default function Login() {
   const caps = useCapsLock();
@@ -39,7 +40,7 @@ export default function Login() {
       const home = session.user?.role === 'external_reviewer'
         ? '/reviews'
         : session.user?.role === 'ethics_reviewer' ? '/ethics'
-        : session.user?.role === 'monitoring_viewer' ? '/monitoring/dashboard' : '/dashboard';
+        : session.user?.role === 'monitoring_viewer' ? OFFICER_HOME : '/dashboard';
       navigate(returnTo && returnTo.startsWith('/') ? returnTo : home, { replace: true });
     } catch (err) {
       setError(err.response?.data?.error || 'Login failed. Please check your credentials.');

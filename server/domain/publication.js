@@ -6,7 +6,7 @@
  * one of them rejects an input; these only say whether it is valid.
  */
 
-const VALID_INDEX_TYPES  = ['web_of_science', 'scopus', 'aci', 'non_indexed'];
+const VALID_INDEX_TYPES  = ['web_of_science', 'scopus', 'aci', 'peer_reviewed_journal', 'non_indexed'];
 /**
  * Where a paper is on its way to publication (migration 090). Only a
  * published paper counts; `status` mirrors it as 'completed' so the report
@@ -26,18 +26,30 @@ const UTILIZATION_NONE = 'none';
 const VALID_UTILIZATIONS = ['none', 'technology_transfer', 'commercialized'];
 
 /**
- * The three kinds of output faculty report, and the bibliographic columns that
+ * The kinds of output faculty report, and the bibliographic columns that
  * belong to each. Anything outside a type's list is written as NULL, so a row
  * retyped from article to book does not keep a stale volume number. Title,
- * indexing, year, URL and co-authors are common to all three.
+ * indexing, year, URL and co-authors are common to all of them.
  */
-const VALID_PUBLICATION_TYPES = ['journal_article', 'book_chapter', 'book'];
+const VALID_PUBLICATION_TYPES = ['journal_article', 'book_chapter', 'book', 'conference_proceedings'];
 const TYPE_FIELDS = {
-  journal_article: ['journal_name', 'volume_no', 'issue_no'],
-  book_chapter:    ['publisher'],
-  book:            ['publisher', 'isbn'],
+  journal_article:        ['journal_name', 'volume_no', 'issue_no'],
+  book_chapter:           ['publisher'],
+  book:                   ['publisher', 'isbn'],
+  conference_proceedings: ['conference_name', 'conference_date', 'publisher', 'conference_location'],
 };
-const ALL_TYPE_FIELDS = ['journal_name', 'volume_no', 'issue_no', 'publisher', 'isbn'];
+const ALL_TYPE_FIELDS = ['journal_name', 'volume_no', 'issue_no', 'publisher', 'isbn',
+                         'conference_name', 'conference_date', 'conference_location'];
+/** Type fields stored as DATE rather than text (migration 112). */
+const DATE_TYPE_FIELDS = ['conference_date'];
+
+/** A real 'YYYY-MM-DD' calendar day; 2025-02-30 is not one. */
+function isCalendarDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return false;
+  const text = value.trim();
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
 
 /**
  * A publication can sit in several indexes at once (Scopus + Web of Science is
@@ -46,8 +58,7 @@ const ALL_TYPE_FIELDS = ['journal_name', 'volume_no', 'issue_no', 'publisher', '
  * Accepts either an array (what the form sends) or a comma-separated string
  * (what older clients send, and what comes back out of the column), and returns
  * the canonical string: de-duplicated, ordered as VALID_INDEX_TYPES, with
- * `non_indexed` dropped whenever a real index is present — "non-indexed and
- * also in Scopus" is a contradiction, not a combination.
+ * `non_indexed` dropped whenever a more specific classification is selected.
  *
  * Returns null when the input names anything that isn't a known index, so
  * callers can reject it; an empty selection falls back to 'non_indexed'.
@@ -59,9 +70,8 @@ function normalizeIndexTypes(value) {
 
   if (list.some(v => !VALID_INDEX_TYPES.includes(v))) return null;
 
-  const picked  = VALID_INDEX_TYPES.filter(v => list.includes(v));
-  const indexed = picked.filter(v => v !== 'non_indexed');
-  return (indexed.length ? indexed : ['non_indexed']).join(',');
+  const selected = VALID_INDEX_TYPES.filter(v => v !== 'non_indexed' && list.includes(v));
+  return (selected.length ? selected : ['non_indexed']).join(',');
 }
 
 /**
@@ -73,6 +83,10 @@ function typeFieldValues(type, body) {
   const out = {};
   for (const field of ALL_TYPE_FIELDS) {
     const value = owned.includes(field) ? body[field] : null;
+    if (DATE_TYPE_FIELDS.includes(field)) {
+      out[field] = isCalendarDate(value) ? value.trim() : null;
+      continue;
+    }
     out[field] = value == null ? null : (String(value).trim().substring(0, 255) || null);
   }
   return out;

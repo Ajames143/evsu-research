@@ -1,4 +1,5 @@
 const { BaseRepository } = require('../data/BaseRepository');
+const { PRESENTED_DRAFT_PROPOSAL, notHearingPresentation } = require('../domain/proposalFilters');
 
 /** Links between a proposal, its complete paper and its publications (migration 081). */
 class ResearchLinkRepository extends BaseRepository {
@@ -8,7 +9,7 @@ class ResearchLinkRepository extends BaseRepository {
 
   findResearch(id) {
     return this.row(
-      `SELECT id, instructor_id, submission_type, parent_proposal_id, title, stage
+      `SELECT id, instructor_id, submission_type, parent_proposal_id, title, stage, status
          FROM research_proposals WHERE id = ? AND deleted_at IS NULL`,
       [id]
     );
@@ -77,8 +78,9 @@ class ResearchLinkRepository extends BaseRepository {
     return this.row(
       `SELECT id, instructor_id, submission_type, parent_proposal_id, title, reference_code, stage,
               progress_percent, DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date,
-              is_ongoing_study, is_published_study, updated_at
-         FROM research_proposals WHERE id = ? AND deleted_at IS NULL`,
+              is_ongoing_study, is_published_study, updated_at,
+              ${PRESENTED_DRAFT_PROPOSAL} AS is_presented_draft
+         FROM research_proposals rp WHERE rp.id = ? AND rp.deleted_at IS NULL`,
       [id]
     );
   }
@@ -101,6 +103,7 @@ class ResearchLinkRepository extends BaseRepository {
         `SELECT id, title, venue_or_outlet, conference_status, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date, verification_status, updated_at
            FROM dissemination_records output
           WHERE deleted_at IS NULL AND type = 'conference_presentation' AND proposal_id IN (${marks}) AND ${ownedResearch}
+            AND ${notHearingPresentation('output')}
           ORDER BY event_date DESC, id DESC`, ids),
       this.rows(
         `SELECT id, title, journal_name, publication_year, publication_status, verification_status, updated_at

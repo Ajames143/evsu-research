@@ -11,19 +11,23 @@ class UserRepository extends BaseRepository {
       `SELECT COUNT(*) AS total FROM users u
        LEFT JOIN faculty i ON u.id = i.user_id
        LEFT JOIN external_reviewer_profiles erp ON u.id = erp.user_id
-       LEFT JOIN ethics_reviewer_profiles ercp ON u.id = ercp.user_id ${where}`,
+       LEFT JOIN ethics_reviewer_profiles ercp ON u.id = ercp.user_id
+       LEFT JOIN monitoring_officer_profiles mop ON u.id = mop.user_id
+       LEFT JOIN account_profiles ap ON u.id = ap.user_id ${where}`,
       params
     );
   }
 
   findPage(where, params, { perPage, offset }) {
     return this.rows(
-      `SELECT u.id, u.email, u.role, u.position, u.scope_campus, u.scope_college, u.is_active, u.last_login, u.created_at,
+      `SELECT u.id, u.email, u.role, u.position, u.employment_status, u.scope_campus, u.scope_college, u.scope_department_id,
+              (SELECT sd.name FROM departments sd WHERE sd.id = u.scope_department_id) AS scope_department,
+              u.is_active, u.last_login, u.created_at,
               i.id AS faculty_id,
-              COALESCE(i.first_name, erp.first_name, ercp.first_name) AS first_name,
-              COALESCE(i.last_name, erp.last_name, ercp.last_name) AS last_name,
+              COALESCE(i.first_name, erp.first_name, ercp.first_name, mop.first_name, ap.first_name) AS first_name,
+              COALESCE(i.last_name, erp.last_name, ercp.last_name, mop.last_name, ap.last_name) AS last_name,
               COALESCE(erp.institution, ercp.institution) AS external_institution,
-              i.photo, i.department_id, i.is_mentor,
+              COALESCE(i.photo, ap.photo) AS photo, i.department_id, i.is_mentor,
               COALESCE(i.academic_rank, erp.academic_rank) AS academic_rank, i.campus, d.name AS department,
               i.program_id, (SELECT pg.name FROM programs pg WHERE pg.id = i.program_id) AS program,
               -- Designation derived from schools.head_faculty_id (migration
@@ -35,6 +39,8 @@ class UserRepository extends BaseRepository {
        LEFT JOIN faculty i ON u.id = i.user_id
        LEFT JOIN external_reviewer_profiles erp ON u.id = erp.user_id
        LEFT JOIN ethics_reviewer_profiles ercp ON u.id = ercp.user_id
+       LEFT JOIN monitoring_officer_profiles mop ON u.id = mop.user_id
+       LEFT JOIN account_profiles ap ON u.id = ap.user_id
        LEFT JOIN departments d ON i.department_id = d.id
        ${where} ORDER BY u.created_at DESC LIMIT ? OFFSET ?`,
       [...params, perPage, offset]
@@ -74,13 +80,13 @@ class UserRepository extends BaseRepository {
   }
 
   findRoleAndEmail(userId) {
-    return this.row('SELECT role, email, is_active FROM users WHERE id = ? AND deleted_at IS NULL', [userId]);
+    return this.row('SELECT role, email, is_active, employment_status FROM users WHERE id = ? AND deleted_at IS NULL', [userId]);
   }
 
-  async createAccount({ email, passwordHash, role, position, scopeCampus = null, scopeCollege = null }, conn) {
+  async createAccount({ email, passwordHash, role, position, employmentStatus = null, scopeCampus = null, scopeCollege = null, scopeDepartmentId = null }, conn) {
     const result = await this.run(
-      'INSERT INTO users(email,password,role,position,scope_campus,scope_college,is_active,created_at,updated_at) VALUES(?,?,?,?,?,?,1,NOW(),NOW())',
-      [email, passwordHash, role, position, scopeCampus, scopeCollege],
+      'INSERT INTO users(email,password,role,position,employment_status,scope_campus,scope_college,scope_department_id,is_active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,1,NOW(),NOW())',
+      [email, passwordHash, role, position, employmentStatus, scopeCampus, scopeCollege, scopeDepartmentId],
       conn
     );
     return result.insertId;
@@ -150,6 +156,25 @@ class UserRepository extends BaseRepository {
        ON DUPLICATE KEY UPDATE first_name = VALUES(first_name), last_name = VALUES(last_name),
                                institution = VALUES(institution), academic_rank = VALUES(academic_rank), updated_at = NOW()`,
       [userId, firstName, lastName, institution || null, academicRank || null]
+    );
+  }
+
+  /** Rename only, for an account whose faculty row is not otherwise edited here. */
+  updateFacultyName({ userId, firstName, lastName }) {
+    return this.run(
+      'UPDATE faculty SET first_name = ?, last_name = ?, updated_at = NOW() WHERE user_id = ?',
+      [firstName, lastName, userId]
+    );
+  }
+
+  /** The M&E Officer's name (migration 108). Insert or update in one call. */
+  saveOfficerProfile({ userId, firstName, lastName }, conn) {
+    return this.run(
+      `INSERT INTO monitoring_officer_profiles(user_id, first_name, last_name)
+       VALUES(?,?,?)
+       ON DUPLICATE KEY UPDATE first_name = VALUES(first_name), last_name = VALUES(last_name), updated_at = NOW()`,
+      [userId, firstName, lastName],
+      conn
     );
   }
 

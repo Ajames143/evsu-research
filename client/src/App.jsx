@@ -1,6 +1,7 @@
 import { Suspense, lazy } from 'react';
 import { createBrowserRouter, createRoutesFromElements, RouterProvider, Outlet, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext.jsx';
+import { canFileResearch } from './utils/researchFiling.js';
 import SessionExpiredWatcher from './components/ui/SessionExpiredWatcher.jsx';
 import { SocketProvider } from './contexts/SocketContext.jsx';
 import { ToastProvider } from './components/ui/Toast.jsx';
@@ -9,6 +10,7 @@ import ErrorBoundary from './components/ui/ErrorBoundary.jsx';
 import AppLayout from './components/layout/AppLayout.jsx';
 import ChatWidget from './components/ui/ChatWidget.jsx';
 import { FEATURES } from './config/features.js';
+import { OFFICER_HOME, isOfficerPath } from './config/officerWorkspace.js';
 
 // Pages — login stays eager so the unauthenticated entry point paints
 import Login             from './pages/Login.jsx';
@@ -73,11 +75,13 @@ const Clearance            = lazy(() => import('./pages/requirements/Clearance.j
 const ResearchRequirementsHub = lazy(() => import('./pages/requirements/ResearchRequirementsHub.jsx'));
 
 // ── Protected Route wrapper ───────────────────────────────────────────────────
-function ProtectedRoute({ children, roles }) {
+// `allow` is for a rule a role list cannot express, e.g. canFileResearch.
+function ProtectedRoute({ children, roles, allow }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="loading-screen"><div className="spinner" /></div>;
   if (!user)   return <Navigate to="/login" replace />;
   if (roles && !roles.includes(user.role)) return <Navigate to="/403" replace />;
+  if (allow && !allow(user)) return <Navigate to="/403" replace />;
   return children;
 }
 
@@ -98,11 +102,7 @@ function ProtectedApp() {
   const { user } = useAuth();
   const location = useLocation();
   if (user?.role === 'monitoring_viewer') {
-    const allowed = ['/monitoring/dashboard', '/monitoring', '/faculty', '/verification', '/research-requirements/compliance', '/notifications', '/settings'].includes(location.pathname)
-      || /^\/monitoring\/projects\/[1-9]\d*$/.test(location.pathname)
-      || /^\/faculty\/[1-9]\d*$/.test(location.pathname)
-      || /^\/verification\/[a-z_]+\/[1-9]\d*$/.test(location.pathname);
-    if (!allowed) return <Navigate to="/monitoring/dashboard" replace />;
+    if (!isOfficerPath(location.pathname)) return <Navigate to={OFFICER_HOME} replace />;
     return (
       <ProtectedRoute>
         <SocketProvider enabled={false}><AppLayout /></SocketProvider>
@@ -171,7 +171,7 @@ const router = createBrowserRouter(createRoutesFromElements(
             <Route path="research/call/proposals" element={<CallForProposals submissionType="proposal" />} />
             <Route path="research/call/papers" element={<CallForProposals submissionType="complete_paper" />} />
             <Route path="research/files/:type" element={<ProtectedRoute roles={['admin', 'coordinator', 'faculty']}><SubmittedFiles /></ProtectedRoute>} />
-            <Route path="research/create"     element={<ProtectedRoute roles={['faculty']}><ProposalCreate /></ProtectedRoute>} />
+            <Route path="research/create"     element={<ProtectedRoute allow={canFileResearch}><ProposalCreate /></ProtectedRoute>} />
             {/* Declared before research/:id — otherwise :id would swallow this path first. */}
             <Route path="research/funding-opportunities" element={<ProtectedRoute roles={['admin', 'coordinator', 'director', 'executive']}><FundingOpportunities /></ProtectedRoute>} />
             <Route path="research/:id"        element={<ProposalDetail />} />
@@ -185,7 +185,7 @@ const router = createBrowserRouter(createRoutesFromElements(
 
             {/* Not chair-only: a director or mentor with an assignment scores it here.
                 With evaluator scoring hidden, only the chair records outcomes. */}
-            <Route path="reviews"       element={<ProtectedRoute roles={FEATURES.evaluatorScoring ? undefined : ['admin', 'coordinator', 'external_reviewer']}><Reviews /></ProtectedRoute>} />
+            <Route path="reviews"       element={<ProtectedRoute><Reviews /></ProtectedRoute>} />
             {/* Open to every role: Staff and Director read them, and both the
                 pages and the API withhold the write actions from those roles. */}
             <Route path="progress"      element={<Progress />} />

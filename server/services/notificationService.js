@@ -34,6 +34,15 @@ const NotificationService = {
   },
 
   /**
+   * Tell every connected (signed-in) client that a kind of record changed.
+   * Carries only the kind, never the record: clients re-fetch through the
+   * API, which applies each viewer's own permissions. See middleware/liveChanges.js.
+   */
+  emitDataChanged(entity) {
+    if (ioInstance) ioInstance.emit('data_changed', { entity });
+  },
+
+  /**
    * Create a single notification.
    * @param {object} opts
    * @param {number} opts.userId  - Target user ID

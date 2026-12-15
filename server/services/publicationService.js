@@ -124,7 +124,7 @@ const PublicationService = {
     return { data: rows, meta: buildMeta(total, pagination) };
   },
 
-  async create(body, user) {
+  async create(body, user, { conn, importedYear, importFacultyId } = {}) {
     const { title, publication_type, index_type, utilization, publication_date, url, co_authors } = body;
 
     if (!title || !title.trim()) throw new BadRequestError('Title is required.');
@@ -146,11 +146,11 @@ const PublicationService = {
     // published has no such date, so it is only required once it is.
     const hasDate = publication_date !== undefined && publication_date !== null && publication_date !== '';
     const pubDate = hasDate ? parsePublicationDate(publication_date) : null;
-    if ((pubStatus === PUBLISHED || hasDate) && !pubDate) {
+    if ((hasDate || (pubStatus === PUBLISHED && !importedYear)) && !pubDate) {
       throw new BadRequestError('Publication date must be a real date between 1900 and today.');
     }
 
-    const ownerInstructorId = resolveOwnerInstructorId(user, body);
+    const ownerInstructorId = importFacultyId ?? resolveOwnerInstructorId(user, body);
     if (isManager(user)) await OrgScopeService.assertCovers(user, ownerInstructorId);
     if (body.proposal_id) {
       await assertOwnsProposal(user, body.proposal_id, 'The publication and research must belong to the same researcher.', ownerInstructorId);
@@ -167,13 +167,13 @@ const PublicationService = {
       status:            statusColumnFor(pubStatus),
       publicationStatus: pubStatus,
       utilization:     pubUse,
-      publicationYear: pubDate ? yearOf(pubDate) : null,
+      publicationYear: pubDate ? yearOf(pubDate) : (importedYear ?? null),
       publicationDate: pubDate,
       url:             safeExternalUrl(url, 'Publication URL'),
       proposalId:      body.proposal_id ? Number(body.proposal_id) : null,
-    });
+    }, conn);
 
-    await publications.setCoAuthors(id, coAuthorIds);
+    if (!conn || coAuthorIds.length) await publications.setCoAuthors(id, coAuthorIds, conn);
 
     return {
       id,
@@ -227,7 +227,8 @@ const PublicationService = {
     const current = await publications.findByIdWithCoAuthors(pubId);
     const willBePublished = (pubStatus ?? current.publication_status) === PUBLISHED;
     const willHaveDate = pubDate !== undefined || (!clearsDate && current.publication_date);
-    if (willBePublished && !willHaveDate) {
+    const keepsExistingYear = publication_date === undefined && current.publication_status === PUBLISHED && current.publication_year;
+    if (willBePublished && !willHaveDate && !keepsExistingYear) {
       throw new BadRequestError('A published paper needs its date of publication.');
     }
 

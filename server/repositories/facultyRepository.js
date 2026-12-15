@@ -1,4 +1,5 @@
 const { BaseRepository } = require('../data/BaseRepository');
+const { notHearingPresentation } = require('../domain/proposalFilters');
 
 /** The faculty directory and everything a researcher's profile page shows. */
 class FacultyRepository extends BaseRepository {
@@ -117,7 +118,7 @@ class FacultyRepository extends BaseRepository {
   findPublications(facultyId) {
     return this.rows(
       `SELECT p.id, p.title, p.publication_type, p.journal_name, p.volume_no, p.issue_no,
-              p.publisher, p.isbn, p.index_type, p.status, p.publication_status, p.publication_year, p.url, p.created_at,
+              p.publisher, p.isbn, p.conference_name, p.conference_date, p.conference_location, p.index_type, p.status, p.publication_status, p.publication_year, p.url, p.created_at,
               p.instructor_id,
               (CASE WHEN p.instructor_id = ? THEN 'lead' ELSE 'co' END) AS author_role
        FROM publications p
@@ -150,7 +151,7 @@ class FacultyRepository extends BaseRepository {
        WHERE (rp.instructor_id = ? OR EXISTS (
          SELECT 1 FROM submission_authors sa
           WHERE sa.proposal_id = rp.id AND sa.instructor_id = ?
-       )) AND rp.deleted_at IS NULL AND (rp.submission_type = 'complete_paper' OR ((rp.submission_type = 'proposal' OR rp.submission_type IS NULL) AND (rp.stage = 'completed' OR rp.status = 'completed' OR rp.progress_percent >= 100)))
+       )) AND rp.deleted_at IS NULL AND rp.submission_type = 'complete_paper'
        ORDER BY rp.cycle_year DESC, rp.quarter DESC, rp.created_at DESC`,
       [facultyId, facultyId, facultyId]
     );
@@ -202,6 +203,7 @@ class FacultyRepository extends BaseRepository {
        FROM dissemination_records d
        LEFT JOIN research_proposals rp ON rp.id = d.proposal_id AND rp.instructor_id = d.instructor_id AND rp.deleted_at IS NULL
        WHERE d.instructor_id = ? AND d.type = 'conference_presentation' AND d.deleted_at IS NULL
+         AND ${notHearingPresentation('d')}
        ORDER BY d.event_date DESC, d.created_at DESC`,
       [facultyId]
     );

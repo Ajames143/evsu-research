@@ -60,6 +60,28 @@ describe('ResearchLinkService.setParent', () => {
   });
 });
 
+describe('ResearchLinkService accepted paper', () => {
+  const ACCEPTED = { ...PAPER, parent_proposal_id: 10, stage: 'completed', status: 'completed' };
+
+  it('keeps an accepted paper linked to its proposal', async () => {
+    links.findResearch.mockResolvedValue(ACCEPTED);
+    await expect(ResearchLinkService.setParent(20, { parent_proposal_id: null }, COORD))
+      .rejects.toMatchObject({ status: 400, message: expect.stringMatching(/accepted/) });
+    await expect(ResearchLinkService.setParent(20, { parent_proposal_id: 11 }, OWNER)).rejects.toMatchObject({ status: 400 });
+    expect(links.setParent).not.toHaveBeenCalled();
+  });
+
+  it('tells the panel the paper is accepted', async () => {
+    links.findResearch.mockResolvedValue(ACCEPTED);
+    links.findParent.mockResolvedValue({ id: 10, title: 'P', stage: 'ongoing' });
+    links.findPublications.mockResolvedValue([]);
+    links.findParentOptions.mockResolvedValue([]);
+    links.findUnlinkedPublications.mockResolvedValue([]);
+    const result = await ResearchLinkService.get(20, OWNER);
+    expect(result.paper_accepted).toBe(true);
+  });
+});
+
 describe('ResearchLinkService publications', () => {
   it('links and unlinks the owner\'s publication', async () => {
     links.findResearch.mockResolvedValue(PROPOSAL);

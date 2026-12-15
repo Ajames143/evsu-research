@@ -52,6 +52,11 @@
 .dashboard-tile__icon { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); font-size: 28px; opacity: .7; }
 .dashboard-tile__icon.svg-inline--fa { width: 28px; height: 28px; }
 .summary-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: clamp(8px, 1.2vw, 20px); margin-bottom: var(--space-5); }
+/* One row of equal cards on a wide screen, so a ninth card never drops onto a
+   line of its own; narrower screens wrap as usual. */
+@media (min-width: 1100px) {
+  .summary-cards--one-row { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(0, 1fr); }
+}
 .summary-card { container-type: inline-size; min-height: 122px; padding: clamp(12px, 1.2vw, 18px); }
 .summary-card .dashboard-tile__value { font-size: clamp(24px, 18cqi, 32px); padding-right: 30px; overflow-wrap: anywhere; }
 .summary-card--long .dashboard-tile__value { font-size: clamp(18px, 12cqi, 22px); }
@@ -73,6 +78,28 @@ a.dashboard-tile:focus-visible { outline: 3px solid var(--text-primary); outline
 .dashboard-tiles--actions .dashboard-tile:nth-child(4n + 4) { background: var(--color-primary-hover); }
 .dashboard-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 18px 0 24px; font-size: 12px; color: var(--text-muted); }
 .dashboard-tools > span i { margin-right: 5px; }
+.dashboard-tools__end { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-left: auto; }
+
+/* Live status: a quiet dot that breathes while the socket is connected. */
+.dashboard-live { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.dashboard-live__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+.dashboard-live--on .dashboard-live__dot { background: var(--color-success); box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-success) 55%, transparent); animation: dashboard-live-pulse 2s ease-out infinite; }
+@keyframes dashboard-live-pulse { 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+/* A tile whose figure just changed after a live refresh. */
+.summary-card--changed { animation: summary-card-changed 1.6s ease-out; }
+.summary-card--changed .dashboard-tile__value { animation: summary-card-value 0.5s ease-out; }
+@keyframes summary-card-changed {
+  0%, 35% { box-shadow: 0 0 0 3px var(--color-accent), 0 6px 18px #0f172a26; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes summary-card-value { 0% { transform: translateY(6px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-live--on .dashboard-live__dot,
+  .summary-card--changed,
+  .summary-card--changed .dashboard-tile__value { animation: none; }
+  .summary-card--changed { box-shadow: 0 0 0 3px var(--color-accent); }
+}
 .dashboard-details { border-top: 1px solid var(--border-color); margin-bottom: 30px; }
 .dashboard-details > summary { cursor: pointer; padding: 18px 0; color: var(--text-primary); font-size: 14px; font-weight: 600; }
 .dashboard-details > summary > span { font-size: 12px; color: var(--text-muted); font-weight: 400; margin-left: 12px; }

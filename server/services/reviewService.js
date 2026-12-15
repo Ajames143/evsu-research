@@ -54,6 +54,16 @@ async function requireOwnAssignment(assignmentId, user, load = reviews.findAssig
   return assignment;
 }
 
+const UNDER_REVIEW_STAGES = "rp.stage IN ('research_hearing', 'in_house_review', 'review_completed', 'deferred')";
+const IS_PROPOSAL = "COALESCE(rp.submission_type, 'proposal') = 'proposal'";
+// A complete paper saved but never submitted here: ORME may accept it directly.
+const SAVED_PAPER = "(rp.stage = 'draft' AND rp.submission_type = 'complete_paper')";
+
+// A seat is still open while its submission sits at that review step, or has
+// finished it and awaits ORME's outcome. Once ORME decides, the seat is over.
+const SEAT_OPEN_SQL = "rp.stage IN (a.stage, 'review_completed')";
+const seatOpen = row => [row.stage, 'review_completed'].includes(row.proposal_stage);
+
 const ReviewService = {
   /** The chair's pending queue, across both review tracks. */
   async queue(query, user) {
@@ -61,9 +71,17 @@ const ReviewService = {
     const pagination = parsePagination(query, { defaultPerPage: 25, maxPerPage: 100 });
 
     const filter = query.filter || 'all';
-    let stageWhere = "rp.stage IN ('submitted','research_hearing','in_house_review', 'review_completed', 'deferred')";
+    let stageWhere = `(rp.stage IN ('submitted','research_hearing','in_house_review', 'review_completed', 'deferred') OR ${SAVED_PAPER})`;
     if (filter === 'submitted')    stageWhere = "rp.stage = 'submitted'";
     if (filter === 'under_review') stageWhere = "rp.stage IN ('research_hearing', 'in_house_review', 'review_completed', 'deferred')";
+    // The review step of each track, named as on the stage stepper and the
+    // Research Lifecycle: a proposal's Proposal Hearing, a paper's In-House Review.
+    if (filter === 'hearing')  stageWhere = `${UNDER_REVIEW_STAGES} AND ${IS_PROPOSAL}`;
+    if (filter === 'in_house') stageWhere = `${UNDER_REVIEW_STAGES} AND NOT ${IS_PROPOSAL}`;
+    if (filter === 'saved')    stageWhere = SAVED_PAPER;
+    // An accepted paper (stage completed) is never in these stages, so it is
+    // never queued. A paper presented or published elsewhere stays until ORME
+    // accepts it.
 
     const [total, proposals, counts, settings] = await Promise.all([
       reviews.countQueue(stageWhere, scope),
@@ -168,7 +186,7 @@ const ReviewService = {
         title:    'Review assignment',
         message:  `You have been assigned to review "${proposal.title}".`,
         icon:     'fa-clipboard-check',
-        link:     '/reviews',
+        link:     '/reviews?tab=mine',
         category: 'proposal_updates',
       });
     }
@@ -238,6 +256,8 @@ const ReviewService = {
       if (!ASSIGNMENT_STATUSES.includes(query.status)) throw new BadRequestError('Invalid status.');
       conds.push('a.status = ?');
       params.push(query.status);
+      // Pending means a hearing or review still to come, not one already decided.
+      if (query.status === 'pending') conds.push(SEAT_OPEN_SQL);
     }
 
     const [total, rows] = await Promise.all([
@@ -246,11 +266,16 @@ const ReviewService = {
     ]);
 
     return {
-      data: rows.map(r => ({
+      data: rows.map(r => {
+        // A pending seat whose submission ORME already decided reads Concluded.
+        const concluded = r.status === 'pending' && !seatOpen(r);
+        return {
         ...r,
-        overdue: r.status === 'pending' && r.days_past_due !== null && r.days_past_due > 0,
+        status: concluded ? 'concluded' : r.status,
+        overdue: !concluded && r.status === 'pending' && r.days_past_due !== null && r.days_past_due > 0,
         total_score: r.total_score === null ? null : Number(r.total_score),
-      })),
+        };
+      }),
       meta: buildMeta(total, pagination),
     };
   },
@@ -467,6 +492,10 @@ const ReviewService = {
     });
 
     await NotificationService.notifyProposalStatusChange(proposalId, decision);
+    // Live refresh for managers' lists and the sidebar's pending-review badge.
+    NotificationService.emitToMonitors('proposal_updated', {
+      id: proposalId, status: outcome.newStatus, stage: outcome.targetStage,
+    });
 
     return {
       message: DECISION_MESSAGES[decision],
@@ -494,6 +523,7 @@ const ReviewService = {
     }
 
     await reviews.startReview(proposalId, targetStage);
+    NotificationService.emitToMonitors('proposal_updated', { id: proposalId, stage: targetStage });
     return targetStage;
   },
 

@@ -22,7 +22,7 @@ const REVIEW_STAGE = { proposal: 'research_hearing', complete_paper: 'in_house_r
  *   revision          For Revision
  *   deferred          Deferred                    (proposal) — re-heard later
  *   rejected          Not Approved / Not Accepted
- *   approved          Approved – For Implementation (proposal)
+ *   approved          Approved – For In-House Review (proposal)
  *   ongoing           Ongoing                     (proposal)
  *   completed         Completed; for a complete paper, Accepted as Completed Research
  *   suspended         Suspended                   (proposal) — implementation on hold
@@ -156,8 +156,8 @@ const CAMPUS_OPTIONS = ['Main', 'Burauen', 'Carigara', 'Dulag', 'Ormoc', 'Tanaua
 // Academic ranks — mirrors client/src/utils/constants.js ACADEMIC_RANKS.
 const ACADEMIC_RANKS = [
   'Instructor I', 'Instructor II', 'Instructor III',
-  'Assistant Professor I', 'Assistant Professor II', 'Assistant Professor III',
-  'Associate Professor I', 'Associate Professor II',
+  'Assistant Professor I', 'Assistant Professor II', 'Assistant Professor III', 'Assistant Professor IV',
+  'Associate Professor I', 'Associate Professor II', 'Associate Professor III', 'Associate Professor IV', 'Associate Professor V',
   'Professor I', 'Professor II',
 ];
 

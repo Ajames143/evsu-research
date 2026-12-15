@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { orgUnitApis } from '../../api/orgUnitsApi';
 import { facultyApi } from '../../api/facultyApi';
 import { invalidateOrgUnits } from '../../hooks/useOrgUnits.js';
@@ -6,6 +6,7 @@ import { useToast } from '../ui/Toast.jsx';
 import Modal from '../ui/Modal.jsx';
 import FlashMessage from '../ui/FlashMessage.jsx';
 import { rowNumber } from '../../utils/helpers.js';
+import { reportRefreshError } from '../../utils/backgroundRefresh.js';
 import { useConfirm } from '../ui/ConfirmDialog.jsx';
 
 /**
@@ -66,12 +67,18 @@ export default function OrgUnitManager({ kind }) {
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const fetchUnits = useCallback(() => {
-    setLoading(true);
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const fetchUnits = useCallback(({ background = false } = {}) => {
+    if (!background) setLoading(true);
     // `true` — retired units stay listed here so an admin can re-enable one.
     api.list(true)
       .then(r => setUnits(r.data.data?.units || []))
-      .catch(e => setError(e.response?.data?.error || `Failed to load ${labels.title.toLowerCase()}.`))
+      .catch(e => {
+        // A refresh after a save keeps the rows on screen and reports the failure.
+        if (background) reportRefreshError(toastRef.current, e);
+        else setError(e.response?.data?.error || `Failed to load ${labels.title.toLowerCase()}.`);
+      })
       .finally(() => setLoading(false));
   }, [api, labels.title]);
 
@@ -161,7 +168,7 @@ export default function OrgUnitManager({ kind }) {
       }
       invalidateOrgUnits();
       setModalOpen(false);
-      fetchUnits();
+      fetchUnits({ background: true });
     } catch (err) {
       setFormError(err.response?.data?.error || `Failed to save ${labels.singular.toLowerCase()}.`);
     } finally { setSaving(false); }
@@ -172,7 +179,7 @@ export default function OrgUnitManager({ kind }) {
       await api.toggleActive(unit);
       invalidateOrgUnits();
       toast.success(unit.is_active ? `${labels.singular} disabled.` : `${labels.singular} enabled.`);
-      fetchUnits();
+      fetchUnits({ background: true });
     } catch (err) {
       toast.error(err.response?.data?.error || `Failed to update ${labels.singular.toLowerCase()}.`);
     }
@@ -184,7 +191,7 @@ export default function OrgUnitManager({ kind }) {
       await api.remove(unit.id);
       invalidateOrgUnits();
       toast.success(`${labels.singular} deleted.`);
-      fetchUnits();
+      fetchUnits({ background: true });
     } catch (err) {
       // A 409 here means records still reference the unit; the server's
       // message names them and says to disable it instead.

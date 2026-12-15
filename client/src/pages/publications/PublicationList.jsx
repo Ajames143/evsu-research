@@ -9,12 +9,14 @@ import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import RequestCertificateModal from '../../components/certificates/RequestCertificateModal.jsx';
-import { PUBLICATION_TYPES, PUBLICATION_STATUSES, PUBLICATION_UTILIZATIONS, PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes } from '../../utils/constants.js';
+import { PUBLICATION_TYPES, PUBLICATION_STATUSES, PUBLICATION_UTILIZATIONS, PUBLICATION_INDEX_TYPES, PUBLICATION_INDEX_COLORS, parseIndexTypes, toggleIndexType as nextIndexTypes } from '../../utils/constants.js';
 import { rowNumber } from '../../utils/helpers.js';
 import VerificationBadge from '../../components/ui/VerificationBadge.jsx';
 import LoadError from '../../components/ui/LoadError.jsx';
 import EmptyState from '../../components/ui/EmptyState.jsx';
+import Pagination, { DEFAULT_TABLE_PAGE_SIZE, TABLE_PAGE_SIZES } from '../../components/ui/Pagination.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh.js';
 
 const emptyForm = {
   title: '',
@@ -24,10 +26,14 @@ const emptyForm = {
   journal_name: '',
   volume_no: '',
   issue_no: '',
-  // Edited Book Chapter and Book
+  // Edited Book Chapter, Book and Conference Proceedings
   publisher: '',
   // Book only
   isbn: '',
+  // Conference Proceedings only
+  conference_name: '',
+  conference_date: '',
+  conference_location: '',
   // A list: a paper indexed in both Scopus and Web of Science says so.
   index_types: ['non_indexed'],
   // The exact day the work was published. The year the reports group by is
@@ -45,11 +51,12 @@ const emptyForm = {
   external_co_authors: [],
 };
 
-/** Which extra fields each publication type asks for. Mirrors TYPE_FIELDS in server/routes/publications.js. */
+/** Which extra fields each publication type asks for. Mirrors TYPE_FIELDS in server/domain/publication.js. */
 const TYPE_FIELDS = {
   journal_article: ['journal_name', 'volume_no', 'issue_no'],
   book_chapter: ['publisher'],
   book: ['publisher', 'isbn'],
+  conference_proceedings: ['conference_name', 'conference_date', 'publisher', 'conference_location'],
 };
 
 /**
@@ -178,6 +185,12 @@ function TypeBadge({ type }) {
       border: '1px solid rgba(13, 148, 136, 0.25)',
       icon: 'fa-book',
     },
+    conference_proceedings: {
+      bg: 'rgba(217, 119, 6, 0.1)',
+      color: '#b45309',
+      border: '1px solid rgba(217, 119, 6, 0.25)',
+      icon: 'fa-people-group',
+    },
   }[type] || {
     bg: 'var(--border-color-subtle)',
     color: 'var(--text-secondary)',
@@ -301,6 +314,25 @@ function ViewPublicationModal({ open, onClose, publication, onEdit, onRequestCer
                 <div style={{ fontSize: '0.875rem', color: 'var(--text-primary)', marginTop: 2 }}>
                   {[p.volume_no ? `Vol. ${p.volume_no}` : null, p.issue_no ? `Issue ${p.issue_no}` : null].filter(Boolean).join(', ') || '—'}
                 </div>
+              </div>
+            </>
+          ) : p.publication_type === 'conference_proceedings' ? (
+            <>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Conference Name</div>
+                <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: 2 }}>{p.conference_name || '—'}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Date of Conference</div>
+                <div style={{ fontSize: '0.875rem', color: 'var(--text-primary)', marginTop: 2 }}>{fmtDate(p.conference_date)}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Publisher</div>
+                <div style={{ fontSize: '0.875rem', color: 'var(--text-primary)', marginTop: 2 }}>{p.publisher || '—'}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Conference Location</div>
+                <div style={{ fontSize: '0.875rem', color: 'var(--text-primary)', marginTop: 2 }}>{p.conference_location || '—'}</div>
               </div>
             </>
           ) : (
@@ -719,6 +751,7 @@ export default function PublicationList() {
   const [utilization, setUtilization] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [page, setPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_TABLE_PAGE_SIZE);
 
   const [viewingPub, setViewingPub] = useState(null);
   const columnCount = 8;
@@ -756,10 +789,10 @@ export default function PublicationList() {
   }, [search]);
 
   const waitingForSearch = search !== debSearch;
-  const { data, loading: listLoading, error, refetch: fetchPublications } = useFetch(
+  const { data, loading: listLoading, error, refetch: fetchPublications, refresh: refreshPublications } = useFetch(
     waitingForSearch ? null : '/publications',
     {
-      page, per_page: 20,
+      page: requestedPublicationId ? 1 : page, per_page: rowsPerPage,
       ...(debSearch && { search: debSearch }),
       ...(utilization && { utilization }),
       ...(typeFilter && { type: typeFilter }),
@@ -767,6 +800,8 @@ export default function PublicationList() {
     },
   );
   const loading = waitingForSearch || listLoading;
+  // Another account added, edited, verified or returned a publication.
+  useLiveRefresh(['publication', 'verification'], () => refreshPublications?.());
   useEffect(() => { document.title = 'Publications | EVSU RMEIMS'; }, []);
 
   const pubs = data?.data || [];
@@ -787,10 +822,19 @@ export default function PublicationList() {
 
   // The PDF already filed against the record being edited, if any. A new
   // publication has none until it has been saved.
+  const hasPublicationYearOnly = modalMode === 'edit' && selectedPub?.publication_status === 'published'
+    && !selectedPub.publication_date && Boolean(selectedPub.publication_year);
   const existingFile = modalMode === 'edit' && selectedPub?.file_path
     ? { name: selectedPub.file_name || 'Publication PDF', size: selectedPub.file_size }
     : null;
   const meta = data?.meta || {};
+  const lastPage = meta.last_page;
+
+  useEffect(() => {
+    if (!loading && !error && !requestedPublicationId && lastPage != null && page > Math.max(1, lastPage)) {
+      setPage(Math.max(1, lastPage));
+    }
+  }, [loading, error, requestedPublicationId, lastPage, page]);
 
   const resetForm = () => {
     setForm(emptyForm);
@@ -839,6 +883,9 @@ export default function PublicationList() {
       issue_no: p.issue_no || '',
       publisher: p.publisher || '',
       isbn: p.isbn || '',
+      conference_name: p.conference_name || '',
+      conference_date: toDateInput(p.conference_date),
+      conference_location: p.conference_location || '',
       index_types: parseIndexTypes(p.index_type).length
         ? parseIndexTypes(p.index_type)
         : ['non_indexed'],
@@ -882,17 +929,8 @@ export default function PublicationList() {
     setForm(f => ({ ...f, [key]: e.target.value }));
   };
 
-  // Index types are a combination, with one exclusion: "Non-indexed" cannot
-  // be true alongside a real index, so picking either side clears the other.
-  // Clearing the last index falls back to Non-indexed rather than nothing.
   const toggleIndexType = (key) => {
-    setForm(f => {
-      const has = f.index_types.includes(key);
-      if (key === 'non_indexed') return { ...f, index_types: ['non_indexed'] };
-      const next = (has ? f.index_types.filter(t => t !== key) : [...f.index_types, key])
-        .filter(t => t !== 'non_indexed');
-      return { ...f, index_types: next.length ? next : ['non_indexed'] };
-    });
+    setForm(f => ({ ...f, index_types: nextIndexTypes(f.index_types, key) }));
   };
 
   const handleSubmitForm = async (e) => {
@@ -904,7 +942,7 @@ export default function PublicationList() {
       if (!form.title.trim())
         throw new Error('Title is required.');
       const isPublished = form.publication_status === 'published';
-      if (isPublished && !form.publication_date)
+      if (isPublished && !form.publication_date && !hasPublicationYearOnly)
         throw new Error('Date published is required once the paper is published.');
       if (form.publication_date && (form.publication_date < '1900-01-01' || form.publication_date > todayISO()))
         throw new Error('Date published must be between 1900 and today.');
@@ -925,7 +963,7 @@ export default function PublicationList() {
         proposal_id: form.proposal_id ? Number(form.proposal_id) : null,
         publication_type: form.publication_type,
         index_type: form.index_types,
-        publication_date: form.publication_date,
+        publication_date: isPublished && hasPublicationYearOnly && !form.publication_date ? undefined : form.publication_date,
         publication_status: form.publication_status,
         utilization: form.utilization,
         // Sent even when empty: on PATCH an omitted field means "leave as is",
@@ -1238,6 +1276,19 @@ export default function PublicationList() {
                               )}
                             </div>
                           ) : <span style={{ color: 'var(--text-muted)' }}>—</span>
+                        ) : p.publication_type === 'conference_proceedings' ? (
+                          p.conference_name ? (
+                            <div>
+                              <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
+                                {p.conference_name}
+                              </div>
+                              {(p.conference_location || p.conference_date) && (
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                                  {[p.conference_location, p.conference_date ? fmtDate(p.conference_date) : null].filter(Boolean).join(' · ')}
+                                </div>
+                              )}
+                            </div>
+                          ) : <span style={{ color: 'var(--text-muted)' }}>—</span>
                         ) : (
                           p.publisher ? (
                             <div>
@@ -1370,29 +1421,13 @@ export default function PublicationList() {
               </table>
             </div>
 
-            {/* Pagination */}
-            {!loading && meta.last_page > 1 && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 24px', borderTop: '1px solid #F3F4F6' }}>
-                <span style={{ fontSize: '0.8125rem', color: '#6B7280' }}>
-                  Showing {((meta.page - 1) * meta.per_page) + 1}–{Math.min(meta.page * meta.per_page, meta.total)} of {meta.total}
-                </span>
-                <div style={{ display: 'flex', gap: 4 }}>
-                  <button className="btn btn--ghost btn--sm" disabled={meta.page <= 1} onClick={() => setPage(p => p - 1)} aria-label="Previous page" title="Previous page">
-                    <i className="fas fa-chevron-left" />
-                  </button>
-                  {Array.from({ length: meta.last_page }, (_, i) => i + 1)
-                    .filter(n => n === 1 || n === meta.last_page || Math.abs(n - meta.page) <= 1)
-                    .reduce((acc, n, i, arr) => { if (i > 0 && n - arr[i - 1] > 1) acc.push('…'); acc.push(n); return acc; }, [])
-                    .map((n, i) =>
-                      n === '…'
-                        ? <span key={`e${i}`} style={{ padding: '4px 6px', color: '#9CA3AF' }}>…</span>
-                        : <button key={n} className={`btn btn--sm ${n === meta.page ? 'btn--primary' : 'btn--ghost'}`} onClick={() => setPage(n)}>{n}</button>
-                    )}
-                  <button className="btn btn--ghost btn--sm" disabled={meta.page >= meta.last_page} onClick={() => setPage(p => p + 1)} aria-label="Next page" title="Next page">
-                    <i className="fas fa-chevron-right" />
-                  </button>
-                </div>
-              </div>
+            {!loading && !error && meta.total > DEFAULT_TABLE_PAGE_SIZE && meta.page <= lastPage && (
+              <Pagination
+                meta={meta}
+                onPageChange={setPage}
+                pageSizeOptions={TABLE_PAGE_SIZES}
+                onPageSizeChange={size => { setRowsPerPage(size); setPage(1); }}
+              />
             )}
           </div>
 
@@ -1469,7 +1504,7 @@ export default function PublicationList() {
                   value={form.title}
                   onChange={handleFormChange('title')}
                   required
-                  placeholder={form.publication_type === 'journal_article' ? 'Article title' : form.publication_type === 'book_chapter' ? 'Chapter title' : 'Book title'}
+                  placeholder={form.publication_type === 'journal_article' ? 'Article title' : form.publication_type === 'book_chapter' ? 'Chapter title' : form.publication_type === 'conference_proceedings' ? 'Paper title' : 'Book title'}
                 />
               </div>
 
@@ -1507,6 +1542,53 @@ export default function PublicationList() {
                         placeholder="e.g. 3"
                       />
                     </div>
+                  </div>
+                </>
+              )}
+
+              {/* Conference Proceedings: the conference the paper was presented at. */}
+              {form.publication_type === 'conference_proceedings' && (
+                <>
+                  <div className="form-group">
+                    <label className="form-label">Conference Name</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={form.conference_name}
+                      onChange={handleFormChange('conference_name')}
+                      placeholder="e.g. International Conference on Information Technology"
+                    />
+                  </div>
+                  <div className="form-row">
+                    <div className="form-group" style={{ flex: 1 }}>
+                      <label className="form-label">Date of Conference</label>
+                      <input
+                        type="date"
+                        className="form-input"
+                        value={form.conference_date}
+                        onChange={handleFormChange('conference_date')}
+                      />
+                    </div>
+                    <div className="form-group" style={{ flex: 1 }}>
+                      <label className="form-label">Publisher</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={form.publisher}
+                        onChange={handleFormChange('publisher')}
+                        placeholder="e.g. IEEE"
+                      />
+                    </div>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Conference Location</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={form.conference_location}
+                      onChange={handleFormChange('conference_location')}
+                      placeholder="e.g. Tacloban City, Leyte, Philippines"
+                    />
                   </div>
                 </>
               )}
@@ -1589,7 +1671,7 @@ export default function PublicationList() {
 
               <div className="form-row">
                 <div className="form-group" style={{ flex: 1 }}>
-                  <label className="form-label">Date Published{form.publication_status === 'published' ? ' *' : ''}</label>
+                  <label className="form-label">Date Published{form.publication_status === 'published' && !hasPublicationYearOnly ? ' *' : ''}</label>
                   <input
                     type="date"
                     className="form-input"
@@ -1597,10 +1679,10 @@ export default function PublicationList() {
                     onChange={handleFormChange('publication_date')}
                     min="1900-01-01"
                     max={todayISO()}
-                    required={form.publication_status === 'published'}
+                    required={form.publication_status === 'published' && !hasPublicationYearOnly}
                   />
                   <div style={{ color: '#9CA3AF', fontSize: '0.75rem', marginTop: 2 }}>
-                    The exact date of publication, as printed on the work.
+                    {hasPublicationYearOnly ? `Recorded publication year: ${selectedPub.publication_year}. Add the exact date if available.` : 'The exact date of publication, as printed on the work.'}
                   </div>
                 </div>
 

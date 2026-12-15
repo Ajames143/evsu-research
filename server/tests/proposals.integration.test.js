@@ -213,6 +213,30 @@ describe('Proposals API', () => {
       expect(conn.commit).toHaveBeenCalled();
     });
 
+    it('saves a draft under a cycle that has no open call, such as an old paper', async () => {
+      const conn = {
+        query: jest.fn().mockResolvedValue([[]])
+          .mockResolvedValueOnce([{ insertId: 43 }])
+          .mockResolvedValueOnce([[{ name: 'Faculty Author' }]])
+          .mockResolvedValueOnce([[{ id: 50, name: 'Faculty Author', email: null }]]),
+        beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn(),
+      };
+      db.getConnection.mockResolvedValue(conn);
+
+      const res = await request(app)
+        .post('/api/proposals')
+        .set('Authorization', `Bearer ${asUser(FACULTY)}`)
+        .field('action', 'draft')
+        .field('submission_type', 'complete_paper')
+        .field('cycle_year', '2024')
+        .field('quarter', '2')
+        .field('title', 'Paper finished in 2024');
+
+      expect(res.status).toBe(201);
+      const [, values] = conn.query.mock.calls[0];
+      expect(values.slice(1, 4)).toEqual(['complete_paper', 2024, 2]);
+    });
+
     it('requires a call to submit for review', async () => {
       const res = await request(app)
         .post('/api/proposals')
@@ -249,6 +273,39 @@ describe('Proposals API', () => {
       expect(conn.query.mock.calls[0][0]).toMatch(/INSERT INTO research_proposals/);
       expect(conn.query.mock.calls[0][1].slice(0, 4)).toEqual([50, 'complete_paper', null, expected]);
       expect(conn.commit).toHaveBeenCalled();
+    });
+
+    it('saves the draft with the cycle year chosen on the Short Form', async () => {
+      const conn = {
+        query: jest.fn().mockResolvedValue([[]])
+          .mockResolvedValueOnce([{ insertId: 42 }])
+          .mockResolvedValueOnce([[{ name: 'Faculty Author' }]])
+          .mockResolvedValueOnce([[{ id: 50, name: 'Faculty Author', email: null }]]),
+        beginTransaction: jest.fn(), commit: jest.fn(), rollback: jest.fn(), release: jest.fn(),
+      };
+      db.getConnection.mockResolvedValue(conn);
+
+      const res = await request(app)
+        .post('/api/proposals/quick')
+        .set('Authorization', `Bearer ${asUser(FACULTY)}`)
+        .field('submission_type', 'complete_paper')
+        .field('title', 'Summary draft')
+        .field('cycle_year', '2025')
+        .field('quarter', '1');
+
+      expect(res.status).toBe(201);
+      expect(conn.query.mock.calls[0][1].slice(0, 4)).toEqual([50, 'complete_paper', 2025, 1]);
+    });
+
+    it.each(['1999', '2101', 'abc'])('rejects cycle year %s before writing a draft', async (year) => {
+      const res = await request(app)
+        .post('/api/proposals/quick')
+        .set('Authorization', `Bearer ${asUser(FACULTY)}`)
+        .field('title', 'Summary draft')
+        .field('cycle_year', year);
+
+      expect(res.status).toBe(400);
+      expect(db.getConnection).not.toHaveBeenCalled();
     });
 
     it('rejects an out-of-range quarter before writing a draft', async () => {
@@ -387,12 +444,49 @@ describe('Proposals API', () => {
         expect(res.status).toBe(403);
       });
 
-    it('refuses a non-faculty role submitting a proposal for review', async () => {
+    it('refuses an admin with no faculty profile submitting a proposal for review', async () => {
       const res = await request(app)
         .patch('/api/proposals/1/submit')
         .set('Authorization', `Bearer ${asUser(ADMIN)}`);
       expect(res.status).toBe(403);
     });
+  });
+
+  // An admin or coordinator who is also on the faculty roster files their own research.
+  describe('research filing by an admin or coordinator with a faculty profile', () => {
+    it.each([['admin', 7, 54], ['coordinator', 9, 51]])(
+      'lets a %s with a profile through the filing guard to the service', async (role, id, instructorId) => {
+        const who = actor({ id, role, instructor_id: instructorId });
+        invalidateUser(who.id);
+        // A blank title is the service's first check, so a 400 here means the
+        // route guard passed and nothing was written.
+        const res = await request(app)
+          .post('/api/proposals/quick')
+          .set('Authorization', `Bearer ${asUser(who)}`)
+          .send({ title: '' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/title is required/i);
+      });
+
+    it.each([['admin', ADMIN], ['coordinator', COORD]])(
+      'still refuses a %s without a faculty profile', async (_label, who) => {
+        const res = await request(app)
+          .post('/api/proposals/quick')
+          .set('Authorization', `Bearer ${asUser(who)}`)
+          .send({ title: 'A draft' });
+        expect(res.status).toBe(403);
+      });
+
+    it.each(['staff', 'director'])(
+      'still refuses a %s even with a faculty profile', async (role) => {
+        const who = actor({ id: 8, role, instructor_id: 55 });
+        invalidateUser(who.id);
+        const res = await request(app)
+          .post('/api/proposals/quick')
+          .set('Authorization', `Bearer ${asUser(who)}`)
+          .send({ title: 'A draft' });
+        expect(res.status).toBe(403);
+      });
   });
 
   // ── PATCH /:id/status — quorum enforcement (mirrors POST /reviews/:id/decision) ──
@@ -451,6 +545,20 @@ describe('Proposals API', () => {
       expect(conn.rollback).toHaveBeenCalled();
     });
 
+    it('refuses to complete a proposal by hand: its In-House Review completes it', async () => {
+      const conn = txn();
+      conn.query.mockResolvedValueOnce([[{ id: 1, stage: 'ongoing', submission_type: 'proposal' }]]);
+
+      const res = await request(app)
+        .patch('/api/proposals/1/status')
+        .set('Authorization', `Bearer ${asUser(COORD)}`)
+        .send({ action: 'completed' });
+
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatch(/In-House Review/);
+      expect(conn.commit).not.toHaveBeenCalled();
+    });
+
     it('proceeds when the required number of reviews have been filed', async () => {
       const conn = txn();
       queueChangeStageReads(conn, { stage: 'research_hearing', submittedCount: 2 });
@@ -497,6 +605,76 @@ describe('Proposals API', () => {
 
       expect(res.status).toBe(409);
       expect(res.body.error).toMatch(/Cannot move/);
+    });
+
+    it('lets ORME (admin) accept a saved complete paper directly as completed research', async () => {
+      const conn = txn();
+      conn.query
+        .mockResolvedValueOnce([[{ id: 1, stage: 'draft', submission_type: 'complete_paper' }]])
+        .mockResolvedValue([{}]);
+
+      const res = await request(app)
+        .patch('/api/proposals/1/status')
+        .set('Authorization', `Bearer ${asUser(ADMIN)}`)
+        .send({ action: 'approve', comments: 'Reviewed at the 2025 in-house review.' });
+
+      expect(res.status).toBe(200);
+      expect(conn.commit).toHaveBeenCalled();
+      const stageUpdate = conn.query.mock.calls.find(([sql]) => /UPDATE research_proposals/i.test(sql));
+      expect(stageUpdate[1]).toEqual(expect.arrayContaining(['completed']));
+    });
+
+    it('refuses a coordinator accepting a saved complete paper directly', async () => {
+      const conn = txn();
+      conn.query.mockResolvedValueOnce([[{ id: 1, stage: 'draft', submission_type: 'complete_paper' }]]);
+
+      const res = await request(app)
+        .patch('/api/proposals/1/status')
+        .set('Authorization', `Bearer ${asUser(COORD)}`)
+        .send({ action: 'approve' });
+
+      expect(res.status).toBe(403);
+      expect(conn.rollback).toHaveBeenCalled();
+    });
+
+    it('still refuses approving a saved proposal directly', async () => {
+      const conn = txn();
+      conn.query.mockResolvedValueOnce([[{ id: 1, stage: 'draft', submission_type: 'proposal' }]]);
+
+      const res = await request(app)
+        .patch('/api/proposals/1/status')
+        .set('Authorization', `Bearer ${asUser(ADMIN)}`)
+        .send({ action: 'approve' });
+
+      expect(res.status).toBe(409);
+    });
+
+    it('lets the lead author mark their own approved proposal as ongoing', async () => {
+      const conn = txn();
+      conn.query
+        .mockResolvedValueOnce([[{ stage: 'approved', submission_type: 'proposal', instructor_id: 50 }]])
+        .mockResolvedValue([{}]);
+
+      const res = await request(app)
+        .patch('/api/proposals/1/status')
+        .set('Authorization', `Bearer ${asUser(FACULTY)}`)
+        .send({ action: 'ongoing' });
+
+      expect(res.status).toBe(200);
+      expect(conn.commit).toHaveBeenCalled();
+    });
+
+    it('refuses faculty marking someone else\'s proposal as ongoing', async () => {
+      const conn = txn();
+      conn.query.mockResolvedValueOnce([[{ stage: 'approved', submission_type: 'proposal', instructor_id: 99 }]]);
+
+      const res = await request(app)
+        .patch('/api/proposals/1/status')
+        .set('Authorization', `Bearer ${asUser(FACULTY)}`)
+        .send({ action: 'ongoing' });
+
+      expect(res.status).toBe(403);
+      expect(conn.rollback).toHaveBeenCalled();
     });
   });
 

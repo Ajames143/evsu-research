@@ -78,24 +78,38 @@ function evidenced(key, label, records, { doneText, reportedText, noneText }) {
     returned ? 'Returned for correction' : reportedText, { count: records.length, verified: 0 });
 }
 
+/**
+ * The proposal's own path, in five steps:
+ *   Draft - not Submitted → Submitted → Proposal Hearing → Revision → Accepted
+ * Every hearing stage (scheduled, held with the outcome pending, deferred)
+ * reads as Proposal Hearing. A rejected proposal is off that path and says so.
+ * The key stays 'hearing' for the readers that look it up.
+ */
+const PROPOSAL_STEPS = {
+  draft:            ['not_started', 'Draft - not Submitted'],
+  submitted:        ['in_progress', 'Submitted'],
+  research_hearing: ['in_progress', 'Proposal Hearing'],
+  review_completed: ['in_progress', 'Proposal Hearing'],
+  deferred:         ['in_progress', 'Proposal Hearing'],
+  revision:         ['attention',   'Revision'],
+  approved:         ['done',        'Accepted'],
+  ongoing:          ['done',        'Accepted'],
+  completed:        ['done',        'Accepted'],
+  suspended:        ['done',        'Accepted'],
+  terminated:       ['done',        'Accepted'],
+  rejected:         ['attention',   'Not Approved'],
+};
+
 function hearingTrack(proposal) {
-  const label = 'Research Hearing';
+  const label = 'Proposal Hearing';
   if (!proposal) return track('hearing', label, 'na', 'No proposal on file');
-  switch (proposal.stage) {
-    case 'draft':            return track('hearing', label, 'not_started', 'Proposal draft — not submitted');
-    case 'submitted':        return track('hearing', label, 'in_progress', 'Submitted');
-    case 'research_hearing': return track('hearing', label, 'in_progress', 'For Research Hearing');
-    case 'review_completed': return track('hearing', label, 'in_progress', 'Hearing Completed — outcome pending');
-    case 'deferred':         return track('hearing', label, 'attention', 'Deferred');
-    case 'revision':         return track('hearing', label, 'attention', 'For Revision');
-    case 'rejected':         return track('hearing', label, 'attention', 'Not Approved');
-    case 'approved':
-    case 'ongoing':
-    case 'completed':
-    case 'suspended':
-    case 'terminated':       return track('hearing', label, 'done', 'Completed — Approved');
-    default:                 return track('hearing', label, 'not_started', 'No hearing status recorded');
-  }
+  // A draft already presented is Ongoing, between Submitted and the hearing,
+  // as the research lists show it (domain/proposalFilters.js).
+  const presentedDraft = proposal.stage === 'draft' && Number(proposal.is_presented_draft) === 1;
+  const [state, text] = presentedDraft
+    ? ['in_progress', 'Ongoing']
+    : PROPOSAL_STEPS[proposal.stage] || ['not_started', 'No proposal status recorded'];
+  return track('hearing', label, state, text);
 }
 
 function implementationTrack(proposal, papers, today) {
@@ -144,7 +158,7 @@ function inHouseReviewTrack(papers, implementationDone) {
     case 'rejected':        return track('in_house_review', label, 'attention', 'Not Accepted', extra);
     case 'approved':
     case 'ongoing':
-    case 'completed':       return track('in_house_review', label, 'done', 'Accepted as Completed Research', extra);
+    case 'completed':       return track('in_house_review', label, 'done', 'Completed', extra);
     default:                return track('in_house_review', label, 'not_started', 'No review status recorded', extra);
   }
 }
@@ -217,9 +231,15 @@ function buildLifecycle(records, today = new Date().toISOString().slice(0, 10)) 
       noneText: 'No publication recorded',
     });
 
+  // A complete paper with no proposal never went through the proposal steps:
+  // In-House Review is where it starts. Implementation stays only while it
+  // carries news of its own (an ongoing study reported in the record).
+  const proposalTracks = proposal
+    ? [hearingTrack(proposal), implementation]
+    : (implementation.state === 'in_progress' ? [implementation] : []);
+
   const tracks = [
-    hearingTrack(proposal),
-    implementation,
+    ...proposalTracks,
     inHouseReviewTrack(papers, implementation.state === 'done'),
     pipeline('conference', 'Conference Presentation', conferences, {
       statusOf: (r) => r.conference_status || 'presented',

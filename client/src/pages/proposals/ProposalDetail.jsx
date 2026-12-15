@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
+import { missingFieldLabel } from '../../utils/missingFields.js';
 import { useParams, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
+import { useLiveRefresh, OUTPUT_ENTITIES } from '../../hooks/useLiveRefresh.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import { canFileResearch } from '../../utils/researchFiling.js';
 import { proposalsApi } from '../../api/proposalsApi';
 import { chatApi } from '../../api/chatApi';
 import LoadError from '../../components/ui/LoadError.jsx';
@@ -10,24 +13,28 @@ import Modal from '../../components/ui/Modal.jsx';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
-import StageStepper from '../../components/proposals/StageStepper.jsx';
+import StageStepper, { stepperSteps } from '../../components/proposals/StageStepper.jsx';
 import InHouseReviewPanel, { StudyPanel } from '../../components/proposals/InHouseReviewPanel.jsx';
 import ProposalFormPanel from '../../components/proposals/ProposalFormPanel.jsx';
 import ResearchSummaryPanel from '../../components/proposals/ResearchSummaryPanel.jsx';
 import ResearchLinksPanel from '../../components/proposals/ResearchLinksPanel.jsx';
 import LifecyclePanel from '../../components/proposals/LifecyclePanel.jsx';
+import { useOptionalToast } from '../../components/ui/Toast.jsx';
+import { decisionDestination } from '../../utils/reviewDecision.js';
+import { previousPage } from '../../utils/previousPage.js';
 import PolicyUtilizationPanel from '../../components/proposals/PolicyUtilizationPanel.jsx';
 import OpportunityRatingsPanel from '../../components/proposals/OpportunityRatingsPanel.jsx';
 import WaysForwardPanel from '../../components/proposals/WaysForwardPanel.jsx';
 import PanelSummary from '../../components/reviews/PanelSummary.jsx';
+import EvaluationHistory from '../../components/proposals/EvaluationHistory.jsx';
 import ProgressUpdateModal from '../../components/proposals/ProgressUpdateModal.jsx';
 import { FEATURES } from '../../config/features.js';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
-import { getInitials, formatDate } from '../../utils/helpers.js';
-import './ProposalDetail.css';
+import { getInitials, formatDate, isFinishedPaper } from '../../utils/helpers.js';
+import { researchStageAccent, ResearchDetailTabs, ResearchSummaryTiles } from '../../components/proposals/ResearchDetailChrome.jsx';
 import {
-  STATUS_ACTIONS, SUBMISSION_TYPES, IMPLEMENTATION_STATUS, isProposalOverdue,
-  TECH_TRANSFER_STAGES, COMMERCIALIZATION_STAGES, ROLE_LABELS,
+  STATUS_ACTIONS, recordTypeLabel, IMPLEMENTATION_STATUS, isProposalOverdue,
+  TECH_TRANSFER_STAGES, COMMERCIALIZATION_STAGES, ROLE_LABELS, researchStatusOf, isFacultyEditLocked,
 } from '../../utils/constants.js';
 
 // The two type-specific review stages
@@ -35,26 +42,9 @@ const REVIEW_STAGES = ['research_hearing', 'in_house_review'];
 // At the hearing/review, or marked completed and awaiting its outcome.
 const OUTCOME_STAGES = [...REVIEW_STAGES, 'review_completed'];
 
-// Stage → hero accent colour (EVSU palette)
-const STAGE_ACCENT = {
-  draft:            { bg: 'rgba(120,120,110,0.1)',  border: '#78786E', label: '#78786E' },
-  submitted:        { bg: 'rgba(74,109,140,0.1)',   border: '#4A6D8C', label: '#4A6D8C' },
-  research_hearing: { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
-  in_house_review:  { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
-  review_completed: { bg: 'rgba(160,120,48,0.1)',   border: '#A07830', label: '#A07830' },
-  deferred:         { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' },
-  rejected:         { bg: 'rgba(184,80,80,0.1)',    border: '#B85050', label: '#B85050' },
-  suspended:        { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' },
-  terminated:       { bg: 'rgba(120,120,110,0.1)',  border: '#78786E', label: '#78786E' },
-  revision:         { bg: 'rgba(176,112,48,0.1)',   border: '#B07030', label: '#B07030' },
-  approved:         { bg: 'rgba(78,138,110,0.1)',   border: '#4E8A6E', label: '#4E8A6E' },
-  ongoing:          { bg: 'rgba(74,127,160,0.1)',   border: '#4A7FA0', label: '#4A7FA0' },
-  completed:        { bg: 'rgba(124,51,56,0.1)',    border: '#7C3338', label: '#7C3338' },
-};
-
 const OVERVIEW_TABS = [
   { key: 'overview', label: 'Overview', icon: 'fa-info-circle' },
-  { key: 'summary-form', label: 'Summary Form', icon: 'fa-clipboard-list' },
+  { key: 'summary-form', label: 'Short Form', icon: 'fa-clipboard-list' },
   { key: 'lifecycle', label: 'Research Lifecycle', icon: 'fa-route' },
   { key: 'authors', label: 'Authors', icon: 'fa-user-friends' },
   { key: 'study', label: 'Study', icon: 'fa-calendar-days' },
@@ -70,6 +60,8 @@ const TABS = [
   { key: 'documents', label: 'Documents', icon: 'fa-paperclip' },
   { key: 'reviews',   label: 'Reviews',   icon: 'fa-clipboard-check' },
   { key: 'progress',  label: 'Progress',  icon: 'fa-tasks' },
+  // The M&E Officer's evaluations; shown only once there is one (see visibleTabs).
+  { key: 'evaluations', label: 'Evaluations', icon: 'fa-clipboard-check' },
 ];
 
 const UPDATE_REQUEST_TEMPLATES = [
@@ -83,10 +75,19 @@ export default function ProposalDetail() {
   const { id }       = useParams();
   const { user }     = useAuth();
   const navigate     = useNavigate();
+  const toast        = useOptionalToast();
+  // Back returns to the list this record was opened from (tab and filters kept).
+  const backLink     = previousPage('/research');
   const { hash }     = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data, loading, error, refetch } = useFetch(`/proposals/${id}`);
-  const { data: panelData } = useFetch(FEATURES.evaluatorScoring ? `/reviews/${id}/panel` : null);
+  const { data, loading, error, refetch, refresh } = useFetch(`/proposals/${id}`);
+  // The study, its outputs or their verification changed on another account.
+  useLiveRefresh(OUTPUT_ENTITIES, () => refresh?.());
+  const { data: evaluationData, refetch: refetchEvaluations } = useFetch(`/proposals/${id}/evaluations`);
+  const evaluations = evaluationData?.evaluations || [];
+  // Chairs, the owner and panel members may read the panel; anyone else gets a
+  // 403, which simply leaves the card out.
+  const { data: panelData } = useFetch(`/reviews/${id}/panel`);
 
   const [activeTab,         setActiveTab]         = useState('overview');
   const [modal,             setModal]             = useState(false);
@@ -175,12 +176,38 @@ export default function ProposalDetail() {
     authors = [], submission_readiness: submissionReadiness,
   } = data || {};
 
+  // A coordinator seated on a panel can open research outside their campus or
+  // college, but may not act on it; the API reports whether the record is in scope.
+  const inScope = data?.viewer?.in_scope !== false;
+  const isManagerInScope = (user?.role === 'admin' || user?.role === 'coordinator') && inScope;
   const canReview = Boolean(
-    (user?.role === 'admin' || user?.role === 'coordinator') &&
+    isManagerInScope &&
     proposal &&
+    !isFinishedPaper(proposal) &&
     ['submitted', 'under_review', 'approved', 'ongoing', 'rejected', 'suspended'].includes(proposal.status)
   );
   const isPaper = proposal?.submission_type === 'complete_paper';
+  // Once its complete paper is submitted (no longer Saved), a proposal's stepper
+  // follows that paper's In-House Review.
+  const linkedPaper = data?.linked_paper;
+  const paperInReview = !isPaper && Boolean(linkedPaper) && linkedPaper.stage !== 'draft';
+  // What the stage stepper shows; the Research Lifecycle lists the same steps.
+  // A draft proposal already presented reads Ongoing, as in the research lists.
+  const stepper = paperInReview
+    ? { type: 'complete_paper', stage: linkedPaper.stage }
+    : { type: proposal?.submission_type, stage: proposal?.stage === 'draft' && proposal?.research_status === 'ongoing' ? 'presented_draft' : proposal?.stage };
+  // The header badge names the paper's step too, so it matches the stepper.
+  const paperStepLabel = paperInReview
+    ? stepperSteps('complete_paper', linkedPaper.stage)?.findLast(step => step.state !== 'todo')?.label
+    : null;
+  // Matches the server: an accepted paper takes its proposal with it; a proposal takes its papers.
+  const deleteTakesStudy = isPaper
+    ? Boolean(proposal?.parent_proposal_id && (proposal?.stage === 'completed' || proposal?.status === 'completed'))
+    : Boolean(proposal);
+  // ORME may accept a saved complete paper that was reviewed outside the system,
+  // without a call or an in-house review here. Admin only, as on the server.
+  const canAcceptSavedPaper = Boolean(user?.role === 'admin' && inScope && isPaper && proposal?.stage === 'draft');
+  const isDirectAccept = canAcceptSavedPaper && action === 'approve';
   const actionLabel = (a) => (isPaper && a?.paperLabel) || a?.label;
   const reviewStageLabel = proposal?.submission_type === 'complete_paper' ? 'In-House Review' : 'Research Hearing';
   const isOwner = Boolean(proposal && Number(user?.instructor_id) === Number(proposal.instructor_id));
@@ -194,7 +221,7 @@ export default function ProposalDetail() {
     (userEmail && authors?.some(a => a.email && a.email.trim().toLowerCase() === userEmail))
   ));
   const isAuthor = isOwner || isCoAuthor;
-  const accent        = STAGE_ACCENT[proposal?.stage] || STAGE_ACCENT.draft;
+  const accent        = researchStageAccent(proposal?.stage);
   const recordedProgress = Number(proposal?.progress_percent) || 0;
   const isCompleted = Boolean(
     proposal && (
@@ -204,18 +231,35 @@ export default function ProposalDetail() {
       recordedProgress >= 100
     )
   );
+  // Admin and coordinator may ask the authors of any proposal still in play for an
+  // update, a draft included (a presented draft reads Ongoing); the API allows the same.
+  const canRequestUpdate = Boolean(
+    isManagerInScope &&
+    proposal && !isCompleted && proposal.submission_type !== 'complete_paper' &&
+    !['rejected', 'terminated'].includes(proposal.stage)
+  );
   const progress = isPaper
     ? (submissionReadiness ? Math.floor(100 * submissionReadiness.completed / submissionReadiness.total) : null)
     : (isCompleted ? 100 : recordedProgress);
   const progressLabel = progress === null ? '—' : `${progress}%`;
   const canFillPaperFields = isPaper && progress !== null && progress < 100 &&
-    isAuthor && user?.role === 'faculty' && ['draft', 'revision'].includes(proposal.status);
+    isAuthor && canFileResearch(user) && ['draft', 'revision'].includes(proposal.status);
   const progressColor = progress === 100
     ? 'var(--color-success)'
     : progress >= 60 ? 'var(--color-primary)' : 'var(--color-warning)';
   const canLogProgress = Boolean(
     isAuthor && !isCompleted && proposal?.submission_type === 'proposal' && proposal?.stage === 'ongoing'
   );
+  // The lead author starts their own approved project; reviewers use the status actions.
+  const canMarkOngoing = Boolean(
+    user?.role === 'faculty' && isOwner && proposal?.submission_type === 'proposal' && proposal?.stage === 'approved'
+  );
+
+  // The owner writes up an approved project as its complete paper (a linked saved draft).
+  const canStartPaper = Boolean(
+    isOwner && proposal?.submission_type === 'proposal' && ['approved', 'ongoing', 'completed'].includes(proposal?.stage)
+  );
+  const [startingPaper, setStartingPaper] = useState(false);
 
   // ── Progress modal opener (memoized callback) ──────────────────────────────
   const openProgressModal = useCallback(() => setShowProgressModal(true), []);
@@ -241,7 +285,7 @@ export default function ProposalDetail() {
         return next;
       }, { replace: true });
     }
-    if (actionParam === 'request-update' && proposal && !isCompleted && canReview) {
+    if (actionParam === 'request-update' && canRequestUpdate) {
       openRequestUpdateModal();
       setSearchParams(prev => {
         const next = new URLSearchParams(prev);
@@ -249,7 +293,7 @@ export default function ProposalDetail() {
         return next;
       }, { replace: true });
     }
-  }, [searchParams, hash, proposal, canLogProgress, canReview, openProgressModal, setSearchParams]);
+  }, [searchParams, hash, proposal, canLogProgress, canRequestUpdate, openProgressModal, setSearchParams]);
 
   // ── Early returns ──────────────────────────────────────────────────────────
   if (loading) return <ProposalDetailSkeleton />;
@@ -268,7 +312,22 @@ export default function ProposalDetail() {
     documents: documents.length     || null,
     reviews:   reviews.length       || null,
     progress:  progress_updates.length || null,
+    evaluations: evaluations.length || null,
   };
+  // An unanswered follow-up the signed-in author can act on.
+  // A completed, presented or published complete paper is past review and is not
+  // evaluated, so it has no Reviews or Evaluations tab. Proposals keep both.
+  const finishedPaper = isFinishedPaper(proposal);
+  const pendingFollowUp = !finishedPaper && evaluations.find(entry => entry.can_respond && ['open', 'overdue'].includes(entry.follow_up_state));
+  // Submission readiness is for a paper that will go through In-House Review.
+  // One ORME accepted, or one already presented or published elsewhere, needs
+  // no submission here: ORME accepts it directly.
+  const skipsSubmission = isPaper && (finishedPaper || ['presented', 'published'].includes(proposal?.display_stage));
+  const visibleTabs = TABS.filter(tab => {
+    if (skipsSubmission && tab.key === 'progress') return false;
+    if (finishedPaper) return !['reviews', 'evaluations'].includes(tab.key);
+    return tab.key !== 'evaluations' || evaluations.length > 0 || activeTab === 'evaluations';
+  });
   const showOverview = OVERVIEW_TABS.some(tab => tab.key === activeTab);
   const showSection = key => activeTab === 'overview' || activeTab === key;
   const canCompleteForm = ['draft', 'revision'].includes(proposal.status);
@@ -291,13 +350,24 @@ export default function ProposalDetail() {
   // ── Action handlers ────────────────────────────────────────────────────────
   const openAction = (key) => { setAction(key); setComments(''); setModal(true); };
 
+  // Starting a project is not a review decision, so it takes no remarks.
+  const needsComments = action !== 'ongoing';
+
   const submitAction = async () => {
-    if (!comments.trim()) return;
+    if (needsComments && !comments.trim()) return;
     setSaving(true);
     try {
       await proposalsApi.changeStatus(id, action, comments);
-      setFlash({ type: 'success', msg: 'Status updated successfully.' });
       setModal(false);
+      // A review decision moves the record, so follow it to where it now lives;
+      // managing a running project keeps the reviewer on the record.
+      const destination = decisionDestination(action, proposal?.submission_type);
+      if (destination) {
+        toast?.success(destination.message);
+        navigate(destination.to);
+        return;
+      }
+      setFlash({ type: 'success', msg: 'Status updated successfully.' });
       refetch();
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to update status.' });
@@ -317,7 +387,9 @@ export default function ProposalDetail() {
 
   const handleDelete = async () => {
     try {
-      await proposalsApi.remove(id);
+      const { data } = await proposalsApi.remove(id);
+      // The toast outlives the page change, so the message shows on the Research list.
+      toast?.success(data?.message || (isPaper ? 'Complete paper deleted.' : 'Proposal deleted.'));
       navigate('/research');
     } catch (err) {
       setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to delete.' });
@@ -331,8 +403,28 @@ export default function ProposalDetail() {
       setFlash({ type: 'success', msg: 'Proposal submitted for review.' });
       refetch();
     } catch (err) {
-      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to submit.' });
+      // Name each missing field, so the researcher knows what to fill in.
+      const missing = err.response?.data?.missing;
+      setFlash({ type: 'danger', msg: missing?.length ? (
+        <>
+          <strong>{err.response.data.error}</strong> Fill in the missing {missing.length === 1 ? 'field' : 'fields'} (Edit):
+          <ul style={{ margin: 'var(--space-2) 0 0', paddingLeft: 'var(--space-5)' }}>
+            {missing.map(field => <li key={field}>{missingFieldLabel(field)}</li>)}
+          </ul>
+        </>
+      ) : err.response?.data?.error || 'Failed to submit.' });
     } finally { setSubmitting(false); }
+  };
+
+  const handleStartPaper = async () => {
+    setStartingPaper(true);
+    try {
+      const { data } = await proposalsApi.startPaper(id);
+      navigate(`/research/${data.id}`);
+      setFlash({ type: 'success', msg: data.existing ? 'This proposal already has a complete paper.' : 'Complete paper started as a saved draft.' });
+    } catch (err) {
+      setFlash({ type: 'danger', msg: err.response?.data?.error || 'Failed to start the complete paper.' });
+    } finally { setStartingPaper(false); }
   };
 
   const openRequestUpdateModal = () => {
@@ -367,22 +459,6 @@ export default function ProposalDetail() {
     }, { replace: true });
   };
 
-  const navigateTabs = (event, index) => {
-    const last = TABS.length - 1;
-    const indexByKey = {
-      ArrowLeft: index === 0 ? last : index - 1,
-      ArrowRight: index === last ? 0 : index + 1,
-      Home: 0,
-      End: last,
-    };
-    if (!Object.hasOwn(indexByKey, event.key)) return;
-    event.preventDefault();
-    const tab = TABS[indexByKey[event.key]];
-    changeTab(tab.key);
-    event.currentTarget.parentElement.querySelector(`#research-tab-${tab.key}`)?.focus();
-  };
-
-  // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <div className="content animate-in research-detail" style={{ paddingTop: 0, '--research-accent': accent.border }}>
 
@@ -399,15 +475,15 @@ export default function ProposalDetail() {
       }}>
         {/* Breadcrumb */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)' }}>
-          <Link to="/research" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 500, transition: 'color var(--transition-fast)' }}
+          <Link to={backLink.to} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 500, transition: 'color var(--transition-fast)' }}
             onMouseEnter={e => e.currentTarget.style.color = accent.label}
             onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}
           >
             <i className="fas fa-arrow-left" style={{ fontSize: '0.72rem' }} />
-            Research
+            {backLink.label}
           </Link>
           <i className="fas fa-chevron-right" style={{ fontSize: '0.62rem', color: 'var(--text-disabled)' }} />
-          <span style={{ color: 'var(--text-muted)' }}>{SUBMISSION_TYPES[proposal.submission_type] || 'Proposal'}</span>
+          <span style={{ color: 'var(--text-muted)' }}>{recordTypeLabel(proposal.submission_type)}</span>
         </div>
 
         {/* Title row */}
@@ -415,7 +491,9 @@ export default function ProposalDetail() {
           <div className="research-detail__title-block">
             {/* Badges */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
-              <StatusBadge kind="stage" status={proposal.stage} submissionType={proposal.submission_type} />
+              {paperStepLabel
+                ? <StatusBadge kind="stage" status={linkedPaper.stage} submissionType="complete_paper" label={paperStepLabel} />
+                : <StatusBadge kind="stage" status={researchStatusOf(proposal)} submissionType={proposal.submission_type} />}
               {overdueBadge}
               {isOwner && (
                 <span style={{
@@ -503,7 +581,7 @@ export default function ProposalDetail() {
               </button>
             )}
 
-            {isAuthor && (
+            {isAuthor && !isFacultyEditLocked(user, proposal) && (
               <Link to={`/research/${id}/edit`} className="btn btn--warning btn--sm">
                 <i className="fas fa-pen" /> Edit
               </Link>
@@ -528,14 +606,24 @@ export default function ProposalDetail() {
               </button>
             )}
 
-            {/* Request Progress Update for Admins & Reviewers — only for active proposals */}
-            {!isCompleted && canReview && ['submitted', 'under_review', 'approved', 'ongoing', 'revision'].includes(proposal.status) && (
+            {canMarkOngoing && (
               <button
                 className="btn btn--primary btn--sm"
-                onClick={openRequestUpdateModal}
-                title="Ask the research authors to provide a progress update"
+                onClick={() => openAction('ongoing')}
+                title="Start the approved project so you can log progress"
               >
-                <i className="fas fa-bullhorn" /> Request Update
+                <i className="fas fa-spinner" /> Mark Ongoing
+              </button>
+            )}
+
+            {canStartPaper && (
+              <button
+                className="btn btn--primary btn--sm"
+                onClick={handleStartPaper}
+                disabled={startingPaper}
+                title="Create a saved complete-paper draft with this proposal's title, cycle and authors"
+              >
+                {startingPaper ? <><i className="fas fa-spinner fa-spin" /> Starting…</> : <><i className="fas fa-file-lines" /> Start Complete Paper</>}
               </button>
             )}
 
@@ -554,7 +642,8 @@ export default function ProposalDetail() {
                 case 'reject':          return ['submitted', ...OUTCOME_STAGES].includes(proposal.stage);
                 case 'reopen':          return proposal.stage === 'rejected';
                 case 'ongoing':         return proposal.stage === 'approved';
-                case 'completed':       return proposal.stage === 'ongoing';
+                // A proposal is completed by its accepted complete paper (In-House Review).
+                case 'completed':       return isPaper && proposal.stage === 'ongoing';
                 case 'suspend':         return proposal.stage === 'ongoing';
                 case 'resume':          return proposal.stage === 'suspended';
                 case 'terminate':       return ['approved', 'ongoing', 'suspended'].includes(proposal.stage);
@@ -565,6 +654,13 @@ export default function ProposalDetail() {
                 <i className={`fas ${a.icon}`} /> {actionLabel(a)}
               </button>
             ))}
+
+            {canAcceptSavedPaper && (
+              <button className="btn btn--success btn--sm" onClick={() => openAction('approve')}
+                title="Record this paper as completed research reviewed outside the system">
+                <i className="fas fa-check" /> Accept as Completed Research
+              </button>
+            )}
 
             {canReview && proposal.stage === 'deferred' && (
               <button className="btn btn--primary btn--sm" onClick={startReview} disabled={saving}>
@@ -580,28 +676,28 @@ export default function ProposalDetail() {
           </div>
         </div>
 
-        <div className="research-detail__summary" aria-label="Research summary">
-          <button type="button" className="research-detail__summary-item" onClick={() => changeTab('progress')}>
-            <span className="research-detail__summary-icon"><i className="fas fa-chart-line" /></span>
-            <span><strong>{progressLabel}</strong><small>{isPaper ? 'Submission readiness' : 'Overall progress'}</small></span>
-          </button>
-          <button type="button" className="research-detail__summary-item" onClick={() => changeTab('documents')}>
-            <span className="research-detail__summary-icon"><i className="fas fa-paperclip" /></span>
-            <span><strong>{documents.length}</strong><small>Document{documents.length === 1 ? '' : 's'}</small></span>
-          </button>
-          <button type="button" className="research-detail__summary-item" onClick={() => changeTab('reviews')}>
-            <span className="research-detail__summary-icon"><i className="fas fa-clipboard-check" /></span>
-            <span><strong>{reviews.length}</strong><small>Review{reviews.length === 1 ? '' : 's'}</small></span>
-          </button>
-          <div className="research-detail__summary-item">
-            <span className="research-detail__summary-icon"><i className="fas fa-calendar-check" /></span>
-            <span><strong>{proposal.end_date ? formatDate(proposal.end_date) : 'Not set'}</strong><small>Target completion</small></span>
-          </div>
-        </div>
+        <ResearchSummaryTiles onSelect={changeTab} items={[
+          ...(skipsSubmission ? [] : [{ tab: 'progress', icon: 'fa-chart-line', value: progressLabel, label: isPaper ? 'Submission readiness' : 'Overall progress' }]),
+          { tab: 'documents', icon: 'fa-paperclip', value: documents.length, label: documents.length === 1 ? 'Document' : 'Documents' },
+          ...(finishedPaper ? [] : [{ tab: 'reviews', icon: 'fa-clipboard-check', value: reviews.length, label: reviews.length === 1 ? 'Review' : 'Reviews' }]),
+          { icon: 'fa-calendar-check', value: proposal.end_date ? formatDate(proposal.end_date) : 'Not set', label: 'Target completion' },
+        ]} />
 
         {/* Stage stepper */}
         <div style={{ marginTop: 'var(--space-5)' }}>
-          <StageStepper submissionType={proposal.submission_type} stage={proposal.stage} />
+          {/* A draft proposal already presented reads Ongoing, as in the research lists. */}
+          {stepper.type === 'complete_paper' && !isPaper ? (
+            <>
+              {/* Its complete paper is with the In-House Review: the proposal follows
+                  that paper's steps, labelled as on the paper itself. */}
+              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-1)' }}>
+                In-House Review of its <Link to={`/research/${linkedPaper.id}`}>complete paper</Link>
+              </div>
+              <StageStepper submissionType="complete_paper" stage={stepper.stage} />
+            </>
+          ) : (
+            <StageStepper submissionType={stepper.type} stage={stepper.stage} />
+          )}
           {IMPLEMENTATION_STATUS[proposal.implementation_status] && proposal.submission_type === 'proposal' && (
             <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-sm)' }}>
               <span style={{ color: 'var(--text-muted)' }}>Implementation: </span>
@@ -639,27 +735,19 @@ export default function ProposalDetail() {
 
       <div className="research-detail__layout">
         {/* Tab bar */}
-        <div className="research-detail__tabs" role="tablist" aria-label="Research information">
-          {TABS.map((tab, index) => {
-            const badge    = tabBadge[tab.key];
-            const isActive = activeTab === tab.key;
-            return (
-              <button key={tab.key} type="button" onClick={() => changeTab(tab.key)} role="tab"
-                id={`research-tab-${tab.key}`}
-                aria-selected={isActive}
-                aria-controls={isActive ? `research-panel-${tab.key}` : undefined}
-                tabIndex={isActive ? 0 : -1}
-                onKeyDown={event => navigateTabs(event, index)}
-                className="research-detail__tab">
-                {tab.icon && <i className={`fas ${tab.icon}`} aria-hidden="true" />}
-                {tab.label}
-                {badge > 0 && <span className="research-detail__tab-count">{badge}</span>}
-              </button>
-            );
-          })}
-        </div>
+        {pendingFollowUp && activeTab !== 'evaluations' && (
+          <div className={`alert ${pendingFollowUp.follow_up_state === 'overdue' ? 'alert--danger' : 'alert--warning'}`} role="status"
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+            <span>
+              <i className="fas fa-flag" aria-hidden="true" style={{ marginRight: 8 }} />
+              The M&amp;E Officer asked for a follow-up on this research
+              {pendingFollowUp.follow_up_due && <> {pendingFollowUp.follow_up_state === 'overdue' ? '— it was due' : '— respond by'} <strong>{formatDate(pendingFollowUp.follow_up_due)}</strong></>}.
+            </span>
+            <button type="button" className="btn btn--primary btn--sm" onClick={() => changeTab('evaluations')}>View and respond</button>
+          </div>
+        )}
+        <ResearchDetailTabs tabs={visibleTabs} activeTab={activeTab} onSelect={changeTab} badges={tabBadge} />
 
-        {/* ── Overview ──────────────────────────────────────────────────── */}
         {showOverview && (
           <div role="tabpanel" id={`research-panel-${activeTab}`} aria-labelledby={`research-tab-${activeTab}`} className="research-detail__overview">
             {showSection('summary-form') && (
@@ -668,12 +756,12 @@ export default function ProposalDetail() {
                 authors={authors}
                 documents={documents}
                 showMissingFields={canCompleteForm}
-                editTo={canCompleteForm && isAuthor && user?.role === 'faculty' ? `/research/${id}/edit?mode=gaps` : undefined}
+                editTo={canCompleteForm && isAuthor && canFileResearch(user) ? `/research/${id}/edit?mode=gaps` : undefined}
               />
             )}
 
-            {/* Where the whole project stands on every track (domain/lifecycle.js) */}
-            {showSection('lifecycle') && <LifecyclePanel proposalId={proposal.id} />}
+            {showSection('lifecycle') && <LifecyclePanel proposalId={proposal.id} submissionType={proposal.submission_type}
+              stepperType={stepper.type} stepperStage={stepper.stage} />}
 
             {/* Authors card */}
             {showSection('authors') && <div className="card" style={{ padding: 'var(--space-6)' }}>
@@ -681,7 +769,7 @@ export default function ProposalDetail() {
                 <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Authors</div>
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Research team members</div>
               </div>
-              <AuthorPanel proposalId={proposal.id} readOnly={!((isOwner && user?.role === 'faculty') || user?.role === 'admin' || user?.role === 'coordinator')} />
+              <AuthorPanel proposalId={proposal.id} readOnly={!((isOwner && user?.role === 'faculty') || isManagerInScope)} />
             </div>}
 
             {showSection('study') && !isPaper && <StudyPanel proposal={proposal} />}
@@ -727,12 +815,12 @@ export default function ProposalDetail() {
             {activeTab === 'overview' && panelData && panelData.assigned_count > 0 && (
               <div className="card" style={{ padding: 'var(--space-6)' }}>
                 <div style={{ marginBottom: 'var(--space-5)' }}>
-                  <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Review Panel</div>
+                  <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>{FEATURES.evaluatorScoring ? 'Review Panel' : 'Assigned Panel'}</div>
                   <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
                     {panelData.assigned_count} reviewer{panelData.assigned_count !== 1 ? 's' : ''} assigned
                   </div>
                 </div>
-                <PanelSummary panel={panelData} />
+                <PanelSummary panel={panelData} showScores={FEATURES.evaluatorScoring} />
               </div>
             )}
           </div>
@@ -816,8 +904,20 @@ export default function ProposalDetail() {
           </div>
         )}
 
+        {/* ── Monitoring evaluations (M&E Officer) ───────────────────── */}
+        {activeTab === 'evaluations' && !finishedPaper && (
+          <div role="tabpanel" id="research-panel-evaluations" aria-labelledby="research-tab-evaluations">
+            <EvaluationHistory
+              evaluations={evaluations}
+              respondUrl={evaluationId => `/proposals/${id}/evaluations/${evaluationId}/response`}
+              onChanged={refetchEvaluations}
+              emptyText="The M&E Officer has not evaluated this research yet."
+            />
+          </div>
+        )}
+
         {/* ── Reviews ──────────────────────────────────────────────────── */}
-        {activeTab === 'reviews' && (
+        {activeTab === 'reviews' && !finishedPaper && (
           <div role="tabpanel" id="research-panel-reviews" aria-labelledby="research-tab-reviews" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
             {reviews.length === 0 ? (
               <div className="card" style={{ padding: 'var(--space-6)' }}>
@@ -855,7 +955,7 @@ export default function ProposalDetail() {
         )}
 
         {/* ── Progress ─────────────────────────────────────────────────── */}
-        {activeTab === 'progress' && (
+        {activeTab === 'progress' && !skipsSubmission && (
           <div role="tabpanel" id="research-panel-progress" aria-labelledby="research-tab-progress" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
             {/* Progress Summary & Action Header Card */}
             <div className="card" style={{ padding: 'var(--space-5)' }}>
@@ -883,7 +983,7 @@ export default function ProposalDetail() {
                       <i className="fas fa-pen" /> Fill missing fields
                     </Link>
                   )}
-                  {!isCompleted && canReview && (
+                  {canRequestUpdate && (
                     <button className="btn btn--outline btn--sm" onClick={openRequestUpdateModal} style={{ borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}>
                       <i className="fas fa-bullhorn" /> Request Update
                     </button>
@@ -908,7 +1008,7 @@ export default function ProposalDetail() {
                   title={isCompleted ? "Research Completed" : "No progress updates yet"}
                   body={isCompleted ? "This research is already marked complete. Progress updates are only recorded during active proposal implementation." : "Milestone updates will appear here as the research progresses."}
                 />
-                {!isCompleted && canReview && (
+                {canRequestUpdate && (
                   <button className="btn btn--outline btn--sm" onClick={openRequestUpdateModal} style={{ marginTop: 'var(--space-3)', borderColor: 'var(--color-primary)', color: 'var(--color-primary)' }}>
                     <i className="fas fa-bullhorn" /> Request Update
                   </button>
@@ -1007,15 +1107,23 @@ export default function ProposalDetail() {
 
       {/* ── Delete confirm ───────────────────────────────────────────────────── */}
       <ConfirmDialog open={showDeleteConfirm} onClose={() => setShowDeleteConfirm(false)} onConfirm={handleDelete}
-        title="Delete this proposal?"
-        message="This cannot be undone. The proposal, its documents, and its review history will be permanently removed."
-        confirmText="Delete" danger />
+        title={isPaper ? 'Delete this complete paper?' : 'Delete this proposal?'}
+        message={`The ${isPaper ? 'paper' : 'proposal'}, its documents and its review history will be removed from every list, count and report. This cannot be undone from the app.`}
+        confirmText="Delete" danger>
+        {deleteTakesStudy && (
+          <p style={{ margin: 'var(--space-3) 0 0', fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--color-danger)' }}>
+            {isPaper
+              ? 'The proposal this paper completes is deleted too: they are one study.'
+              : 'Any complete paper started from this proposal is deleted too: they are one study.'}
+          </p>
+        )}
+      </ConfirmDialog>
 
       {/* ── Review action modal ──────────────────────────────────────────────── */}
       <Modal open={modal} onClose={() => setModal(false)} title={actionLabel(STATUS_ACTIONS.find(a => a.key === action)) || 'Review'}
         footer={<>
           <button className="btn btn--ghost" onClick={() => setModal(false)}>Cancel</button>
-          <button className={`btn ${STATUS_ACTIONS.find(a => a.key === action)?.className}`} onClick={submitAction} disabled={saving || !comments.trim()}>
+          <button className={`btn ${STATUS_ACTIONS.find(a => a.key === action)?.className}`} onClick={submitAction} disabled={saving || (needsComments && !comments.trim())}>
             {saving ? <><i className="fas fa-spinner fa-spin" /> Saving…</> : 'Confirm'}
           </button>
         </>}
@@ -1023,11 +1131,24 @@ export default function ProposalDetail() {
         <p style={{ marginBottom: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
           Proposal: <strong>{proposal.title}</strong>
         </p>
-        <div className="form-group">
-          <label className="form-label">Comments / Remarks <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-          <textarea className="form-input form-textarea" rows={4} value={comments}
-            onChange={e => setComments(e.target.value)} placeholder="Enter your review comments…" style={{ resize: 'vertical' }} />
-        </div>
+        {isDirectAccept && (
+          <p role="note" style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)' }}>
+            This paper was saved but never submitted for In-House Review here. Accepting it records it as
+            completed research reviewed outside the system, and it then counts toward the researcher's requirements.
+            Note in the remarks where and when it was reviewed.
+          </p>
+        )}
+        {needsComments ? (
+          <div className="form-group">
+            <label className="form-label">Comments / Remarks <span style={{ color: 'var(--color-danger)' }}>*</span></label>
+            <textarea className="form-input form-textarea" rows={4} value={comments}
+              onChange={e => setComments(e.target.value)} placeholder="Enter your review comments…" style={{ resize: 'vertical' }} />
+          </div>
+        ) : (
+          <p style={{ fontSize: 'var(--text-sm)' }}>
+            This marks the research as ongoing. Progress updates can be logged from then on.
+          </p>
+        )}
       </Modal>
 
       {/* ── Log Progress Update modal ────────────────────────────────────────── */}

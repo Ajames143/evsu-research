@@ -95,6 +95,27 @@ describe('FuturePlansActionMenu Component', () => {
     expect(screen.queryByRole('button', { name: /research output/i })).not.toBeInTheDocument();
   });
 
+  it('offers only presentation and publication on a saved complete paper', () => {
+    render(
+      <ToastProvider>
+        <MemoryRouter>
+          <FuturePlansActionMenu proposal={{
+            ...sampleProposal, submission_type: 'complete_paper', stage: 'draft', status: 'draft',
+            progress_percent: 0, has_tech_transfer: 0, tech_transfer_potential: 0,
+          }} />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /research output/i }));
+    expect(screen.getByText('Publish Study')).toBeInTheDocument();
+    expect(screen.getByText('Conference Presentation')).toBeInTheDocument();
+    expect(screen.queryByText('Technology Transfer')).not.toBeInTheDocument();
+    expect(screen.queryByText('Funding Eligibility Declaration')).not.toBeInTheDocument();
+    expect(screen.queryByText('Commercialize Output')).not.toBeInTheDocument();
+    expect(screen.queryByText('Policy Brief / Utilization')).not.toBeInTheDocument();
+  });
+
   it('renders the Research Output action button', () => {
     render(
       <ToastProvider>
@@ -178,6 +199,36 @@ describe('FuturePlansActionMenu Component', () => {
       expect(onUpdated).toHaveBeenCalled();
     });
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('ticks several indexes, but Non-indexed only on its own', async () => {
+    mockPublicationsCreate.mockClear();
+    render(
+      <ToastProvider>
+        <MemoryRouter>
+          <FuturePlansActionMenu proposal={sampleProposal} />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /research output/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /publish study/i }));
+    const box = name => screen.getByRole('checkbox', { name });
+    expect(box('Non-indexed')).toBeChecked();
+    fireEvent.click(box('Scopus'));
+    fireEvent.click(box('Web of Science'));
+    expect(box('Scopus')).toBeChecked();
+    expect(box('Web of Science')).toBeChecked();
+    expect(box('Non-indexed')).not.toBeChecked();
+    fireEvent.click(box('Non-indexed'));
+    expect(box('Non-indexed')).toBeChecked();
+    expect(box('Scopus')).not.toBeChecked();
+    expect(box('Web of Science')).not.toBeChecked();
+    fireEvent.click(box('Scopus'));
+    fireEvent.click(box('ASEAN Citation Index'));
+    fireEvent.change(screen.getByLabelText(/date published/i), { target: { value: '2026-09-30' } });
+    fireEvent.click(screen.getByRole('button', { name: /save publication/i }));
+    await waitFor(() => expect(mockPublicationsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ index_type: ['scopus', 'aci'] })));
   });
 
   it('shows linked publication information without leaving Completed Papers', async () => {

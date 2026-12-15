@@ -13,8 +13,20 @@ const VERIFICATION_STATUS = Object.freeze({
 
 const VALID_VERIFICATION_STATUSES = Object.values(VERIFICATION_STATUS);
 
-/** ORME Head, ORME Staff and the M&E Officer verify faculty outputs. */
-const VERIFIER_ROLES = ['admin', 'staff', 'monitoring_viewer'];
+/** ORME Head and ORME Staff verify faculty outputs. */
+const VERIFIER_ROLES = ['admin', 'staff'];
+
+/**
+ * Who may read the verification queue and evidence. The M&E Officer monitors
+ * and evaluates only: they see accomplishments but never verify or import them.
+ */
+const VERIFICATION_VIEWER_ROLES = [...VERIFIER_ROLES, 'monitoring_viewer'];
+
+/**
+ * Only the ORME Head (admin) may take a verified record back to the waiting
+ * queue: it stops counting in reports until someone verifies it again.
+ */
+const UNVERIFIER_ROLES = ['admin'];
 
 const VERIFICATION_ACTIONS = Object.freeze({
   verify: VERIFICATION_STATUS.VERIFIED,
@@ -58,6 +70,23 @@ function isVerifier(user) {
   return VERIFIER_ROLES.includes(user?.role);
 }
 
+/**
+ * The faculty profiles that are this account holder's own: the one the login
+ * holds, and the one it is linked to when the person's research lives on a
+ * separate faculty login (users.linked_faculty_id, migration 113).
+ * @returns {number[]}
+ */
+function ownFacultyIds(user) {
+  const ids = [user?.instructor_id, user?.linked_faculty_id]
+    .map(Number)
+    .filter(id => Number.isInteger(id) && id > 0);
+  return [...new Set(ids)];
+}
+
+function canUnverify(user) {
+  return UNVERIFIER_ROLES.includes(user?.role);
+}
+
 /** SQL condition that keeps only verified rows of the aliased table. */
 function verifiedClause(alias) {
   const prefix = alias ? `${alias}.` : '';
@@ -88,10 +117,14 @@ module.exports = {
   VERIFICATION_STATUS,
   VALID_VERIFICATION_STATUSES,
   VERIFIER_ROLES,
+  UNVERIFIER_ROLES,
+  VERIFICATION_VIEWER_ROLES,
   VERIFICATION_ACTIONS,
   VERIFIABLE_TYPES,
   isVerifiableType,
   isVerifier,
+  canUnverify,
+  ownFacultyIds,
   verifiedClause,
   validateDecision,
 };

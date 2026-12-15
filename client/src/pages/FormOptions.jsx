@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { formOptionsApi } from '../api/formOptionsApi';
 import { useToast } from '../components/ui/Toast.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
+import { reportRefreshError } from '../utils/backgroundRefresh.js';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 
 /**
@@ -68,11 +69,17 @@ export default function FormOptions() {
   const [confirmDelete, setConfirmDelete] = useState(null);   // the option row
   const [deleting, setDeleting] = useState(false);
 
-  const fetchOptions = useCallback(() => {
-    setLoading(true);
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const fetchOptions = useCallback(({ background = false } = {}) => {
+    if (!background) setLoading(true);
     formOptionsApi.list(selectedForm, true)
       .then(r => setLists(r.data.data?.lists || null))
-      .catch(e => setError(e.response?.data?.error || 'Failed to load form options.'))
+      .catch(e => {
+        // A refresh after a save keeps the rows on screen and reports the failure.
+        if (background) reportRefreshError(toastRef.current, e);
+        else setError(e.response?.data?.error || 'Failed to load form options.');
+      })
       .finally(() => setLoading(false));
   }, [selectedForm]);
 
@@ -138,7 +145,7 @@ export default function FormOptions() {
         toast.success('Option updated.');
       }
       setModalOpen(false);
-      fetchOptions();
+      fetchOptions({ background: true });
     } catch (err) {
       setFormError(err.response?.data?.error || 'Failed to save option.');
     } finally { setSaving(false); }
@@ -155,7 +162,7 @@ export default function FormOptions() {
         await formOptionsApi.reactivate(option.id);
         toast.success('Option reactivated.');
       }
-      fetchOptions();
+      fetchOptions({ background: true });
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to update option.');
     }
@@ -169,7 +176,7 @@ export default function FormOptions() {
     try {
       await formOptionsApi.hardDelete(confirmDelete.id);
       toast.success('Option permanently deleted.');
-      fetchOptions();
+      fetchOptions({ background: true });
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to delete option.');
     } finally {

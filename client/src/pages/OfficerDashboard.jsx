@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Chart as ChartJS, BarElement, CategoryScale, LinearScale, Tooltip } from 'chart.js';
 import { Bar } from 'react-chartjs-2';
@@ -7,8 +8,15 @@ import ControlPanelIcon from '../components/ui/ControlPanelIcon.jsx';
 import LoadError from '../components/ui/LoadError.jsx';
 import { formatDate } from '../utils/helpers.js';
 import { STAGE_LABELS } from '../utils/constants.js';
+import { FINDINGS, FOLLOW_UP } from '../components/proposals/EvaluationHistory.jsx';
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip);
+
+/** Canvas cannot read CSS variables, so resolve the design token when the chart renders. */
+function cssVar(name, fallback) {
+  if (typeof window === 'undefined') return fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
 
 function Activity({ title, rows, href, detail, empty }) {
   return (
@@ -33,8 +41,10 @@ function sumBy(rows, key) {
   return [...groups].sort((a, b) => b[1] - a[1]);
 }
 
-function CountChart({ title, entries, label = name => name, href, color }) {
+function CountChart({ title, entries, label = name => name, href, colorToken }) {
   const navigate = useNavigate();
+  const muted = cssVar('--text-muted', '#64748B');
+  const gridColor = cssVar('--border-color', '#E2E8F0');
   const labels = entries.map(([name]) => label(name));
   const options = {
     indexAxis: 'y',
@@ -43,10 +53,15 @@ function CountChart({ title, entries, label = name => name, href, color }) {
     animation: false,
     plugins: { legend: { display: false } },
     scales: {
-      x: { beginAtZero: true, ticks: { precision: 0, maxTicksLimit: 6 }, title: { display: true, text: 'Count' } },
+      x: {
+        beginAtZero: true,
+        grid: { color: gridColor },
+        ticks: { precision: 0, maxTicksLimit: 6, color: muted },
+        title: { display: true, text: 'Count', color: muted },
+      },
       y: {
         grid: { display: false },
-        ticks: { autoSkip: false, callback: index => labels[index].length > 16 ? labels[index].slice(0, 15) + '…' : labels[index] },
+        ticks: { autoSkip: false, color: muted, callback: index => labels[index].length > 16 ? labels[index].slice(0, 15) + '…' : labels[index] },
       },
     },
     onClick: href ? (_event, [bar]) => { if (bar) navigate(href(entries[bar.index][0])); } : undefined,
@@ -57,7 +72,7 @@ function CountChart({ title, entries, label = name => name, href, color }) {
         labels,
         datasets: [{
           data: entries.map(([, count]) => count),
-          backgroundColor: color,
+          backgroundColor: cssVar(colorToken, '#7C1A22'),
           borderRadius: 4,
           maxBarThickness: 24,
         }],
@@ -81,6 +96,11 @@ function CountChart({ title, entries, label = name => name, href, color }) {
 
 export default function OfficerDashboard() {
   const { data, error, loading, refetch } = useFetch('/monitoring/dashboard');
+  // Submissions and researchers' follow-up responses arrive as notifications; refresh the counts with them.
+  useEffect(() => {
+    window.addEventListener('rmeims:notification', refetch);
+    return () => window.removeEventListener('rmeims:notification', refetch);
+  }, [refetch]);
   const totals = data?.projects.totals;
   const cards = [
     ['Faculty Researchers', data?.facultyCount, 'fa-users', '/faculty'],
@@ -90,7 +110,8 @@ export default function OfficerDashboard() {
     ['Verified Accomplishments', data?.verificationCounts.verified, 'fa-award', '/verification?status=verified'],
   ];
   const work = [
-    ['Pending verification', data?.verificationCounts.for_verification, 'fa-clipboard-check', '/verification', 'info'],
+    ['Responses to review', data?.followUpCounts.responded, 'fa-reply', '/monitoring?follow_up=responded', 'info'],
+    ['Overdue follow-ups', data?.followUpCounts.overdue, 'fa-flag', '/monitoring?follow_up=overdue', 'danger'],
     ['Awaiting officer evaluation', totals?.pending_evaluation, 'fa-list-check', '/monitoring?evaluation=pending', 'warning'],
     ['Overdue project deadlines', totals?.overdue, 'fa-clock', '/monitoring?deadline=overdue', 'danger'],
   ];
@@ -123,10 +144,24 @@ export default function OfficerDashboard() {
       </div>
       {data && <>
         <div className="grid-auto grid-auto--md officer-dashboard__section">
-          <Activity title="Pending verification requests" rows={data.pending}
-            href={row => `/verification/${row.record_type}/${row.id}`}
-            detail={row => [row.first_name, row.last_name].join(' ')}
-            empty="No evidence is awaiting verification." />
+          <Activity title="Follow-ups needing action" rows={data.followUps}
+            href={row => `/monitoring/projects/${row.id}?tab=evaluations`}
+            detail={row => [FOLLOW_UP[row.follow_up_state]?.label, row.follow_up_due && `due ${formatDate(row.follow_up_due)}`].filter(Boolean).join(' · ')}
+            empty="No open follow-ups." />
+          <section className="card">
+            <h2 className="card__title">Latest evaluation findings</h2>
+            <p className="text-muted">Each project counted once, by its most recent evaluation.</p>
+            <ul className="officer-dashboard__records">
+              {Object.entries(FINDINGS).map(([key, label]) => (
+                <li key={key}>
+                  <div className="officer-dashboard__metric-label">
+                    <Link to={`/monitoring?finding=${key}`}>{label}</Link>
+                    <strong>{data.followUpCounts[key] ?? 0}</strong>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
           <Activity title="Deadlines in the next 30 days" rows={data.upcoming}
             href={row => `/monitoring/projects/${row.id}`} detail={row => formatDate(row.end_date)}
             empty="No open projects are due in the next 30 days." />
@@ -135,7 +170,7 @@ export default function OfficerDashboard() {
           <section className="card">
             <h2 className="card__title">Research progress</h2>
             <p>Average reported progress <strong>{totals.avg_progress == null ? '—' : `${totals.avg_progress}%`}</strong></p>
-            {totals.total > 0 ? <CountChart title="Research project counts by stage" color="#7C1A22"
+            {totals.total > 0 ? <CountChart title="Research project counts by stage" colorToken="--color-primary"
               entries={sumBy(data.projects.by_stage, 'stage')}
               label={stage => STAGE_LABELS[stage] ?? stage} href={stage => `/monitoring?stage=${stage}`} />
               : <p className="text-muted">No research records yet.</p>}
@@ -144,7 +179,7 @@ export default function OfficerDashboard() {
           {['campus', 'department'].map(dimension => <section className="card" key={dimension}>
             <h2 className="card__title">Verified accomplishments by {dimension}</h2>
             {data.accomplishments.length ? <CountChart title={`Verified accomplishment counts by ${dimension}`}
-              entries={sumBy(data.accomplishments, dimension)} color={dimension === 'campus' ? '#1E3A8A' : '#D97706'} />
+              entries={sumBy(data.accomplishments, dimension)} colorToken={dimension === 'campus' ? '--color-secondary' : '--color-accent'} />
               : <p className="text-muted">No verified accomplishments yet.</p>}
           </section>)}
         </div>

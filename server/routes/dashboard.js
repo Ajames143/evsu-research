@@ -9,6 +9,7 @@ const DashboardController = require('../controllers/dashboardController');
 router.use(verifyToken);
 
 router.get('/stats', DashboardController.stats);
+router.get('/research-progress', DashboardController.researchProgress);
 // Scoped the same as /stats, so faculty export only their own proposals.
 router.get('/export', exportLimiter, DashboardController.exportRecent);
 

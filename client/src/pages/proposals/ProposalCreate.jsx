@@ -1,14 +1,16 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { MISSING_LABELS } from '../../utils/missingFields.js';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { proposalsApi } from '../../api/proposalsApi';
 import { useFetch } from '../../hooks/useFetch.js';
 import { useOpenCalls } from '../../hooks/useOpenCalls.js';
 import LoadingSpinner from '../../components/ui/LoadingSpinner.jsx';
+import MissingDetailsPanel from '../../components/proposals/MissingDetailsPanel.jsx';
 import { formatDayRange } from '../../utils/callSchedule.js';
 import { useToast } from '../../components/ui/Toast.jsx';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { formatDay, deadlineStatus, DEADLINE_TONE_COLOR } from '../../utils/callSchedule.js';
-import { SUBMISSION_TYPES, QUARTERS, FUNDING_SOURCE_LABELS } from '../../utils/constants.js';
+import { SUBMISSION_TYPES, QUARTERS, FUNDING_SOURCE_LABELS, cycleYearOptions } from '../../utils/constants.js';
 import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
 import { useUnsavedChangesWarning } from '../../hooks/useUnsavedChangesWarning.js';
@@ -50,24 +52,6 @@ const EMPTY_CLASSIFICATION = {
   cluster_ids: [], priority_agenda_ids: [], socioeconomic_objective_ids: [],
 };
 
-const MISSING_LABELS = {
-  profile: 'Complete your researcher profile (name and department).',
-  quarter: 'Select the cycle year and quarter.',
-  author: 'Add at least a lead author.',
-  title: 'Enter a research title.',
-  documents: 'Attach the required file for this submission type.',
-  presenter_name: 'Enter the presenter\'s name.',
-  presenter_campus: 'Select the presenter\'s campus.',
-  presenter_college: 'Enter the presenter\'s college.',
-  endorsement: 'Attach the endorsement PDF from the college dean / external campus director.',
-  study_dates: 'Enter the start and completion dates of the study.',
-  study_status: 'Answer whether the study is on-going and whether it is published.',
-  presenter_details: 'Complete the DOST Survey answers for Presenter #1 (qualification, specialization, age, sex, time spent and source of funding).',
-  type_of_research: 'Select the type of research.',
-  socioeconomic_objective: 'Select the socioeconomic objective your paper contributed to.',
-  urdea_agenda: 'Select the URDEA agenda your paper belongs to.',
-  cluster: 'Select the cluster your paper belongs to.',
-};
 
 function describeDraftGaps({ proposal, missing_fields: missing = [], presenter_entries: presenters = [] }) {
   const firstPresenter = presenters[0];
@@ -101,7 +85,6 @@ function describeDraftGaps({ proposal, missing_fields: missing = [], presenter_e
 }
 
 const currentYear = new Date().getFullYear();
-const YEAR_OPTIONS = [currentYear, currentYear + 1];
 
 // *Required information needed by DOST Survey on R&D Expenditure & Human
 // Resources (Public Higher Education Sector)
@@ -148,6 +131,27 @@ function savedSurveyEntry(row) {
 
 const savedYesNo = (value) => value == null ? '' : Number(value) ? 'Yes' : 'No';
 
+/**
+ * One line of the Review your draft summary: a green check once the answer is
+ * filled in, an orange mark while it is still empty.
+ */
+function SummaryItem({ label, value, empty }) {
+  const filled = Boolean(value);
+  return (
+    <>
+      <dt style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontWeight: 600, marginTop: 'var(--space-3)' }}>
+        <i className={`fas ${filled ? 'fa-circle-check' : 'fa-circle-exclamation'}`}
+           style={{ color: filled ? 'var(--color-success)' : 'var(--color-warning)' }}
+           role="img" aria-label={filled ? 'Filled in' : 'Not filled in yet'} />
+        {label}
+      </dt>
+      <dd style={{ margin: '0 0 0 calc(1em + var(--space-2))', color: filled ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+        {filled ? value : empty}
+      </dd>
+    </>
+  );
+}
+
 export default function ProposalCreate({ draftType, draftData, canTagCoAuthors = true } = {}) {
   const draftOnly = Boolean(draftType);
   const draft = draftData?.proposal;
@@ -164,7 +168,7 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
   // Pre-fill from the "Call for Proposals" page (?type=&cycle_year=&quarter=),
   // if present and valid — never trust these blindly since they're user-editable.
   const prefillType = Object.keys(SUBMISSION_TYPES).includes(searchParams.get('type')) ? searchParams.get('type') : 'proposal';
-  const prefillYear = YEAR_OPTIONS.includes(Number(searchParams.get('cycle_year'))) ? searchParams.get('cycle_year') : String(currentYear);
+  const prefillYear = cycleYearOptions().includes(Number(searchParams.get('cycle_year'))) ? searchParams.get('cycle_year') : String(currentYear);
   const prefillQuarter = ['1', '2', '3', '4'].includes(searchParams.get('quarter')) ? searchParams.get('quarter') : '';
 
   const [form, setF] = useState({
@@ -394,6 +398,17 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
       : { ...f, presenter_campus: ownProfile.campus || '', presenter_college: ownProfile.college || '' }));
   }, [ownProfile]);
 
+  // The author presents unless someone else is picked: an empty Presenter field
+  // (Name of Presenter, or In-House Review Presenter #1) starts with their name.
+  // A presenter already chosen, or saved in a draft, is never replaced.
+  useEffect(() => {
+    const own = ownProfile?.presenter_name;
+    if (!own) return;
+    setF(f => (f.presenter_name ? f : { ...f, presenter_name: own }));
+    setPresenterEntries(list => (list[0]?.name?.trim() ? list
+      : [{ ...list[0], name: own }, ...list.slice(1)]));
+  }, [ownProfile]);
+
   const isProposal = form.submission_type === 'proposal';
   const upd = (k) => (e) => setF(f => ({ ...f, [k]: e.target.value }));
 
@@ -569,7 +584,9 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
       const res = await (draft ? proposalsApi.updateDraftForm(draft.id, fd) : proposalsApi.create(fd));
       const newId = res.data.id;
 
-      toast.success(action === 'submit' ? 'Proposal submitted!' : 'Draft saved.');
+      toast.success(action === 'submit'
+        ? (isProposal ? 'Proposal submitted for the Research Hearing.' : 'Complete paper submitted for the In-House Review.')
+        : (draft ? 'Changes saved.' : 'Draft saved.'));
       allowNavigation();
       navigate(`/research/${newId}`);
     } catch (err) {
@@ -685,10 +702,62 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
   }
 
   const stepLabels = ['Research and files', draftOnly ? 'Research details' : 'Required details', draftOnly ? 'Review draft' : 'Review and submit'];
-  const draftGaps = draftData ? describeDraftGaps(draftData) : [];
+  // The gaps list follows the form as it is filled in, not just the last save:
+  // each check re-reads the current answers, so an item drops off the moment it
+  // is answered. Files count once picked. The server re-checks on Submit.
+  const firstPresenter = presenterEntries[0] || {};
+  const liveProposal = {
+    ...draft,
+    cycle_year: form.cycle_year, quarter: form.quarter,
+    start_date: form.start_date, end_date: form.end_date,
+    is_ongoing_study: ongoingStudy === '' ? null : ongoingStudy,
+    is_published_study: publishedStudy === '' ? null : publishedStudy,
+  };
+  const livePresenter = {
+    qualification: firstPresenter.qualification, specialization: firstPresenter.specialization,
+    age: firstPresenter.age === '' ? null : firstPresenter.age, sex: firstPresenter.sex,
+    time_spent_percent: firstPresenter.timeSpent === '' ? null : firstPresenter.timeSpent,
+    source_of_funding: firstPresenter.sourceOfFunding,
+  };
+  const stillMissing = {
+    quarter: !(form.cycle_year && form.quarter),
+    title: !form.title.trim(),
+    // A proposal picks its presenter from a dropdown (form.presenter_name);
+    // the In-House Review keeps a list of presenters (presenterEntries).
+    presenter_name: !(isProposal ? form.presenter_name : firstPresenter.name)?.trim(),
+    presenter_campus: !form.presenter_campus?.trim(),
+    presenter_college: !form.presenter_college?.trim(),
+    ...(files.length ? { documents: false } : {}),
+    ...(endorsementFile ? { endorsement: false } : {}),
+    ...(isProposal ? {} : {
+      study_dates: !(form.start_date && form.end_date),
+      study_status: ongoingStudy === '' || publishedStudy === '',
+      type_of_research: !typeOfResearch,
+      socioeconomic_objective: !socioeconomicObjective,
+      urdea_agenda: !urdeaAgenda,
+      cluster: !cluster,
+      presenter_details: !(livePresenter.qualification && livePresenter.specialization && livePresenter.age != null
+        && livePresenter.sex?.trim() && livePresenter.time_spent_percent != null && livePresenter.source_of_funding),
+    }),
+  };
+  const savedMissing = draftData?.missing_fields || [];
+  const liveMissing = [...new Set([...savedMissing, ...Object.keys(stillMissing)])]
+    .filter(field => stillMissing[field] ?? savedMissing.includes(field));
+  const draftGaps = draftData
+    ? describeDraftGaps({ ...draftData, proposal: liveProposal, presenter_entries: [livePresenter], missing_fields: liveMissing })
+    : [];
+  const draftHadGaps = savedMissing.length > 0;
+
+  const hasNamedCoAuthor = coAuthorEntries.some(entry => entry.name?.trim());
+  // The R&D Proposal form tags co-authors from the roster; the In-House Review
+  // form keeps a list of co-author entries.
+  const summaryCoAuthors = (isProposal ? proposalCoAuthors : coAuthorEntries)
+    .map(entry => entry.name?.trim()).filter(Boolean);
 
   return (
-    <div className="content animate-in">
+    // Both submission forms (R&D Proposal and In-House Review) are capped at a
+    // readable width and centred, instructions included.
+    <div className="content animate-in" style={{ maxWidth: 880, width: '100%', marginInline: 'auto' }}>
       <div className="content__header">
         <div>
           <h1 className="content__title">{form.submission_type === 'complete_paper' ? 'EVSU In-House Review Submission' : 'EVSU R&D Proposal Submission'}</h1>
@@ -698,16 +767,14 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
 
       <FlashMessage type="danger" message={error} onClose={() => setError('')} />
 
-      {draftGaps.length > 0 && (
-        <div className="alert alert--warning" style={{ color: 'var(--text-primary)' }}>
-          <div>
-            <strong>Missing from your saved draft</strong>
-            <ul style={{ margin: 'var(--space-2) 0 0', paddingLeft: 'var(--space-5)' }}>
-              {draftGaps.map(gap => <li key={gap}>{gap}</li>)}
-            </ul>
-          </div>
+      {draftHadGaps && draftGaps.length === 0 && (
+        <div className="alert alert--success" role="status">
+          <i className="fas fa-circle-check" /> All required details are filled in.{' '}
+          {draftOnly ? 'Save your changes, then click Submit for Review on the research page.' : 'You can submit now.'}
         </div>
       )}
+
+      <MissingDetailsPanel items={draftGaps} />
 
       {/* Instructions card — content is fetched from DB so admin can edit it
            in Settings → Form Instructions without touching source code. */}
@@ -806,7 +873,10 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
               <div className="grid-auto grid-auto--sm">
                 <div className="form-group">
                   <label className="form-label" htmlFor="draft-cycle-year">Cycle Year</label>
-                  <input id="draft-cycle-year" type="number" className="form-input" value={form.cycle_year} onChange={upd('cycle_year')} />
+                  <select id="draft-cycle-year" className="form-input" value={form.cycle_year} onChange={upd('cycle_year')}>
+                    <option value="">Not set</option>
+                    {cycleYearOptions(draft?.cycle_year).map(year => <option key={year} value={String(year)}>{year}</option>)}
+                  </select>
                 </div>
                 <div className="form-group">
                   <label className="form-label" htmlFor="draft-quarter">Quarter</label>
@@ -823,6 +893,51 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
                   <label className="form-label" htmlFor="draft-host">Host</label>
                   <input id="draft-host" className="form-input" maxLength={500} value={form.host} onChange={upd('host')} />
                 </div>
+              </div>
+            )}
+
+            {/* A new draft saved without a call can still be given its cycle —
+                an old paper in its own year, or one being prepared ahead of a
+                call. Both may stay Not set; submitting needs an open call. */}
+            {!draft && draftOnly && (
+              <div className="grid-auto grid-auto--sm">
+                <div className="form-group">
+                  <label className="form-label" htmlFor="new-draft-cycle-year">Cycle Year</label>
+                  <select id="new-draft-cycle-year" className="form-input" value={form.cycle_year} onChange={upd('cycle_year')}>
+                    <option value="">Not set</option>
+                    {cycleYearOptions().map(year => <option key={year} value={String(year)}>{year}</option>)}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="new-draft-quarter">Quarter</label>
+                  <select id="new-draft-quarter" className="form-input" value={form.quarter} onChange={upd('quarter')}>
+                    <option value="">Not set</option>
+                    {Object.entries(QUARTERS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {/* A new entry is filed against the call it was opened from, so its
+                cycle is shown but fixed here: the server accepts it only for that
+                call. Change call picks another cycle. */}
+            {!draft && activeWindow && (
+              <div className="grid-auto grid-auto--sm">
+                <div className="form-group">
+                  <label className="form-label" htmlFor="new-cycle-year">Cycle Year</label>
+                  <select id="new-cycle-year" className="form-input" value={form.cycle_year} disabled aria-describedby="new-cycle-hint">
+                    {cycleYearOptions(form.cycle_year).map(year => <option key={year} value={String(year)}>{year}</option>)}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="new-quarter">Quarter</label>
+                  <select id="new-quarter" className="form-input" value={form.quarter} disabled aria-describedby="new-cycle-hint">
+                    {Object.entries(QUARTERS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </div>
+                <p id="new-cycle-hint" className="form-hint" style={{ gridColumn: '1 / -1', margin: 0 }}>
+                  Set by the call you are submitting to.{openCalls.windows.length > 1 ? ' To file under another cycle, use Change call.' : ''}
+                </p>
               </div>
             )}
 
@@ -1181,8 +1296,11 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
                 <i className="fas fa-plus" /> Add Co-Author
               </button>
 
+              {/* A co-author's DOST Survey questions appear once that co-author is
+                  selected or named; an empty Co-Author slot asks nothing. */}
+              {hasNamedCoAuthor && (<>
               <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                {coAuthorEntries.map((entry, i) => (
+                {coAuthorEntries.map((entry, i) => !entry.name?.trim() ? null : (
                   <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
                     <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
                       Co-Author {i + 1} (If not one of the Presenter/s): Highest Qualifications
@@ -1204,7 +1322,7 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
               </div>
 
               <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                {coAuthorEntries.map((entry, i) => (
+                {coAuthorEntries.map((entry, i) => !entry.name?.trim() ? null : (
                   <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
                     <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
                       Co-Author {i + 1} (If not one of the Presenter/s): Area of Specialization/Discipline
@@ -1226,7 +1344,7 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
               </div>
 
               <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                {coAuthorEntries.map((entry, i) => (
+                {coAuthorEntries.map((entry, i) => !entry.name?.trim() ? null : (
                   <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
                     <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
                       Co-Author {i + 1} (If not one of the Presenter/s): Age
@@ -1240,7 +1358,7 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
               </div>
 
               <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                {coAuthorEntries.map((entry, i) => (
+                {coAuthorEntries.map((entry, i) => !entry.name?.trim() ? null : (
                   <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
                     <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
                       Co-Author {i + 1} (If not one of the Presenter/s): Sex
@@ -1254,7 +1372,7 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
               </div>
 
               <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                {coAuthorEntries.map((entry, i) => (
+                {coAuthorEntries.map((entry, i) => !entry.name?.trim() ? null : (
                   <div key={i} style={i > 0 ? { borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-5)' } : undefined}>
                     <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
                       Co-Author {i + 1} (If not one of the Presenter/s): Estimated Percentage (%) of Time Spent in Research, Innovation, and Development in a Year
@@ -1279,6 +1397,7 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
                   </div>
                 ))}
               </div>
+              </>)}
 
               {/* Source of Funding — DOST Survey. One radio group plus one PHP
                     amount per possible source, repeated per Presenter (same
@@ -1626,28 +1745,34 @@ export default function ProposalCreate({ draftType, draftData, canTagCoAuthors =
           </div>
           {step === 2 && <section className="card" style={{ padding: 'var(--space-6)' }} aria-label="Submission summary">
             <h3>{draftOnly ? 'Review your draft' : 'Check before you submit'}</h3>
-            <dl>
-              <dt>Research title</dt><dd>{form.title || 'No title entered'}</dd>
-              <dt>Submission type</dt><dd>{isProposal ? 'Research proposal' : 'Complete paper'}</dd>
-              {activeWindow && <><dt>Call</dt><dd>{QUARTERS[form.quarter]} {form.cycle_year}</dd></>}
-              <dt>Research files</dt><dd>{[...savedFiles.map(file => file.file_name), ...files.map(file => file.name)].join(', ') || 'No files attached'}</dd>
-              {isProposal && <><dt>Endorsement</dt><dd>{endorsementFile?.name || savedEndorsement?.file_name || 'No endorsement attached'}</dd>
-                <dt>Presenter</dt><dd>{form.presenter_name || 'No presenter selected'}</dd></>}
+            <dl style={{ margin: 'var(--space-3) 0' }}>
+              <SummaryItem label="Research title" value={form.title.trim()} empty="No title entered" />
+              <SummaryItem label="Submission type" value={isProposal ? 'Research proposal' : 'Complete paper'} />
+              {activeWindow && <SummaryItem label="Call" value={`${QUARTERS[form.quarter]} ${form.cycle_year}`} />}
+              <SummaryItem label="Research files" value={[...savedFiles.map(file => file.file_name), ...files.map(file => file.name)].join(', ')} empty="No files attached" />
+              {isProposal && <>
+                <SummaryItem label="Endorsement" value={endorsementFile?.name || savedEndorsement?.file_name} empty="No endorsement attached" />
+                <SummaryItem label="Presenter" value={form.presenter_name} empty="No presenter selected" />
+              </>}
+              {/* Co-authors are optional: listed only once one is selected. */}
+              {summaryCoAuthors.length > 0 && <SummaryItem label="Co-author(s)" value={summaryCoAuthors.join(', ')} />}
             </dl>
             <p>Use the step buttons above to check or change your answers. Save as Draft keeps your work without sending it for review.</p>
             {draftOnly
               ? <p>Open your saved draft to submit it for review when a call is open.</p>
               : <p>Submit for review sends your research to the review team. Any missing requirements will be listed above.</p>}
           </section>}
-          {step < 2 && (
-            <div>
-              <button type="button" className="btn btn--primary" disabled={saving} onClick={() => goToStep(step + 1)}>
-                Next: {stepLabels[step + 1].toLowerCase()}
-              </button>
-            </div>
-          )}
           {/* Action buttons */}
           <div className="card" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
+            {/* Next step first, on its own row above Save as Draft. */}
+            {step < 2 && (
+              <div style={{ flex: '1 1 100%', display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn--primary btn--lg" disabled={saving} onClick={() => goToStep(step + 1)}
+                  style={{ minWidth: 160, justifyContent: 'center' }}>
+                  Next: {stepLabels[step + 1].toLowerCase()} <i className="fas fa-arrow-right" aria-hidden="true" />
+                </button>
+              </div>
+            )}
             {(step > 0 || draftOnly) && (
               <button
                 type="button"

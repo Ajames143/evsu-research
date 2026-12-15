@@ -60,6 +60,9 @@ async function validateSessionPayload(payload) {
       position: user.position,
       scope_campus: user.scope_campus || null,
       scope_college: user.scope_college || null,
+      scope_department_id: user.scope_department_id || null,
+      // Same person's faculty profile, for a login that does not hold it (migration 113).
+      linked_faculty_id: user.linked_faculty_id || null,
     },
   };
 }

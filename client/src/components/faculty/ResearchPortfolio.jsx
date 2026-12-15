@@ -117,26 +117,6 @@ function DataTable({ headers, rows, empty, children }) {
   );
 }
 
-function ProgressBar({ percent = 0 }) {
-  const isComplete = percent >= 100;
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 100 }}>
-      <div style={{ flex: 1, height: 6, borderRadius: 'var(--radius-full)', background: 'var(--border-color-subtle)', overflow: 'hidden' }}>
-        <div style={{
-          width: `${percent}%`,
-          height: '100%',
-          background: isComplete ? 'var(--color-success)' : 'var(--color-primary)',
-          borderRadius: 'var(--radius-full)',
-          transition: 'width 0.3s ease',
-        }} />
-      </div>
-      <span style={{ fontSize: '0.72rem', color: isComplete ? 'var(--color-success)' : 'var(--text-muted)', fontWeight: 700 }}>
-        {percent}%
-      </span>
-    </div>
-  );
-}
-
 function ScheduleCell({ row }) {
   if (!row.review_start) return <span style={{ ...MUTED, fontStyle: 'italic' }}>Not scheduled</span>;
   return (
@@ -156,7 +136,7 @@ function ScheduleCell({ row }) {
 
 function SubmissionTable({ rows, empty, researchBase }) {
   return (
-    <DataTable headers={['Title', 'Quarter / Cycle', 'In-House Review', 'Workflow Status', 'Progress']} rows={rows} empty={empty}>
+    <DataTable headers={['Title', 'Quarter / Cycle', 'In-House Review', 'Workflow Status']} rows={rows} empty={empty}>
       {rows.map((p) => {
         const isCo = p.author_role === 'co';
         return (
@@ -200,7 +180,6 @@ function SubmissionTable({ rows, empty, researchBase }) {
             </td>
             <td style={{ minWidth: 160 }}><ScheduleCell row={p} /></td>
             <td><StatusBadge status={p.status} /></td>
-            <td><ProgressBar percent={p.progress_percent} /></td>
           </tr>
         );
       })}

@@ -96,9 +96,12 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
     } finally { setBusyId(null); }
   };
 
+  const firstMovable = list[0]?.author_role === 'lead' ? 1 : 0;
+
   const move = async (index, dir) => {
     const target = index + dir;
-    if (target < 0 || target >= list.length) return;
+    // The lead is always author 1: it does not move, and no one moves above it.
+    if (target < firstMovable || target >= list.length || index < firstMovable) return;
     const reordered = [...list];
     [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
     setList(reordered);
@@ -150,11 +153,11 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
                   : isLead ? '1px solid var(--color-primary)' : '1px solid transparent',
               }}>
                 {!readOnly && (
-                  <div className="author-panel__reorder">
-                    <button type="button" className="btn btn--ghost btn--icon btn--sm" disabled={i === 0} onClick={() => move(i, -1)} title="Move up">
+                  <div className="author-panel__reorder" style={i < firstMovable ? { visibility: 'hidden' } : undefined} aria-hidden={i < firstMovable || undefined}>
+                    <button type="button" className="btn btn--ghost btn--icon btn--sm" disabled={i <= firstMovable} onClick={() => move(i, -1)} title="Move up">
                       <i className="fas fa-chevron-up" />
                     </button>
-                    <button type="button" className="btn btn--ghost btn--icon btn--sm" disabled={i === list.length - 1} onClick={() => move(i, 1)} title="Move down">
+                    <button type="button" className="btn btn--ghost btn--icon btn--sm" disabled={i < firstMovable || i === list.length - 1} onClick={() => move(i, 1)} title="Move down">
                       <i className="fas fa-chevron-down" />
                     </button>
                   </div>
@@ -219,7 +222,9 @@ export default function AuthorPanel({ proposalId, readOnly = false }) {
                     )}
                   </div>
                   <div className="author-panel__details">
-                    {a.email || '—'}{a.affiliation ? ` · ${a.affiliation}` : ''}
+                    {a.email || a.affiliation
+                      ? [a.email, a.affiliation].filter(Boolean).join(' · ')
+                      : <span style={{ fontStyle: 'italic' }}>No email or affiliation recorded</span>}
                   </div>
                 </div>
                 {!readOnly && (

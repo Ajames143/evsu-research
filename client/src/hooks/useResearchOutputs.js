@@ -3,13 +3,14 @@ import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { publicationsApi } from '../api/publicationsApi.js';
 import { proposalsApi } from '../api/proposalsApi.js';
+import { DEFAULT_TABLE_PAGE_SIZE } from '../components/ui/Pagination.jsx';
 
 export const OUTPUT_RECORD_TRACKS = ['publication', 'presentation', 'tech_transfer', 'commercialization', 'policy'];
 
 export function useResearchTrack() {
   const [params, setParams] = useSearchParams();
   const requested = params.get('track');
-  const track = [...OUTPUT_RECORD_TRACKS, 'ongoing', 'funding'].includes(requested) ? requested : 'all';
+  const track = [...OUTPUT_RECORD_TRACKS, 'ongoing', 'funding', 'complete_paper'].includes(requested) ? requested : 'all';
 
   function setTrack(nextTrack) {
     setParams(previous => {
@@ -35,28 +36,33 @@ export function useResearchOutputs({ track, search, year, quarter, dateFrom, dat
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
   });
-  const pageKey = `${scope}:${filters}:${track}`;
+  const [publicationRowsPerPage, setPublicationRowsPerPage] = useState(DEFAULT_TABLE_PAGE_SIZE);
+  const publicationPageSize = publicationActive ? publicationRowsPerPage : 1;
+  const pageKey = `${scope}:${filters}:${track}:${publicationPageSize}`;
   const [pagination, setPagination] = useState(null);
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const page = active && pagination?.key === pageKey ? pagination.page : 1;
-  const requestKey = `${pageKey}:${page}:${attempt}`;
+  // A refresh (attempt) re-fetches the same view; its current rows stay on
+  // screen until the new ones arrive, so a live refresh does not flash.
+  const viewKey = `${pageKey}:${page}`;
+  const requestKey = `${viewKey}:${attempt}`;
 
   useEffect(() => {
     if (!user?.id) return;
     let current = true;
     const params = JSON.parse(filters);
     const requests = [
-      publicationsApi.list({ ...params, page: publicationActive ? page : 1, per_page: publicationActive ? 20 : 1 }),
+      publicationsApi.list({ ...params, page: publicationActive ? page : 1, per_page: publicationPageSize }),
       proposalsApi.outputRecords({ ...params, ...(active && !publicationActive ? { track, page } : {}) }),
     ];
     Promise.allSettled(requests).then(([publications, otherOutputs]) => {
-      if (current) setResult({ key: requestKey, publications, otherOutputs });
+      if (current) setResult({ key: requestKey, viewKey, publications, otherOutputs });
     });
     return () => { current = false; };
-  }, [user?.id, requestKey, filters, page, active, publicationActive, track]);
+  }, [user?.id, requestKey, filters, page, active, publicationActive, publicationPageSize, track]);
 
-  const current = result?.key === requestKey ? result : null;
+  const current = result?.viewKey === viewKey ? result : null;
   const selected = publicationActive ? current?.publications : current?.otherOutputs;
   const data = selected?.value?.data;
   return {
@@ -68,6 +74,11 @@ export function useResearchOutputs({ track, search, year, quarter, dateFrom, dat
     loading: Boolean(user?.id) && !current,
     page,
     setPage: next => setPagination({ key: pageKey, page: next }),
+    publicationRowsPerPage,
+    setPublicationRowsPerPage: size => {
+      setPagination(null);
+      setPublicationRowsPerPage(size);
+    },
     refetch: () => setAttempt(value => value + 1),
   };
 }

@@ -162,7 +162,7 @@ class ReviewRepository extends BaseRepository {
        JOIN faculty i ON rp.instructor_id = i.id
        JOIN departments d ON i.department_id  = d.id
        WHERE ${stageWhere} AND rp.deleted_at IS NULL AND ${scope.sql}
-       ORDER BY rp.submitted_at ASC
+       ORDER BY rp.submitted_at IS NULL, rp.submitted_at ASC, rp.created_at ASC
        LIMIT ? OFFSET ?`,
       [...scope.params, perPage, offset]
     );
@@ -171,10 +171,17 @@ class ReviewRepository extends BaseRepository {
   queueCounts(scope = { sql: '1 = 1', params: [] }) {
     return this.row(
       `SELECT
-         SUM(rp.stage IN ('submitted','research_hearing','in_house_review', 'review_completed', 'deferred')) AS all_count,
+         SUM(rp.stage IN ('submitted','research_hearing','in_house_review', 'review_completed', 'deferred')
+             OR (rp.stage = 'draft' AND rp.submission_type = 'complete_paper'))   AS all_count,
          SUM(rp.stage = 'submitted')                                        AS submitted_count,
-         SUM(rp.stage IN ('research_hearing', 'in_house_review', 'review_completed', 'deferred'))             AS under_review_count
-       FROM research_proposals rp WHERE rp.deleted_at IS NULL AND ${scope.sql}`,
+         SUM(rp.stage IN ('research_hearing', 'in_house_review', 'review_completed', 'deferred'))             AS under_review_count,
+         SUM(rp.stage IN ('research_hearing', 'in_house_review', 'review_completed', 'deferred')
+             AND COALESCE(rp.submission_type, 'proposal') = 'proposal')                                  AS hearing_count,
+         SUM(rp.stage IN ('research_hearing', 'in_house_review', 'review_completed', 'deferred')
+             AND COALESCE(rp.submission_type, 'proposal') <> 'proposal')                                 AS in_house_count,
+         SUM(rp.stage = 'draft' AND rp.submission_type = 'complete_paper')                          AS saved_count
+       FROM research_proposals rp
+      WHERE rp.deleted_at IS NULL AND ${scope.sql}`,
       scope.params
     );
   }
@@ -229,6 +236,14 @@ class ReviewRepository extends BaseRepository {
     );
   }
 
+  /** Whether the user sits on any panel for this proposal and has not declined. */
+  findActiveAssignment(proposalId, reviewerId) {
+    return this.row(
+      "SELECT id FROM review_assignments WHERE proposal_id = ? AND reviewer_id = ? AND status <> 'declined' LIMIT 1",
+      [proposalId, reviewerId]
+    );
+  }
+
   countMyAssignments(conds, params) {
     return this.value(
       `SELECT COUNT(*) AS total
@@ -242,7 +257,7 @@ class ReviewRepository extends BaseRepository {
   findMyAssignments(conds, params, { perPage, offset }) {
     return this.rows(
       `SELECT a.id, a.proposal_id, a.stage, a.round, a.status, a.due_date, a.submitted_at,
-              rp.title, rp.submission_type, rp.cycle_year, rp.quarter,
+              rp.title, rp.submission_type, rp.cycle_year, rp.quarter, rp.stage AS proposal_stage,
               DATEDIFF(CURDATE(), a.due_date) AS days_past_due,
               r.total_score, r.recommendation
          FROM review_assignments a

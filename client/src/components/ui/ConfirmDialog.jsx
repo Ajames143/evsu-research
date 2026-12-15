@@ -26,6 +26,7 @@ export default function ConfirmDialog({
   danger = false,
   loading = false,
   icon,
+  children,
 }) {
   const defaultIcon = danger ? 'fa-trash-alt' : 'fa-question-circle';
   const iconClass   = icon || defaultIcon;
@@ -66,9 +67,12 @@ export default function ConfirmDialog({
         }}>
           <i className={`fas ${iconClass}`} style={{ color: iconColor, fontSize: '1.15rem' }} />
         </div>
-        <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-sm)', lineHeight: 1.6 }}>
-          {message}
-        </p>
+        <div style={{ flex: 1 }}>
+          <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-sm)', lineHeight: 1.6 }}>
+            {message}
+          </p>
+          {children}
+        </div>
       </div>
     </Modal>
   );

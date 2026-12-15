@@ -1,14 +1,16 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { MISSING_LABELS } from '../../utils/missingFields.js';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import { canFileResearch } from '../../utils/researchFiling.js';
 import { proposalsApi } from '../../api/proposalsApi';
 import FlashMessage from '../../components/ui/FlashMessage.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import AuthorPanel from '../../components/ui/AuthorPanel.jsx';
 import { ProposalDetailSkeleton } from '../../components/ui/Skeleton.jsx';
-import { QUARTERS } from '../../utils/constants.js';
+import { QUARTERS, isFacultyEditLocked, cycleYearOptions } from '../../utils/constants.js';
 import { formatDate } from '../../utils/helpers.js';
 import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 import { useFormOptions } from '../../hooks/useFormOptions.js';
@@ -31,20 +33,7 @@ const EMPTY_CLASSIFICATION = {
   cluster_ids: [], priority_agenda_ids: [], socioeconomic_objective_ids: [],
 };
 
-const MISSING_LABELS = {
-  profile:            'Complete your researcher profile (name and department).',
-  quarter:            'Select the cycle year and quarter.',
-  author:             'Add at least a lead author.',
-  title:              'Enter a research title.',
-  documents:          'Attach the required file for this submission type.',
-  presenter_name:     'Enter the presenter\'s name.',
-  presenter_campus:   'Select the presenter\'s campus.',
-  presenter_college:  'Enter the presenter\'s college.',
-  endorsement:        'Attach the endorsement PDF from the college dean / external campus director.',
-};
 
-const currentYear = new Date().getFullYear();
-const YEAR_OPTIONS = [currentYear - 1, currentYear, currentYear + 1];
 
 const storedPathways = (value) => {
   if (Array.isArray(value)) return value;
@@ -57,7 +46,7 @@ export default function ProposalEdit({ recordEditor } = {}) {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const [editDetails, setEditDetails] = useState(false);
-  const research = useFetch(`/proposals/${id}`, user?.role === 'faculty' && !recordEditor ? { readiness: 1 } : {});
+  const research = useFetch(`/proposals/${id}`, canFileResearch(user) && !recordEditor ? { readiness: 1 } : {});
   const proposal = research.data?.proposal;
   if (recordEditor) {
     if (research.loading || research.error || String(proposal?.id) !== id) {
@@ -79,7 +68,33 @@ export default function ProposalEdit({ recordEditor } = {}) {
   if (research.loading) return <ProposalDetailSkeleton />;
   if (research.error) return <LoadError message={research.error} onRetry={research.refetch} />;
   if (!proposal || String(proposal.id) !== id) return null;
-  if (user?.role === 'faculty' && ['draft', 'revision'].includes(proposal.status)) {
+  // Faculty can't change a record while ORME is reviewing it or once it is closed.
+  if (isFacultyEditLocked(user, proposal)) {
+    const closed = ['rejected', 'terminated'].includes(proposal.stage);
+    return (
+      <div className="content animate-in">
+        <div className="card" role="alert">
+          <h1 className="content__title">This research can't be edited</h1>
+          <p className="content__subtitle">
+            {closed
+              ? 'This research is closed and can no longer be edited.'
+              : 'It is with ORME for review. If something needs to change, ask ORME to return it for revision.'}
+          </p>
+          <Link to={`/research/${id}`} className="btn btn--neutral btn--sm">
+            <i className="fas fa-arrow-left" /> Back to research
+          </Link>
+        </div>
+      </div>
+    );
+  }
+  // A filer working on their own draft gets the filing form. For faculty the API
+  // already limits this to drafts they author; an admin or coordinator with a
+  // faculty profile also manages others' records, so only their own drafts open here.
+  const filesThisDraft = user?.role === 'faculty' || (canFileResearch(user) && (
+    Number(proposal.instructor_id) === Number(user.instructor_id) ||
+    (research.data?.authors || []).some(a => Number(a.instructor_id) === Number(user.instructor_id))
+  ));
+  if (filesThisDraft && ['draft', 'revision'].includes(proposal.status)) {
     const mode = searchParams.get('mode');
     const canTagCoAuthors = Number(proposal.instructor_id) === Number(user.instructor_id);
     if (mode === 'summary') {
@@ -99,10 +114,8 @@ export default function ProposalEdit({ recordEditor } = {}) {
             <p className="content__subtitle">{proposal.title}</p>
           </div>
         </div>
+        {/* Editing a draft fills in what is still missing in its full form. */}
         <div className="stack stack--tight research-form-choices">
-          <Link className="btn btn--lg research-form-choice" data-color="gold" to="?mode=summary">
-            Edit Summary Form
-          </Link>
           <Link className="btn btn--lg research-form-choice" data-color={proposal.submission_type === 'complete_paper' ? 'blue' : 'maroon'} to="?mode=gaps">
             Fill missing fields in {formName}
           </Link>
@@ -305,7 +318,7 @@ function ProposalEditDetails({ id, data, recordEditor }) {
                   <label className="form-label">Cycle Year</label>
                   <select className="form-input" style={inputStyle} value={form.cycle_year} onChange={upd('cycle_year')}>
                     <option value="">Not set</option>
-                    {YEAR_OPTIONS.map(y => <option key={y} value={y}>{y}</option>)}
+                    {cycleYearOptions(form.cycle_year).map(y => <option key={y} value={String(y)}>{y}</option>)}
                   </select>
                 </div>
                 <div className="form-group">

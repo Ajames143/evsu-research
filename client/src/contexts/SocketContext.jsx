@@ -1,8 +1,12 @@
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import { useAuth } from './AuthContext.jsx';
+import api from '../api/axios.js';
 
 const SocketContext = createContext(null);
+
+/** How often an account without a socket checks for new notifications. */
+export const NOTIFICATION_POLL_MS = 60_000;
 
 export function SocketProvider({ children, enabled = true }) {
   const { user } = useAuth();
@@ -72,6 +76,13 @@ export function SocketProvider({ children, enabled = true }) {
       window.dispatchEvent(new CustomEvent('rmeims:proposal_updated', { detail: payload }));
     });
 
+    // Server pushes this to every signed-in socket after a successful write to
+    // verification or research output records (server/middleware/liveChanges.js).
+    // Only the kind of record is named; pages re-fetch via useLiveRefresh.
+    socket.on('data_changed', (payload) => {
+      window.dispatchEvent(new CustomEvent('rmeims:data_changed', { detail: payload }));
+    });
+
     socket.on('connect_error', (err) => {
       console.warn('[Socket] Connection error:', err.message);
     });
@@ -82,6 +93,32 @@ export function SocketProvider({ children, enabled = true }) {
       socketRef.current = null;
       setConnected(false);
     };
+  }, [user, enabled]);
+
+  // An account that runs without a socket (the M&E Officer: the socket also
+  // carries chat, which is outside that workspace) polls instead, and raises
+  // the same 'rmeims:notification' event the socket would for each new arrival.
+  useEffect(() => {
+    if (!user || enabled) return undefined;
+    let newestId = null;
+    let stopped = false;
+    const check = async () => {
+      if (document.hidden) return;
+      try {
+        const { data } = await api.get('/notifications', { params: { page: 1, per_page: 10 } });
+        if (stopped) return;
+        const rows = data?.notifications || [];
+        if (newestId !== null) {
+          rows.filter(n => n.id > newestId).reverse().forEach(n => {
+            window.dispatchEvent(new CustomEvent('rmeims:notification', { detail: n }));
+          });
+        }
+        newestId = Math.max(newestId ?? 0, ...rows.map(n => n.id));
+      } catch { /* the next tick retries; an expired session is handled by axios */ }
+    };
+    check();
+    const timer = setInterval(check, NOTIFICATION_POLL_MS);
+    return () => { stopped = true; clearInterval(timer); };
   }, [user, enabled]);
 
   /** Convenience: check if a given userId is online */
@@ -111,6 +148,9 @@ export function SocketProvider({ children, enabled = true }) {
     </SocketContext.Provider>
   );
 }
+
+/** The socket context, or null outside a SocketProvider (tests, public pages). */
+export const useOptionalSocket = () => useContext(SocketContext);
 
 export const useSocket = () => {
   const ctx = useContext(SocketContext);

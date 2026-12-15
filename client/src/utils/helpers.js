@@ -93,3 +93,14 @@ export function rowNumber(index, meta) {
   const perPage = Number(meta?.per_page) || 0;
   return (page - 1) * perPage + index + 1;
 }
+
+/**
+ * A finished complete paper: one ORME has accepted as completed research.
+ * It is past review and is not evaluated; proposals always are. A paper that
+ * was presented or published elsewhere but is still saved or in review here
+ * is not finished yet, so ORME can still record its outcome.
+ */
+export function isFinishedPaper(record) {
+  return record?.submission_type === 'complete_paper'
+    && (record.stage === 'completed' || record.status === 'completed');
+}

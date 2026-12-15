@@ -7,6 +7,15 @@
   justify-content: flex-end;
 }
 
+.research-output--paginated.card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.research-output--paginated .research-output__actions {
+  padding: var(--space-6) var(--space-6) 0;
+}
+
 .research-output__link[data-track='tech_transfer'] {
   --button-background: #6d28d9;
   --button-hover-background: #5b21b6;

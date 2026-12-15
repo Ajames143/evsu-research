@@ -84,6 +84,8 @@ app.use('/api', apiLimiter);  // Rate limit all API routes
 // file. verifyToken also re-checks that the account is still active, so a
 // deactivated user cannot keep pulling documents with an unexpired token.
 const { verifyToken } = require('./middleware/auth');
+// Successful writes on these routes refresh open pages on other accounts.
+const { liveChanges } = require('./middleware/liveChanges');
 const { authorizeFileAccess } = require('./middleware/fileAccess');
 const { setProtectedUploadHeaders } = require('./middleware/uploadTypes');
 app.use('/uploads', verifyToken, authorizeFileAccess, express.static(
@@ -94,38 +96,40 @@ app.use('/uploads', verifyToken, authorizeFileAccess, express.static(
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth',              require('./routes/auth'));
 app.use('/api/dashboard',         require('./routes/dashboard'));
-app.use('/api/faculty',           require('./routes/faculty'));
-app.use('/api/proposals',         require('./routes/proposals'));
+app.use('/api/faculty', liveChanges('faculty'), require('./routes/faculty'));
+app.use('/api/proposals', liveChanges('research'), require('./routes/proposals'));
 app.use('/api/call-schedules',    require('./routes/callSchedules'));
-app.use('/api/reviews',           require('./routes/reviews'));
+// Review decisions and progress updates move a proposal's stage, so they are
+// research changes as far as open lists and the dashboard are concerned.
+app.use('/api/reviews', liveChanges('research'), require('./routes/reviews'));
 app.use('/api/panel-members',     require('./routes/panelMembers'));
 app.use('/api/rubrics',           require('./routes/rubrics'));
-app.use('/api/progress',          require('./routes/progress'));
+app.use('/api/progress', liveChanges('research'), require('./routes/progress'));
 app.use('/api/monitoring',        require('./routes/monitoring'));
 app.use('/api/reports',           require('./routes/reports'));
 app.use('/api/notifications',     require('./routes/notifications'));
-app.use('/api/users',             require('./routes/users'));
+app.use('/api/users', liveChanges('faculty'), require('./routes/users'));
 app.use('/api/settings',          require('./routes/settings'));
 app.use('/api/categories',        require('./routes/categories'));
 app.use('/api/form-options',      require('./routes/formOptions'));
 app.use('/api/authors',           require('./routes/authors'));
 app.use('/api/chat',              require('./routes/chat'));
-app.use('/api/publications',      require('./routes/publications'));
-app.use('/api/outcomes',          require('./routes/outcomes'));
+app.use('/api/publications', liveChanges('publication'), require('./routes/publications'));
+app.use('/api/outcomes', liveChanges('outcome'), require('./routes/outcomes'));
 app.use('/api/budget',            require('./routes/budget'));
 app.use('/api/ethics',            require('./routes/ethics'));
-app.use('/api/policies',          require('./routes/policies'));
-app.use('/api/dissemination',     require('./routes/dissemination'));
-app.use('/api/tech-transfers',    require('./routes/techTransfer'));
-app.use('/api/commercialization', require('./routes/commercialization'));
+app.use('/api/policies', liveChanges('policy'), require('./routes/policies'));
+app.use('/api/dissemination', liveChanges('presentation'), require('./routes/dissemination'));
+app.use('/api/tech-transfers', liveChanges('tech_transfer'), require('./routes/techTransfer'));
+app.use('/api/commercialization', liveChanges('commercialization'), require('./routes/commercialization'));
 app.use('/api/reminders',         require('./routes/reminders'));
 app.use('/api/audit',             require('./routes/audit'));
 app.use('/api/site-settings',     require('./routes/siteSettings'));
 app.use('/api/research-requirements', require('./routes/researchRequirements'));
 app.use('/api/clearance',             require('./routes/clearance'));
 app.use('/api/certificates',          require('./routes/certificates'));
-app.use('/api/verifications',         require('./routes/verifications'));
-app.use('/api/policy-utilizations',   require('./routes/policyUtilizations'));
+app.use('/api/verifications', liveChanges('verification'), require('./routes/verifications'));
+app.use('/api/policy-utilizations', liveChanges('policy'), require('./routes/policyUtilizations'));
 app.use('/api/update-cycles',         require('./routes/updateCycles'));
 app.use('/api/reporting-periods',     require('./routes/reportingPeriods'));
 // Campuses and schools share one router factory — same resource, two tables.

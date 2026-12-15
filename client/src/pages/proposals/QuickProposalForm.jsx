@@ -7,10 +7,10 @@ import { useToast } from '../../components/ui/Toast.jsx';
 import { useDuplicateCheck } from '../../hooks/useDuplicateCheck.js';
 import { useUnsavedChangesWarning } from '../../hooks/useUnsavedChangesWarning.js';
 import DuplicateWarning from '../../components/proposals/DuplicateWarning.jsx';
-import { QUARTERS } from '../../utils/constants.js';
+import { QUARTERS, cycleYearOptions } from '../../utils/constants.js';
 
 /**
- * Summary Form
+ * Short Form
  *
  * Lets faculty start a proposal or complete paper draft at any time.
  *
@@ -26,6 +26,7 @@ import { QUARTERS } from '../../utils/constants.js';
  */
 
 const MAX_FILES = 5;
+
 const ACCEPTED  = '.pdf,.doc,.docx,.xlsx,.xls';
 
 /* ── File helpers ── */
@@ -267,6 +268,7 @@ export default function QuickProposalForm({ draftData, canTagCoAuthors = true })
   const facultyList = facultyData?.data || [];
 
   const [submissionType, setSubmissionType] = useState(draft?.submission_type || '');
+  const [cycleYear, setCycleYear] = useState(draft?.cycle_year ? String(draft.cycle_year) : '');
   const [quarter, setQuarter] = useState(draft?.quarter ?? '');
   const [title,      setTitle]      = useState(draft?.title || '');
   const [startDate,  setStartDate]  = useState(draft?.start_date?.slice(0, 10) || '');
@@ -320,6 +322,7 @@ export default function QuickProposalForm({ draftData, canTagCoAuthors = true })
       fd.append('title',           title.trim());
       if (draft) fd.append('form_mode', 'summary');
       else fd.append('submission_type', submissionType);
+      if (draft || cycleYear) fd.append('cycle_year', cycleYear);
       if (draft || quarter) fd.append('quarter', quarter);
       if (draft || startDate) fd.append('start_date', startDate);
       if (draft || endDate) fd.append('end_date', endDate);
@@ -344,7 +347,7 @@ export default function QuickProposalForm({ draftData, canTagCoAuthors = true })
       for (const file of files) fd.append('documents', file);
 
       const { data } = await (draft ? proposalsApi.updateDraftForm(draft.id, fd) : proposalsApi.quickCreate(fd));
-      toast.success(draft ? 'Summary Form updated.' : 'Research draft saved.');
+      toast.success(draft ? 'Short Form updated.' : 'Research draft saved.');
       allowNavigation();
       navigate(`/research/${data.id}`);
     } catch (err) {
@@ -360,10 +363,11 @@ export default function QuickProposalForm({ draftData, canTagCoAuthors = true })
   const canAddFiles = !submitting && files.length < fileLimit;
 
   return (
-    <div className="content animate-in">
+    // Same width as the card below, so the title lines up with the fields.
+    <div className="content animate-in" style={{ maxWidth: 'calc(800px + 2 * var(--content-pad-x))', marginInline: 'auto' }}>
       <div className="content__header">
         <div>
-          <h1 className="content__title">Summary Form</h1>
+          <h1 className="content__title">Short Form</h1>
           <p className="content__subtitle">
             {draft ? 'Edit the basic details of your research draft.'
               : 'Save the basic details as a draft. Open the EVSU submission form from the saved record to complete it.'}
@@ -399,6 +403,20 @@ export default function QuickProposalForm({ draftData, canTagCoAuthors = true })
               <option value="" disabled>Select a submission type</option>
               <option value="proposal">Proposal (Research Hearing)</option>
               <option value="complete_paper">Complete Paper (In-House Review)</option>
+            </select>
+          </div>
+
+          <div className="form-group" style={{ marginBottom: 'var(--space-5)' }}>
+            <label className="form-label" htmlFor="qp-cycle-year">Cycle Year</label>
+            <select
+              id="qp-cycle-year"
+              className="form-input"
+              value={cycleYear}
+              onChange={e => setCycleYear(e.target.value)}
+              disabled={submitting}
+            >
+              <option value="">Not set</option>
+              {cycleYearOptions(draft?.cycle_year).map(year => <option key={year} value={String(year)}>{year}</option>)}
             </select>
           </div>
 

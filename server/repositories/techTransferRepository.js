@@ -53,12 +53,12 @@ class TechTransferRepository extends BaseRepository {
     );
   }
 
-  async create(instructorId, columns, values) {
+  async create(instructorId, columns, values, conn) {
     const allColumns = ['instructor_id', ...columns];
     const result = await this.run(
       `INSERT INTO tech_transfers (${allColumns.join(', ')})
        VALUES (${allColumns.map(() => '?').join(', ')})`,
-      [instructorId, ...columns.map(key => values[key])]
+      [instructorId, ...columns.map(key => values[key])], conn
     );
     return result.insertId;
   }

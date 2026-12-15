@@ -199,6 +199,16 @@ describe('PROPOSAL_FILTERS', () => {
   });
 
   describe('track filter', () => {
+    it('searches linked presentation titles alongside submission fields for the presentation track', () => {
+      const { conditions, params } = buildFilters(PROPOSAL_FILTERS, { track: 'presentation', search: 'bridg%' });
+      expect(conditions[0]).toContain('rp.title LIKE ?');
+      expect(conditions[0]).toContain('dr.proposal_id = rp.id');
+      expect(conditions[0]).toContain('dr.deleted_at IS NULL');
+      expect(conditions[0]).toContain('dr.title LIKE ?');
+      expect(params).toEqual(Array(5).fill('%bridg\\%%'));
+      expect(buildFilters(PROPOSAL_FILTERS, { search: 'bridg' }).conditions[0]).not.toContain('dissemination_records');
+    });
+
     it('returns no condition when track is all or empty', () => {
       expect(buildFilters(PROPOSAL_FILTERS, { track: 'all' }).conditions).toEqual([]);
       expect(buildFilters(PROPOSAL_FILTERS, { track: '' }).conditions).toEqual([]);
@@ -210,7 +220,8 @@ describe('PROPOSAL_FILTERS', () => {
       expect(tt.conditions[0]).not.toContain('tech_transfer_potential');
 
       const ongoing = buildFilters(PROPOSAL_FILTERS, { track: 'ongoing' });
-      expect(ongoing.conditions[0]).toContain('rp.stage IN');
+      expect(ongoing.conditions[0]).toContain('rp.stage = "ongoing"');
+      expect(ongoing.conditions[0]).not.toContain('approved');
       expect(ongoing.conditions[0]).toContain('rp.is_ongoing_study');
 
       const policy = buildFilters(PROPOSAL_FILTERS, { track: 'policy' });

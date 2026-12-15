@@ -1,5 +1,10 @@
 const { BaseRepository } = require('../data/BaseRepository');
-const { CAMPUS_EXPR, COLLEGE_EXPR, FILED_AT_EXPR } = require('../domain/proposalFilters');
+/** Research outputs that belong to one study and go when it is deleted. */
+const OUTPUT_TABLES = [
+  'publications', 'dissemination_records', 'tech_transfers',
+  'commercialization_records', 'research_policy_utilizations', 'research_certificates',
+];
+const { CAMPUS_EXPR, COLLEGE_EXPR, FILED_AT_EXPR, DISPLAY_STAGE_EXPR, RESEARCH_STATUS_EXPR, HAS_ACCEPTED_PAPER } = require('../domain/proposalFilters');
 const { periodExpr } = require('../core/analytics');
 
 /** The joins every filtered proposal query shares (see domain/proposalFilters). */
@@ -148,7 +153,12 @@ class ProposalRepository extends BaseRepository {
     return this.rows(
       `SELECT rp.id, rp.title, rp.submission_type, rp.instructor_id, rp.cycle_year, rp.quarter,
               rp.status, rp.stage, rp.progress_percent, rp.budget,
+              ${DISPLAY_STAGE_EXPR} AS display_stage, ${RESEARCH_STATUS_EXPR} AS research_status,
               rp.submitted_at, rp.created_at, rp.start_date, rp.end_date,
+              (CASE WHEN ${HAS_ACCEPTED_PAPER} THEN 1 ELSE 0 END) AS has_accepted_paper,
+              (SELECT sa.name FROM submission_authors sa
+                WHERE sa.proposal_id = rp.id AND sa.author_role = 'lead'
+                ORDER BY sa.sort_order, sa.id LIMIT 1) AS lead_author_name,
               (SELECT GROUP_CONCAT(sa.name ORDER BY sa.sort_order SEPARATOR ', ')
                  FROM submission_authors sa
                 WHERE sa.proposal_id = rp.id AND sa.author_role = 'co') AS co_authors,
@@ -166,7 +176,7 @@ class ProposalRepository extends BaseRepository {
                 ORDER BY pd.created_at DESC LIMIT 1) AS file_size,
               rp.funding_eligible, rp.tech_transfer_potential, rp.commercialization_potential,
               rp.future_plan_pathways, rp.future_plans,
-              (CASE WHEN rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100 AND (rp.stage IN ('approved', 'ongoing') OR rp.is_ongoing_study = 1) THEN 1 ELSE 0 END) AS is_ongoing,
+              (CASE WHEN COALESCE(rp.submission_type, 'proposal') <> 'complete_paper' AND rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100 AND (rp.stage IN ('approved', 'ongoing') OR rp.is_ongoing_study = 1) THEN 1 ELSE 0 END) AS is_ongoing,
               (CASE WHEN EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_tech_transfer,
               (SELECT tt.id FROM tech_transfers tt
                 WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL
@@ -226,8 +236,8 @@ class ProposalRepository extends BaseRepository {
   analyticsTotals(where, params) {
     return this.row(
       `SELECT COUNT(*) AS total,
-              SUM(rp.submission_type = 'proposal' AND rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100) AS proposals,
-              SUM(rp.submission_type = 'complete_paper' OR ((rp.submission_type = 'proposal' OR rp.submission_type IS NULL) AND (rp.stage = 'completed' OR rp.status = 'completed' OR rp.progress_percent >= 100))) AS complete_papers,
+              SUM(COALESCE(rp.submission_type, 'proposal') = 'proposal' AND NOT ${HAS_ACCEPTED_PAPER}) AS proposals,
+              SUM(rp.submission_type = 'complete_paper') AS complete_papers,
               SUM(rp.stage IN ('submitted', 'research_hearing', 'in_house_review', 'review_completed', 'deferred')) AS in_review,
               SUM(rp.stage IN ('approved', 'ongoing', 'completed')) AS approved,
               SUM(rp.stage IN ('approved', 'ongoing', 'completed', 'rejected')) AS decided,
@@ -362,12 +372,13 @@ class ProposalRepository extends BaseRepository {
        )
        SELECT COALESCE(pd.id, rp.id) AS document_id, pd.file_name, pd.file_path, pd.file_size, pd.file_type, pd.created_at AS uploaded_at,
               rp.id AS proposal_id, rp.instructor_id, rp.title, rp.submission_type, rp.stage, rp.status, rp.cycle_year, rp.quarter,
+              ${DISPLAY_STAGE_EXPR} AS display_stage, ${RESEARCH_STATUS_EXPR} AS research_status,
               -- In-House Review (complete paper) fields: the study's own
               -- period and screening answers, plus the DOST Survey's
               -- proposal-level classification. NULL on the proposal track,
               -- which does not ask them.
               rp.start_date, rp.end_date, rp.is_ongoing_study, rp.is_published_study,
-              (CASE WHEN rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100 AND (rp.stage IN ('approved', 'ongoing') OR rp.is_ongoing_study = 1) THEN 1 ELSE 0 END) AS is_ongoing,
+              (CASE WHEN COALESCE(rp.submission_type, 'proposal') <> 'complete_paper' AND rp.stage <> 'completed' AND rp.status <> 'completed' AND COALESCE(rp.progress_percent, 0) < 100 AND (rp.stage IN ('approved', 'ongoing') OR rp.is_ongoing_study = 1) THEN 1 ELSE 0 END) AS is_ongoing,
               (CASE WHEN EXISTS (SELECT 1 FROM tech_transfers tt WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL) THEN 1 ELSE 0 END) AS has_tech_transfer,
               (SELECT tt.id FROM tech_transfers tt
                 WHERE tt.proposal_id = rp.id AND tt.deleted_at IS NULL
@@ -483,7 +494,7 @@ class ProposalRepository extends BaseRepository {
 
   findDetail(proposalId, conn) {
     return this.row(
-      `SELECT rp.*, i.first_name, i.last_name, i.academic_rank AS rank, d.name AS department,
+      `SELECT rp.*, ${DISPLAY_STAGE_EXPR} AS display_stage, ${RESEARCH_STATUS_EXPR} AS research_status, i.first_name, i.last_name, i.academic_rank AS rank, d.name AS department,
               COALESCE(NULLIF(rp.presenter_campus, ''), NULLIF(i.campus, '')) AS monitoring_campus,
               u.email, u.id AS author_user_id
        FROM research_proposals rp
@@ -571,6 +582,10 @@ class ProposalRepository extends BaseRepository {
     );
   }
 
+  countReviews(proposalId) {
+    return this.value('SELECT COUNT(*) FROM reviews WHERE proposal_id = ?', [proposalId]);
+  }
+
   findSdgs(proposalId) {
     return this.rows(
       'SELECT sdg_number, target_code, indicator_code FROM proposal_sdgs WHERE proposal_id = ? ORDER BY sdg_number',
@@ -656,6 +671,32 @@ class ProposalRepository extends BaseRepository {
       conn
     );
     return result.insertId;
+  }
+
+  /** The live complete paper already linked to this proposal, if any. */
+  findLinkedPaper(proposalId, conn) {
+    return this.row(
+      `SELECT id, title, stage FROM research_proposals
+        WHERE parent_proposal_id = ? AND submission_type = 'complete_paper' AND deleted_at IS NULL
+        ORDER BY id LIMIT 1`,
+      [proposalId], conn
+    );
+  }
+
+  /** Every live complete paper started from this proposal. */
+  findLinkedPaperIds(proposalId, conn) {
+    return this.rows(
+      `SELECT id, instructor_id FROM research_proposals
+        WHERE parent_proposal_id = ? AND submission_type = 'complete_paper' AND deleted_at IS NULL`,
+      [proposalId], conn
+    );
+  }
+
+  setParentProposal(proposalId, parentId, conn) {
+    return this.run(
+      'UPDATE research_proposals SET parent_proposal_id = ? WHERE id = ?',
+      [parentId, proposalId], conn
+    );
   }
 
   findOwnerIdentity(instructorId, conn) {
@@ -920,8 +961,22 @@ class ProposalRepository extends BaseRepository {
     );
   }
 
-  softDelete(proposalId) {
-    return this.run('UPDATE research_proposals SET deleted_at=NOW() WHERE id=?', [proposalId]);
+  softDelete(proposalId, conn) {
+    return this.run('UPDATE research_proposals SET deleted_at=NOW() WHERE id=?', [proposalId], conn);
+  }
+
+  /**
+   * Retire a deleted study's research outputs with it (migration 118 did the
+   * same for studies deleted earlier). Policy documents only cite a study, so
+   * they stay.
+   */
+  async softDeleteOutputs(proposalId, conn) {
+    for (const table of OUTPUT_TABLES) {
+      await this.run(
+        `UPDATE ${table} SET deleted_at = NOW() WHERE proposal_id = ? AND deleted_at IS NULL`,
+        [proposalId], conn
+      );
+    }
   }
 
   // ── Notification targets ──────────────────────────────────────────────────

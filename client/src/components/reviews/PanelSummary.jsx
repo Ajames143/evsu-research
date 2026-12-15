@@ -12,8 +12,23 @@ import { REVIEW_RECOMMENDATIONS, ASSIGNMENT_STATUS } from '../../utils/constants
  * Props:
  *   panel   – the /reviews/:id/panel payload
  *   compact – drop the header row, for use inside a modal that has its own
+ *   showScores – false lists the panel only: no panel score, recommendations or
+ *                per-reviewer scores (scoring is hidden while hearings are held outside the system)
  */
-export default function PanelSummary({ panel, compact = false }) {
+/**
+ * Each member's seat, as this card names it. The card lists other people, so it
+ * does not say 'your' (ASSIGNMENT_STATUS is worded for a reviewer's own list).
+ * With scoring off, members score outside the system and never submit here, so
+ * a seat just reads Panel member, or Declined.
+ */
+function seatStatus(status, showScores) {
+  if (status === 'declined') return ASSIGNMENT_STATUS.declined;
+  if (!showScores) return { label: 'Panel member', color: 'var(--text-muted)' };
+  if (status === 'pending') return { label: 'Review pending', color: 'var(--color-warning)' };
+  return ASSIGNMENT_STATUS[status] || { label: status, color: 'var(--text-muted)' };
+}
+
+export default function PanelSummary({ panel, compact = false, showScores = true }) {
   if (!panel) return null;
 
   const {
@@ -37,7 +52,7 @@ export default function PanelSummary({ panel, compact = false }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
 
-      {!compact && (
+      {!compact && showScores && (
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
           <div>
             <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>
@@ -67,7 +82,7 @@ export default function PanelSummary({ panel, compact = false }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
         {reviewers.map(r => {
           const rec = r.recommendation ? REVIEW_RECOMMENDATIONS[r.recommendation] : null;
-          const status = ASSIGNMENT_STATUS[r.status] || { label: r.status, color: 'var(--text-muted)' };
+          const status = seatStatus(r.status, showScores);
           return (
             <div key={r.assignment_id} style={{
               display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap',
@@ -85,19 +100,19 @@ export default function PanelSummary({ panel, compact = false }) {
                 </div>
               </div>
 
-              {rec && (
+              {showScores && rec && (
                 <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: rec.color, whiteSpace: 'nowrap' }}>
                   <i className={`fas ${rec.icon}`} /> {rec.label}
                 </span>
               )}
 
-              <span style={{
+              {showScores && <span style={{
                 fontWeight: 700, fontSize: 'var(--text-sm)', fontVariantNumeric: 'tabular-nums',
                 minWidth: '3.5rem', textAlign: 'right',
                 color: r.total_score == null ? 'var(--text-muted)' : 'var(--text-primary)',
               }}>
                 {r.total_score == null ? '—' : `${r.total_score}%`}
-              </span>
+              </span>}
             </div>
           );
         })}

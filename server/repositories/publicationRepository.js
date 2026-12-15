@@ -56,17 +56,19 @@ class PublicationRepository extends BaseRepository {
   }
 
   async create({ instructorId, coAuthors, title, publicationType, typeFields, indexTypes, status,
-                 publicationStatus = 'published', utilization, publicationYear, publicationDate, url, proposalId = null }) {
+                 publicationStatus = 'published', utilization, publicationYear, publicationDate, url, proposalId = null }, conn) {
     const result = await this.run(
       `INSERT INTO publications
          (instructor_id, co_authors, title, publication_type, journal_name, volume_no, issue_no,
-          publisher, isbn, index_type, status, publication_status, utilization, publication_year, publication_date, url, proposal_id,
+          publisher, isbn, conference_name, conference_date, conference_location,
+          index_type, status, publication_status, utilization, publication_year, publication_date, url, proposal_id,
           created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
       [instructorId, coAuthors, title, publicationType,
        typeFields.journal_name, typeFields.volume_no, typeFields.issue_no,
        typeFields.publisher, typeFields.isbn,
-       indexTypes, status, publicationStatus, utilization, publicationYear, publicationDate, url, proposalId]
+       typeFields.conference_name, typeFields.conference_date, typeFields.conference_location,
+       indexTypes, status, publicationStatus, utilization, publicationYear, publicationDate, url, proposalId], conn
     );
     return result.insertId;
   }
@@ -107,14 +109,19 @@ class PublicationRepository extends BaseRepository {
     return rows.length === ids.length;
   }
 
+  async findCoAuthorIds(pubId, conn) {
+    const rows = await this.rows('SELECT faculty_id FROM publication_co_authors WHERE publication_id = ? ORDER BY faculty_id FOR UPDATE', [pubId], conn);
+    return rows.map(row => row.faculty_id);
+  }
+
   /** Replace a publication's linked co-authors with exactly `ids`. */
-  async setCoAuthors(pubId, ids) {
-    await this.run('DELETE FROM publication_co_authors WHERE publication_id = ?', [pubId]);
+  async setCoAuthors(pubId, ids, conn) {
+    await this.run('DELETE FROM publication_co_authors WHERE publication_id = ?', [pubId], conn);
     if (!ids.length) return;
     await this.run(
       `INSERT INTO publication_co_authors (publication_id, faculty_id)
        VALUES ${ids.map(() => '(?, ?)').join(', ')}`,
-      ids.flatMap(id => [pubId, id])
+      ids.flatMap(id => [pubId, id]), conn
     );
   }
 }

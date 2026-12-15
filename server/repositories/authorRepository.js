@@ -73,6 +73,14 @@ class AuthorRepository extends BaseRepository {
     );
   }
 
+  /** The roster in display order, locked for a renumber. */
+  findOrderForUpdate(proposalId, conn) {
+    return this.rows(
+      'SELECT id, author_role FROM submission_authors WHERE proposal_id = ? ORDER BY sort_order, id FOR UPDATE',
+      [proposalId], conn
+    );
+  }
+
   setSortOrder(authorId, proposalId, sortOrder, conn) {
     return this.run(
       'UPDATE submission_authors SET sort_order=? WHERE id=? AND proposal_id=?',

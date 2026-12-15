@@ -1,6 +1,6 @@
 import { useFetch } from '../hooks/useFetch.js';
 import LoadError from '../components/ui/LoadError.jsx';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { techTransferApi } from '../api/techTransferApi';
 import VerificationBadge from '../components/ui/VerificationBadge.jsx';
@@ -13,6 +13,8 @@ import FlashMessage from '../components/ui/FlashMessage.jsx';
 import Pagination from '../components/ui/Pagination.jsx';
 import { formatDate } from '../utils/helpers.js';
 import EmptyState from '../components/ui/EmptyState.jsx';
+import { useLiveRefresh } from '../hooks/useLiveRefresh.js';
+import { reportRefreshError } from '../utils/backgroundRefresh.js';
 import {
   TECH_TRANSFER_STAGES, TECH_TRANSFER_STAGE_ORDER, IP_TYPES, IP_STATUSES, TRANSFER_MODES,
   PARTNER_TYPES, TECH_TRANSFER_STATUS, TECH_TRANSFER_STATUS_COLORS,
@@ -112,8 +114,11 @@ export default function TechTransfer({ recordEditor } = {}) {
   const [confirmTarget, setConfirmTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const fetchRecords = useCallback(() => {
-    setLoading(true);
+  // silent: a live refresh keeps the current rows instead of flashing the loader.
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const fetchRecords = useCallback(({ silent = false, background = false } = {}) => {
+    if (!silent && !background) setLoading(true);
     const params = { page, per_page: 20 };
     if (search) params.search = search;
     if (stageFilter) params.stage = stageFilter;
@@ -122,13 +127,20 @@ export default function TechTransfer({ recordEditor } = {}) {
 
     techTransferApi.list(params)
       .then(r => { setRecords(r.data.data || []); setMeta(r.data.meta || null); })
-      .catch(e => setError(e.response?.data?.error || 'Failed to load technology transfer records.'))
+      .catch(e => {
+        // A live (silent) or after-save (background) refresh keeps the rows on
+        // screen; only the after-save one reports the failure.
+        if (background) reportRefreshError(toastRef.current, e);
+        else if (!silent) setError(e.response?.data?.error || 'Failed to load technology transfer records.');
+      })
       .finally(() => setLoading(false));
   }, [page, search, stageFilter, statusFilter, requestedProposalId]);
 
   useEffect(() => {
     if (!recordEditor) fetchRecords();
   }, [fetchRecords, recordEditor]);
+  // Another account added, edited, verified or returned a record.
+  useLiveRefresh(['tech_transfer', 'verification'], () => { if (!recordEditor) fetchRecords({ silent: true }); });
   useEffect(() => {
     if (!recordEditor) document.title = 'Technology Transfer | EVSU RMEIMS';
   }, [recordEditor]);
@@ -243,7 +255,7 @@ export default function TechTransfer({ recordEditor } = {}) {
         recordEditor.onSaved();
       } else {
         setModalOpen(false);
-        fetchRecords();
+        fetchRecords({ background: true });
       }
     } catch (err) {
       setFormError(err.response?.data?.error || 'Failed to save record.');
@@ -256,7 +268,7 @@ export default function TechTransfer({ recordEditor } = {}) {
       await techTransferApi.remove(confirmTarget.id);
       toast.success('Record deleted.');
       setConfirmTarget(null);
-      fetchRecords();
+      fetchRecords({ background: true });
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to delete record.');
     } finally { setDeleting(false); }

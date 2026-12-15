@@ -165,7 +165,7 @@ async function remindReviewsDueSoon() {
       title: 'Review Due Soon',
       message: `Your review of "${row.proposal_title}" is due ${row.due_date.toISOString().slice(0, 10)}.`,
       icon: 'fa-clipboard-check',
-      link: '/reviews',
+      link: '/reviews?tab=mine',
       category: 'proposal_updates',
     });
     await markSent('review_due', 'review_assignment', row.id);
@@ -182,7 +182,7 @@ async function remindOverdueReviews() {
       title: 'Review Overdue',
       message: `Your review of "${row.proposal_title}" is ${row.days_overdue} day(s) overdue.`,
       icon: 'fa-triangle-exclamation',
-      link: '/reviews',
+      link: '/reviews?tab=mine',
       category: 'proposal_updates',
     });
     await markSent('review_overdue', 'review_assignment', row.id);

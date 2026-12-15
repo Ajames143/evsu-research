@@ -13,7 +13,7 @@ class AuthRepository extends BaseRepository {
    */
   findSessionUser(userId) {
     return this.row(
-      'SELECT id, role, position, scope_campus, scope_college, is_active, deleted_at, token_version FROM users WHERE id = ?',
+      'SELECT id, role, position, scope_campus, scope_college, scope_department_id, linked_faculty_id, is_active, deleted_at, token_version FROM users WHERE id = ?',
       [userId]
     );
   }
@@ -45,13 +45,15 @@ class AuthRepository extends BaseRepository {
   findActiveByEmail(email) {
     return this.row(
       `SELECT u.*, i.id AS instructor_id,
-              COALESCE(i.first_name, erp.first_name, ercp.first_name) AS first_name,
-              COALESCE(i.last_name, erp.last_name, ercp.last_name) AS last_name,
-              i.photo
+              COALESCE(i.first_name, erp.first_name, ercp.first_name, mop.first_name, ap.first_name) AS first_name,
+              COALESCE(i.last_name, erp.last_name, ercp.last_name, mop.last_name, ap.last_name) AS last_name,
+              COALESCE(i.photo, ap.photo) AS photo
          FROM users u
          LEFT JOIN faculty i ON u.id = i.user_id
          LEFT JOIN external_reviewer_profiles erp ON u.id = erp.user_id
          LEFT JOIN ethics_reviewer_profiles ercp ON u.id = ercp.user_id
+         LEFT JOIN monitoring_officer_profiles mop ON u.id = mop.user_id
+         LEFT JOIN account_profiles ap ON u.id = ap.user_id
         WHERE u.email = ? AND u.is_active = 1 AND u.deleted_at IS NULL`,
       [email]
     );
@@ -70,7 +72,7 @@ class AuthRepository extends BaseRepository {
   }
 
   listDepartments() {
-    return this.rows('SELECT id,name,college FROM departments ORDER BY name');
+    return this.rows('SELECT id,name,college,campus FROM departments ORDER BY name');
   }
 
   async createAccount({ email, passwordHash }, conn) {

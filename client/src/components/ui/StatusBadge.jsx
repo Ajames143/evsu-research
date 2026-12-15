@@ -1,4 +1,4 @@
-import { stageLabel } from '../../utils/constants.js';
+import { stageLabel, researchStatusLabel } from '../../utils/constants.js';
 
 const STATUS_MAP = {
   draft:             { label: 'Draft',             color: 'var(--text-muted)',    bg: 'var(--border-color-subtle)' },
@@ -7,6 +7,9 @@ const STATUS_MAP = {
   research_hearing:  { label: 'For Research Hearing', color: 'var(--color-accent)', bg: 'var(--color-accent-light)' },
   in_house_review:   { label: 'For In-House Review',  color: 'var(--color-accent)', bg: 'var(--color-accent-light)' },
   review_completed:  { label: 'Hearing Completed', color: 'var(--color-accent)',  bg: 'var(--color-accent-light)' },
+  presented:         { label: 'Presented',         color: 'var(--color-info)',    bg: 'var(--color-info-light)' },
+  published:         { label: 'Published',         color: 'var(--color-success)', bg: 'var(--color-success-light)' },
+  presented_published: { label: 'Presented & Published', color: 'var(--color-success)', bg: 'var(--color-success-light)' },
   deferred:          { label: 'Deferred',          color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },
   suspended:         { label: 'Suspended',         color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },
   terminated:        { label: 'Terminated',        color: 'var(--color-danger)',  bg: 'var(--color-danger-light)' },
@@ -52,7 +55,7 @@ const STATUS_MAP = {
  *
  * Never define a local StatusBadge in a page file; use this component instead.
  */
-export default function StatusBadge({ status, active, kind, submissionType }) {
+export default function StatusBadge({ status, active, kind, submissionType, label }) {
   // Boolean active/inactive shorthand
   if (active !== undefined) {
     const cfg = active
@@ -74,8 +77,14 @@ export default function StatusBadge({ status, active, kind, submissionType }) {
   // Workflow-status string
   const base = STATUS_MAP[status] || { label: status ?? '—', color: 'var(--text-muted)', bg: 'var(--border-color-subtle)' };
   // A research record's stage uses the Version 1 stage names ("Not Approved",
-  // "Accepted as Completed Research"), which differ by submission type.
-  const cfg = kind === 'stage' ? { ...base, label: stageLabel(status, submissionType) } : base;
+  // "For Research Hearing"). A complete paper names its Status filter bucket
+  // instead ("Completed", "Under Hearing / Review"), matching that filter.
+  // A saved complete paper reads Saved until ORME accepts it.
+  const stageText = submissionType === 'complete_paper'
+    ? (status === 'draft' ? 'Saved' : researchStatusLabel(status))
+    : stageLabel(status, submissionType);
+  // label: a page that names the step its own way (the review queue) keeps the stage's colour.
+  const cfg = label ? { ...base, label } : kind === 'stage' ? { ...base, label: stageText } : base;
   return (
     <span style={{
       display: 'inline-flex', alignItems: 'center', gap: 4,

@@ -18,7 +18,7 @@ vi.mock('../../hooks/useFetch.js', () => ({ useFetch }));
 vi.mock('../../hooks/useDuplicateCheck.js', () => ({
   useDuplicateCheck: () => ({ duplicates: [], checking: false }),
 }));
-vi.mock('../../components/ui/Toast.jsx', () => ({ useToast: () => ({ success: vi.fn() }) }));
+vi.mock('../../components/ui/Toast.jsx', () => ({ useToast: () => ({ success: vi.fn() }), useOptionalToast: () => null }));
 vi.mock('./ResearchList.jsx', () => ({ default: () => null }));
 vi.mock('./OngoingResearch.jsx', () => ({ default: () => null }));
 vi.mock('../../components/ui/AuthorPanel.jsx', () => ({ default: () => null }));
@@ -59,14 +59,14 @@ it.each(reviewForms)('opens the original %s form after choosing to fill missing 
     },
   } : {});
   renderResearch('/research/42/edit');
-  expect(screen.getByRole('link', { name: 'Edit Summary Form' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Edit Short Form' })).toBeNull();
   fireEvent.click(screen.getByRole('link', { name: `Fill missing fields in ${formName}` }));
   expect(await screen.findByRole('heading', { name: `${type} draft form` })).toBeInTheDocument();
   expect(screen.getByText('Coastal monitoring study')).toBeInTheDocument();
   expect(useFetch).toHaveBeenCalledWith('/proposals/42', { readiness: 1 });
 });
 
-it('edits the saved Summary Form and clears an optional field on the same draft', async () => {
+it('edits the saved Short Form and clears an optional field on the same draft', async () => {
   useFetch.mockImplementation(url => url === '/proposals/42' ? {
     data: {
       proposal: {
@@ -81,10 +81,9 @@ it('edits the saved Summary Form and clears an optional field on the same draft'
     },
   } : {});
   updateDraftForm.mockResolvedValue({ data: { id: 42 } });
-  renderResearch('/research/42/edit');
-  fireEvent.click(screen.getByRole('link', { name: 'Edit Summary Form' }));
+  renderResearch('/research/42/edit?mode=summary');
 
-  expect(screen.getByRole('heading', { name: 'Summary Form' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Short Form' })).toBeInTheDocument();
   expect(screen.getByRole('combobox', { name: 'Submission type' })).toBeDisabled();
   expect(screen.getByRole('combobox', { name: 'Quarter' })).toHaveValue('3');
   expect(screen.getByLabelText('Start Date')).toHaveValue('2026-08-01');
@@ -104,10 +103,10 @@ it('edits the saved Summary Form and clears an optional field on the same draft'
   expect(payload.getAll('documents')).toEqual([]);
 });
 
-it.each(reviewForms)('saves Summary Form as a %s draft', async (_, type) => {
+it.each(reviewForms)('saves Short Form as a %s draft', async (_, type) => {
   quickCreate.mockReset().mockResolvedValue({ data: { id: 42 } });
   renderResearch('/research/hub?view=add');
-  fireEvent.click(screen.getByRole('link', { name: 'Summary Form' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Short Form' }));
   fireEvent.change(await screen.findByRole('textbox', { name: /title/i }), {
     target: { value: 'Coastal monitoring study' },
   });

@@ -6,14 +6,12 @@ import { ACADEMIC_RANKS } from '../../utils/constants.js';
 import { formatDate } from '../../utils/helpers.js';
 import { useOrgUnits } from '../../hooks/useOrgUnits.js';
 import { useFetch } from '../../hooks/useFetch.js';
+import Pagination, { DEFAULT_TABLE_PAGE_SIZE, TABLE_PAGE_SIZES } from '../../components/ui/Pagination.jsx';
 import { useFilters } from '../../hooks/useFilters.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import LoadError from '../../components/ui/LoadError.jsx';
 
-/* Rows per page — the roster only pages once it outgrows the chosen size.
-   Capped at 100 because that is the server's own per_page ceiling. */
-const PER_PAGE_OPTIONS = [25, 50, 100];
-const DEFAULT_PER_PAGE = 25;
+/* Rows per page (TABLE_PAGE_SIZES) is capped at 100, the server's own per_page ceiling. */
 const DIRECTORY_FILTERS = {
   search: 'text', department: 'value', campus: 'value', academic_rank: 'value', status: 'value', sort: 'value',
 };
@@ -231,7 +229,7 @@ export default function FacultyList() {
   const setRank = value => filters.set('academic_rank', value);
   const setStatus = value => filters.set('status', value);
   const { setPage } = filters;
-  const [perPage, setPerPage] = useState(DEFAULT_PER_PAGE);
+  const [perPage, setPerPage] = useState(DEFAULT_TABLE_PAGE_SIZE);
   const { data, loading, error, refetch } = useFetch('/faculty', { ...filters.params, per_page: perPage });
   const { data: departmentData } = useFetch('/faculty/meta/departments');
   const departments = departmentData ?? [];
@@ -334,10 +332,7 @@ export default function FacultyList() {
       </div>
 
       {!loading && (
-        <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          gap: 12, marginBottom: 16, fontSize: '0.8rem', color: '#6B7280', flexWrap: 'wrap',
-        }}>
+        <div style={{ marginBottom: 16, fontSize: '0.8rem', color: '#6B7280' }}>
           <span>
             {total > perPage ? (
               <>Showing <strong>{pageStart + 1}–{pageStart + pageFaculty.length}</strong> of {total} faculty</>
@@ -345,20 +340,6 @@ export default function FacultyList() {
               <>Showing <strong>{total}</strong> faculty</>
             )}
           </span>
-
-          {total > PER_PAGE_OPTIONS[0] && (
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
-              Rows per page
-              <select
-                className="form-select"
-                value={perPage}
-                onChange={e => { setPerPage(Number(e.target.value)); setPage(1); }}
-                style={{ width: 'auto', padding: '4px 26px 4px 10px', fontSize: '0.8rem' }}
-              >
-                {PER_PAGE_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
-              </select>
-            </label>
-          )}
         </div>
       )}
 
@@ -401,45 +382,16 @@ export default function FacultyList() {
           </table>
           </div>
 
-          {totalPages > 1 && (
-            <div style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              gap: 12, padding: '12px 16px', borderTop: '1px solid #E5E7EB', flexWrap: 'wrap',
-            }}>
-              <span style={{ fontSize: '0.8rem', color: '#6B7280' }}>
-                Page {safePage} of {totalPages}
-              </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => setPage(p => Math.max(1, p - 1))}
-                  disabled={safePage === 1}
-                >
-                  <i className="fas fa-chevron-left" style={{ marginRight: 6 }} />Previous
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map(n => (
-                  <button
-                    key={n}
-                    type="button"
-                    className={`btn btn--sm ${n === safePage ? 'btn--primary' : 'btn--ghost'}`}
-                    onClick={() => setPage(n)}
-                    aria-current={n === safePage ? 'page' : undefined}
-                    style={{ minWidth: 32 }}
-                  >
-                    {n}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                  disabled={safePage === totalPages}
-                >
-                  Next<i className="fas fa-chevron-right" style={{ marginLeft: 6 }} />
-                </button>
-              </div>
-            </div>
+          {/* Same rule as the Research, Verification and Monitoring tables: the
+              footer appears past 25 faculty; page buttons follow whenever the
+              rows outgrow the chosen page size (so past 100, even at 100 per page). */}
+          {total > DEFAULT_TABLE_PAGE_SIZE && (
+            <Pagination
+              meta={{ page: safePage, last_page: totalPages, per_page: perPage }}
+              onPageChange={setPage}
+              pageSizeOptions={TABLE_PAGE_SIZES}
+              onPageSizeChange={size => { setPerPage(size); setPage(1); }}
+            />
           )}
         </div>
       )}

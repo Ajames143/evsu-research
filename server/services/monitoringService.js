@@ -2,7 +2,15 @@ const monitoring = require('../repositories/monitoringRepository');
 const { OPEN_DEADLINE, PENDING_EVALUATION } = monitoring;
 const { parsePagination, buildMeta } = require('../core/pagination');
 const { buildFilters, toWhere } = require('../core/filters');
-const { PROPOSAL_FILTERS, ACTIVE_STAGES, STALE_DAYS } = require('../domain/proposalFilters');
+const { PROPOSAL_FILTERS, ACTIVE_STAGES, STALE_DAYS, STAGES, DISPLAY_STAGE_EXPR, COUNTED_ONCE } = require('../domain/proposalFilters');
+
+/** Research with at least one publication ORME has verified. */
+const VERIFIED_PUBLICATION = `EXISTS (SELECT 1 FROM publications pub
+  WHERE pub.proposal_id = rp.id AND pub.deleted_at IS NULL AND pub.verification_status = 'verified')`;
+
+/** The officer's Stage filter matches the stage shown, so Presented/Published work too. */
+const DISPLAY_STAGES = [...STAGES, 'presented', 'published'];
+const { evaluationFilters, toDateString } = require('../domain/evaluationFollowUp');
 
 /**
  * Monitoring & Evaluation — the admin's single view over both submission
@@ -27,10 +35,24 @@ const { PROPOSAL_FILTERS, ACTIVE_STAGES, STALE_DAYS } = require('../domain/propo
  * owns the "stale" rule (ACTIVE_STAGES past STALE_DAYS) shared with the rows.
  */
 function buildMonitoringFilters(query) {
-  const { conditions, params } = buildFilters(PROPOSAL_FILTERS, query);
-  conditions.unshift('rp.deleted_at IS NULL');
+  const { stage, ...rest } = query || {};
+  // Monitoring counts only publications ORME has verified, so here the
+  // Publication output means a verified one. The shared track filter (Research
+  // list, Reports) still counts any linked publication.
+  const verifiedPublications = String(rest.track ?? '').trim() === 'publication';
+  const { conditions, params } = buildFilters(PROPOSAL_FILTERS, rest, { omit: verifiedPublications ? ['track'] : [] });
+  if (verifiedPublications) conditions.push(VERIFIED_PUBLICATION);
+  if (DISPLAY_STAGES.includes(stage)) {
+    conditions.push(`(${DISPLAY_STAGE_EXPR}) = ?`);
+    params.push(stage);
+  }
+  conditions.unshift('rp.deleted_at IS NULL', COUNTED_ONCE);
   if (query?.deadline === 'overdue') conditions.push(`${OPEN_DEADLINE} AND rp.end_date < CURDATE()`);
   if (query?.evaluation === 'pending') conditions.push(PENDING_EVALUATION);
+  for (const filter of evaluationFilters(query)) {
+    conditions.push(filter.condition);
+    params.push(...filter.params);
+  }
   const pathway = query?.planned_pathway;
   if (typeof pathway === 'string' && pathway.trim()) {
     conditions.push(`JSON_CONTAINS(
@@ -55,9 +77,13 @@ const MonitoringService = {
   async list(query) {
     const pagination = parsePagination(query, { defaultPerPage: 25, maxPerPage: 100 });
     const { where, params } = buildMonitoringFilters(query);
+    const search = Array.isArray(query?.search) ? query.search[0] : query?.search;
+    const presentationSearch = String(query?.track).trim() === 'presentation'
+      ? String(search ?? '').trim()
+      : undefined;
 
     const total = await monitoring.count(where, params);
-    const rows  = await monitoring.findPage(where, params, pagination);
+    const rows  = await monitoring.findPage(where, params, { ...pagination, orderById: true, presentationSearch });
 
     return {
       // Derived here rather than in the page, so the "needs attention" rule has
@@ -65,6 +91,7 @@ const MonitoringService = {
       data: rows.map(r => ({
         ...r,
         is_stale: ACTIVE_STAGES.includes(r.stage) && r.days_in_stage > STALE_DAYS,
+        follow_up_due: toDateString(r.follow_up_due),
       })),
       meta: {
         ...buildMeta(total, pagination),

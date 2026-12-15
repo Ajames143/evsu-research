@@ -3,20 +3,24 @@ import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useFetch } from '../../hooks/useFetch.js';
+import { useLiveRefresh, OUTPUT_ENTITIES } from '../../hooks/useLiveRefresh.js';
 import { OUTPUT_RECORD_TRACKS, useResearchOutputs, useResearchTrack } from '../../hooks/useResearchOutputs.js';
 import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import DateRangeFilter from '../../components/ui/DateRangeFilter.jsx';
-import ResearchTrackDropdown from '../../components/ui/ResearchTrackDropdown.jsx';
+import ResearchTrackDropdown, { NON_OUTPUT_TRACKS } from '../../components/ui/ResearchTrackDropdown.jsx';
 import ResearchStatusDropdown from '../../components/ui/ResearchStatusDropdown.jsx';
 import QuarterYearFilter from '../../components/ui/QuarterYearFilter.jsx';
 import { formatDate } from '../../utils/helpers.js';
 import { isProposalEndingSoon } from '../../utils/proposalDeadline.js';
 import NewSubmissionButton from '../../components/proposals/NewSubmissionButton.jsx';
-import FuturePlansActionMenu from '../../components/proposals/FuturePlansActionMenu.jsx';
+import FuturePlansActionMenu, { isFinishedResearch, isSavedPaper } from '../../components/proposals/FuturePlansActionMenu.jsx';
 import AcademicRankFilter from '../../components/proposals/AcademicRankFilter.jsx';
+import CampusDepartmentFilter from '../../components/proposals/CampusDepartmentFilter.jsx';
 import ResearchOutputResults from '../../components/proposals/ResearchOutputResults.jsx';
 import Modal from '../../components/ui/Modal.jsx';
+import Pagination, { DEFAULT_TABLE_PAGE_SIZE, TABLE_PAGE_SIZES } from '../../components/ui/Pagination.jsx';
 import { proposalsApi } from '../../api/proposalsApi.js';
+import { isFacultyEditLocked, isPaperInReview } from '../../utils/constants.js';
 
 const UPDATE_REQUEST_TEMPLATES = [
   'Kindly update your research progress and milestone status.',
@@ -42,8 +46,13 @@ const BUCKETS = [
   { key: 'draft', label: 'Draft', statuses: ['draft'] },
   { key: 'submitted', label: 'Submitted', statuses: ['submitted'] },
   { key: 'under_review', label: 'Under Hearing / Review', statuses: ['research_hearing', 'in_house_review', 'review_completed', 'deferred', 'revision'] },
-  { key: 'ongoing', label: 'Ongoing', statuses: ['approved', 'ongoing', 'suspended'] },
+  // Approved is its own group: a proposal joins Ongoing once it is marked Ongoing.
+  { key: 'approved', label: 'Approved', statuses: ['approved'] },
+  { key: 'ongoing', label: 'Ongoing', statuses: ['ongoing', 'suspended'] },
   { key: 'completed', label: 'Completed', statuses: ['completed'] },
+  { key: 'presented', label: 'Presented', statuses: ['presented'] },
+  { key: 'published', label: 'Published', statuses: ['published'] },
+  { key: 'presented_published', label: 'Presented & Published', statuses: ['presented_published'] },
   { key: 'rejected', label: 'Not Approved', statuses: ['rejected', 'terminated'] },
 ];
 
@@ -54,8 +63,21 @@ const BUCKET_TITLES = {
   under_review: 'Research Under Hearing / Review',
   ongoing: 'Ongoing Research',
   completed: 'Completed Research',
+  presented: 'Presented Research',
+  published: 'Published Research',
+  presented_published: 'Presented & Published Research',
   rejected: 'Not Approved Research',
 };
+
+const TYPE_TEXT = {
+  all: { title: 'All Research', oversight: 'All research proposals, complete papers, and linked research outputs in one view.', own: 'All your proposals, complete papers, and linked research outputs in one view.', noun: 'research record', plural: 'research records' },
+  proposal: { title: 'Proposals', oversight: 'All research proposals and their current stage in the review pipeline.', own: 'Your research proposals and their current review progress.', noun: 'proposal', plural: 'proposals' },
+  complete_paper: { title: 'Complete Papers', oversight: 'Complete papers ORME accepted: completed, presented, published, or both.', own: 'Your accepted complete papers: completed, presented, published, or both.', noun: 'complete paper', plural: 'complete papers' },
+  ongoing: { title: 'Ongoing Research', oversight: 'All actively ongoing research projects currently in progress.', own: 'Your actively ongoing research projects currently in progress.', noun: 'ongoing project', plural: 'ongoing research projects' },
+};
+
+/** The statuses the Complete Papers tab offers; another status in the URL is dropped. */
+const ACCEPTED_PAPER_BUCKETS = ['all', 'completed', 'presented', 'published', 'presented_published'];
 
 const STATUS_BUCKET = {};
 for (const b of BUCKETS) {
@@ -70,7 +92,7 @@ const SUBMISSION_TYPES = [
 ];
 
 const TRACK_FILTERS = [
-  { key: 'all', label: 'Research Output' },
+  { key: 'all', label: 'All Pathways' },
   { key: 'ongoing', label: 'Ongoing' },
   { key: 'publication', label: 'Publication' },
   { key: 'policy', label: 'Policies' },
@@ -80,30 +102,22 @@ const TRACK_FILTERS = [
   { key: 'presentation', label: 'Presentation' },
 ];
 
-function hasFinalOutcome(proposal) {
-  return Boolean(
-    proposal.has_tech_transfer ||
-    proposal.has_policy ||
-    proposal.has_commercialization ||
-    proposal.has_publication ||
-    proposal.has_presentation ||
-    proposal.funding_eligible
-  );
-}
-
-function TrackBadges({ proposal }) {
+function ResearchStatusBadges({ proposal, displayStage, isPaper }) {
   const hasTechTransfer = Boolean(proposal.has_tech_transfer);
   const hasPolicy = Boolean(proposal.has_policy);
   const hasCommercialization = Boolean(proposal.has_commercialization);
-  const hasPublication = Boolean(proposal.has_publication);
+  // A complete paper still in review shows neither Published nor Presented yet.
+  const inReview = isPaperInReview(proposal);
+  const hasPublication = Boolean(proposal.has_publication) && !['published', 'presented_published'].includes(displayStage) && !inReview;
   const hasFunding = Boolean(proposal.funding_eligible);
-  const hasPresentation = Boolean(proposal.has_presentation);
+  // Presented is a complete-paper output. A proposal's presentation is its own
+  // hearing, so it never earns the tag; a paper already showing Presented or
+  // Ongoing as its status doesn't repeat it.
+  const hasPresentation = isPaper && Boolean(proposal.has_presentation) && !['presented', 'presented_published', 'ongoing'].includes(displayStage) && !inReview;
 
-  if (!hasTechTransfer && !hasPolicy && !hasCommercialization && !hasPublication && !hasFunding && !hasPresentation) {
-    return null;
-  }
+  const hasOutcome = hasTechTransfer || hasPolicy || hasCommercialization || hasPublication || hasFunding || hasPresentation;
 
-  return (
+  const outcomeBadges = hasOutcome && (
     <div aria-label="Research outcomes" style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 7 }}>
       {hasTechTransfer && (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 6px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 600, background: 'rgba(139,92,246,0.12)', color: '#7c3aed' }}>
@@ -137,12 +151,42 @@ function TrackBadges({ proposal }) {
       )}
     </div>
   );
+
+  return (
+    <>
+      <StatusBadge kind="stage" status={displayStage} submissionType={isPaper ? 'complete_paper' : 'proposal'} />
+      {/* Readiness is for a draft headed to its hearing or In-House Review; a paper
+          already presented or published elsewhere needs no submission here. */}
+      {displayStage === 'draft' && !(isPaper && (proposal.has_presentation || proposal.has_publication
+        || ['presented', 'published'].includes(proposal.display_stage)))
+        && <DraftProgress readiness={proposal.submission_readiness} />}
+      {outcomeBadges}
+    </>
+  );
 }
 
-function bucketOf(proposal) {
-  const key = proposal.stage || proposal.status || 'draft';
-  return STATUS_BUCKET[key] || 'draft';
+/** How far a draft is toward passing the Submit gate (required fields done / total). */
+function DraftProgress({ readiness }) {
+  if (!readiness?.total) return null;
+  const percent = Math.floor(100 * readiness.completed / readiness.total);
+  const label = `${readiness.completed} of ${readiness.total} required items complete`;
+  return (
+    <div style={{ marginTop: 7, maxWidth: 180 }} title={label}>
+      <div className="progress progress--sm" role="progressbar" aria-label="Draft progress"
+        aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-valuetext={label}>
+        <div className={`progress__bar${percent === 100 ? ' progress-bar__fill--complete' : ''}`} style={{ width: `${percent}%` }} />
+      </div>
+      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: 3 }}>
+        {percent === 100 ? 'Ready to submit' : `${percent}% complete · ${readiness.completed}/${readiness.total}`}
+      </div>
+    </div>
+  );
 }
+
+// research_status: a complete paper reads its stage (draft = Saved) until ORME accepts it, then
+// Completed, Presented or Published (server RESEARCH_STATUS_EXPR).
+const displayStageOf = proposal => proposal.research_status || proposal.display_stage || proposal.stage || proposal.status || 'draft';
+const bucketOf = proposal => STATUS_BUCKET[displayStageOf(proposal)] || 'draft';
 
 /* Show co-author names or a muted "None" label. */
 function CoAuthorCell({ value, currentUserName }) {
@@ -276,13 +320,22 @@ export default function OngoingResearch() {
     normalizeSubmissionType(searchParams.get('type') || searchParams.get('submission_type'))
   );
   const [bucket, setBucket] = useState(() => normalizeBucket(searchParams.get('status')));
-  const [track, setTrack] = useResearchTrack();
+  const [requestedTrack, setTrack] = useResearchTrack();
+  // Research Output lists outputs only, so an old Ongoing or Funding link opens
+  // the whole list rather than a filter the pathway menu no longer offers.
+  // Pathways are complete-paper outputs: the Proposals tab has no Pathway
+  // filter, so a pathway picked on another tab does not carry over to it.
+  const track = submissionType === 'proposal' || NON_OUTPUT_TRACKS.includes(requestedTrack) ? 'all' : requestedTrack;
   const [academicRank, setAcademicRank] = useState('all');
+  const [campus, setCampus] = useState('all');
+  const [department, setDepartment] = useState('all');
   const [year, setYear] = useState('all');
   const [quarter, setQuarter] = useState('all');
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [page, setPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_TABLE_PAGE_SIZE);
   const [requestUpdateTarget, setRequestUpdateTarget] = useState(null);
   const [requestUpdateMessage, setRequestUpdateMessage] = useState('');
   const [requestUpdateSaving, setRequestUpdateSaving] = useState(false);
@@ -332,6 +385,10 @@ export default function OngoingResearch() {
     document.title = 'Research | EVSU RMEIMS';
   }, []);
 
+  useEffect(() => {
+    setPage(1);
+  }, [submissionType, bucket, track, academicRank, campus, department, year, quarter, search, dateFrom, dateTo, rowsPerPage]);
+
   const handleSubmissionTypeChange = (newType) => {
     setSubmissionType(newType);
     setSearchParams(prev => {
@@ -341,6 +398,13 @@ export default function OngoingResearch() {
         next.delete('submission_type');
       } else {
         next.set('type', newType);
+      }
+      // A draft proposal can be Presented, so only the Ongoing view drops it.
+      if ((newType === 'ongoing' && ['presented', 'published', 'presented_published'].includes(bucket)) ||
+        (newType === 'proposal' && ['published', 'presented_published'].includes(bucket)) ||
+        // Complete Papers offers only the accepted papers' statuses.
+        (newType === 'complete_paper' && !ACCEPTED_PAPER_BUCKETS.includes(bucket))) {
+        next.delete('status');
       }
       return next;
     }, { replace: true });
@@ -359,7 +423,7 @@ export default function OngoingResearch() {
     }, { replace: true });
   };
 
-  const { data, loading, error, refetch } = useFetch(
+  const { data, loading, error, refetch, refresh } = useFetch(
     '/proposals',
     { per_page: 100, sort: 'created_at', order: 'desc' },
     { allPages: true },
@@ -371,109 +435,149 @@ export default function OngoingResearch() {
     return () => window.removeEventListener('rmeims:proposal_updated', onProposalUpdated);
   }, [refetch]);
 
-  const proposals = data?.data || [];
+  // Research outputs or verification changed on another account: refresh the
+  // research table (its output badges) and the Research Output views in place.
+  useLiveRefresh(OUTPUT_ENTITIES, () => {
+    (refresh || refetch)?.();
+    outputs.refetch();
+  });
+
+  // A proposal whose own paper is accepted (Start Complete Paper) is listed as
+  // that paper alone: one study, one row. It stays reachable from the paper.
+  const proposals = (data?.data || []).filter(p => !Number(p.has_accepted_paper));
   const observedAcademicRanks = proposals.map(proposal => proposal.academic_rank).filter(Boolean);
 
   /* Helper to classify proposal vs complete paper */
-  const isCompletedResearch = (p) => p.stage === 'completed' || p.status === 'completed' || Number(p.progress_percent) >= 100;
-  const isCompletePaperSubmission = (p) => p.submission_type === 'complete_paper' || ((p.submission_type || 'proposal') === 'proposal' && isCompletedResearch(p));
-  const isProposalSubmission = (p) => (p.submission_type || 'proposal') === 'proposal' && !isCompletedResearch(p);
+  // A complete paper joins Complete Papers once ORME accepts it; until then it
+  // is handled under Hearing & In-House Submissions and listed in All Research.
+  const isAcceptedPaper = (p) => p.stage === 'completed' || p.status === 'completed';
+  // A proposal is not complete until its In-House Review is finished, so only
+  // an accepted complete paper counts here; the proposal stays under Proposals.
+  const isCompletePaperSubmission = (p) => p.submission_type === 'complete_paper' && isAcceptedPaper(p);
+  const isPaperForReview = (p) => p.submission_type === 'complete_paper' && !isAcceptedPaper(p);
+  const isProposalSubmission = (p) => (p.submission_type || 'proposal') === 'proposal';
 
-  /* Submission Type counts across all proposals */
+  // Ongoing is one rule everywhere on this page — the Ongoing tab, the Status
+  // filter, the summary card and the table: the record's Status falls in the
+  // Ongoing bucket (BUCKETS). A complete paper's Status is Completed, Presented
+  // or Published, so it is never ongoing.
+  const isOngoingResearch = (p) => bucketOf(p) === 'ongoing';
+  const recordYear = (p) => p.cycle_year || (p.created_at ? new Date(p.created_at).getFullYear() : null);
+
+  /*
+   * Every filter on the page, one test each. A count shows what its filter would
+   * leave given all the *other* filters (faceted counts), so the type tabs, the
+   * dropdown counts and the summary cards all follow whatever is selected.
+   */
+  const MATCHES = {
+    // A complete paper is listed (here and in All Research) only once its
+    // In-House Review is Completed; until then the study is its proposal.
+    type: (p) => (submissionType === 'all' && !isPaperForReview(p))
+      || (submissionType === 'ongoing' ? isOngoingResearch(p)
+        : submissionType === 'complete_paper' ? isCompletePaperSubmission(p)
+          : isProposalSubmission(p)),
+    bucket: (p) => bucket === 'all' || bucketOf(p) === bucket,
+    rank: (p) => academicRank === 'all' || p.academic_rank === academicRank,
+    campus: (p) => campus === 'all' || p.campus === campus,
+    department: (p) => department === 'all' || p.department === department,
+    track: (p) => track === 'all'
+      || (track === 'ongoing' ? isOngoingResearch(p)
+        : track === 'funding' ? Boolean(p.funding_eligible)
+          : track === 'complete_paper' ? isCompletePaperSubmission(p)
+            : true),
+    year: (p) => year === 'all' || String(recordYear(p)) === String(year),
+    quarter: (p) => quarter === 'all' || String(p.quarter) === String(quarter),
+    search: (p) => {
+      if (!search) return true;
+      const q = search.toLowerCase();
+      const name = `${p.first_name ?? ''} ${p.last_name ?? ''}`.toLowerCase();
+      const co = (p.co_authors ?? '').toLowerCase();
+      return (p.title ?? '').toLowerCase().includes(q) || name.includes(q) || co.includes(q);
+    },
+    date: (p) => {
+      if (!dateFrom && !dateTo) return true;
+      const pStart = p.start_date ? p.start_date.slice(0, 10) : null;
+      const pSub = (p.submitted_at || p.created_at) ? (p.submitted_at || p.created_at).slice(0, 10) : null;
+      const inRange = (d) => Boolean(d) && !(dateFrom && d < dateFrom) && !(dateTo && d > dateTo);
+      return inRange(pStart) || inRange(pSub);
+    },
+  };
+  /** Rows passing every filter except the ones named. */
+  const matchingExcept = (...skip) => proposals.filter(p =>
+    Object.entries(MATCHES).every(([key, test]) => skip.includes(key) || test(p)));
+
+  /* Submission Type tab counts: every filter but the type itself */
+  const typeBase = matchingExcept('type');
   const typeCounts = {
-    all: proposals.length,
-    proposal: proposals.filter(isProposalSubmission).length,
-    complete_paper: proposals.filter(isCompletePaperSubmission).length,
-    ongoing: proposals.filter(p => !isCompletedResearch(p) && Boolean(p.is_ongoing || ['approved', 'ongoing'].includes(p.stage))).length,
+    all: typeBase.filter(p => !isPaperForReview(p)).length,
+    proposal: typeBase.filter(isProposalSubmission).length,
+    complete_paper: typeBase.filter(isCompletePaperSubmission).length,
+    ongoing: typeBase.filter(isOngoingResearch).length,
   };
 
-  /* Scoped proposals based on selected submission type or category */
-  const scopedProposals = submissionType === 'all'
-    ? proposals
-    : submissionType === 'ongoing'
-      ? proposals.filter(p => !isCompletedResearch(p) && Boolean(p.is_ongoing || ['approved', 'ongoing'].includes(p.stage)))
-      : submissionType === 'complete_paper'
-        ? proposals.filter(isCompletePaperSubmission)
-        : proposals.filter(isProposalSubmission);
+  /* Scoped proposals based on selected submission type or category (dropdown options come from here) */
+  const scopedProposals = proposals.filter(MATCHES.type);
 
-  /* Bucket counts */
-  const counts = { all: scopedProposals.length };
+  /* Status counts — also the summary cards. The status filter itself is left
+     out, or picking one status would zero every other card. */
+  const statusBase = matchingExcept('bucket');
+  const counts = { all: statusBase.length };
   for (const b of BUCKETS) if (b.key !== 'all') counts[b.key] = 0;
-  for (const p of scopedProposals) {
+  for (const p of statusBase) {
     const k = bucketOf(p);
     if (counts[k] !== undefined) counts[k]++;
   }
 
   /* Pathway / Track counts */
+  const trackBase = matchingExcept('track');
+  // Pathways are complete-paper outputs, so All Pathways counts the complete
+  // papers in view, not proposals.
   const trackCounts = {
-    all: scopedProposals.length,
-    ongoing: scopedProposals.filter(p => !isCompletedResearch(p) && Boolean(p.is_ongoing || ['approved', 'ongoing'].includes(p.stage))).length,
-    funding: scopedProposals.filter(p => Boolean(p.funding_eligible)).length,
+    all: trackBase.filter(isCompletePaperSubmission).length,
+    ongoing: trackBase.filter(isOngoingResearch).length,
+    funding: trackBase.filter(p => Boolean(p.funding_eligible)).length,
+    complete_paper: trackBase.filter(isCompletePaperSubmission).length,
     ...outputs.counts,
   };
 
   /* Year counts */
-  const yearCounts = { all: scopedProposals.length };
-  for (const p of scopedProposals) {
-    const y = p.cycle_year || (p.created_at ? new Date(p.created_at).getFullYear() : null);
-    if (y) {
-      yearCounts[y] = (yearCounts[y] || 0) + 1;
-    }
+  const yearBase = matchingExcept('year');
+  const yearCounts = { all: yearBase.length };
+  for (const p of yearBase) {
+    const y = recordYear(p);
+    if (y) yearCounts[y] = (yearCounts[y] || 0) + 1;
   }
 
   /* Quarter counts */
-  const quarterCounts = {
-    all: scopedProposals.length,
-    1: scopedProposals.filter(p => String(p.quarter) === '1').length,
-    2: scopedProposals.filter(p => String(p.quarter) === '2').length,
-    3: scopedProposals.filter(p => String(p.quarter) === '3').length,
-    4: scopedProposals.filter(p => String(p.quarter) === '4').length,
-  };
+  const quarterBase = matchingExcept('quarter');
+  const quarterCounts = { all: quarterBase.length, 1: 0, 2: 0, 3: 0, 4: 0 };
+  for (const p of quarterBase) {
+    if (quarterCounts[p.quarter] !== undefined) quarterCounts[p.quarter]++;
+  }
 
-  /* Apply bucket + track + year + quarter + search + date filter */
-  const visible = scopedProposals.filter(p => {
-    if (bucket !== 'all' && bucketOf(p) !== bucket) return false;
-    if (academicRank !== 'all' && p.academic_rank !== academicRank) return false;
-    if (track !== 'all') {
-      if (track === 'ongoing' && (isCompletedResearch(p) || (!p.is_ongoing && !['approved', 'ongoing'].includes(p.stage)))) return false;
-      if (track === 'funding' && !p.funding_eligible) return false;
-    }
-    if (year !== 'all') {
-      const pYear = p.cycle_year || (p.created_at ? new Date(p.created_at).getFullYear() : null);
-      if (String(pYear) !== String(year)) return false;
-    }
-    if (quarter !== 'all') {
-      if (String(p.quarter) !== String(quarter)) return false;
-    }
-    if (search) {
-      const q = search.toLowerCase();
-      const name = `${p.first_name ?? ''} ${p.last_name ?? ''}`.toLowerCase();
-      const co = (p.co_authors ?? '').toLowerCase();
-      if (!(p.title ?? '').toLowerCase().includes(q) && !name.includes(q) && !co.includes(q)) {
-        return false;
-      }
-    }
-    if (dateFrom || dateTo) {
-      const pStart = p.start_date ? p.start_date.slice(0, 10) : null;
-      const pSub = (p.submitted_at || p.created_at) ? (p.submitted_at || p.created_at).slice(0, 10) : null;
-      const inRange = (d) => {
-        if (!d) return false;
-        if (dateFrom && d < dateFrom) return false;
-        if (dateTo && d > dateTo) return false;
-        return true;
-      };
-      if (!inRange(pStart) && !inRange(pSub)) return false;
-    }
-    return true;
-  });
+  /* The table: every filter */
+  const visible = matchingExcept();
 
-  /* Summary stats */
-  const total = scopedProposals.length;
+  const lastPage = Math.max(1, Math.ceil(visible.length / rowsPerPage));
+  const currentPage = Math.min(page, lastPage);
+  const pageStart = (currentPage - 1) * rowsPerPage;
+  const pageRows = visible.slice(pageStart, pageStart + rowsPerPage);
+  const rowRange = pageRows.length === 1 ? pageStart + 1 : `${pageStart + 1}–${pageStart + pageRows.length}`;
+
+  /* Summary stats — follow every filter but status (see counts above) */
+  const total = statusBase.length;
   const drafts = counts.draft || 0;
   const submitted = counts.submitted || 0;
   const inReview = counts.under_review || 0;
   const ongoing = counts.ongoing || 0;
   const done = counts.completed || 0;
+  const showPaperStatuses = ['all', 'complete_paper', 'proposal'].includes(submissionType);
+  const completePaperTab = submissionType === 'complete_paper';
+  const typeText = TYPE_TEXT[submissionType] || TYPE_TEXT.all;
+  // A paper is listed under Complete Papers only once its In-House Review is
+  // Completed (Approved – For In-House Review → Submitted → In-House Review →
+  // Completed); until then it is in All Research. Neither tab has drafts.
+  const hideDraft = ['ongoing', 'complete_paper'].includes(submissionType);
 
   /* ── Loading skeleton ── */
   if (loading) {
@@ -482,15 +586,7 @@ export default function OngoingResearch() {
         <div className="content__header">
           <h1 className="content__title">
             <i className="fas fa-diagram-project" style={{ marginRight: 10, color: 'var(--color-primary)' }} />
-            {bucket === 'all'
-              ? (submissionType === 'proposal'
-                ? 'Research Proposals'
-                : submissionType === 'complete_paper'
-                  ? 'Complete Papers'
-                  : submissionType === 'ongoing'
-                    ? 'Ongoing Research'
-                    : 'All Research')
-              : (BUCKET_TITLES[bucket] || 'Research by Status')}
+            {bucket === 'all' ? (TYPE_TEXT[submissionType] || TYPE_TEXT.all).title : (BUCKET_TITLES[bucket] || 'Research by Status')}
           </h1>
         </div>
         <div style={{ display: 'flex', gap: 8, marginBottom: 'var(--space-4)' }}>
@@ -531,32 +627,10 @@ export default function OngoingResearch() {
         <div>
           <h1 className="content__title">
             <i className="fas fa-diagram-project" style={{ marginRight: 10, color: 'var(--color-primary)' }} />
-            {bucket === 'all'
-              ? (submissionType === 'proposal'
-                ? 'Research Proposals'
-                : submissionType === 'complete_paper'
-                  ? 'Complete Papers'
-                  : submissionType === 'ongoing'
-                    ? 'Ongoing Research'
-                    : 'All Research')
-              : (BUCKET_TITLES[bucket] || 'Research by Status')}
+            {bucket === 'all' ? (TYPE_TEXT[submissionType] || TYPE_TEXT.all).title : (BUCKET_TITLES[bucket] || 'Research by Status')}
           </h1>
           <p className="content__subtitle">
-            {isOversight
-              ? (submissionType === 'proposal'
-                ? 'All research proposals and their current stage in the review pipeline.'
-                : submissionType === 'complete_paper'
-                  ? 'All complete papers and completed research projects.'
-                  : submissionType === 'ongoing'
-                    ? 'All actively ongoing research projects currently in progress.'
-                    : 'All research proposals, complete papers, and linked research outputs in one view.')
-              : (submissionType === 'proposal'
-                ? 'Your research proposals and their current review progress.'
-                : submissionType === 'complete_paper'
-                  ? 'Your complete papers and completed research projects.'
-                  : submissionType === 'ongoing'
-                    ? 'Your actively ongoing research projects currently in progress.'
-                    : 'All your proposals, complete papers, and linked research outputs in one view.')}
+            {isOversight ? typeText.oversight : typeText.own}
           </p>
         </div>
         {canCreate && (
@@ -593,16 +667,6 @@ export default function OngoingResearch() {
         })}
       </div>
 
-      {/* ── Summary stats ── */}
-      <div className="summary-cards" style={{ marginBottom: 'var(--space-5)' }}>
-        <Stat icon="fa-layer-group" label="Total" value={total} color="var(--color-primary)" />
-        <Stat icon="fa-file-pen" label="Drafts" value={drafts} color="var(--text-muted)" />
-        <Stat icon="fa-paper-plane" label="Submitted" value={submitted} color="#3b82f6" />
-        <Stat icon="fa-gavel" label="In Review" value={inReview} color="#f59e0b" />
-        <Stat icon="fa-spinner" label="Ongoing" value={ongoing} color="#06b6d4" />
-        <Stat icon="fa-flag-checkered" label="Completed" value={done} color="#10b981" />
-      </div>
-
       {/* ── Filter bar: Search, Status dropdown, Pathway dropdown, Date filter ── */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 'var(--space-4)' }}>
         {/* Search */}
@@ -621,19 +685,26 @@ export default function OngoingResearch() {
           />
         </div>
 
-        {/* Workflow Status Dropdown */}
+        {/* Status Dropdown */}
         {!showingOutputs && <ResearchStatusDropdown
           value={bucket}
           onChange={handleBucketChange}
           counts={counts}
+          showPaperStatuses={showPaperStatuses}
+          hideDraft={hideDraft}
+          paperStatusesOnly={completePaperTab}
         />}
 
-        {/* Pathway Dropdown */}
-        <ResearchTrackDropdown
-          value={track}
-          onChange={setTrack}
-          counts={trackCounts}
-        />
+        {/* Pathway Dropdown — complete-paper outputs, so not on the Proposals tab */}
+        {submissionType !== 'proposal' && (
+          <ResearchTrackDropdown
+            value={track}
+            onChange={setTrack}
+            counts={trackCounts}
+            withCompletePaper
+            outputsOnly
+          />
+        )}
 
         {isOversight && !showingOutputs && (
           <>
@@ -641,6 +712,13 @@ export default function OngoingResearch() {
               value={academicRank}
               onChange={setAcademicRank}
               observedRanks={observedAcademicRanks}
+            />
+            <CampusDepartmentFilter
+              records={scopedProposals}
+              campus={campus}
+              department={department}
+              onCampusChange={setCampus}
+              onDepartmentChange={setDepartment}
             />
           </>
         )}
@@ -672,6 +750,30 @@ export default function OngoingResearch() {
         </span>
       </div>
 
+      {/* ── Summary stats ── */}
+      <div className="summary-cards summary-cards--one-row" style={{ marginBottom: 'var(--space-5)' }}>
+        <Stat icon="fa-layer-group" label="Total" value={total} color="var(--color-primary)" />
+        {completePaperTab ? (
+          <>
+            <Stat icon="fa-flag-checkered" label="Completed" value={done} color="#10b981" />
+            <Stat icon="fa-chalkboard" label="Presented" value={counts.presented} />
+            <Stat icon="fa-book-open" label="Published" value={counts.published} color="#10b981" />
+            <Stat icon="fa-award" label="Presented & Published" value={counts.presented_published} color="#10b981" />
+          </>
+        ) : (
+          <>
+            {!hideDraft && <Stat icon="fa-file-pen" label="Drafts" value={drafts} color="var(--text-muted)" />}
+            <Stat icon="fa-paper-plane" label="Submitted" value={submitted} color="#3b82f6" />
+            <Stat icon="fa-gavel" label="In Review" value={inReview} color="#f59e0b" />
+            <Stat icon="fa-circle-check" label="Approved" value={counts.approved} color="#10b981" />
+            <Stat icon="fa-spinner" label="Ongoing" value={ongoing} color="#06b6d4" />
+            {showPaperStatuses && counts.presented > 0 && <Stat icon="fa-chalkboard" label="Presented" value={counts.presented} />}
+            {submissionType === 'all' && <SummaryCard icon="fa-file-lines" label="Proposals" value={typeCounts.proposal} to="/research?type=proposal" />}
+            <Stat icon="fa-flag-checkered" label="Completed" value={done} color="#10b981" />
+          </>
+        )}
+      </div>
+
       {/* ── Table ── */}
       {showingOutputs ? <ResearchOutputResults result={outputs} track={track} /> : <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-scroll">
@@ -680,7 +782,7 @@ export default function OngoingResearch() {
               <tr>
                 <th className="table__rownum table__th--middle" style={{ paddingLeft: 'var(--space-6)', width: 40 }}>#</th>
                 <th className="table__th--middle" style={{ minWidth: 240 }}>Title</th>
-                <th className="table__th--middle" style={{ minWidth: 140 }}>Author</th>
+                <th className="table__th--middle" style={{ minWidth: 140 }}>Lead Author</th>
                 <th className="table__th--middle" style={{ minWidth: 160 }}>Co-Author(s)</th>
                 <th className="table__th--middle" style={{ minWidth: 105 }}>Start Date</th>
                 <th className="table__th--middle" style={{ minWidth: 105 }}>End Date</th>
@@ -698,23 +800,25 @@ export default function OngoingResearch() {
                       {proposals.length === 0
                         ? 'No research records yet'
                         : scopedProposals.length === 0
-                          ? `No ${submissionType === 'complete_paper' ? 'complete papers' : submissionType === 'ongoing' ? 'ongoing research' : 'proposals'} yet`
+                          ? `No ${typeText.plural} yet`
                           : 'No results match your filter'}
                     </div>
                     <div style={{ fontSize: '0.82rem' }}>
                       {proposals.length === 0
                         ? 'Submitted proposals and complete papers will appear here.'
                         : scopedProposals.length === 0
-                          ? `No ${submissionType === 'complete_paper' ? 'complete papers' : submissionType === 'ongoing' ? 'ongoing research projects' : 'proposals'} found.`
+                          ? `No ${typeText.plural} found.`
                           : 'Try a different filter or clear the search.'}
                     </div>
                   </td>
                 </tr>
               ) : (
-                visible.map((p, i) => {
-                  const authorName = [p.first_name, p.last_name].filter(Boolean).join(' ') || '—';
-                  const displayStage = p.stage || p.status || 'draft';
-                  const isPaper = isCompletePaperSubmission(p);
+                pageRows.map((p, i) => {
+                  // The lead on the author roster; it can differ from the record's owner.
+                  const authorName = p.lead_author_name?.trim() || [p.first_name, p.last_name].filter(Boolean).join(' ') || '—';
+                  const displayStage = displayStageOf(p);
+                  // A paper reads as one whether ORME has accepted it yet or not.
+                  const isPaper = isCompletePaperSubmission(p) || isPaperForReview(p);
                   const myName = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.name || '';
                   const myNameLower = myName.trim().toLowerCase();
                   const coAuthorIds = (p.co_author_instructor_ids ? String(p.co_author_instructor_ids).split(',') : []).map(Number);
@@ -727,7 +831,9 @@ export default function OngoingResearch() {
                   const isCompleted = p.stage === 'completed' || p.status === 'completed' || Number(p.progress_percent) >= 100;
                   const endingSoon = !isPaper && isProposalEndingSoon(p);
                   const canLogProgress = !isPaper && !isCompleted && p.stage === 'ongoing' && (isLeadAuthor || isCoAuthor);
-                  const canRequestUpdate = isWriteManager && !isPaper && !isCompleted && ['submitted', 'under_review', 'approved', 'ongoing', 'active', 'revision'].includes(p.status);
+                  // Same rule as the proposal page: any proposal still in play, a draft included
+                  // (a presented draft reads Ongoing); never a closed one.
+                  const canRequestUpdate = isWriteManager && !isPaper && !isCompleted && !['rejected', 'terminated'].includes(p.stage);
                   const canManageOutput = isWriteManager || (user?.role === 'faculty' && isLeadAuthor);
 
                   return (
@@ -737,7 +843,7 @@ export default function OngoingResearch() {
                       title={endingSoon ? 'This proposal is within three months of its end date.' : undefined}
                     >
                       <td className="table__rownum" style={{ paddingLeft: 'var(--space-6)' }}>
-                        {i + 1}
+                        {pageStart + i + 1}
                       </td>
 
                       {/* Title */}
@@ -807,11 +913,6 @@ export default function OngoingResearch() {
                             {p.academic_rank}
                           </span>
                         )}
-                        {isCoAuthor && (
-                          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block', marginTop: 1 }}>
-                            Lead Author
-                          </span>
-                        )}
                       </td>
 
                       {/* Co-Author(s) */}
@@ -836,10 +937,7 @@ export default function OngoingResearch() {
 
                       {/* Stage */}
                       <td style={{ minWidth: 210 }}>
-                        {!hasFinalOutcome(p) && (
-                          <StatusBadge kind="stage" status={displayStage} submissionType={isPaper ? 'complete_paper' : 'proposal'} />
-                        )}
-                        <TrackBadges proposal={p} />
+                        <ResearchStatusBadges proposal={p} displayStage={displayStage} isPaper={isPaper} />
                       </td>
 
                       {/* Actions */}
@@ -854,7 +952,7 @@ export default function OngoingResearch() {
                             <span>View</span>
                           </Link>
 
-                          {(isWriteManager || isLeadAuthor || isCoAuthor) && (
+                          {(isWriteManager || ((isLeadAuthor || isCoAuthor) && !isFacultyEditLocked(user, p))) && (
                             <Link
                               to={`/research/${p.id}/edit`}
                               className="btn btn--warning btn--sm"
@@ -888,7 +986,9 @@ export default function OngoingResearch() {
                             </button>
                           )}
 
-                          {isCompleted && (
+                          {/* Completed research, a presented or published paper, or a saved paper.
+                              A faculty co-author does not get the menu: outputs are the lead author's to record. */}
+                          {(isFinishedResearch(p) || isSavedPaper(p)) && (user?.role !== 'faculty' || isLeadAuthor) && (
                             <FuturePlansActionMenu
                               proposal={p}
                               onUpdated={refetch}
@@ -904,12 +1004,20 @@ export default function OngoingResearch() {
             </tbody>
           </table>
         </div>
+        {visible.length > DEFAULT_TABLE_PAGE_SIZE && (
+          <Pagination
+            meta={{ page: currentPage, last_page: lastPage, per_page: rowsPerPage }}
+            onPageChange={setPage}
+            pageSizeOptions={TABLE_PAGE_SIZES}
+            onPageSizeChange={setRowsPerPage}
+          />
+        )}
       </div>}
 
       {/* Row count */}
       {!showingOutputs && visible.length > 0 && (
         <div style={{ marginTop: 10, fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'right' }}>
-          Showing {visible.length} of {scopedProposals.length} {submissionType === 'complete_paper' ? 'complete paper' : submissionType === 'proposal' ? 'proposal' : submissionType === 'ongoing' ? 'ongoing project' : 'research record'}{scopedProposals.length !== 1 ? 's' : ''}
+          Showing {rowRange} of {visible.length} {visible.length === 1 ? typeText.noun : typeText.plural}
         </div>
       )}
 

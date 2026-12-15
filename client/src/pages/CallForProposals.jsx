@@ -2,13 +2,14 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { callSchedulesApi } from '../api/callSchedulesApi';
 import { useAuth } from '../contexts/AuthContext.jsx';
+import { canFileResearch } from '../utils/researchFiling.js';
 import { useFetch } from '../hooks/useFetch.js';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import FlashMessage from '../components/ui/FlashMessage.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
-import { SUBMISSION_TYPES, QUARTERS } from '../utils/constants.js';
+import { SUBMISSION_TYPES, QUARTERS, cycleYearOptions } from '../utils/constants.js';
 import { useOrgUnits } from '../hooks/useOrgUnits.js';
 import { formatDay, formatDayRange, formatDateTime, deadlineStatus, DEADLINE_TONE_COLOR } from '../utils/callSchedule.js';
 import LoadError from '../components/ui/LoadError.jsx';
@@ -46,7 +47,7 @@ function HostItems({ items }) {
 
 /* ── One row: a (quarter × category) window, published or not ─────────────── */
 
-function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate, schedule, shared, today, onEdit, onDelete }) {
+function ScheduleRow({ leading, first, span, year, quarter, type, role, canFile, navigate, schedule, shared, today, onEdit, onDelete }) {
   const isFaculty = role === 'faculty';
   const isManager = role === 'admin' || role === 'coordinator';
   const canSetSchedule = role === 'admin';
@@ -169,8 +170,9 @@ function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate
 
       <td>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', justifyContent: 'flex-end' }}>
-          {isFaculty && (
-            // This is the way into the submission form: the window picked here
+          {canFile && (
+            // This is the way into the submission form (faculty, or an admin or
+            // coordinator with a faculty profile — utils/researchFiling.js): the window picked here
             // is what the form is filed against and is fixed from there on.
             // The API applies the same rule (utils/callWindow.js), so the
             // button reflects it rather than being it.
@@ -227,7 +229,7 @@ function ScheduleRow({ leading, first, span, year, quarter, type, role, navigate
  * Spans cannot cross a <tbody>, so a year is one tbody rather than a tbody per
  * quarter.
  */
-function CalendarTable({ years, quarters, byYearQuarter, submissionType, today, role, navigate, onEdit, onDelete }) {
+function CalendarTable({ years, quarters, byYearQuarter, submissionType, today, role, canFile, navigate, onEdit, onDelete }) {
   // Proposal calls and paper calls have separate screens, so a quarter only
   // needs the row for the active track.
   const types = [submissionType];
@@ -334,6 +336,7 @@ function CalendarTable({ years, quarters, byYearQuarter, submissionType, today, 
                       quarter={group.quarter}
                       type={type}
                       role={role}
+                      canFile={canFile}
                       navigate={navigate}
                       schedule={group.byType[type]}
                       shared={group.shared}
@@ -611,17 +614,15 @@ function ScheduleModal({ open, onClose, target, schedules, today, onSaved }) {
           <div className="form-row">
             <div className="form-group">
               <label className="form-label" htmlFor="cycle_year">Cycle Year *</label>
-              <input
+              <select
                 id="cycle_year"
-                type="number"
                 className="form-input"
-                min={2000}
-                max={2100}
-                step={1}
                 value={form.cycle_year}
                 onChange={upd('cycle_year')}
                 required
-              />
+              >
+                {cycleYearOptions(form.cycle_year).map(year => <option key={year} value={String(year)}>{year}</option>)}
+              </select>
 
             </div>
             <div className="form-group">
@@ -877,8 +878,8 @@ export default function CallForProposals({ submissionType = 'proposal' }) {
               onChange={event => navigate(`/research/call/${event.target.value === 'complete_paper' ? 'papers' : 'proposals'}`)}
               style={{ width: 'auto', minWidth: 170, paddingTop: 'var(--space-2)', paddingBottom: 'var(--space-2)' }}
             >
-              <option value="proposal">Proposal Schedules</option>
-              <option value="complete_paper">Complete Paper Schedules</option>
+              <option value="proposal">Call for Proposals</option>
+              <option value="complete_paper">Call for Papers</option>
             </select>
           )}
           {/* Quarter filter. Each option says whether that quarter has a call
@@ -914,6 +915,7 @@ export default function CallForProposals({ submissionType = 'proposal' }) {
         submissionType={submissionType}
         today={today}
         role={role}
+        canFile={canFileResearch(user)}
         navigate={navigate}
         onEdit={openEditor}
         onDelete={setConfirmDelete}
