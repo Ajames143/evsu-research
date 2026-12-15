@@ -111,11 +111,11 @@ function openDetail(path = '/research/12') {
 
 it('follows the In-House Review of its complete paper once that paper is submitted', () => {
   openDetail('/research/22');
-  expect(screen.queryByText('For In-House Review')).not.toBeInTheDocument();
+  expect(screen.queryByText('In-House Review')).not.toBeInTheDocument();
   cleanup();
 
   openDetail('/research/23');
-  for (const step of ['Saved', 'Submitted', 'For In-House Review', 'Completed']) {
+  for (const step of ['Saved', 'Submitted', 'In-House Review', 'Completed']) {
     expect(screen.getAllByText(step).length).toBeGreaterThan(0);
   }
   expect(screen.getByRole('link', { name: 'complete paper' })).toHaveAttribute('href', '/research/113');
@@ -133,7 +133,7 @@ it('lists the same steps in the Research Lifecycle as the stage stepper shows', 
 
   // Once its paper is submitted, both follow the In-House Review.
   openDetail('/research/23');
-  expect(step('For In-House Review')).toHaveTextContent('Not yet');
+  expect(step('In-House Review')).toHaveTextContent('Not yet');
   expect(screen.queryByText('Proposal Hearing')).not.toBeInTheDocument();
 });
 
@@ -200,7 +200,7 @@ it('lists a complete paper\'s own stepper steps as its lifecycle, like a proposa
   const panel = within(screen.getByRole('tabpanel', { name: 'Research Lifecycle' }));
   const step = label => panel.getByText(label).parentElement;
   expect(step('Saved')).toHaveTextContent('Current step');
-  for (const label of ['Submitted', 'For In-House Review', 'Completed']) expect(step(label)).toHaveTextContent('Not yet');
+  for (const label of ['Submitted', 'In-House Review', 'Completed']) expect(step(label)).toHaveTextContent('Not yet');
   expect(panel.queryByRole('region', { name: 'Proposal progress' })).toBeNull();
   expect(panel.queryByText('This proposal and its complete paper, on every track')).toBeNull();
   for (const label of ['Implementation', 'Proposal Hearing', 'Publication']) expect(panel.queryByText(label)).toBeNull();
